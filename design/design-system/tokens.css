@@ -1,0 +1,185 @@
+/* ════════════════════════════════════════════════════════════════════
+   T3 Lattice: design tokens for T3Lab Harness
+   Source of truth for colour, type, space, shape, line and motion.
+   Dark ("Night") is the default theme. "Paper" is the light theme,
+   used for print, PDF export and bright offices.
+   Rule 1: chrome is grey, colour is data. Saturated colours only
+   encode meaning (agent, system, status, heat), never decoration.
+   ════════════════════════════════════════════════════════════════════ */
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root,
+:root[data-theme="night"],
+:root[data-theme="dark"] {
+  /* ── Surfaces: a near-black canvas with tiles floating on it ── */
+  --t3-canvas: #0E0E10;          /* app background, gaps between tiles */
+  --t3-surface-1: #17171A;       /* tiles: sidebar, editor, panel, chat */
+  --t3-surface-2: #1F1F23;       /* raised: inputs, cards inside tiles */
+  --t3-surface-3: #28282D;       /* hover, selected rows */
+  --t3-surface-4: #33333A;       /* pressed, active toggle */
+  --t3-overlay: #1C1C20;         /* menus, palette, dialogs */
+
+  /* ── Lines ── */
+  --t3-line: rgba(255, 255, 255, .08);        /* hairline borders, dividers */
+  --t3-line-strong: rgba(255, 255, 255, .16); /* control borders */
+  --t3-grid: rgba(255, 255, 255, .055);       /* chart grids, lattices */
+  --t3-focus: #3FD0E8;                        /* keyboard focus ring */
+
+  /* ── Text ── */
+  --t3-text: #ECECEF;
+  --t3-text-2: #A1A1AA;
+  --t3-text-3: #6E6E78;
+  --t3-text-inverse: #0E0E10;
+
+  /* ── Data palette: categorical, in this order ── */
+  --t3-data-1: #3FD0E8; /* cyan    */
+  --t3-data-2: #E8509E; /* magenta */
+  --t3-data-3: #EFD443; /* yellow  */
+  --t3-data-4: #5ACB6A; /* green   */
+  --t3-data-5: #F08A33; /* orange  */
+  --t3-data-6: #9D7CF4; /* violet  */
+  --t3-data-7: #4E8EF7; /* blue    */
+  --t3-data-8: #F0503F; /* red: errors and clashes only */
+  --t3-data-neutral: #8B8B94; /* structure, context, "other" */
+
+  /* ── Sequential heat ramp (dot matrices, density) ── */
+  --t3-heat-empty: rgba(255, 255, 255, .07);
+  --t3-heat-1: #3A2552;
+  --t3-heat-2: #6E2C7E;
+  --t3-heat-3: #B23A82;
+  --t3-heat-4: #E85A6A;
+  --t3-heat-5: #F69A47;
+  --t3-heat-6: #F8DA5C;
+
+  /* ── Semantic roles (always map to the data palette) ── */
+  --t3-ok: var(--t3-data-4);
+  --t3-warn: var(--t3-data-3);
+  --t3-error: var(--t3-data-8);
+  --t3-info: var(--t3-data-1);
+  --t3-running: var(--t3-data-7);
+  --t3-live: #E5383B;
+  --t3-selected: #FFFFFF;        /* selected element in sheet and model */
+  --t3-proposal: var(--t3-data-4);
+
+  /* ── Domain roles: agents ── */
+  --t3-agent-coordinator: var(--t3-data-1);
+  --t3-agent-revit: var(--t3-data-4);
+  --t3-agent-spec: var(--t3-data-3);
+  --t3-agent-local: var(--t3-data-6);
+  --t3-agent-external: var(--t3-data-5);
+
+  /* ── Domain roles: building systems (MEP colour convention) ── */
+  --t3-sys-supply: var(--t3-data-7);
+  --t3-sys-return: var(--t3-data-2);
+  --t3-sys-exhaust: var(--t3-data-5);
+  --t3-sys-structure: #7B7EE6;        /* indigo, like coordination models */
+  --t3-sys-arch: #D8D2C8;             /* walls and rooms */
+  --t3-sys-clash: var(--t3-data-8);
+
+  /* ── Buttons ── */
+  --t3-btn-primary-bg: #F4F4F5;
+  --t3-btn-primary-fg: #0E0E10;
+
+  /* ── Elevation: only overlays cast shadows ── */
+  --t3-shadow-pop: 0 18px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .06);
+
+  color-scheme: dark;
+}
+
+:root[data-theme="paper"],
+:root[data-theme="light"] {
+  --t3-canvas: #E9E9EC;
+  --t3-surface-1: #FFFFFF;
+  --t3-surface-2: #F5F5F7;
+  --t3-surface-3: #ECECF0;
+  --t3-surface-4: #E1E1E7;
+  --t3-overlay: #FFFFFF;
+  --t3-line: rgba(14, 14, 16, .09);
+  --t3-line-strong: rgba(14, 14, 16, .18);
+  --t3-grid: rgba(14, 14, 16, .06);
+  --t3-focus: #0B8FAA;
+  --t3-text: #141418;
+  --t3-text-2: #55555F;
+  --t3-text-3: #8A8A94;
+  --t3-text-inverse: #FFFFFF;
+  --t3-data-1: #0B9DB8;
+  --t3-data-2: #C42B7E;
+  --t3-data-3: #B08F00;
+  --t3-data-4: #2E9A41;
+  --t3-data-5: #D2681A;
+  --t3-data-6: #6E4FD6;
+  --t3-data-7: #2563EB;
+  --t3-data-8: #D93A2B;
+  --t3-data-neutral: #7A7A84;
+  --t3-heat-empty: rgba(14, 14, 16, .07);
+  --t3-heat-1: #EBDDF5;
+  --t3-heat-2: #D3A6DD;
+  --t3-heat-3: #C2609E;
+  --t3-heat-4: #DD4F5E;
+  --t3-heat-5: #E7842F;
+  --t3-heat-6: #D9B21C;
+  --t3-selected: #141418;
+  --t3-sys-structure: #5B5FC7;
+  --t3-sys-arch: #9C958A;
+  --t3-btn-primary-bg: #141418;
+  --t3-btn-primary-fg: #FFFFFF;
+  --t3-shadow-pop: 0 18px 48px rgba(20, 20, 30, .18), 0 0 0 1px rgba(14, 14, 16, .08);
+  color-scheme: light;
+}
+
+:root {
+  /* ── Type ── */
+  --t3-font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --t3-font-display: "Barlow Condensed", "Bahnschrift SemiCondensed", "Arial Narrow", sans-serif;
+  --t3-font-data: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+  --t3-fs-micro: 10px;   /* axis ticks, annotations on charts */
+  --t3-fs-label: 11px;   /* micro-labels (display font, caps) */
+  --t3-fs-sm: 12px;      /* secondary text, table cells */
+  --t3-fs-body: 13px;    /* default UI text */
+  --t3-fs-md: 15px;      /* panel titles */
+  --t3-fs-lg: 20px;      /* section titles (display font) */
+  --t3-fs-xl: 28px;      /* page titles (display font) */
+  --t3-fs-2xl: 44px;     /* hero numbers, empty states */
+
+  --t3-lh-tight: 1.15;
+  --t3-lh-body: 1.45;
+  --t3-track-label: .08em;  /* caps micro-labels */
+  --t3-track-display: .01em;
+
+  /* ── Space (4 px base) ── */
+  --t3-sp-1: 2px;
+  --t3-sp-2: 4px;
+  --t3-sp-3: 6px;
+  --t3-sp-4: 8px;
+  --t3-sp-5: 12px;
+  --t3-sp-6: 16px;
+  --t3-sp-7: 20px;
+  --t3-sp-8: 24px;
+  --t3-sp-9: 32px;
+  --t3-sp-10: 48px;
+  --t3-gap-tile: 6px;       /* gap between workbench tiles */
+
+  /* ── Shape: radii shrink as elements nest ── */
+  --t3-r-xs: 4px;    /* tags in tables, code chips */
+  --t3-r-sm: 7px;    /* controls: inputs, toolbar buttons */
+  --t3-r-md: 10px;   /* cards inside a tile */
+  --t3-r-lg: 14px;   /* tiles */
+  --t3-r-xl: 20px;   /* feature tiles, dialogs */
+  --t3-r-pill: 999px;
+
+  /* ── Lines (charts and drawings) ── */
+  --t3-w-hair: 1px;
+  --t3-w-data: 1.5px;
+  --t3-w-strong: 2.5px;
+  --t3-dash-grid: 2 4;
+  --t3-dash-axis: 12 4 2 4;   /* Revit-style grid line */
+  --t3-dash-pending: 5 4;
+
+  /* ── Motion ── */
+  --t3-ease: cubic-bezier(.2, .7, .2, 1);
+  --t3-dur-fast: 120ms;
+  --t3-dur: 180ms;
+  --t3-dur-slow: 600ms;      /* data reveal */
+  --t3-pulse: 1.6s;          /* live indicators only */
+}

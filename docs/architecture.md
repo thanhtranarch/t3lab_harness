@@ -10,6 +10,11 @@
 **How to read this document.** Sections 1–3 give the big picture. Sections 4–10 describe each
 subsystem. Section 11 is for the UI designer. Sections 12–13 are the plan and the risks.
 
+**See also:** [plugins-and-addins.md](plugins-and-addins.md) — design for the plugin and skill
+system (skills, commands, agents, hooks, MCP servers, sharing, signing, marketplace) and for the
+add-in builder that creates, tests, approves and rolls out tools inside Revit and other hosts.
+It extends sections 5.4, 6.7, 9.3, 11 (screens 14–15) and the v1/v2 roadmap in 12.2.
+
 Labels used in the text:
 
 - **[DECISION]** — a choice made in this document.
