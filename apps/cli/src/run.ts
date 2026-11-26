@@ -3,14 +3,14 @@ import { AGENT_CLI_GUIDE, type Project, type ToolInfo } from "@t3lab/protocol";
 import { connect, CoreUnreachable, findEndpoint, type Rpc } from "./connect.js";
 import { cut, formatHelp, formatTools, parsePairs, shortName, UsageError } from "./format.js";
 
-export const USAGE = `t3: use T3Lab Harness tools from a shell, with few tokens.
+export const USAGE = `t3lab: use T3Lab Harness tools from a shell, with few tokens.
 
-  t3 guide                       Short note for an agent's CLAUDE.md / AGENTS.md
-  t3 tools [--server ID]         One line per tool (read / ASKS)
-  t3 help <tool>                 Arguments of one tool
-  t3 call <tool> [key=value...]  Run a tool. --input JSON|- for nested or long input
-  t3 projects                    Projects and their folders
-  t3 status                      Core version and tool servers
+  t3lab guide                         Short note for an agent's CLAUDE.md / AGENTS.md
+  t3lab tools [--server ID]           One line per tool (read / ASKS)
+  t3lab help <tool>                   Arguments of one tool
+  t3lab call <tool> [key=value...]    Run a tool. --input JSON|- for nested or long input
+  t3lab projects                      Projects and their folders
+  t3lab status                        Core version and tool servers
 
 Options: --project ID|NAME  --client NAME  --max-chars N (4000)  --offset N  --json
 Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.`;
@@ -47,14 +47,14 @@ function findTool(tools: ToolInfo[], given: string): ToolInfo {
   const byName = tools.filter((t) => t.name === given);
   if (byName.length === 1) return byName[0]!;
   if (byName.length > 1) throw new UsageError(`"${given}" matches ${byName.map(shortName).join(", ")}. Use the full name.`);
-  throw new UsageError(`Unknown tool "${given}". Run: t3 tools`);
+  throw new UsageError(`Unknown tool "${given}". Run: t3lab tools`);
 }
 
 async function findProject(rpc: Rpc, given: string | undefined): Promise<string | undefined> {
   if (!given) return undefined;
   const all = await rpc.call("project.list", {});
   const p = all.find((x) => x.id === given) ?? all.filter((x) => x.name.toLowerCase() === given.toLowerCase())[0];
-  if (!p) throw new UsageError(`Unknown project "${given}". Run: t3 projects`);
+  if (!p) throw new UsageError(`Unknown project "${given}". Run: t3lab projects`);
   return p.id;
 }
 
@@ -84,14 +84,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return 0;
       }
       case "help": {
-        if (!rest[0]) throw new UsageError("Usage: t3 help <tool>");
+        if (!rest[0]) throw new UsageError("Usage: t3lab help <tool>");
         const t = findTool(await rpc.call("tools.list", {}), rest[0]);
         print(formatHelp(t), { name: shortName(t), access: t.risk, description: t.description, inputSchema: t.inputSchema });
         return 0;
       }
       case "call": {
         const [given, ...pairs] = rest;
-        if (!given) throw new UsageError("Usage: t3 call <tool> [key=value ...] [--input JSON|-]");
+        if (!given) throw new UsageError("Usage: t3lab call <tool> [key=value ...] [--input JSON|-]");
         const t = findTool(await rpc.call("tools.list", {}), given);
         let args: Record<string, unknown> = {};
         if (o.input !== undefined) {

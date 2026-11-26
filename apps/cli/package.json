@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "t3: a small CLI that lets external agents (Claude Code, Codex, Gemini CLI) use T3Lab Harness tools with few tokens.",
+  "description": "t3lab: a small CLI that lets external agents (Claude Code, Codex, Gemini CLI) use T3Lab Harness tools with few tokens.",
   "bin": {
-    "t3": "./dist/main.js"
+    "t3lab": "./dist/main.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

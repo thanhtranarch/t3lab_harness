@@ -115,7 +115,7 @@ export function ConnectionsView() {
 
       <h2 className="t3-title section">Agent CLI</h2>
       <p className="t3-muted lead">
-        Optional. Agents that run in a shell (Claude Code, Codex, Gemini CLI) can use these tools through the <span className="t3-data">t3</span> command
+        Optional. Agents that run in a shell (Claude Code, Codex, Gemini CLI) can use these tools through the <span className="t3-data">t3lab</span> command
         instead of loading every tool schema, which saves tokens. Calls go through the same approvals and appear in the project's
         <span className="t3-data"> Agent CLI</span> chat.
       </p>

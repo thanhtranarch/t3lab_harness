@@ -1,5 +1,5 @@
 /**
- * Shared by the Core, the `t3` CLI and the UI. No Node imports here: the UI uses it too.
+ * Shared by the Core, the `t3lab` CLI and the UI. No Node imports here: the UI uses it too.
  */
 
 /**
@@ -24,10 +24,10 @@ export const CLI_DISCOVERY_FILE = "core.json";
  */
 export const AGENT_CLI_GUIDE = `## T3Lab Harness tools (CLI)
 Use the \`t3\` command for project files, BIM and PDF tools. Do not guess tool names.
-- \`t3 tools\` lists tools: name, access (read / ASKS), short summary.
-- \`t3 help <tool>\` shows its arguments (* = required).
-- \`t3 call <tool> key=value ...\` runs it. Values are JSON when valid (5, true, ["a"]), else text.
-  For long or nested input: \`t3 call <tool> --input -\` and pipe JSON on stdin.
+- \`t3lab tools\` lists tools: name, access (read / ASKS), short summary.
+- \`t3lab help <tool>\` shows its arguments (* = required).
+- \`t3lab call <tool> key=value ...\` runs it. Values are JSON when valid (5, true, ["a"]), else text.
+  For long or nested input: \`t3lab call <tool> --input -\` and pipe JSON on stdin.
 - Add \`--json\` for JSON output. Output is cut at 4000 characters; continue with \`--offset N\` as the note says, or set \`--max-chars N\`.
 - Tools marked ASKS change data: the user approves each call in the T3Lab app. If denied, stop and ask the user.
 - Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.`;

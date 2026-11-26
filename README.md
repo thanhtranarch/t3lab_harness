@@ -43,19 +43,20 @@ To try tools without a key: open the project settings (gear icon), set a project
 
 ## Agent CLI (optional, saves tokens)
 
-Agents that work in a shell (Claude Code, Codex, Gemini CLI) can use the harness tools through the `t3` command instead of loading every tool schema into their context. The agent reads a short note once and asks for details only when it needs them:
+Agents that work in a shell (Claude Code, Codex, Gemini CLI) can use the harness tools through the `t3lab` command instead of loading every tool schema into their context. The agent reads a short note once and asks for details only when it needs them:
 
 ```bash
-t3 guide                          # the note to paste into CLAUDE.md / AGENTS.md (Connections has a Copy button)
-t3 tools                          # one line per tool: name, read / ASKS, summary
-t3 help files.write               # arguments of one tool (* = required)
-t3 call files.read path=Sheets/notes.txt --max-chars 2000
-echo '{"path":"a.md","text":"..."}' | t3 call files.write --input -
+t3lab guide                          # the note to paste into CLAUDE.md / AGENTS.md (Connections has a Copy button)
+t3lab tools                          # one line per tool: name, read / ASKS, summary
+t3lab help files.write               # arguments of one tool (* = required)
+t3lab call files.read path=Sheets/notes.txt --max-chars 2000
+echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 ```
 
 - **Same rules as the app:** write tools ask in the app (the approval card appears wherever you are), and every call is recorded in the project's **Agent CLI** chat.
 - **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
-- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and token, readable by your user only, deleted on exit) to the data folder. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` instead. In dev: `T3_CORE_PORT=47321 T3_CORE_TOKEN=dev pnpm t3 tools`.
+- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can only list and call tools: it cannot send chats or answer approvals, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
+- **Name:** the command is `t3lab`, not `t3`, because T3 Code (an unrelated product) ships a `t3` command.
 - **Token cost, measured:** the guide is 740 characters (about 185 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
 

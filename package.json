@@ -11,7 +11,7 @@
     "dev:core": "pnpm --filter @t3lab/core dev",
     "dev:web": "pnpm --filter @t3lab/desktop dev",
     "dev:app": "pnpm --filter @t3lab/desktop tauri dev",
-    "t3": "pnpm --silent --filter @t3lab/cli dev"
+    "t3lab": "pnpm --silent --filter @t3lab/cli dev"
   },
   "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
   "devDependencies": {

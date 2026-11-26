@@ -103,7 +103,7 @@ export interface RpcRequest<M extends Method = Method> {
 }
 
 export interface RpcError {
-  code: "bad_request" | "not_found" | "unauthorized" | "internal" | "unknown_method";
+  code: "bad_request" | "not_found" | "unauthorized" | "forbidden" | "internal" | "unknown_method";
   message: string;
 }
 

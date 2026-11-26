@@ -276,7 +276,7 @@ export class Runner {
   }
 
   /**
-   * Runs one tool outside a model turn (the `t3` CLI). It goes through the same
+   * Runs one tool outside a model turn (the `t3lab` CLI). It goes through the same
    * permission engine and is recorded in a per-project "Agent CLI" chat.
    * Tool ids may be given as `files__read`, `files.read`, or `read` if unique.
    */

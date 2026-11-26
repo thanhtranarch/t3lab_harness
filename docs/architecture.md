@@ -785,8 +785,11 @@ Security rules for the CLI path **[DECISION — check against the code in `apps/
 - The file is readable by the current user only, is written new at each Core start and is
   deleted when the Core stops. The CLI checks that `pid` is alive.
 - A call from the CLI can never approve itself. Approval happens only in the Harness UI.
-- **Name:** another product (T3 Code) ships a command called `t3`. Our CLI must not be put on
-  the user's `PATH` under that name. See risk R15 and question 14 in section 13.
+- **Name:** another product (T3 Code) ships a command called `t3`. Decided: our command is
+  `t3lab` (see risk R15 and question 14 in section 13).
+- **Token scope (done):** `core.json` and the injected `T3_CORE_TOKEN` hold a separate CLI token.
+  It may call `core.info`, `project.list`, `tools.list`, `tools.servers` and `tools.call` only;
+  anything else returns `forbidden`. The UI token never leaves the Shell and the UI.
 
 Limit to be honest about: an external agent's **internal** model calls are not visible. We see
 its messages, plans and tool calls, not every token it sends to its vendor.
@@ -1983,8 +1986,8 @@ tools; they are not a goal of their own.
 13. **Free or paid, again:** OpenAI's terms say users must be able to use their ChatGPT plan in
     the app without paying the developer. If the Harness is paid, external agents must stay in
     the free part. Is that acceptable?
-14. **CLI name:** T3 Code already uses the command `t3`. Which name do we use (`t3lab`?), and do
-    you want legal advice on the product name "T3Lab Harness" next to "T3 Code"?
+14. **CLI name:** decided on 2026-11-26: the command is `t3lab` (T3 Code already ships `t3`).
+    Open: do we also need legal advice on the product name "T3Lab"?
 15. **Remote clients:** is Tailscale (or another private tunnel) allowed in T3Lab's office and at
     your clients? If not, phone approvals are not worth building.
 16. **Revit change sets:** is "preview table → apply as one undo item" the right default for

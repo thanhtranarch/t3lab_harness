@@ -26,7 +26,7 @@ describe("format", () => {
         "  path*  string  Relative path.",
         "  text*  string",
         '  mode   "a"|"b"',
-        "Run: t3 call files.write path=… text=…",
+        "Run: t3lab call files.write path=… text=…",
       ].join("\n"),
     );
   });

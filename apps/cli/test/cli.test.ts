@@ -21,7 +21,7 @@ const exec = async (...argv: string[]) => {
   const err: string[] = [];
   const code = await run(argv, {
     out: (s) => out.push(s), err: (s) => err.push(s), stdin: async () => '{"path":"from-stdin.txt","text":"hi"}', env: {},
-    rpc: () => connect({ port: core.port, token: "t" }),
+    rpc: () => connect({ port: core.port, token: "cli-token" }),
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 };
@@ -29,7 +29,7 @@ const exec = async (...argv: string[]) => {
 beforeAll(async () => {
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "t", dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "t", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools });
   const [p] = core.store.listProjects();
   core.store.updateProject(p!.id, { rootFolder: root });
 });
@@ -58,9 +58,9 @@ function approver(decision: "allow_once" | "deny") {
   return { seen, ready, close: () => ws.close() };
 }
 
-describe("t3 CLI against a real Core", () => {
+describe("t3lab CLI against a real Core", () => {
   it("prints the guide without a Core", async () => {
-    const r = await run(["guide"], { out: (s) => expect(s).toMatch(/t3 tools/), err: () => {}, stdin: async () => "", env: {} });
+    const r = await run(["guide"], { out: (s) => expect(s).toMatch(/t3lab tools/), err: () => {}, stdin: async () => "", env: {} });
     expect(r).toBe(0);
   });
 
@@ -69,7 +69,7 @@ describe("t3 CLI against a real Core", () => {
     expect(tools.code).toBe(0);
     expect(tools.out).toMatch(/^files\.list +read /m);
     expect(tools.out).toMatch(/^files\.write +ASKS /m);
-    expect((await exec("help", "read")).out).toMatch(/^Run: t3 call files\.read path=…$/m);
+    expect((await exec("help", "read")).out).toMatch(/^Run: t3lab call files\.read path=…$/m);
     expect((await exec("help", "nope")).code).toBe(2);
   });
 
@@ -108,5 +108,14 @@ describe("t3 CLI against a real Core", () => {
     const code = await run(["tools"], { out: () => {}, err: (s) => err.push(s), stdin: async () => "", env: { T3_DATA_DIR: root } });
     expect(code).toBe(3);
     expect(err[0]).toMatch(/T3_CLI_ACCESS=1/);
+  });
+
+  it("gives the CLI token tools only, so an agent cannot approve its own calls", async () => {
+    const rpc = await connect({ port: core.port, token: "cli-token" });
+    await expect(rpc.call("tools.list", {})).resolves.toBeInstanceOf(Array);
+    await expect(rpc.call("permission.respond", { requestId: "x", decision: "allow_once" })).rejects.toThrow(/CLI token cannot call permission.respond/);
+    await expect(rpc.call("chat.send", { conversationId: "c", accountId: "a", model: "m", text: "hi" })).rejects.toThrow(/cannot call chat.send/);
+    await expect(rpc.call("approvals.subscribe", {})).rejects.toThrow(/cannot call/);
+    rpc.close();
   });
 });

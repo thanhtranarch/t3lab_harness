@@ -13,6 +13,8 @@ export interface ServerDeps {
   host: string;
   port: number;
   token: string;
+  /** Token with the CLI scope (CLI_METHODS only). */
+  cliToken?: string;
   version: string;
   dataDir: string;
   mcpConfig?: { path: string; error?: string };
@@ -24,6 +26,9 @@ export interface ServerDeps {
   tools: ToolHost;
   permissions: PermissionEngine;
 }
+
+/** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
+export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -63,15 +68,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
 
   http.on("upgrade", (req, socket, head) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (path !== "/ws" || !sameToken(tokenFrom(req), d.token)) {
+    const given = tokenFrom(req);
+    const scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+    if (path !== "/ws" || !scope) {
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope));
   });
 
-  wss.on("connection", (ws: WebSocket) => {
+  wss.on("connection", (ws: WebSocket, scope: "ui" | "cli") => {
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
@@ -82,6 +89,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     send({ type: "hello", version: d.version });
 
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
+      if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));

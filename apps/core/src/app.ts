@@ -19,6 +19,7 @@ export const VERSION = "0.2.0";
 export interface Core {
   port: number;
   token: string;
+  cliToken: string;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -58,16 +59,16 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions });
 
-  // Opt-in: let the `t3` CLI find this Core. The file holds the token, so it is
+  // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get
   // T3_CORE_PORT / T3_CORE_TOKEN in their environment instead and need no file.
   let discoveryFile: string | undefined;
   if (cfg.cliAccess && !opts.db) {
     mkdirSync(cfg.dataDir, { recursive: true });
     discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
-    writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.token, pid: process.pid }), { mode: 0o600 });
+    writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
     chmodSync(discoveryFile, 0o600);
   }
   cli.enabled = cfg.cliAccess;
@@ -76,6 +77,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   return {
     port: server.port,
     token: cfg.token,
+    cliToken: cfg.cliToken,
     store,
     providers,
     tools,

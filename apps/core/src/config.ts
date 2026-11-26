@@ -8,13 +8,18 @@ export interface CoreConfig {
   /** 0 = pick a free port. */
   port: number;
   token: string;
+  /**
+   * Second token for agents using the CLI. It can list and call tools only, so an
+   * agent cannot answer its own approval requests or drive the chat.
+   */
+  cliToken: string;
   dataDir: string;
   /** Show the offline mock provider (dev and tests). */
   enableMock: boolean;
   ollamaUrl: string;
   /** JSON file listing MCP servers to start (section 6). */
   mcpConfigPath: string;
-  /** Write core.json so the `t3` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
+  /** Write core.json so the `t3lab` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
   cliAccess: boolean;
 }
 
@@ -30,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     host: "127.0.0.1",
     port,
     token: env.T3_CORE_TOKEN || randomBytes(24).toString("base64url"),
+    cliToken: env.T3_CLI_TOKEN || randomBytes(24).toString("base64url"),
     dataDir: env.T3_DATA_DIR || defaultDataDir(env),
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",

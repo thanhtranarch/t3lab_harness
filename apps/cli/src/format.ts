@@ -3,7 +3,7 @@ import type { JsonSchema, ToolInfo } from "@t3lab/protocol";
 /** Short, stable name for people and agents: `server.tool`. */
 export const shortName = (t: Pick<ToolInfo, "server" | "name">) => `${t.server}.${t.name}`;
 
-/** First sentence, cut to `max` characters. Full text is in `t3 help`. */
+/** First sentence, cut to `max` characters. Full text is in `t3lab help`. */
 export function summary(text: string, max = 72): string {
   const first = (text.split(/(?<=[.!?])\s/)[0] ?? "").replace(/\s+/g, " ").trim();
   return first.length > max ? `${first.slice(0, max - 1)}…` : first;
@@ -45,7 +45,7 @@ export function formatHelp(t: ToolInfo): string {
     }
   }
   const example = props.filter(([k]) => required.has(k)).map(([k]) => `${k}=…`).join(" ");
-  lines.push(`Run: t3 call ${shortName(t)}${example ? ` ${example}` : ""}`);
+  lines.push(`Run: t3lab call ${shortName(t)}${example ? ` ${example}` : ""}`);
   return lines.join("\n");
 }
 
