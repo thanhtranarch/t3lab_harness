@@ -3,6 +3,10 @@ import { CoreClient, resolveEndpoint, type ConnectionState } from "./client";
 
 export const CoreContext = createContext<CoreClient | null>(null);
 
+/** The conversation on screen, if any, and its setter. */
+export const OpenChatContext = createContext<[string | undefined, (id: string | undefined) => void]>([undefined, () => {}]);
+export const useOpenChat = () => useContext(OpenChatContext);
+
 export function useCore(): CoreClient {
   const c = useContext(CoreContext);
   if (!c) throw new Error("CoreContext is missing");

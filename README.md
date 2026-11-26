@@ -41,6 +41,24 @@ To try tools without a key: open the project settings (gear icon), set a project
 
 > `pnpm dev:core` stops when its stdin closes, because the desktop shell closes stdin to stop the Core. Run it in a terminal, not detached.
 
+## Agent CLI (optional, saves tokens)
+
+Agents that work in a shell (Claude Code, Codex, Gemini CLI) can use the harness tools through the `t3` command instead of loading every tool schema into their context. The agent reads a short note once and asks for details only when it needs them:
+
+```bash
+t3 guide                          # the note to paste into CLAUDE.md / AGENTS.md (Connections has a Copy button)
+t3 tools                          # one line per tool: name, read / ASKS, summary
+t3 help files.write               # arguments of one tool (* = required)
+t3 call files.read path=Sheets/notes.txt --max-chars 2000
+echo '{"path":"a.md","text":"..."}' | t3 call files.write --input -
+```
+
+- **Same rules as the app:** write tools ask in the app (the approval card appears wherever you are), and every call is recorded in the project's **Agent CLI** chat.
+- **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
+- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and token, readable by your user only, deleted on exit) to the data folder. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` instead. In dev: `T3_CORE_PORT=47321 T3_CORE_TOKEN=dev pnpm t3 tools`.
+- **Token cost, measured:** the guide is 740 characters (about 185 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
+- **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
+
 ## MCP servers
 
 Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\data` on Windows; `T3_MCP_CONFIG` sets another path). The Connections view shows the path, each server's status and every tool with its access.

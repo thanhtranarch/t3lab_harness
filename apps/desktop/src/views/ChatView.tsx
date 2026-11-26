@@ -1,7 +1,7 @@
 import type { Conversation, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { emptyThread, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
-import { useCore } from "../core/useCore";
+import { useCore, useOpenChat } from "../core/useCore";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -54,14 +54,14 @@ function ToolRow({ tool }: { tool: ThreadTool }) {
   );
 }
 
-function PermissionCard({ tool, onDecide }: { tool: ThreadTool; onDecide: (d: PermissionDecision) => void }) {
+export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args">; onDecide: (d: PermissionDecision) => void; where?: string }) {
   return (
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
         <span className="t3-label">Approval needed</span>
         <span className="t3-tag">Changes data</span>
       </div>
-      <p id="perm-title" className="perm-title">The assistant wants to run <span className="t3-data">{toolLabel(tool)}</span></p>
+      <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to run <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span></p>
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Allow once</button>
@@ -120,6 +120,13 @@ export function ChatView() {
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  const [, setOpenChat] = useOpenChat();
+
+  // The approvals dock skips requests of the chat on screen; this view shows those inline.
+  useEffect(() => {
+    setOpenChat(current);
+    return () => setOpenChat(undefined);
+  }, [current, setOpenChat]);
 
   const refreshConvs = useCallback(
     () => (projectId ? core.call("conversation.list", { projectId }).then(setConvs).catch(() => {}) : Promise.resolve()),
@@ -293,7 +300,7 @@ export function ChatView() {
             <div key={m.id} className={`turn turn--${m.role}`}>
               {m.role === "assistant" && (
                 <div className="who">
-                  <b>Assistant</b>
+                  <b>{m.who ?? "Assistant"}</b>
                   {m.model && <span className="t3-data t3-faint">{m.model}</span>}
                 </div>
               )}

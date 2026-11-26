@@ -39,6 +39,8 @@ export interface ThreadMessage {
   tokensIn?: number;
   tokensOut?: number;
   durationMs?: number;
+  /** Who acted, when it is not the chat's assistant (an agent using the CLI). */
+  who?: string;
   /** Tool calls this message made, in order. Details are in ThreadState.tools. */
   toolCallIds?: string[];
 }
@@ -89,7 +91,11 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      return setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
+      // A call no model message asked for came from an agent through the CLI: give it its own row.
+      if (state.tools[p.callId]) return next;
+      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId] };
+      return { ...next, messages: [...next.messages, row] };
     }
     case "permission.requested": {
       const p = e.payload as PermissionRequestedPayload;

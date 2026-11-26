@@ -5,12 +5,13 @@
   "packageManager": "pnpm@10.28.0",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "build": "pnpm -r --filter ./packages/** --filter ./apps/core --filter ./apps/desktop build",
+    "build": "pnpm -r --filter ./packages/** --filter ./apps/core --filter ./apps/cli --filter ./apps/desktop build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @t3lab/protocol build && pnpm -r test",
     "dev:core": "pnpm --filter @t3lab/core dev",
     "dev:web": "pnpm --filter @t3lab/desktop dev",
-    "dev:app": "pnpm --filter @t3lab/desktop tauri dev"
+    "dev:app": "pnpm --filter @t3lab/desktop tauri dev",
+    "t3": "pnpm --silent --filter @t3lab/cli dev"
   },
   "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
   "devDependencies": {

@@ -10,6 +10,7 @@ export type Listener = (event: BusEvent) => void;
  */
 export class EventBus {
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly global = new Set<Listener>();
 
   constructor(private readonly store: Store) {}
 
@@ -17,7 +18,7 @@ export class EventBus {
     const event: BusEvent<P> = EPHEMERAL_EVENT_TYPES.has(e.type)
       ? { ...e, id: ulid(), seq: this.store.lastSeq(e.conversationId), ts: new Date().toISOString() }
       : this.store.append(e);
-    for (const l of this.listeners.get(e.conversationId) ?? []) {
+    for (const l of [...(this.listeners.get(e.conversationId) ?? []), ...this.global]) {
       try {
         l(event as BusEvent);
       } catch (err) {
@@ -25,6 +26,12 @@ export class EventBus {
       }
     }
     return event;
+  }
+
+  /** Every event of every conversation. Used for approvals, which must reach the user wherever they are. */
+  subscribeAll(listener: Listener): () => void {
+    this.global.add(listener);
+    return () => this.global.delete(listener);
   }
 
   subscribe(conversationId: string, listener: Listener): () => void {

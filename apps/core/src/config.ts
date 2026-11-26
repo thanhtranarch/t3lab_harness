@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { dataDirFor } from "@t3lab/protocol";
 
 export interface CoreConfig {
   host: "127.0.0.1";
@@ -13,13 +14,13 @@ export interface CoreConfig {
   ollamaUrl: string;
   /** JSON file listing MCP servers to start (section 6). */
   mcpConfigPath: string;
+  /** Write core.json so the `t3` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
+  cliAccess: boolean;
 }
 
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
-  if (platform === "win32" && env.LOCALAPPDATA) return join(env.LOCALAPPDATA, "T3Lab", "Harness", "data");
-  if (platform === "darwin") return join(homedir(), "Library", "Application Support", "T3Lab Harness", "data");
-  return join(env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "t3lab-harness", "data");
+  return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
@@ -32,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     dataDir: env.T3_DATA_DIR || defaultDataDir(env),
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
+    cliAccess: env.T3_CLI_ACCESS === "1",
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
   };
 }

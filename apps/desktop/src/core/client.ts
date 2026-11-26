@@ -28,6 +28,8 @@ export class CoreClient {
   private readonly pending = new Map<number, Pending>();
   private readonly eventListeners = new Set<(e: BusEvent) => void>();
   private readonly stateListeners = new Set<(s: ConnectionState) => void>();
+  private readonly approvalListeners = new Set<(e: BusEvent) => void>();
+  private approvals = false;
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -47,6 +49,7 @@ export class CoreClient {
       this.setState("open");
       this.openWaiters.splice(0).forEach((w) => w());
       for (const id of this.subscribed) void this.call("events.subscribe", { conversationId: id, afterSeq: this.lastSeq.get(id) ?? 0 });
+      if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => r.pending.forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
     ws.onclose = () => {
@@ -95,6 +98,18 @@ export class CoreClient {
     if (this.state === "open") await this.call("events.unsubscribe", { conversationId });
   }
 
+  /**
+   * Permission requests from every chat, including tools run by agents through the
+   * `t3` CLI. Calls back with the requests already waiting, then each new event.
+   */
+  async watchApprovals(cb: (e: BusEvent) => void): Promise<() => void> {
+    this.approvalListeners.add(cb);
+    this.approvals = true;
+    const r = await this.call("approvals.subscribe", {});
+    r.pending.forEach(cb);
+    return () => this.approvalListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -112,6 +127,10 @@ export class CoreClient {
 
   private onMessage(m: ServerMessage) {
     if ("type" in m) {
+      if (m.type === "approval") {
+        for (const cb of this.approvalListeners) cb(m.event);
+        return;
+      }
       if (m.type !== "event") return;
       const e = m.event;
       const seen = this.lastSeq.get(e.conversationId) ?? 0;

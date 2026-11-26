@@ -1,4 +1,5 @@
 import type { HealthResult, ModelInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 
@@ -25,6 +26,12 @@ export function ConnectionsView() {
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [info, setInfo] = useState<Results["core.info"]>();
+  const [copied, setCopied] = useState(false);
+  const copyGuide = () =>
+    void navigator.clipboard.writeText(AGENT_CLI_GUIDE).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
 
   useEffect(() => {
     core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
@@ -105,6 +112,27 @@ export function ConnectionsView() {
           ))}
         </tbody>
       </table>
+
+      <h2 className="t3-title section">Agent CLI</h2>
+      <p className="t3-muted lead">
+        Optional. Agents that run in a shell (Claude Code, Codex, Gemini CLI) can use these tools through the <span className="t3-data">t3</span> command
+        instead of loading every tool schema, which saves tokens. Calls go through the same approvals and appear in the project's
+        <span className="t3-data"> Agent CLI</span> chat.
+      </p>
+      <div className="cli-state">
+        {info?.cli.enabled ? (
+          <span className="t3-status t3-status--ok">On. Agents find the Core through <span className="t3-data">{info.cli.discoveryFile}</span></span>
+        ) : (
+          <span className="t3-status t3-status--ring">Off. Start the Core with <span className="t3-data">T3_CLI_ACCESS=1</span> to let agents outside the app connect.</span>
+        )}
+      </div>
+      <div className="guide t3-card">
+        <div className="guide-head">
+          <span className="t3-label">Note for the agent's CLAUDE.md or AGENTS.md</span>
+          <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? "Copied" : "Copy"}</button>
+        </div>
+        <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+      </div>
 
       <h2 className="t3-title section">Tools</h2>
       <table className="t3-table">

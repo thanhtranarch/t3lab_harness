@@ -1,3 +1,6 @@
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CLI_DISCOVERY_FILE } from "@t3lab/protocol";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
@@ -53,8 +56,23 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   }
 
   const permissions = new PermissionEngine();
+  const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, version: VERSION, dataDir: cfg.dataDir, mcpConfig, store, bus, runner, providers, tools, permissions });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions });
+
+  // Opt-in: let the `t3` CLI find this Core. The file holds the token, so it is
+  // readable by this user only and removed on exit. Agents the harness starts get
+  // T3_CORE_PORT / T3_CORE_TOKEN in their environment instead and need no file.
+  let discoveryFile: string | undefined;
+  if (cfg.cliAccess && !opts.db) {
+    mkdirSync(cfg.dataDir, { recursive: true });
+    discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
+    writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.token, pid: process.pid }), { mode: 0o600 });
+    chmodSync(discoveryFile, 0o600);
+  }
+  cli.enabled = cfg.cliAccess;
+  if (discoveryFile) cli.discoveryFile = discoveryFile;
+
   return {
     port: server.port,
     token: cfg.token,
@@ -62,6 +80,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     providers,
     tools,
     close: async () => {
+      if (discoveryFile) rmSync(discoveryFile, { force: true });
       await server.close();
       await tools.stopAll();
       db.close();

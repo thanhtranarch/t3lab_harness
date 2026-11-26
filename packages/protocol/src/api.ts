@@ -6,7 +6,7 @@
 import { z } from "zod";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
-import type { ToolInfo, ToolServerInfo } from "./tools.js";
+import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -28,6 +28,17 @@ export const RequestSchemas = {
   "run.cancel": z.object({ runId: z.string() }),
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
   "tools.list": z.object({}),
+  /** Runs one tool outside a model turn, for the `t3` CLI. Write tools still ask the user. */
+  "tools.call": z.object({
+    toolId: z.string().min(1),
+    args: z.unknown().default({}),
+    projectId: z.string().optional(),
+    conversationId: z.string().optional(),
+    /** Who is calling, shown in the UI, e.g. "claude-code". */
+    client: z.string().max(60).optional(),
+  }),
+  /** Pushes permission events of every conversation to this client, so approvals show wherever the user is. */
+  "approvals.subscribe": z.object({}),
   "tools.servers": z.object({}),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
@@ -64,7 +75,7 @@ export interface ProviderAccount {
 }
 
 export interface Results {
-  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string };
+  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "project.list": Project[];
@@ -77,6 +88,8 @@ export interface Results {
   "run.cancel": { ok: boolean };
   "permission.respond": { ok: boolean };
   "tools.list": ToolInfo[];
+  "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
+  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };
   "tools.servers": ToolServerInfo[];
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
@@ -98,4 +111,6 @@ export type ServerMessage =
   | { id: number; result: unknown }
   | { id: number; error: RpcError }
   | { type: "event"; event: BusEvent }
+  /** Permission events of any conversation, after approvals.subscribe. Separate from "event" so per-chat replay is not affected. */
+  | { type: "approval"; event: BusEvent }
   | { type: "hello"; version: string };

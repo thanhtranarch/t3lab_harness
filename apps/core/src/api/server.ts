@@ -16,6 +16,7 @@ export interface ServerDeps {
   version: string;
   dataDir: string;
   mcpConfig?: { path: string; error?: string };
+  cli?: { enabled: boolean; discoveryFile?: string };
   store: Store;
   bus: EventBus;
   runner: Runner;
@@ -72,6 +73,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
 
   wss.on("connection", (ws: WebSocket) => {
     const subs = new Map<string, () => void>();
+    let approvalsOff: (() => void) | undefined;
+    // CLI tool calls still waiting for approval end (as denied) when their connection closes.
+    const life = new AbortController();
     const send = (m: ServerMessage) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
     };
@@ -84,7 +88,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const p = parsed.data as Record<string, never>;
       switch (method) {
         case "core.info":
-          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}) };
+          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}), cli: d.cli ?? { enabled: false } };
         case "conversation.create": {
           const q = p as unknown as { title?: string; projectId?: string };
           if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
@@ -140,6 +144,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "tools.list":
           return d.tools.list();
+        case "tools.call": {
+          const q = RequestSchemas["tools.call"].parse(raw);
+          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
+        }
+        case "approvals.subscribe": {
+          approvalsOff ??= d.bus.subscribeAll((event) => {
+            if (event.type === "permission.requested" || event.type === "permission.resolved") send({ type: "approval", event });
+          });
+          return { pending: d.runner.pendingApprovals() };
+        }
         case "tools.servers":
           return d.tools.serverInfo();
         case "providers.list":
@@ -181,6 +195,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     ws.on("close", () => {
       for (const off of subs.values()) off();
       subs.clear();
+      approvalsOff?.();
+      life.abort();
     });
   });
 

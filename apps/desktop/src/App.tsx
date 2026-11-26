@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { CoreContext, useCoreConnection } from "./core/useCore";
+import { useMemo, useState } from "react";
+import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
+import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
@@ -17,6 +18,8 @@ const RAIL: { id: View; icon: string; label: string }[] = [
 export function App() {
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
+  const [openChat, setOpenChat] = useState<string>();
+  const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
 
   return (
     <div className="app">
@@ -44,6 +47,7 @@ export function App() {
       </nav>
 
       <CoreContext.Provider value={client}>
+      <OpenChatContext.Provider value={openChatCtx}>
         {client ? (
           <>
             {view === "chat" && <ChatView />}
@@ -51,10 +55,12 @@ export function App() {
             {view === "drawings" && <Placeholder title="Drawings and model" text="The PDF sheet with the live Revit model in one viewport. It arrives with the Revit bridge in the next MVP step." />}
             {view === "knowledge" && <Placeholder title="Knowledge" text="Upload PDFs and search them with citations. It arrives after the chat and providers are stable." />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
+            <ApprovalsDock />
           </>
         ) : (
           <main className="main-span t3-tile empty">{error ? `Could not find the Core: ${error}` : "Starting…"}</main>
         )}
+      </OpenChatContext.Provider>
       </CoreContext.Provider>
     </div>
   );

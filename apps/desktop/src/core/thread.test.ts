@@ -56,4 +56,10 @@ describe("reduceThread", () => {
     expect(s.tools.t1!.status).toBe("denied");
     expect(s.tools.t2!.status).toBe("stopped");
   });
+
+  it("shows a tool call from the CLI as its own row", () => {
+    const s = reduceThread(emptyThread, ev("tool.call", { callId: "c1", toolId: "files__read", server: "files", name: "read", args: { path: "a" }, risk: "read" }, { from: { kind: "agent", id: "cli:codex", label: "codex (CLI)" } }));
+    expect(s.messages).toEqual([{ id: "call:c1", role: "assistant", text: "", reasoning: "", streaming: false, who: "codex (CLI)", toolCallIds: ["c1"] }]);
+    expect(s.tools.c1!.status).toBe("running");
+  });
 });

@@ -109,4 +109,12 @@ describe("tool loop", () => {
     expect(fixed[1]).toMatchObject({ role: "tool", parts: [{ type: "tool_result", callId: "a", isError: true }] });
     expect(fixed).toHaveLength(3);
   });
+
+  it("drops tool results that no model call asked for (calls made from the CLI)", () => {
+    const out = closeOpenToolCalls([
+      { role: "user", parts: [{ type: "text", text: "hi" }] },
+      { role: "tool", parts: [{ type: "tool_result", callId: "cli_1", content: [{ type: "text", text: "x" }], isError: false }] },
+    ]);
+    expect(out).toEqual([{ role: "user", parts: [{ type: "text", text: "hi" }] }]);
+  });
 });

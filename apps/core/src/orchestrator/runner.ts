@@ -1,5 +1,6 @@
 import type {
   Actor,
+  BusEvent,
   ChatMessage,
   MessageCreatedPayload,
   PermissionRequestedPayload,
@@ -26,6 +27,15 @@ export interface SendInput {
   reasoning?: ReasoningLevel;
 }
 
+export interface DirectCallInput {
+  toolId: string;
+  args: unknown;
+  projectId?: string;
+  conversationId?: string;
+  client?: string;
+  signal?: AbortSignal;
+}
+
 export interface RunnerOptions {
   /** Model turns per run before stopping, so a tool loop cannot run forever. */
   maxSteps?: number;
@@ -36,8 +46,15 @@ const USER: Actor = { kind: "user", id: "user", label: "You" };
 /**
  * Every tool call must be followed by its result, or providers reject the history.
  * A run stopped mid-way can leave calls without results; give those an error result.
+ * Results with no matching call (tools run from the CLI) are dropped for the same reason.
  */
 export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
+  const called = new Set(messages.flatMap((m) => (m.role === "assistant" ? m.parts.flatMap((p) => (p.type === "tool_call" ? [p.id] : [])) : [])));
+  messages = messages.flatMap((m) => {
+    if (m.role !== "tool") return [m];
+    const parts = m.parts.filter((p) => p.type !== "tool_result" || called.has(p.callId));
+    return parts.length ? [{ ...m, parts }] : [];
+  });
   const out: ChatMessage[] = [];
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]!;
@@ -56,6 +73,9 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
+/** Title of the per-project chat where CLI tool calls are recorded. */
+export const CLI_CHAT = "Agent CLI";
+
 const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" };
 
 /**
@@ -65,6 +85,8 @@ const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" 
  */
 export class Runner {
   private readonly active = new Map<string, AbortController>();
+  /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
+  private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
   private readonly maxSteps: number;
 
   constructor(
@@ -207,17 +229,19 @@ export class Runner {
     rootFolder: string | null,
     call: { id: string; name: string; args: unknown },
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<{ text: string; isError: boolean; durationMs: number }> {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string) =>
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs: Date.now() - t0 } });
+    const result = (text: string, isError: boolean, causedBy: string) => {
+      const durationMs = Date.now() - t0;
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs } });
+      return { text, isError, durationMs };
+    };
 
     if (!tool || !this.tools) {
       const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write" } });
-      result(`Unknown tool: ${call.name}`, true, ev.id);
-      return;
+      return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
 
     const callEv = this.bus.publish<ToolCallPayload>({
@@ -227,24 +251,60 @@ export class Runner {
 
     if (this.permissions?.needsAsk(conversationId, tool) ?? tool.risk !== "read") {
       if (!this.permissions) {
-        result("This tool changes data and no one is available to approve it.", true, callEv.id);
-        return;
+        return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
       const { requestId, decision } = this.permissions.ask(conversationId, tool.id, signal);
-      this.bus.publish<PermissionRequestedPayload>({
+      const asked = this.bus.publish<PermissionRequestedPayload>({
         ...base, type: "permission.requested", from: SYSTEM, to: USER, causedBy: callEv.id,
         payload: { requestId, callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk },
       });
+      this.openApprovals.set(requestId, asked);
       const d = await decision;
+      this.openApprovals.delete(requestId);
       this.bus.publish<PermissionResolvedPayload>({ ...base, type: "permission.resolved", from: USER, causedBy: callEv.id, payload: { requestId, callId: call.id, decision: d } });
       if (d === "deny") {
-        result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
-        return;
+        return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
     }
 
     const out = await this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal });
-    result(out.text, out.isError, callEv.id);
+    return result(out.text, out.isError, callEv.id);
+  }
+
+  pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {
+    return [...this.openApprovals.values()];
+  }
+
+  /**
+   * Runs one tool outside a model turn (the `t3` CLI). It goes through the same
+   * permission engine and is recorded in a per-project "Agent CLI" chat.
+   * Tool ids may be given as `files__read`, `files.read`, or `read` if unique.
+   */
+  async callTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+    const toolId = this.resolveToolId(input.toolId);
+    let conv = input.conversationId ? this.store.getConversation(input.conversationId) : undefined;
+    if (input.conversationId && !conv) throw new Error(`Unknown conversation: ${input.conversationId}`);
+    if (!conv) {
+      const project = input.projectId ? this.store.getProject(input.projectId) : this.store.listProjects()[0];
+      if (!project) throw new Error(input.projectId ? `Unknown project: ${input.projectId}` : "No project exists yet");
+      conv = this.store.listConversations(project.id).find((c) => c.title === CLI_CHAT) ?? this.store.createConversation(CLI_CHAT, project.id);
+    }
+    const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
+    const client = input.client?.trim() || "agent";
+    const actor: Actor = { kind: "agent", id: `cli:${client}`, label: `${client} (CLI)` };
+    const base = { conversationId: conv.id, runId: `cli_${ulid()}` };
+    const out = await this.runTool(base, actor, conv.id, project?.rootFolder ?? null, { id: `cli_${ulid()}`, name: toolId, args: input.args }, input.signal ?? new AbortController().signal);
+    return { ...out, conversationId: conv.id };
+  }
+
+  private resolveToolId(given: string): string {
+    const all = this.tools?.list() ?? [];
+    const exact = all.find((t) => t.id === given || `${t.server}.${t.name}` === given);
+    if (exact) return exact.id;
+    const byName = all.filter((t) => t.name === given);
+    if (byName.length === 1) return byName[0]!.id;
+    if (byName.length > 1) throw new Error(`"${given}" matches ${byName.map((t) => `${t.server}.${t.name}`).join(", ")}. Use the full name.`);
+    return given; // runTool reports it as an unknown tool
   }
 
   cancel(runId: string): boolean {
