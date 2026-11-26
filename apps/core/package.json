@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "T3Lab Harness Core: local API, event store, providers and orchestrator (Node sidecar).",
-  "bin": { "t3-core": "./dist/main.js" },
+  "bin": {
+    "t3-core": "./dist/main.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --conditions=development --env-file-if-exists=../../.env src/main.ts",
@@ -14,6 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@t3lab/protocol": "workspace:*",
     "ulid": "^2.3.0",
     "ws": "^8.18.0",

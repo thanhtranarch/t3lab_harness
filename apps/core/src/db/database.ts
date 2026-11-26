@@ -27,6 +27,15 @@ const MIGRATIONS: string[] = [
      UNIQUE (conversation_id, seq)
    );
    CREATE INDEX event_run ON event(run_id);`,
+  `CREATE TABLE project (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     instructions TEXT NOT NULL DEFAULT '',
+     root_folder TEXT,
+     created_at TEXT NOT NULL
+   );
+   ALTER TABLE conversation ADD COLUMN project_id TEXT REFERENCES project(id) ON DELETE SET NULL;
+   CREATE INDEX conversation_project ON conversation(project_id);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

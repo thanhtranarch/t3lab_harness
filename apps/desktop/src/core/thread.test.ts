@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { emptyThread, reduceThread } from "./thread";
+import { emptyThread, pendingPermission, reduceThread } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -30,5 +30,30 @@ describe("reduceThread", () => {
     expect(s.lastError?.code).toBe("auth");
     s = reduceThread(s, ev("run.started", { accountId: "a", model: "m" }, { runId: "r2" }));
     expect(s.lastError).toBeUndefined();
+  });
+
+  it("tracks a tool call through permission to its result", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "files__write", args: { path: "x" } }] }));
+    expect(s.messages[0]!.toolCallIds).toEqual(["t1"]);
+    expect(s.tools.t1!.status).toBe("queued");
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "files__write", server: "files", name: "write", args: { path: "x" }, risk: "write" }));
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "t1", toolId: "files__write", server: "files", name: "write", args: {}, risk: "write" }));
+    expect(pendingPermission(s)).toMatchObject({ callId: "t1", requestId: "p1", name: "write" });
+    s = reduceThread(s, ev("permission.resolved", { requestId: "p1", callId: "t1", decision: "allow_once" }));
+    expect(pendingPermission(s)).toBeUndefined();
+    s = reduceThread(s, ev("tool.result", { callId: "t1", toolId: "files__write", text: "Wrote 3 characters", isError: false, durationMs: 4 }));
+    expect(s.tools.t1).toMatchObject({ status: "done", result: "Wrote 3 characters", durationMs: 4 });
+  });
+
+  it("marks denied calls and calls cut off by the end of the run", () => {
+    let s = reduceThread(emptyThread, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "w", args: {} }, { id: "t2", name: "w", args: {} }] }));
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "w", server: "s", name: "w", args: {}, risk: "write" }));
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "t1", toolId: "w", server: "s", name: "w", args: {}, risk: "write" }));
+    s = reduceThread(s, ev("permission.resolved", { requestId: "p1", callId: "t1", decision: "deny" }));
+    s = reduceThread(s, ev("tool.error", { callId: "t1", toolId: "w", text: "The user did not allow this tool call.", isError: true, durationMs: 0 }));
+    s = reduceThread(s, ev("run.cancelled", {}));
+    expect(s.tools.t1!.status).toBe("denied");
+    expect(s.tools.t2!.status).toBe("stopped");
   });
 });

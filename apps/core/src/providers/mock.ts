@@ -19,9 +19,35 @@ export class MockAdapter implements ProviderAdapter {
   }
 
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
+    const lastMsg = req.messages[req.messages.length - 1];
+    // After a tool ran, report what it returned.
+    if (lastMsg?.role === "tool") {
+      const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
+      const summary = results.map((r) => `${r.isError ? "Error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "")).join("").slice(0, 400)}`).join("\n");
+      yield* this.say(`The tool returned:\n${summary}`, req);
+      return;
+    }
+    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools.
+    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
+    const tool = (name: string) => req.tools?.find((t) => t.name === name);
+    const plan = /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
+      : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
+      : undefined;
+    if (plan) {
+      const id = `mock_call_${Date.now()}`;
+      yield { type: "start" };
+      yield { type: "text_delta", text: "I'll use a tool for that." };
+      yield { type: "tool_call_start", id, name: plan.name };
+      yield { type: "tool_call_end", id, args: plan.args };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
     const last = [...req.messages].reverse().find((m) => m.role === "user");
     const said = last?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() ?? "";
-    const reply = `You said: "${said}". This is the offline mock provider. Add an API key or start Ollama to talk to a real model.`;
+    yield* this.say(`You said: "${said}". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files" or "write a note" to see tools.`, req, said);
+  }
+
+  private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {
     yield { type: "start", responseId: `mock_${Date.now()}` };
     const words = reply.split(/(?<= )/);
     for (const w of words) {

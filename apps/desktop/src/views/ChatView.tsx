@@ -1,12 +1,114 @@
-import type { Conversation, ModelInfo, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
+import type { Conversation, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { emptyThread, reduceThread, type ThreadState } from "../core/thread";
+import { emptyThread, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore } from "../core/useCore";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
+const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+const TOOL_STATUS: Record<ThreadTool["status"], [string, string]> = {
+  queued: ["t3-status--ring", "Waiting"],
+  asking: ["t3-status--warn", "Needs approval"],
+  running: ["t3-status--run", "Running"],
+  done: ["t3-status--ok", "Done"],
+  error: ["t3-status--err", "Failed"],
+  denied: ["t3-status--err", "Not allowed"],
+  stopped: ["t3-status--ring", "Stopped"],
+};
+
+/** A short, readable summary of tool arguments: the path if there is one, else compact JSON. */
+function argSummary(args: unknown): string {
+  if (args && typeof args === "object") {
+    const a = args as Record<string, unknown>;
+    if (typeof a.path === "string") return a.path;
+    if (typeof a.text === "string" && Object.keys(a).length === 1) return `"${a.text}"`;
+  }
+  const json = JSON.stringify(args ?? {});
+  return json === "{}" ? "" : json.length > 80 ? `${json.slice(0, 79)}…` : json;
+}
+
+const toolLabel = (t: ThreadTool) => (t.server ? `${t.server} · ${t.name}` : t.name);
+
+function ToolRow({ tool }: { tool: ThreadTool }) {
+  const [cls, label] = TOOL_STATUS[tool.status];
+  return (
+    <details className="tool-row">
+      <summary>
+        <span className={`t3-status ${cls}`} aria-hidden="true" />
+        <span className="t3-data tool-name">{toolLabel(tool)}</span>
+        <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>
+        <span className="grow" />
+        <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+      </summary>
+      <div className="tool-body">
+        <div className="t3-label">Input</div>
+        <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
+        {tool.result !== undefined && (
+          <>
+            <div className="t3-label">{tool.status === "done" ? "Result" : "Message"}</div>
+            <pre className="t3-data">{tool.result}</pre>
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function PermissionCard({ tool, onDecide }: { tool: ThreadTool; onDecide: (d: PermissionDecision) => void }) {
+  return (
+    <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
+      <div className="perm-head">
+        <span className="t3-label">Approval needed</span>
+        <span className="t3-tag">Changes data</span>
+      </div>
+      <p id="perm-title" className="perm-title">The assistant wants to run <span className="t3-data">{toolLabel(tool)}</span></p>
+      <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Allow once</button>
+        <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>
+        <span className="grow" />
+        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Deny</button>
+      </div>
+    </section>
+  );
+}
+
+function ProjectSettings({ project, onSave, onClose }: { project: Project; onSave: (p: { name: string; instructions: string; rootFolder: string | null }) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(project.name);
+  const [instructions, setInstructions] = useState(project.instructions);
+  const [folder, setFolder] = useState(project.rootFolder ?? "");
+  const [error, setError] = useState<string>();
+  const save = () =>
+    onSave({ name: name.trim() || project.name, instructions, rootFolder: folder.trim() || null }).then(onClose, (e: Error) => setError(e.message));
+  return (
+    <div className="proj-edit">
+      <label className="t3-field">
+        <span className="t3-label">Name</span>
+        <input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Instructions</span>
+        <textarea className="t3-textarea" rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Sent to the model at the start of every chat in this project. For example: the project uses metric units and the ISO 19650 naming rules." />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Project folder</span>
+        <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\Projects\Riverside" />
+        <span className="t3-faint hint">The file tools can only read and write inside this folder.</span>
+      </label>
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>Save</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
 
 export function ChatView() {
   const core = useCore();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState<string>("");
+  const [editing, setEditing] = useState(false);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState<string>();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
@@ -19,16 +121,29 @@ export function ChatView() {
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
 
-  const refreshConvs = useCallback(() => core.call("conversation.list", {}).then(setConvs).catch(() => {}), [core]);
+  const refreshConvs = useCallback(
+    () => (projectId ? core.call("conversation.list", { projectId }).then(setConvs).catch(() => {}) : Promise.resolve()),
+    [core, projectId],
+  );
+
+  useEffect(() => {
+    core.call("project.list", {}).then((p) => {
+      setProjects(p);
+      setProjectId((cur) => cur || p[0]?.id || "");
+    }).catch(() => {});
+  }, [core]);
 
   useEffect(() => {
     void refreshConvs();
+  }, [refreshConvs]);
+
+  useEffect(() => {
     core.call("providers.list", {}).then((a) => {
       setAccounts(a);
       // Prefer a provider with a key; otherwise the offline mock, which always works.
       setAccountId((cur) => cur || (a.find((x) => x.credential === "env" || x.credential === "keychain") ?? a.find((x) => x.kind === "mock") ?? a[0])?.id || "");
     }).catch(() => {});
-  }, [core, refreshConvs]);
+  }, [core]);
 
   // Models always come from the provider at run time.
   useEffect(() => {
@@ -60,10 +175,36 @@ export function ChatView() {
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [thread.messages]);
+  }, [thread.messages, thread.tools]);
+
+  const project = projects.find((p) => p.id === projectId);
+
+  const switchProject = (id: string) => {
+    setProjectId(id);
+    setCurrent(undefined);
+    setThread(emptyThread);
+    setEditing(false);
+  };
+
+  const newProject = async () => {
+    const p = await core.call("project.create", { name: `Project ${projects.length + 1}` });
+    setProjects((x) => [...x, p]);
+    switchProject(p.id);
+    setEditing(true);
+  };
+
+  const saveProject = async (patch: { name: string; instructions: string; rootFolder: string | null }) => {
+    if (!project) return;
+    const p = await core.call("project.update", { id: project.id, ...patch });
+    setProjects((x) => x.map((q) => (q.id === p.id ? p : q)));
+  };
+
+  const decide = (requestId: string | undefined, decision: PermissionDecision) => {
+    if (requestId) void core.call("permission.respond", { requestId, decision }).catch(() => {});
+  };
 
   const newChat = async () => {
-    const c = await core.call("conversation.create", {});
+    const c = await core.call("conversation.create", projectId ? { projectId } : {});
     setConvs((x) => [c, ...x]);
     setCurrent(c.id);
   };
@@ -73,7 +214,7 @@ export function ChatView() {
     if (!body || !model || thread.activeRun) return;
     let conv = current;
     if (!conv) {
-      const c = await core.call("conversation.create", {});
+      const c = await core.call("conversation.create", projectId ? { projectId } : {});
       setConvs((x) => [c, ...x]);
       setCurrent(c.id);
       conv = c.id;
@@ -91,10 +232,37 @@ export function ChatView() {
   };
 
   const selectedModel = models.find((m) => m.id === model);
+  const asking = pendingPermission(thread);
 
   return (
     <>
-      <aside className="side t3-tile" aria-label="Conversations">
+      <aside className="side t3-tile" aria-label="Project and conversations">
+        <div className="proj">
+          <div className="side-head">
+            <span className="t3-label">Project</span>
+            <span>
+              <button className="t3-icon-btn" title="Project settings" aria-pressed={editing} onClick={() => setEditing((x) => !x)} disabled={!project}>
+                <i className="codicon codicon-settings-gear" aria-hidden="true" />
+              </button>
+              <button className="t3-icon-btn" title="New project" onClick={() => void newProject()}>
+                <i className="codicon codicon-new-folder" aria-hidden="true" />
+              </button>
+            </span>
+          </div>
+          <div className="proj-body">
+            <select className="t3-select" aria-label="Project" value={projectId} onChange={(e) => switchProject(e.target.value)}>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            {project && !editing && (
+              <p className="t3-faint t3-data proj-folder" title={project.rootFolder ?? undefined}>
+                {project.rootFolder ?? "No project folder. File tools are off."}
+              </p>
+            )}
+            {project && editing && <ProjectSettings key={project.id} project={project} onSave={saveProject} onClose={() => setEditing(false)} />}
+          </div>
+        </div>
         <div className="side-head">
           <span className="t3-label">Chats</span>
           <button className="t3-icon-btn" title="New chat" onClick={() => void newChat()}>
@@ -139,13 +307,19 @@ export function ChatView() {
                 {m.text}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
-              {m.role === "assistant" && !m.streaming && m.tokensOut !== undefined && (
+              {m.toolCallIds?.map((id) => thread.tools[id] && <ToolRow key={id} tool={thread.tools[id]!} />)}
+              {m.role === "assistant" && !m.streaming && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
                 <div className="t3-faint t3-data meta">
-                  {fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
+                  {fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
                 </div>
               )}
             </div>
           ))}
+          {asking && (
+            <div className="turn">
+              <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
+            </div>
+          )}
           {thread.lastError && (
             <div className="run-error" role="alert">
               <b>The run failed.</b> {thread.lastError.message}
@@ -179,7 +353,7 @@ export function ChatView() {
                 </select>
               )}
               <span className="grow" />
-              {thread.lastUsage && <span className="t3-data t3-faint">{fmtTokens(thread.lastUsage.inputTokens)} context</span>}
+              {!!thread.lastUsage?.inputTokens && <span className="t3-data t3-faint">{fmtTokens(thread.lastUsage.inputTokens)} context</span>}
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>Stop</button>
               ) : (

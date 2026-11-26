@@ -11,6 +11,8 @@ export interface CoreConfig {
   /** Show the offline mock provider (dev and tests). */
   enableMock: boolean;
   ollamaUrl: string;
+  /** JSON file listing MCP servers to start (section 6). */
+  mcpConfigPath: string;
 }
 
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
@@ -30,5 +32,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     dataDir: env.T3_DATA_DIR || defaultDataDir(env),
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
+    mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
   };
 }

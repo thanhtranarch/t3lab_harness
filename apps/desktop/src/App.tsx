@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { CoreContext, useCoreConnection } from "./core/useCore";
 import { ChatView } from "./views/ChatView";
-import { ProvidersView } from "./views/ProvidersView";
+import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
 
-type View = "chat" | "drawings" | "knowledge" | "agents" | "providers";
+type View = "chat" | "drawings" | "knowledge" | "agents" | "connections";
 
 const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "chat", icon: "comment-discussion", label: "Chat" },
   { id: "drawings", icon: "layers", label: "Drawings and model" },
   { id: "knowledge", icon: "library", label: "Knowledge" },
   { id: "agents", icon: "extensions", label: "Agents and skills" },
-  { id: "providers", icon: "plug", label: "Providers" },
+  { id: "connections", icon: "plug", label: "Connections" },
 ];
 
 export function App() {
@@ -47,7 +47,7 @@ export function App() {
         {client ? (
           <>
             {view === "chat" && <ChatView />}
-            {view === "providers" && <ProvidersView />}
+            {view === "connections" && <ConnectionsView />}
             {view === "drawings" && <Placeholder title="Drawings and model" text="The PDF sheet with the live Revit model in one viewport. It arrives with the Revit bridge in the next MVP step." />}
             {view === "knowledge" && <Placeholder title="Knowledge" text="Upload PDFs and search them with citations. It arrives after the chat and providers are stable." />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}

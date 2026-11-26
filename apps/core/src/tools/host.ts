@@ -1,0 +1,57 @@
+import type { ToolInfo, ToolServerInfo, ToolSpec } from "@t3lab/protocol";
+import type { CallContext, ToolOutput, ToolServer } from "./types.js";
+
+/** Model-facing name: letters, digits, _ and -, at most 64 characters (what Claude and OpenAI accept). */
+export function toolId(server: string, name: string): string {
+  const clean = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return `${clean(server)}__${clean(name)}`.slice(0, 64);
+}
+
+/** All tool servers behind one interface for the Orchestrator. */
+export class ToolHost {
+  private readonly servers = new Map<string, ToolServer>();
+
+  add(server: ToolServer): void {
+    this.servers.set(server.id, server);
+  }
+
+  async startAll(): Promise<void> {
+    await Promise.all([...this.servers.values()].map((s) => s.start()));
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.servers.values()].map((s) => s.stop()));
+  }
+
+  serverInfo(): ToolServerInfo[] {
+    return [...this.servers.values()].map((s) => s.info());
+  }
+
+  list(): ToolInfo[] {
+    const out: ToolInfo[] = [];
+    for (const s of this.servers.values()) {
+      for (const t of s.listTools()) {
+        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk });
+      }
+    }
+    return out;
+  }
+
+  specs(): ToolSpec[] {
+    return this.list().map((t) => ({ name: t.id, description: t.description || t.title || t.name, inputSchema: t.inputSchema }));
+  }
+
+  find(id: string): ToolInfo | undefined {
+    return this.list().find((t) => t.id === id);
+  }
+
+  async call(id: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    const t = this.find(id);
+    if (!t) return { text: `Unknown tool: ${id}`, isError: true };
+    try {
+      return await this.servers.get(t.server)!.call(t.name, args, ctx);
+    } catch (err) {
+      return { text: err instanceof Error ? err.message : String(err), isError: true };
+    }
+  }
+}

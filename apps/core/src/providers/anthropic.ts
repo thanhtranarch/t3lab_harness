@@ -266,7 +266,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   private mapError(err: unknown): StreamEvent {
     if (isAbort(err)) return { type: "finish", reason: "error" };
     // Most specific first. APIConnectionError is a subclass of APIError in the TS SDK.
-    if (err instanceof Anthropic.AuthenticationError) return errorEvent("auth", "The Anthropic API key was rejected. Check it in Providers.", false);
+    if (err instanceof Anthropic.AuthenticationError) return errorEvent("auth", "The Anthropic API key was rejected. Check it in Connections.", false);
     if (err instanceof Anthropic.NotFoundError) return errorEvent("not_found", err.message, false);
     if (err instanceof Anthropic.RateLimitError) return errorEvent("rate_limit", "Rate limited by Anthropic. Try again shortly.", true);
     if (err instanceof Anthropic.APIConnectionError) return errorEvent("network", err.message, true);

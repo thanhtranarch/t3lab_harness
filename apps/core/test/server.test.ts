@@ -5,6 +5,8 @@ import { startCore, type Core } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
+import { FilesServer } from "../src/tools/files.js";
+import { ToolHost } from "../src/tools/host.js";
 
 let core: Core | undefined;
 afterEach(async () => {
@@ -15,7 +17,9 @@ afterEach(async () => {
 async function boot() {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", dataDir: ":memory:" }, { db: ":memory:", providers });
+  const tools = new ToolHost();
+  tools.add(new FilesServer());
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
   return core;
 }
 
@@ -75,6 +79,30 @@ describe("Core API", () => {
     expect(types.at(-1)).toBe("run.finished");
     const replay = (await client.call("conversation.events", { conversationId: conv.id })) as BusEvent[];
     expect(replay.map((e) => e.type)).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
+    client.ws.close();
+  });
+
+  it("asks the UI for permission and continues when it answers", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    await client.call("project.update", { id: project!.id, rootFolder: mkdtempSync(join(tmpdir(), "t3-ws-")) });
+    const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "please write a note" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "permission.requested"));
+    const req = events().find((e) => e.type === "permission.requested")!.payload as { requestId: string; name: string };
+    expect(req.name).toBe("write");
+    await client.call("permission.respond", { requestId: req.requestId, decision: "allow_once" });
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    const result = events().find((e) => e.type === "tool.result")!.payload as { text: string };
+    expect(result.text).toMatch(/^Wrote \d+ characters to notes\/mock-note.txt$/);
+    expect(((await client.call("tools.servers")) as { id: string; status: string }[])[0]).toMatchObject({ id: "files", status: "ready" });
     client.ws.close();
   });
 

@@ -6,6 +6,8 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import type { ToolHost } from "../tools/host.js";
+import type { PermissionEngine } from "../tools/permissions.js";
 
 export interface ServerDeps {
   host: string;
@@ -13,10 +15,13 @@ export interface ServerDeps {
   token: string;
   version: string;
   dataDir: string;
+  mcpConfig?: { path: string; error?: string };
   store: Store;
   bus: EventBus;
   runner: Runner;
   providers: ProviderRegistry;
+  tools: ToolHost;
+  permissions: PermissionEngine;
 }
 
 class RpcFailure extends Error {
@@ -79,11 +84,27 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const p = parsed.data as Record<string, never>;
       switch (method) {
         case "core.info":
-          return { version: d.version, dataDir: d.dataDir };
-        case "conversation.create":
-          return d.store.createConversation((p as { title?: string }).title);
+          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}) };
+        case "conversation.create": {
+          const q = p as unknown as { title?: string; projectId?: string };
+          if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          return d.store.createConversation(q.title, q.projectId ?? null);
+        }
         case "conversation.list":
-          return d.store.listConversations();
+          return d.store.listConversations((p as unknown as { projectId?: string }).projectId);
+        case "project.list":
+          return d.store.listProjects();
+        case "project.create": {
+          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string };
+          return d.store.createProject(q.name, q.instructions ?? "", q.rootFolder ?? null);
+        }
+        case "project.update": {
+          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null };
+          const { id, ...patch } = q;
+          const updated = d.store.updateProject(id, patch);
+          if (!updated) throw new RpcFailure("not_found", "Project not found");
+          return updated;
+        }
         case "conversation.events": {
           const q = p as unknown as { conversationId: string; afterSeq: number };
           return d.store.events(q.conversationId, q.afterSeq);
@@ -113,6 +134,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
+        case "permission.respond": {
+          const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
+          return { ok: d.permissions.respond(q.requestId, q.decision) };
+        }
+        case "tools.list":
+          return d.tools.list();
+        case "tools.servers":
+          return d.tools.serverInfo();
         case "providers.list":
           return d.providers.list();
         case "provider.models": {

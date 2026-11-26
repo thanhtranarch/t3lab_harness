@@ -1,0 +1,64 @@
+/**
+ * Tools agents can use. Built-in tools and MCP tools look the same to the
+ * Orchestrator. Every call goes through the Permission Engine (section 9.3).
+ */
+import type { JsonSchema } from "./provider.js";
+
+/** read: never changes anything, runs without asking. write: changes files or models, asks first. */
+export type ToolRisk = "read" | "write";
+
+export interface ToolInfo {
+  /** Name the model sees, unique across servers: `<server>__<tool>`. */
+  id: string;
+  server: string;
+  name: string;
+  title?: string;
+  description: string;
+  inputSchema: JsonSchema;
+  risk: ToolRisk;
+}
+
+export interface ToolServerInfo {
+  id: string;
+  label: string;
+  kind: "builtin" | "mcp-stdio";
+  status: "ready" | "starting" | "error" | "stopped";
+  detail?: string;
+  toolCount: number;
+}
+
+export type PermissionDecision = "allow_once" | "allow_conversation" | "deny";
+
+export interface ToolCallPayload {
+  callId: string;
+  toolId: string;
+  server: string;
+  name: string;
+  args: unknown;
+  risk: ToolRisk;
+}
+
+export interface ToolResultPayload {
+  callId: string;
+  toolId: string;
+  /** Text given back to the model. Long output is cut and marked. */
+  text: string;
+  isError: boolean;
+  durationMs: number;
+}
+
+export interface PermissionRequestedPayload {
+  requestId: string;
+  callId: string;
+  toolId: string;
+  server: string;
+  name: string;
+  args: unknown;
+  risk: ToolRisk;
+}
+
+export interface PermissionResolvedPayload {
+  requestId: string;
+  callId: string;
+  decision: PermissionDecision;
+}

@@ -77,6 +77,8 @@ export interface MessageCreatedPayload {
   accountId?: string;
   /** Provider reasoning blocks kept for round trips; not shown as text. */
   reasoning?: { text: string; opaque?: unknown }[];
+  /** Tool calls the assistant made in this message. Their results follow as tool.result events. */
+  toolCalls?: { id: string; name: string; args: unknown }[];
 }
 export interface MessageDeltaPayload {
   messageId: string;

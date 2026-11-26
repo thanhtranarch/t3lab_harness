@@ -1,4 +1,4 @@
-import type { BusEvent, Conversation, NewEvent } from "@t3lab/protocol";
+import type { BusEvent, Conversation, NewEvent, Project } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
@@ -6,6 +6,12 @@ interface EventRow {
   id: string; conversation_id: string; seq: number; ts: string; run_id: string | null; parent_id: string | null;
   caused_by: string | null; type: string; from_json: string; to_json: string | null; payload_json: string; meta_json: string | null;
 }
+
+interface ProjectRow { id: string; name: string; instructions: string; root_folder: string | null; created_at: string }
+interface ConversationRow { id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+
+const toProject = (r: ProjectRow): Project => ({ id: r.id, name: r.name, instructions: r.instructions, rootFolder: r.root_folder, createdAt: r.created_at });
+const toConversation = (r: ConversationRow): Conversation => ({ id: r.id, projectId: r.project_id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at });
 
 const toEvent = (r: EventRow): BusEvent => ({
   id: r.id,
@@ -26,25 +32,50 @@ const toEvent = (r: EventRow): BusEvent => ({
 export class Store {
   constructor(private readonly db: Db, private readonly now: () => Date = () => new Date()) {}
 
-  createConversation(title = "New chat"): Conversation {
+  /* ── Projects ── */
+
+  createProject(name: string, instructions = "", rootFolder: string | null = null): Project {
+    const p: Project = { id: `proj_${ulid()}`, name, instructions, rootFolder, createdAt: this.now().toISOString() };
+    this.db.prepare("INSERT INTO project (id, name, instructions, root_folder, created_at) VALUES (?, ?, ?, ?, ?)").run(p.id, p.name, p.instructions, p.rootFolder, p.createdAt);
+    return p;
+  }
+
+  getProject(id: string): Project | undefined {
+    const r = this.db.prepare("SELECT * FROM project WHERE id = ?").get(id) as ProjectRow | undefined;
+    return r && toProject(r);
+  }
+
+  listProjects(): Project[] {
+    return (this.db.prepare("SELECT * FROM project ORDER BY created_at").all() as unknown as ProjectRow[]).map(toProject);
+  }
+
+  updateProject(id: string, patch: { name?: string; instructions?: string; rootFolder?: string | null }): Project | undefined {
+    const cur = this.getProject(id);
+    if (!cur) return undefined;
+    const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as Project;
+    this.db.prepare("UPDATE project SET name = ?, instructions = ?, root_folder = ? WHERE id = ?").run(next.name, next.instructions, next.rootFolder, id);
+    return next;
+  }
+
+  /* ── Conversations ── */
+
+  createConversation(title = "New chat", projectId: string | null = null): Conversation {
     const ts = this.now().toISOString();
-    const c: Conversation = { id: `conv_${ulid()}`, title, createdAt: ts, updatedAt: ts };
-    this.db.prepare("INSERT INTO conversation (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)").run(c.id, c.title, ts, ts);
+    const c: Conversation = { id: `conv_${ulid()}`, projectId, title, createdAt: ts, updatedAt: ts };
+    this.db.prepare("INSERT INTO conversation (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(c.id, projectId, c.title, ts, ts);
     return c;
   }
 
   getConversation(id: string): Conversation | undefined {
-    const r = this.db.prepare("SELECT id, title, created_at, updated_at FROM conversation WHERE id = ?").get(id) as
-      | { id: string; title: string; created_at: string; updated_at: string }
-      | undefined;
-    return r && { id: r.id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at };
+    const r = this.db.prepare("SELECT * FROM conversation WHERE id = ?").get(id) as ConversationRow | undefined;
+    return r && toConversation(r);
   }
 
-  listConversations(): Conversation[] {
-    const rows = this.db.prepare("SELECT id, title, created_at, updated_at FROM conversation ORDER BY updated_at DESC").all() as {
-      id: string; title: string; created_at: string; updated_at: string;
-    }[];
-    return rows.map((r) => ({ id: r.id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at }));
+  listConversations(projectId?: string): Conversation[] {
+    const rows = (projectId
+      ? this.db.prepare("SELECT * FROM conversation WHERE project_id = ? ORDER BY updated_at DESC").all(projectId)
+      : this.db.prepare("SELECT * FROM conversation ORDER BY updated_at DESC").all()) as unknown as ConversationRow[];
+    return rows.map(toConversation);
   }
 
   renameConversation(id: string, title: string): void {
