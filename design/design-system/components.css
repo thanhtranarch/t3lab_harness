@@ -1,0 +1,135 @@
+/* ════════════════════════════════════════════════════════════════════
+   T3 Lattice: base components. Requires tokens.css.
+   Class prefix: t3-. Modifiers use double dash: t3-btn--primary.
+   ════════════════════════════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--t3-canvas); color: var(--t3-text);
+  font: 400 var(--t3-fs-body)/var(--t3-lh-body) var(--t3-font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+input, textarea { caret-color: var(--t3-focus); }
+html { scrollbar-color: var(--t3-surface-4) transparent; }
+::selection { background: color-mix(in srgb, var(--t3-data-1) 35%, transparent); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--t3-surface-4); border: 3px solid transparent; background-clip: padding-box; border-radius: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+
+/* ── Type ── */
+.t3-label {                 /* micro-label: the voice of the system */
+  font: 600 var(--t3-fs-label)/1.2 var(--t3-font-display);
+  letter-spacing: var(--t3-track-label); text-transform: uppercase; color: var(--t3-text-3);
+}
+.t3-display { font: 600 var(--t3-fs-xl)/var(--t3-lh-tight) var(--t3-font-display); letter-spacing: var(--t3-track-display); margin: 0; }
+.t3-title { font: 600 var(--t3-fs-lg)/var(--t3-lh-tight) var(--t3-font-display); letter-spacing: var(--t3-track-display); margin: 0; }
+.t3-h { font-size: var(--t3-fs-md); font-weight: 600; margin: 0; }
+.t3-muted { color: var(--t3-text-2); }
+.t3-faint { color: var(--t3-text-3); }
+.t3-data { font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); font-variant-numeric: tabular-nums; }
+.t3-num { font: 600 var(--t3-fs-2xl)/1 var(--t3-font-display); letter-spacing: -.01em; }
+
+/* ── Surfaces ── */
+.t3-tile { background: var(--t3-surface-1); border-radius: var(--t3-r-lg); min-width: 0; min-height: 0; }
+.t3-card { background: var(--t3-surface-2); border-radius: var(--t3-r-md); }
+.t3-float {                 /* floating toolbars and cards over a canvas */
+  background: var(--t3-overlay);
+  border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); box-shadow: var(--t3-shadow-pop);
+}
+.t3-divider { height: 1px; background: var(--t3-line); border: 0; margin: 0; }
+
+/* ── Buttons ── */
+.t3-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--t3-sp-3);
+  height: 30px; padding: 0 var(--t3-sp-5); border-radius: var(--t3-r-sm); border: 1px solid var(--t3-line-strong);
+  background: transparent; color: var(--t3-text); font-weight: 550; font-size: var(--t3-fs-sm); cursor: pointer; white-space: nowrap;
+  transition: background var(--t3-dur-fast) ease, border-color var(--t3-dur-fast) ease, transform 160ms var(--t3-ease);
+}
+.t3-btn:hover { background: var(--t3-surface-3); }
+.t3-btn--primary { background: var(--t3-btn-primary-bg); color: var(--t3-btn-primary-fg); border-color: transparent; }
+.t3-btn--primary:hover { background: var(--t3-btn-primary-bg); filter: brightness(.92); }
+.t3-btn--ghost { border-color: transparent; }
+.t3-btn--danger { color: var(--t3-error); border-color: color-mix(in srgb, var(--t3-error) 45%, transparent); }
+.t3-btn--sm { height: 24px; padding: 0 var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.t3-btn[disabled] { opacity: .55; cursor: not-allowed; }
+.t3-btn:active:not([disabled]), .t3-icon-btn:active { transform: scale(.97); }
+.t3-icon-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--t3-r-sm);
+  border: 0; background: transparent; color: var(--t3-text-2); cursor: pointer;
+}
+.t3-icon-btn:hover { background: var(--t3-surface-3); color: var(--t3-text); }
+.t3-icon-btn[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
+
+/* ── Segmented control ── */
+.t3-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
+.t3-seg > button { height: 24px; padding: 0 var(--t3-sp-5); border: 0; border-radius: 5px; background: none; color: var(--t3-text-2); cursor: pointer; font-size: var(--t3-fs-sm); font-weight: 550; }
+.t3-seg > button[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
+
+/* ── Tabs (underline) ── */
+.t3-tabs { display: flex; gap: var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); }
+.t3-tabs > button { position: relative; padding: var(--t3-sp-4) 0 var(--t3-sp-5); border: 0; background: none; color: var(--t3-text-2); cursor: pointer; font-weight: 550; }
+.t3-tabs > button[aria-selected="true"] { color: var(--t3-text); }
+.t3-tabs > button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--t3-text); }
+.t3-tabs .t3-count { margin-left: 6px; color: var(--t3-text-3); font-family: var(--t3-font-data); font-size: 11px; }
+
+/* ── Inputs ── */
+.t3-input, .t3-select, .t3-textarea {
+  width: 100%; height: 30px; padding: 0 var(--t3-sp-5); border-radius: var(--t3-r-sm); border: 1px solid var(--t3-line-strong);
+  background: var(--t3-surface-2); color: var(--t3-text); outline: none;
+}
+.t3-textarea { height: auto; padding: var(--t3-sp-4) var(--t3-sp-5); resize: vertical; line-height: var(--t3-lh-body); }
+.t3-input:focus, .t3-select:focus, .t3-textarea:focus { border-color: var(--t3-focus); }
+.t3-field { display: grid; gap: var(--t3-sp-3); }
+
+/* ── Chips and tags: --c sets the data colour ── */
+.t3-chip {
+  --c: var(--t3-data-neutral);
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--t3-sp-4); border-radius: var(--t3-r-pill);
+  background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--t3-text); font-size: var(--t3-fs-sm); white-space: nowrap;
+}
+.t3-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.t3-chip--plain::before { display: none; }
+.t3-tag {   /* small state tag in lists: draft, approved, released */
+  --c: var(--t3-data-neutral);
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--t3-r-xs);
+  font: 600 11px/1 var(--t3-font-display); letter-spacing: .04em; text-transform: uppercase;
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); white-space: nowrap;
+}
+
+/* ── Status: ring = idle node, dot = active ── */
+.t3-status { --c: var(--t3-text-3); display: inline-flex; align-items: center; gap: 6px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.t3-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.t3-status--ring::before { background: none; border: 1.5px solid var(--c); width: 7px; height: 7px; }
+.t3-status--ok { --c: var(--t3-ok); } .t3-status--warn { --c: var(--t3-warn); } .t3-status--err { --c: var(--t3-error); } .t3-status--run { --c: var(--t3-running); }
+.t3-live { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: var(--t3-r-xs); background: var(--t3-live); color: #fff; font: 700 11px/1 var(--t3-font-display); letter-spacing: .04em; }
+.t3-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: t3-pulse var(--t3-pulse) infinite; }
+@keyframes t3-pulse { 50% { opacity: .25; } }
+
+/* ── Toggle switch ── */
+.t3-switch { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--t3-surface-4); border: 0; cursor: pointer; flex: none; transition: background var(--t3-dur); }
+.t3-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--t3-text-2); transition: transform var(--t3-dur) var(--t3-ease), background var(--t3-dur); }
+.t3-switch[aria-checked="true"] { background: var(--t3-ok); }
+.t3-switch[aria-checked="true"]::after { transform: translateX(12px); background: #fff; }
+
+/* ── Table ── */
+.t3-table { width: 100%; border-collapse: collapse; font-size: var(--t3-fs-sm); }
+.t3-table th { text-align: left; padding: var(--t3-sp-4) var(--t3-sp-5); border-bottom: 1px solid var(--t3-line-strong); }
+.t3-table th { font: 600 var(--t3-fs-label)/1.2 var(--t3-font-display); letter-spacing: var(--t3-track-label); text-transform: uppercase; color: var(--t3-text-3); }
+.t3-table td { padding: var(--t3-sp-4) var(--t3-sp-5); border-bottom: 1px solid var(--t3-line); }
+.t3-table tbody tr:hover td { background: var(--t3-surface-2); }
+.t3-table .n { text-align: right; font-family: var(--t3-font-data); font-variant-numeric: tabular-nums; }
+
+/* ── Progress / meter ── */
+.t3-meter { height: 4px; border-radius: 2px; background: var(--t3-surface-4); overflow: hidden; }
+.t3-meter > i { display: block; height: 100%; background: var(--c, var(--t3-text)); }
+
+/* ── Keyboard key ── */
+.t3-kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--t3-line-strong); font: 500 10.5px/1 var(--t3-font-data); color: var(--t3-text-2); }
+
+/* Reduced motion: keep colour and opacity fades, drop movement and loops */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-property: opacity, color, background-color, border-color !important; }
+  .t3-btn:active, .t3-icon-btn:active { transform: none; }
+}
