@@ -8,3 +8,9 @@
 
 ## Design
 - Follow `DESIGN.md` (T3 Lattice) for any UI work. The CSS source of truth is `design/design-system/tokens.css`.
+
+## Repo
+- pnpm workspace: `packages/protocol` (shared types), `apps/core` (Node Core), `apps/desktop` (React UI + Tauri shell in `src-tauri`).
+- Before tests or typecheck, build the protocol package: `pnpm --filter @t3lab/protocol build`.
+- Checks: `pnpm typecheck`, `pnpm test`, `cargo test` in `apps/desktop/src-tauri`.
+- Never hard-code model ids; list models from each provider at run time.

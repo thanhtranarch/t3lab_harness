@@ -6,7 +6,8 @@
    Rule 1: chrome is grey, colour is data. Saturated colours only
    encode meaning (agent, system, status, heat), never decoration.
    ════════════════════════════════════════════════════════════════════ */
-@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap");
+/* Fonts are loaded by the host page: the desktop app bundles them (@fontsource),
+   the prototype loads them from Google Fonts. */
 
 :root,
 :root[data-theme="night"],

@@ -1,0 +1,89 @@
+import type { BusEvent, ServerMessage } from "@t3lab/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { startCore, type Core } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { MockAdapter } from "../src/providers/mock.js";
+import { ProviderRegistry } from "../src/providers/registry.js";
+
+let core: Core | undefined;
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+});
+
+async function boot() {
+  const providers = new ProviderRegistry();
+  providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", dataDir: ":memory:" }, { db: ":memory:", providers });
+  return core;
+}
+
+function connect(port: number, token: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+  const inbox: ServerMessage[] = [];
+  const waiters: (() => void)[] = [];
+  ws.on("message", (d) => {
+    inbox.push(JSON.parse(String(d)));
+    waiters.splice(0).forEach((w) => w());
+  });
+  let next = 1;
+  const call = (method: string, params: unknown = {}) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = next++;
+      const check = () => {
+        const m = inbox.find((x) => "id" in x && x.id === id);
+        if (!m) return void waiters.push(check);
+        "error" in m ? reject(new Error(m.error.message)) : resolve((m as { result: unknown }).result);
+      };
+      ws.send(JSON.stringify({ id, method, params }));
+      check();
+    });
+  const until = (pred: () => boolean) =>
+    new Promise<void>((resolve) => {
+      const check = () => (pred() ? resolve() : waiters.push(check));
+      check();
+    });
+  const open = new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("unexpected-response", (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+    ws.once("error", reject);
+  });
+  return { ws, inbox, call, until, open };
+}
+
+describe("Core API", () => {
+  it("rejects a wrong token", async () => {
+    const c = await boot();
+    await expect(connect(c.port, "wrong").open).rejects.toThrow("HTTP 401");
+  });
+
+  it("runs a chat end to end and streams events", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const providers = (await client.call("providers.list")) as { id: string }[];
+    expect(providers.map((p) => p.id)).toEqual(["mock"]);
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "Find clashes on L3" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    const types = events().map((e) => e.type);
+    expect(types[0]).toBe("message.created");
+    expect(types).toContain("message.delta");
+    expect(types.at(-1)).toBe("run.finished");
+    const replay = (await client.call("conversation.events", { conversationId: conv.id })) as BusEvent[];
+    expect(replay.map((e) => e.type)).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
+    client.ws.close();
+  });
+
+  it("validates params and names unknown methods", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    await expect(client.call("chat.send", { conversationId: "x" })).rejects.toThrow(/accountId/);
+    await expect(client.call("nope")).rejects.toThrow("Unknown method: nope");
+    client.ws.close();
+  });
+});
