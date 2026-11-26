@@ -1814,7 +1814,8 @@ JSON Schema, which the C# and Python sides use for checks.
 
 | Area | Done (in the repo, with tests) |
 |---|---|
-| Shell | Tauri 2 shell that starts the Node Core as a sidecar and passes port and token to the UI. Keys in Windows Credential Manager. Per-user NSIS installer **config** (packaging of Node and the Core is not done) |
+| Shell | Tauri 2 shell that starts the Node Core as a sidecar and passes port and token to the UI. Keys in Windows Credential Manager |
+| Install (step 1) | Per-user NSIS installer and portable zip built in CI, with a pinned Node runtime (SHA-256 checked), the Core and the `t3lab` CLI bundled as single files, and third-party notices. CI installs silently for the current user and smoke-tests the installed Core. Portable mode via `portable.flag`. Test "no outbound connection without a user action" and the Settings page "Network calls". **Not done:** code signing, a test on a locked-down company PC |
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
@@ -1829,7 +1830,7 @@ JSON Schema, which the C# and Python sides use for checks.
 
 | # | Step | Contents | Why here |
 |---|---|---|---|
-| 1 | **Installer packaging** | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
+| 1 | **Installer packaging** (DONE, see above) | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
 | 2 | **Revit bridge, read** | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
 | 3 | **Drawing / PDF sheet viewer** | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
 | 4 | **Agent runtime seam** | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
