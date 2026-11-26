@@ -14,3 +14,5 @@ apps/desktop/src-tauri/gen/
 # Packaged resources and downloaded runtimes
 apps/desktop/src-tauri/resources/
 .cache/
+apps/revit-addin/bin/
+apps/revit-addin/obj/

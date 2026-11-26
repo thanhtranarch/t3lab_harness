@@ -12,6 +12,8 @@ import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer } from "./tools/mcp.js";
+import { HostBridge } from "./bridge/hostBridge.js";
+import { RevitServer } from "./tools/revit.js";
 import { PermissionEngine } from "./tools/permissions.js";
 
 export const VERSION = "0.2.0";
@@ -43,10 +45,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, opts.secrets ?? envSecrets());
 
   let tools = opts.tools;
+  let bridge: HostBridge | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   if (!tools) {
     tools = new ToolHost();
     tools.add(new FilesServer());
+    bridge = new HostBridge(cfg.bridgePath);
+    await bridge.start();
+    if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
+    tools.add(new RevitServer(bridge));
     const mcp = loadMcpConfig(cfg.mcpConfigPath);
     if (mcp.error) {
       mcpConfig.error = mcp.error;
@@ -85,6 +92,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       await server.close();
       await tools.stopAll();
+      await bridge?.stop();
       db.close();
     },
   };

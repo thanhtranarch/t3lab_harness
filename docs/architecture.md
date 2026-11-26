@@ -1074,6 +1074,12 @@ flowchart LR
   BR <-->|"\\.\pipe\t3lab-harness-SID<br/>JSON-RPC, length-prefixed"| PC
 ```
 
+- **Implementation note (2026-11-26):** the pipe server is hosted by the **Core**, not the Shell
+  (`apps/core/src/bridge/hostBridge.ts`). Node serves Windows named pipes directly, which removes a
+  hop and lets the protocol be tested in CI with a fake add-in. Pipe name:
+  `\\.\pipe\t3lab-harness-bridge-<windows user>`; frames are 4-byte little-endian length + UTF-8
+  JSON. The add-in (`apps/revit-addin`) has no package dependencies, to avoid DLL conflicts inside
+  Revit, and is built for Revit 2024 (.NET 4.8), 2025–2026 (.NET 8) and 2027 (.NET 10).
 - **Add-in install without admin:** copy a `.addin` manifest and the DLL folder to
   `%APPDATA%\Autodesk\Revit\Addins\<year>\`. This folder is per user. "Connect Revit" does the
   copy for every Revit year found; the user restarts Revit once.

@@ -60,6 +60,28 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 - **Token cost, measured:** the guide is 740 characters (about 185 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
 
+## Revit (read tools, first version)
+
+The T3Lab add-in runs inside Revit and connects to the harness over a named pipe for your Windows user. Ask the chat things like "list the levels", "how many doors per type", "read the door schedule" or "show me the walls without a fire rating"; the assistant uses the `revit.*` read tools and can select and zoom to elements to show you.
+
+| Tool | What it returns |
+|---|---|
+| `revit.status`, `revit.document` | Connected Revit windows; active document facts |
+| `revit.levels`, `revit.grids`, `revit.categories` | Levels (mm), grids, categories with element counts |
+| `revit.elements`, `revit.parameters`, `revit.types` | Elements of a category (paged, with the parameters you ask for), all parameters of one element, types and instance counts |
+| `revit.sheets`, `revit.views`, `revit.schedule` | Sheets with revision and title block data, views with sheet placement, schedule contents |
+| `revit.selection`, `revit.select` | The current selection; select and zoom to elements (never changes the model) |
+
+All tools only read. Results are compact tables, paged at 100 rows. If Revit is busy (a dialog or command is open), the tool answers "Revit is busy" after 30 s instead of hanging.
+
+**Try it (until the app installs the add-in for you):** CI builds `T3Lab.Revit.dll` for Revit 2024, 2025, 2026 and 2027 (artifacts `t3lab-revit-addin-<year>`). For your Revit year, per user and without admin:
+
+1. Copy `T3Lab.Revit.addin` to `%APPDATA%\Autodesk\Revit\Addins\<year>\`.
+2. Copy `T3Lab.Revit.dll` to `%APPDATA%\Autodesk\Revit\Addins\<year>\T3Lab.Revit\`.
+3. Start T3Lab Harness, then Revit (allow the add-in once). Connections shows "Revit: Connected".
+
+Build it yourself: `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=2025` (.NET 8 SDK; .NET 10 SDK for 2027).
+
 ## MCP servers
 
 Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\data` on Windows; `T3_MCP_CONFIG` sets another path). The Connections view shows the path, each server's status and every tool with its access.

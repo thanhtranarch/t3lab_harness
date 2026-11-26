@@ -43,6 +43,30 @@ jobs:
       - run: cargo test --locked
         working-directory: apps/desktop/src-tauri
 
+  revit-addin:
+    name: Revit add-in (Revit ${{ matrix.revit }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        revit: ["2024", "2025", "2026", "2027"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build against the Revit ${{ matrix.revit }} API reference assemblies
+        run: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=${{ matrix.revit }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t3lab-revit-addin-${{ matrix.revit }}
+          path: |
+            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll
+            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.addin
+          if-no-files-found: error
+
   shell-windows:
     name: Windows installer and portable zip
     runs-on: windows-latest

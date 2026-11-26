@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { dataDirFor } from "@t3lab/protocol";
+import { defaultBridgePath } from "./bridge/hostBridge.js";
 
 export interface CoreConfig {
   host: "127.0.0.1";
@@ -21,6 +22,8 @@ export interface CoreConfig {
   mcpConfigPath: string;
   /** Write core.json so the `t3lab` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
   cliAccess: boolean;
+  /** Named pipe (Windows) or socket path where host add-ins (Revit) connect. */
+  bridgePath: string;
 }
 
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
@@ -40,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
     cliAccess: env.T3_CLI_ACCESS === "1",
+    bridgePath: defaultBridgePath(env),
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
   };
 }
