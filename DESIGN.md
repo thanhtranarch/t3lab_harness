@@ -54,13 +54,13 @@ typography:
     fontSize: 28px
     fontWeight: 600
     lineHeight: 1.15
-    letterSpacing: 0.01em
+    letterSpacing: 0em
   title:
     fontFamily: Barlow Condensed
     fontSize: 20px
     fontWeight: 600
     lineHeight: 1.15
-    letterSpacing: 0.01em
+    letterSpacing: 0em
   heading:
     fontFamily: Inter
     fontSize: 15px
@@ -84,7 +84,7 @@ typography:
     fontSize: 11px
     fontWeight: 600
     lineHeight: 1.2
-    letterSpacing: 0.08em
+    letterSpacing: 0.04em
   data:
     fontFamily: JetBrains Mono
     fontSize: 12px
@@ -128,19 +128,19 @@ motion:
   hover:
     duration: 120ms
     delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0.7, 0.2, 1)
+    timingFunction: ease
   state-change:
     duration: 180ms
     delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0.7, 0.2, 1)
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
+  press:
+    duration: 160ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
   camera-move:
-    duration: 650ms
+    duration: 450ms
     delay: 0ms
-    timingFunction: cubic-bezier(0.33, 1, 0.68, 1)
-  data-reveal:
-    duration: 600ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0.7, 0.2, 1)
+    timingFunction: cubic-bezier(0.77, 0, 0.175, 1)
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -353,7 +353,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - Chrome is grey; colour is data. No accent colour appears on frames, headers or decorative areas.
 - One meaning, one colour, on every screen. Coordinator is cyan, a clash is red, and supply air is blue, everywhere.
 - Work areas are tiles (`{rounded.lg}`) on `{colors.canvas}` with a 6 px gap. Tiles have no border and no shadow.
-- Section names, table heads and chart axes use `{typography.label-caps}`: condensed capitals tracked to 0.08 em.
+- Short section names, table heads and chart axes use `{typography.label-caps}`: condensed capitals tracked to 0.04 em, never as an eyebrow above a heading and never on buttons or data cells.
 - Numbers, IDs, sizes and code use `{typography.data}` with tabular figures.
 - Structure is drawn as lines, nodes and grids, not as boxes inside boxes.
 - The drawing sheet always stays white paper with print colours, so it matches the issued PDF.
@@ -370,7 +370,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - **Surface** ({colors.surface}), `#17171A`: tiles (sidebar, main view, assistant).
 - **Raised** ({colors.surface-raised}), `#1F1F23`: inputs, cards and rows inside a tile.
 - **Hover** ({colors.surface-hover}), `#28282D`; **Pressed** ({colors.surface-pressed}), `#33333A`.
-- **Overlay** ({colors.overlay}), `#1C1C20`: floating toolbars, menus, the palette and dialogs. They are drawn at 88% opacity with a 12 px blur.
+- **Overlay** ({colors.overlay}), `#1C1C20`: floating toolbars, menus, the palette and dialogs. Solid, never blurred.
 - **Hairline** ({colors.hairline}) and **Hairline strong** ({colors.hairline-strong}): dividers and control borders only.
 
 ### Text
@@ -404,12 +404,12 @@ Use the heat ramp for dot matrices and density only: `#3A2552 → #6E2C7E → #B
 
 | Token | Font | Size | Weight | Line height | Tracking | Use |
 |---|---|---|---|---|---|---|
-| `{typography.display}` | Barlow Condensed | 28 px | 600 | 1.15 | 0.01 em | Page title |
-| `{typography.title}` | Barlow Condensed | 20 px | 600 | 1.15 | 0.01 em | Section title, element name in a card |
+| `{typography.display}` | Barlow Condensed | 28 px | 600 | 1.15 | 0 | Page title |
+| `{typography.title}` | Barlow Condensed | 20 px | 600 | 1.15 | 0 | Section title, element name in a card |
 | `{typography.heading}` | Inter | 15 px | 600 | 1.3 | 0 | Panel title, card title |
 | `{typography.body}` | Inter | 13 px | 400 | 1.45 | 0 | Default UI text |
 | `{typography.body-sm}` | Inter | 12 px | 400 | 1.45 | 0 | Secondary text, buttons, chips |
-| `{typography.label-caps}` | Barlow Condensed | 11 px | 600, UPPERCASE | 1.2 | 0.08 em | Section labels, table heads, axes, tags |
+| `{typography.label-caps}` | Barlow Condensed | 11 px | 600, UPPERCASE | 1.2 | 0.04 em | Short labels, table heads, axes, tags |
 | `{typography.data}` | JetBrains Mono | 12 px | 400 | 1.4 | 0 | Numbers, IDs, sizes, code, timestamps |
 | `{typography.number-lg}` | Barlow Condensed | 44 px | 600 | 1 | −0.01 em | Big stats, scores |
 
@@ -417,7 +417,8 @@ Use the heat ramp for dot matrices and density only: `#3A2552 → #6E2C7E → #B
 - Use three families, each with one job: condensed for structure, Inter for reading, mono for values. Don't mix them inside one label.
 - Use caps only in `label-caps`. Titles and buttons use sentence case.
 - Numbers in tables and stats use tabular figures and are right-aligned.
-- Keep reading text under 75 characters per line.
+- Keep reading text under 75 characters per line. 11 px is the smallest size anywhere, including chart ticks.
+- No eyebrow or kicker label above a heading. Put meta (kind, scope, version) on a muted line under the title.
 
 ### Note on font substitutes
 On Windows without web fonts: Barlow Condensed → Bahnschrift SemiCondensed, Inter → Segoe UI Variable, JetBrains Mono → Cascadia Mono.
@@ -448,8 +449,8 @@ The drawing viewer fills the main tile edge to edge. Every tool floats on top of
 | 0 | `{colors.canvas}` | App background, gaps |
 | 1 | `{colors.surface}`, no border, no shadow | Tiles |
 | 2 | `{colors.surface-raised}` | Cards, inputs, rows inside a tile |
-| 3 | `{colors.overlay}` at 88%, 12 px blur, 1 px hairline, shadow `0 18px 48px rgba(0,0,0,.55)` | Floating toolbars, menus, palette, dialogs, toasts |
-| Focus | 2 px `{colors.focus}` outline, 1 px offset | Keyboard focus on any control |
+| 3 | solid `{colors.overlay}`, 1 px hairline, shadow `0 18px 48px rgba(0,0,0,.55)` | Floating toolbars, menus, palette, dialogs, toasts |
+| Focus | 2 px `{colors.focus}` outline, 2 px offset, appears instantly | Keyboard focus on any control |
 
 Depth comes from lighter surfaces, not from shadows. Only level 3 casts a shadow.
 
@@ -466,13 +467,15 @@ Charts and drawings use sharp corners, except metro lines, which turn with a 9 p
 
 ## Motion & Micro-interaction
 
+Decide first whether something should move at all. Anything triggered from the keyboard, or seen dozens of times a day (rail switches, tabs, list rows, the command palette), does not animate.
 - **Hover** (`{motion.hover}`, 120 ms): background colour only.
-- **State change** (`{motion.state-change}`, 180 ms): switches, tabs, selection.
-- **Camera move** (`{motion.camera-move}`, 650 ms ease-out): the 3D view flying to a selection or changing mode.
-- **Data reveal** (`{motion.data-reveal}`, 600 ms): once per view, for example the run diagram drawing its messages one by one.
-- **Live pulse:** the only looping animation, a 1.6 s opacity pulse on the LIVE badge.
-- **What never animates:** layout shifts, scrolling text, number counters, decorative backgrounds.
-- **Reduced motion:** with `prefers-reduced-motion`, every animation is set to 0 ms and camera moves jump.
+- **State change** (`{motion.state-change}`, 180 ms, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)`): switches, selection.
+- **Press** (`{motion.press}`, 160 ms): buttons scale to 0.97 while pressed.
+- **Camera move** (`{motion.camera-move}`, 450 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place.
+- **Data never re-animates on mount or refresh.** The run diagram draws its messages one by one only when the user presses Replay.
+- **Live pulse:** the only loop, on the LIVE badge, because it is tied to a real live stream.
+- **Never:** `ease-in` on UI, bounce, layout animation, counters, decorative loops, page-load sequences.
+- **Reduced motion:** movement and loops stop; colour and opacity fades stay, so state changes are still visible.
 
 ## Voice & Content Strategy
 
@@ -501,7 +504,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - Labels sit above the field in `label-caps`.
 
 ### Navigation
-- **Rail:** icon buttons 40 px wide. The active one gets a lighter tile and a 2 px bar on the left.
+- **Rail:** icon buttons 40 px wide. The active one gets a lighter filled tile, with no side bar.
 - **Tabs:** an underline in `{colors.on-surface}` with a mono count.
 - **Segmented control:** for 2 to 4 modes, for example Sheet / Overlay / Model.
 - **Command palette:** opens with Ctrl K.
@@ -528,7 +531,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 |---|---|---|
 | Metro map | Plugin detail | Lines are agent colours, 2.2 px, with 90° turns at a 9 px radius and a canvas-coloured casing where lines cross |
 | Radial network | Knowledge graph | Group arcs dotted in the group colour; curved links at 55% opacity; hover lights up one node's links and dims the rest to 8% |
-| Isometric stack | Agent run | One plane per agent, tinted 8%; messages are vertical lines with cube ends; a pending message is dashed red |
+| Isometric stack | Agent run | One plane per agent, tinted 8%; messages are vertical lines with cube ends; a pending message is dashed red; an event table sits below as the readable source |
 | Dot matrix | Rollout per PC per day | 2 px radius cells; categorical by version; red only for failures |
 | Revision cloud | Approvals, markups | A scalloped `{colors.data.red}` outline around what needs a decision |
 
@@ -539,13 +542,17 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - Do give each view exactly one `button-primary`.
 - Do keep the drawing sheet on white with print colours, even in Night.
 - Do show the instance name and element count before any model edit, and offer undo after it.
+- Do give every diagram a table or list with the same data (the run view has one under the isometric stack).
 - Do label every chart axis and group with `label-caps`.
 - Do keep text at 4.5:1 contrast or better; `{colors.on-surface-subtle}` is the lightest text allowed.
 
 ### Don't
-- Don't use gradients, glows, glass effects or coloured backgrounds on chrome. Floating panels are the only blurred surfaces.
+- Don't use gradients, glows, blur/glass effects or coloured backgrounds on chrome.
 - Don't use red for anything except errors and clashes.
-- Don't put a coloured border around a whole card. Tint the icon or the tag instead.
+- Don't put a coloured border around a whole card or a coloured bar down one side of a tile. Tint the icon or the tag instead.
+- Don't build KPI walls of big coloured numbers. Show facts as a quiet label and value row.
+- Don't dye chart labels in the series colour. Labels stay ink; a swatch beside them identifies the series.
+- Don't use middle dots or arrows as separators in text. Write "Opus 5.5, high", not "Opus 5.5 · High".
 - Don't nest a card inside a card inside a tile. Two levels is the limit.
 - Don't use caps outside `label-caps`, and don't use the mono font for prose.
 - Don't animate layout, counters or decorative elements.
@@ -557,6 +564,8 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 4. **Screenshots:** check every change in both themes, at 1600 × 960 and at 860 px wide.
 
 ## Known Gaps
+- Hover styles are not yet gated behind `@media (hover: hover)`.
+- The radial graph and metro map still need keyboard focus on nodes.
 - Data colours in Paper are not yet tested for colour blindness.
 - No empty, loading or skeleton designs yet for the Knowledge and Runs views.
 - The real PDF renderer (pdf.js) and the live Revit stream are simulated in the prototype.

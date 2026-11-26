@@ -133,7 +133,7 @@
   --t3-font-display: "Barlow Condensed", "Bahnschrift SemiCondensed", "Arial Narrow", sans-serif;
   --t3-font-data: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
 
-  --t3-fs-micro: 10px;   /* axis ticks, annotations on charts */
+  --t3-fs-micro: 11px;   /* axis ticks, annotations: 11 px is the floor */
   --t3-fs-label: 11px;   /* micro-labels (display font, caps) */
   --t3-fs-sm: 12px;      /* secondary text, table cells */
   --t3-fs-body: 13px;    /* default UI text */
@@ -144,8 +144,8 @@
 
   --t3-lh-tight: 1.15;
   --t3-lh-body: 1.45;
-  --t3-track-label: .08em;  /* caps micro-labels */
-  --t3-track-display: .01em;
+  --t3-track-label: .04em;  /* caps micro-labels: short labels only */
+  --t3-track-display: 0em;
 
   /* ── Space (4 px base) ── */
   --t3-sp-1: 2px;
@@ -177,9 +177,10 @@
   --t3-dash-pending: 5 4;
 
   /* ── Motion ── */
-  --t3-ease: cubic-bezier(.2, .7, .2, 1);
+  --t3-ease: cubic-bezier(.23, 1, .32, 1);        /* strong ease-out for UI */
+  --t3-ease-move: cubic-bezier(.77, 0, .175, 1);  /* on-screen movement */
   --t3-dur-fast: 120ms;
   --t3-dur: 180ms;
-  --t3-dur-slow: 600ms;      /* data reveal */
+  --t3-dur-slow: 450ms;      /* camera moves; data only animates on a real change */
   --t3-pulse: 1.6s;          /* live indicators only */
 }

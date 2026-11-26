@@ -44,8 +44,7 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
 .rail-btn { position: relative; width: 40px; height: 40px; border-radius: 10px; border: 0; background: none; color: var(--t3-text-3); cursor: pointer; display: grid; place-items: center; }
 .rail-btn .codicon { font-size: 20px; }
 .rail-btn:hover { color: var(--t3-text); background: var(--t3-surface-1); }
-.rail-btn[aria-current="true"] { color: var(--t3-text); background: var(--t3-surface-1); }
-.rail-btn[aria-current="true"]::before { content: ""; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--t3-text); }
+.rail-btn[aria-current="true"] { color: var(--t3-text); background: var(--t3-surface-3); }
 .rail-btn .dot { position: absolute; right: 7px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--t3-canvas); }
 .rail-btn .tip { position: absolute; left: 48px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border-radius: 6px; background: var(--t3-overlay); box-shadow: var(--t3-shadow-pop); white-space: nowrap; font-size: 12px; color: var(--t3-text); opacity: 0; pointer-events: none; transition: opacity var(--t3-dur); z-index: 20; }
 .rail-btn:hover .tip { opacity: 1; }
@@ -93,7 +92,7 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
 .pin { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--t3-font-display); color: #fff; background: var(--c, var(--t3-error)); }
 .comment p { margin: 2px 0 0; font-size: 12px; color: var(--t3-text-2); }
 .versions { display: flex; align-items: flex-end; gap: 6px; height: 64px; padding: 0 8px; }
-.versions .v { flex: 1; display: grid; gap: 4px; justify-items: center; font: 600 10.5px/1 var(--t3-font-display); color: var(--t3-text-3); }
+.versions .v { flex: 1; display: grid; gap: 4px; justify-items: center; font: 600 11px/1 var(--t3-font-display); color: var(--t3-text-3); }
 .versions .bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--t3-surface-4); }
 .versions .v.cur .bar { background: var(--t3-ok); } .versions .v.cur { color: var(--t3-text); }
 
@@ -126,7 +125,7 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
 .props-card .ph { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
 .props-card h3 { margin: 0; font: 600 20px/1.1 var(--t3-font-display); letter-spacing: .02em; }
 .kv { display: grid; grid-template-columns: 108px 1fr; gap: 5px 10px; font-size: 12px; margin: 8px 0 12px; }
-.kv dt { font: 600 10.5px/1.6 var(--t3-font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--t3-text-3); }
+.kv dt { font: 600 11px/1.6 var(--t3-font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--t3-text-3); }
 .kv dd { margin: 0; font-family: var(--t3-font-data); font-size: 11.5px; }
 .props-card .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .hover-card { position: absolute; z-index: 6; pointer-events: none; display: none; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
@@ -150,7 +149,9 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
 .detail-head .head-actions { width: 100%; order: -1; justify-content: flex-end; }
 .detail-head .ico { width: 52px; height: 52px; border-radius: 14px; font-size: 15px; }
 .metro-wrap { margin: 16px 0 8px; border-radius: var(--t3-r-md); background: var(--t3-canvas); padding: 6px; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 16px 0; padding: 10px 0; border-top: 1px solid var(--t3-line); border-bottom: 1px solid var(--t3-line); }
+.facts dt { font: 600 11px/1.2 var(--t3-font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--t3-text-3); }
+.facts dd { margin: 3px 0 0; font: 500 15px/1.2 var(--t3-font-data); font-variant-numeric: tabular-nums; }
 .stat { padding: 10px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
 .stat .t3-num { font-size: 30px; display: block; margin-top: 4px; }
 .code {
@@ -221,7 +222,7 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
 .plan ul { margin: 6px 0 0; padding: 0; }
 .plan .d { color: var(--t3-text-3); } .plan .d .codicon { color: var(--t3-ok); } .plan .w .codicon { color: var(--t3-warn); }
 .mini { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 10px; }
-.mini th { text-align: left; font: 600 10.5px/1.2 var(--t3-font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--t3-text-3); padding: 4px 6px; border-bottom: 1px solid var(--t3-line-strong); }
+.mini th { text-align: left; font: 600 11px/1.2 var(--t3-font-display); letter-spacing: .04em; text-transform: uppercase; color: var(--t3-text-3); padding: 4px 6px; border-bottom: 1px solid var(--t3-line-strong); }
 .mini td { padding: 5px 6px; border-bottom: 1px solid var(--t3-line); font-family: var(--t3-font-data); font-size: 11.5px; }
 .mini td.n { text-align: right; }
 .mini tbody tr { cursor: pointer; }
@@ -428,7 +429,7 @@ body.no-chat .app { --chat-w: 0px; } body.no-chat .chat { display: none; }
         <textarea id="prompt" rows="2" placeholder="Ask about the drawings. Type / for commands, # for elements."></textarea>
         <div class="foot">
           <select aria-label="Agent"><option>Coordinator</option><option>PC Column team</option><option>Spec reader</option></select>
-          <select aria-label="Model" id="modelSel"><option>Opus 5.5 · High</option><option>Sonnet 5.5 · High</option><option>Gemini 2.5 Pro</option><option>qwen2.5-coder (local)</option></select>
+          <select aria-label="Model" id="modelSel"><option>Opus 5.5, high</option><option>Sonnet 5.5, high</option><option>Gemini 2.5 Pro</option><option>qwen2.5-coder (local)</option></select>
           <select aria-label="Approval"><option>Ask before edits</option><option>Manual</option><option>Read only</option></select>
           <span class="grow"></span>
           <span class="ctxm" title="Context used">38.4K / 1M</span>
@@ -620,7 +621,7 @@ function setMode(m, instant) {
 function fitSheetR() { const a = camera.aspect || 1.4, fov = camera.fov * Math.PI / 180; const h = SH / S * 1.06, w = SW / S * 1.06; return Math.max(h, w / a) / 2 / Math.tan(fov / 2); }
 function tween(to) {
   const from = { theta: orbit.theta, phi: orbit.phi, r: orbit.r, t: orbit.t.clone() }, t0 = performance.now();
-  const step = (t) => { const k = Math.min(1, (t - t0) / 650), e = 1 - Math.pow(1 - k, 3);
+  const step = (t) => { const k = Math.min(1, (t - t0) / 450), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
     orbit.theta = from.theta + (to.theta - from.theta) * e; orbit.phi = from.phi + (to.phi - from.phi) * e; orbit.r = from.r + (to.r - from.r) * e; orbit.t.lerpVectors(from.t, to.t, e); place(); if (k < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
@@ -731,7 +732,7 @@ function renderProps() {
   const e = EL[selected], cl = CLASH.filter(c => c.duct === e.id || c.beam === e.id);
   const color = e.kind === "beam" ? "var(--t3-sys-structure)" : `var(--t3-sys-${e.sys})`;
   card.hidden = false;
-  card.innerHTML = `<div class="ph"><span class="ico" style="--c:${color}"><i class="codicon ${e.kind === "beam" ? "codicon-symbol-structure" : "codicon-symbol-field"}"></i></span><div style="flex:1"><span class="t3-label">${e.cat}, live from Revit 2</span><h3>${e.name}</h3></div><button class="t3-icon-btn" id="closeProps" title="Close"><i class="codicon codicon-close"></i></button></div>
+  card.innerHTML = `<div class="ph"><span class="ico" style="--c:${color}"><i class="codicon ${e.kind === "beam" ? "codicon-symbol-structure" : "codicon-symbol-field"}"></i></span><div style="flex:1"><h3>${e.name}</h3><span class="t3-muted" style="font-size:12px">${e.cat}, live from Revit 2</span></div><button class="t3-icon-btn" id="closeProps" title="Close"><i class="codicon codicon-close"></i></button></div>
     ${cl.length ? `<span class="t3-chip" style="--c:var(--t3-error)">${cl.length} clash${cl.length > 1 ? "es" : ""}, up to ${Math.max(...cl.map(c => c.mm))} mm</span>` : '<span class="t3-chip" style="--c:var(--t3-ok)">No clashes</span>'}
     <dl class="kv">${Object.entries(e.props).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}<dt>On sheets</dt><dd>M-L3-101, M-L3-501</dd></dl>
     <div class="acts"><button class="t3-btn t3-btn--sm t3-btn--primary" id="askBtn">Ask about this</button><button class="t3-btn t3-btn--sm" id="isoBtn">Zoom to</button><button class="t3-btn t3-btn--sm t3-btn--ghost">Open in Revit</button></div>`;
@@ -828,7 +829,7 @@ function renderSkills() {
   const tabs = ["All", "Plugins", "Agents", "Skills", "Commands", "Workflows", "Tools"];
   const list = CAT.filter(c => catTab === "All" || c.kind + "s" === catTab);
   $("#skillsBody").innerHTML = `
-    <div class="view-head"><div><span class="t3-label">Plugin system</span><h1 class="t3-display">Agents and skills</h1><p>Make agents, skills and commands, bundle them as plugins, share them with your team and keep every version.</p></div>
+    <div class="view-head"><div><h1 class="t3-display">Agents and skills</h1><p>Make agents, skills and commands, bundle them as plugins, share them with your team and keep every version.</p></div>
       <div class="head-actions"><div class="t3-seg"><button aria-pressed="true">Mine</button><button aria-pressed="false">Shared</button><button aria-pressed="false">Company</button></div><button class="t3-btn">Browse marketplace</button><button class="t3-btn t3-btn--primary"><i class="codicon codicon-add"></i>New</button></div></div>
     <div class="t3-tabs" role="tablist" style="margin-bottom:16px">${tabs.map(t => `<button role="tab" aria-selected="${t === catTab}" data-cat="${t}">${t}<span class="t3-count">${t === "All" ? 51 : { Plugins: 4, Agents: 9, Skills: 14, Commands: 11, Workflows: 3, Tools: 41 }[t]}</span></button>`).join("")}</div>
     <div class="cat-grid"><div class="cat-list">${list.map(c => `<button class="cat-card" data-id="${c.id}" aria-current="${c.id === curCat}"><span class="ico" style="--c:var(${c.c})"><i class="codicon codicon-${c.ico}" style="font-size:18px"></i></span><span><b>${c.name}</b><p>${c.desc}</p><span class="row"><span class="t3-tag" style="--c:var(${c.c})">${c.kind}</span>${c.tags.map(t => `<span class="t3-tag">${t}</span>`).join("")}</span></span><span class="t3-data t3-faint">${c.ver}</span></button>`).join("") || '<p class="t3-muted">Nothing here yet.</p>'}</div>
@@ -838,14 +839,14 @@ function renderSkills() {
   const c = CAT.find(x => x.id === curCat) || CAT[0];
   if (c.kind === "Agent") agentDetail(c); else if (c.kind === "Skill") skillDetail(c); else pluginDetail(c);
 }
-function detailHead(c, extra = "") { return `<div class="detail-head"><span class="ico" style="--c:var(${c.c})"><i class="codicon codicon-${c.ico}" style="font-size:22px"></i></span><div style="flex:1"><span class="t3-label">${c.kind}, ${c.scope}, ${c.ver}</span><h2 class="t3-title" style="font-size:26px;margin-top:2px">${c.name}</h2><p class="t3-muted" style="margin:4px 0 0">${c.desc}</p></div><div class="head-actions"><span style="display:inline-flex;gap:8px;align-items:center;font-size:12px" class="t3-muted">Enabled<button class="t3-switch" role="switch" aria-checked="true" aria-label="Enabled"></button></span>${extra}</div></div>`; }
+function detailHead(c, extra = "") { return `<div class="detail-head"><span class="ico" style="--c:var(${c.c})"><i class="codicon codicon-${c.ico}" style="font-size:22px"></i></span><div style="flex:1"><h2 class="t3-title" style="font-size:26px">${c.name}</h2><p class="t3-muted" style="margin:4px 0 0">${c.desc}</p><p class="t3-faint" style="margin:4px 0 0;font-size:12px">${c.kind}, ${c.scope.toLowerCase()} scope, version <span class="t3-data">${c.ver}</span></p></div><div class="head-actions"><span style="display:inline-flex;gap:8px;align-items:center;font-size:12px" class="t3-muted">Enabled<button class="t3-switch" role="switch" aria-checked="true" aria-label="Enabled"></button></span>${extra}</div></div>`; }
 function pluginDetail(c) {
   $("#catDetail").innerHTML = detailHead(c, `<button class="t3-btn t3-btn--sm"><i class="codicon codicon-history"></i>Versions</button><button class="t3-btn t3-btn--sm"><i class="codicon codicon-live-share"></i>Share</button>`) +
-    `<div class="stats">${[["Agents", 4, "--t3-data-4"], ["Skills", 6, "--t3-data-3"], ["Tools", 5, "--t3-data-7"], ["Runs this week", 37, "--t3-data-1"]].map(([l, n, col]) => `<div class="stat"><span class="t3-label">${l}</span><span class="t3-num" style="color:var(${col})">${n}</span></div>`).join("")}</div>
+    `<dl class="facts">${[["Agents", 4], ["Skills", 6], ["Tools", 5], ["Runs this week", 37], ["Used by", "23 people"]].map(([l, n]) => `<div><dt>${l}</dt><dd>${n}</dd></div>`).join("")}</dl>
     <span class="t3-label">Which agent uses which skill and tool</span>
     <div class="metro-wrap"><svg id="metro" style="display:block;width:100%" role="img" aria-label="Map of agents and the skills and tools they use"></svg></div>
     <div class="form-grid"><div><span class="t3-label">Asks for</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span class="t3-chip" style="--c:var(--t3-warn)">Edit Revit models</span><span class="t3-chip">Read knowledge base</span><span class="t3-chip">Run Revit tools</span></div></div>
-    <div><span class="t3-label">Install</span><p class="t3-muted" style="margin:6px 0 0;font-size:12.5px">Company marketplace. Signed by T3Lab admin. 23 people use it.</p></div></div>`;
+    <div><span class="t3-label">Install</span><p class="t3-muted" style="margin:6px 0 0;font-size:12.5px">From the company marketplace, signed with the T3Lab admin key.</p></div></div>`;
   drawMetro();
 }
 function agentDetail(c) {
@@ -892,7 +893,6 @@ function drawMetro() {
   const y0 = 76, y1 = H - 104, rr = 9;
   const outN = A.map((_, i) => R.filter(r => r[0] === i).length), inN = I.map((_, j) => R.filter(r => r[1] === j).length), oc = A.map(() => 0), ic = I.map(() => 0);
   const ink = tok("--t3-text"), faint = tok("--t3-text-3"), bg = tok("--t3-canvas");
-  for (let k = 0; k < 6; k++) el("line", { x1: 0, y1: y0 + 30 + k * 34, x2: W, y2: y0 + 30 + k * 34, stroke: tok("--t3-grid") }, svg);
   R.forEach(([a, b], k) => {
     const color = tok(A[a][1]);
     const sx = ax(a) + (oc[a]++ - (outN[a] - 1) / 2) * 7, ex = ix(b) + (ic[b]++ - (inN[b] - 1) / 2) * 7, ty = y0 + 34 + k * ((y1 - y0 - 64) / (R.length - 1));
@@ -906,13 +906,13 @@ function drawMetro() {
     txt(svg, ax(i), 58, n, { "text-anchor": "middle", fill: ink, "font-size": 11.5, "font-weight": 600 }); });
   I.forEach(([n, k], i) => { const x = ix(i); el("circle", { cx: x, cy: y1 + 16, r: 6, fill: "none", stroke: faint, "stroke-width": 1.4 }, svg);
     txt(svg, x + 4, y1 + 32, n, { "text-anchor": "end", fill: ink, "font-size": 11, "font-family": tok("--t3-font-data"), transform: `rotate(-32 ${x + 4} ${y1 + 32})` });
-    txt(svg, x + 4, y1 + 45, k.toUpperCase(), { "text-anchor": "end", fill: faint, "font-size": 9.5, "letter-spacing": ".08em", "font-family": tok("--t3-font-display"), "font-weight": 600, transform: `rotate(-32 ${x + 4} ${y1 + 45})` }); });
+    txt(svg, x + 4, y1 + 45, k.toUpperCase(), { "text-anchor": "end", fill: faint, "font-size": 11, "letter-spacing": ".04em", "font-family": tok("--t3-font-display"), "font-weight": 600, transform: `rotate(-32 ${x + 4} ${y1 + 45})` }); });
 }
 
 /* ═════════ Add-in studio ═════════ */
 function renderStudio() {
   $("#studioBody").innerHTML = `
-    <div class="view-head"><div><span class="t3-label">Revit tool, t3-revit-tools</span><h1 class="t3-display">PC sheet dims</h1><p>Adds dimension chains to precast column sheets. Written by an agent, tested on Revit 1, waiting for an admin to approve.</p></div>
+    <div class="view-head"><div><h1 class="t3-display">PC sheet dims</h1><p>Revit tool in pack <span class="t3-data">t3-revit-tools</span>. Adds dimension chains to precast column sheets. Written by an agent, tested on Revit 1, waiting for an admin to approve.</p></div>
       <div class="head-actions"><button class="t3-btn"><i class="codicon codicon-play"></i>Test on Revit 1</button><button class="t3-btn">Request changes</button><button class="t3-btn t3-btn--primary" id="approveTool"><i class="codicon codicon-shield"></i>Approve and sign</button></div></div>
     <div class="pipeline">${[["Draft", "Agent wrote v1.3", "done"], ["Tested", "Dry run on 3 sheets", "done"], ["Approve", "Admin signs the pack", "now"], ["Release", "To 12 PCs, Revit 2025–26", ""], ["Monitor", "Runs and errors", ""]].map(([b, s, st]) => `<div class="step ${st}"><span class="nd"></span><div class="ln"></div><b>${b}</b><span>${s}</span></div>`).join("")}</div>
     <div class="studio"><div>
@@ -957,20 +957,20 @@ function drawRollout() {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.height = H + "px";
   const vc = { 5: tok("--t3-data-6"), 6: tok("--t3-data-1"), 7: tok("--t3-data-4"), x: tok("--t3-data-8"), o: tok("--t3-heat-empty") };
   for (let r = 0; r < rows; r++) {
-    txt(svg, 0, 14 + r * ch + 8, "PC-T3-" + String(r + 1).padStart(2, "0"), { fill: tok("--t3-text-3"), "font-size": 10, "font-family": tok("--t3-font-data") });
+    txt(svg, 0, 14 + r * ch + 8, "PC-T3-" + String(r + 1).padStart(2, "0"), { fill: tok("--t3-text-3"), "font-size": 11, "font-family": tok("--t3-font-data") });
     for (let c = 0; c < cols; c++) {
       const weekend = c % 7 === 5 || c % 7 === 6; let v = c < 6 ? 5 : c < 13 + (r % 4) ? 6 : (r < 9 ? 7 : 6);
       if (weekend && r % 3) v = "o"; if (r === 4 && c === 14) v = "x"; if (r === 10 && c > 16) v = "o";
       el("rect", { x: lab + c * cw + 1, y: 14 + r * ch + 1, width: cw - 3, height: ch - 4, rx: 2, fill: vc[v] }, svg);
     }
   }
-  [0, 7, 14, 20].forEach(c => txt(svg, lab + c * cw + 1, 9, ["5 Nov", "12 Nov", "19 Nov", "25 Nov"][[0, 7, 14, 20].indexOf(c)], { fill: tok("--t3-text-3"), "font-size": 10, "font-family": tok("--t3-font-display"), "letter-spacing": ".06em" }));
+  [0, 7, 14, 20].forEach(c => txt(svg, lab + c * cw + 1, 9, ["5 Nov", "12 Nov", "19 Nov", "25 Nov"][[0, 7, 14, 20].indexOf(c)], { fill: tok("--t3-text-3"), "font-size": 11, "font-family": tok("--t3-font-display"), "letter-spacing": ".04em" }));
 }
 
 /* ═════════ Knowledge: radial graph + library ═════════ */
 function renderKnowledge() {
   $("#knowledgeBody").innerHTML = `
-    <div class="view-head"><div><span class="t3-label">Knowledge base</span><h1 class="t3-display">How the project connects</h1><p>Every document, sheet, model, component and rule the agents can read, and the links between them. Hover a node to trace it.</p></div>
+    <div class="view-head"><div><h1 class="t3-display">How the project connects</h1><p>Every document, sheet, model, component and rule the agents can read, and the links between them. Hover a node to trace it.</p></div>
       <div class="head-actions"><div class="t3-seg"><button aria-pressed="true">Graph</button><button aria-pressed="false">Vectors</button><button aria-pressed="false">Table</button></div><button class="t3-btn"><i class="codicon codicon-cloud-upload"></i>Upload</button></div></div>
     <div class="split"><div class="viz-box"><svg id="radial" style="display:block;width:100%" role="img" aria-label="Knowledge graph"></svg></div>
     <div class="t3-card" style="padding:6px 4px"><table class="t3-table"><thead><tr><th>Name</th><th>Type</th><th class="n">Pages</th><th>Status</th></tr></thead><tbody>
@@ -989,12 +989,11 @@ function drawRadial() {
   const L = [["Spec Div 23", "Clear height 2.6 m"], ["Clear height 2.6 m", "SA-600×400"], ["SA-600×400", "MEP_L3.rvt"], ["SA-600×400", "M-L3-101"], ["B-L3-17", "STR.rvt"], ["B-L3-17", "M-L3-101"], ["B-L3-17", "S-L3-201"], ["BEP v2", "Sheet naming"], ["Sheet naming", "PC-T-PC11-2"], ["Sheet naming", "M-L3-101"], ["C.17", "PC-T-PC11-2"], ["C.17", "COLUMN-template"], ["C.36", "PC-T-PC11-3"], ["Cover 30 mm", "PC-T-PC11-2"], ["Cover 30 mm", "PC-T-PC11-3"], ["Hook detail", "PC-T-PC11-3"], ["Door Merged", "FMD2a"], ["FMD2a", "TD-A61-08"], ["Overall layout", "TD-A61-08"], ["PPVC01", "PPVC05a.ifc"], ["Rate schedule", "PPVC01"], ["TCVN 5687", "Clear height 2.6 m"], ["BEP v2", "Clash tol. 25 mm"], ["Clash tol. 25 mm", "SA-600×400"], ["Clash tol. 25 mm", "B-L3-17"]];
   const faint = tok("--t3-text-3"), ink = tok("--t3-text-2");
   el("circle", { cx, cy, r: R, fill: "none", stroke: tok("--t3-grid") }, svg);
-  el("circle", { cx, cy, r: R * .35, fill: "none", stroke: tok("--t3-grid"), "stroke-dasharray": "2 4" }, svg);
   G.forEach(([gname, c], gi) => { const [s, e] = G[gi].range, a0 = nodes[s].a - .05, a1 = nodes[e].a + .05, rr = R + 58;
     el("path", { d: `M ${cx + Math.cos(a0) * rr} ${cy + Math.sin(a0) * rr} A ${rr} ${rr} 0 0 1 ${cx + Math.cos(a1) * rr} ${cy + Math.sin(a1) * rr}`, fill: "none", stroke: tok(c), "stroke-width": 1.5, "stroke-dasharray": "1 5", "stroke-linecap": "round" }, svg);
     const am = (a0 + a1) / 2, lx = cx + Math.cos(am) * (rr + 4), ly = cy + Math.sin(am) * (rr + 4);
     el("circle", { cx: cx + Math.cos(a1) * rr, cy: cy + Math.sin(a1) * rr, r: 5, fill: tok("--t3-canvas"), stroke: tok(c), "stroke-width": 1.6 }, svg);
-    txt(svg, lx, ly + 4, gname.toUpperCase(), { "text-anchor": Math.cos(am) > .2 ? "start" : Math.cos(am) < -.2 ? "end" : "middle", fill: tok(c), "font-size": 11, "font-weight": 700, "letter-spacing": ".08em", "font-family": tok("--t3-font-display") }); });
+    txt(svg, lx, ly + 4, gname.toUpperCase(), { "text-anchor": Math.cos(am) > .2 ? "start" : Math.cos(am) < -.2 ? "end" : "middle", fill: tok("--t3-text"), "font-size": 11, "font-weight": 700, "letter-spacing": ".04em", "font-family": tok("--t3-font-display") }); });
   const links = L.map(([a, b]) => { const p = nodes[id(a)], q = nodes[id(b)]; const path = el("path", { d: `M${p.x} ${p.y} Q ${cx + (p.x + q.x - 2 * cx) * .12} ${cy + (p.y + q.y - 2 * cy) * .12} ${q.x} ${q.y}`, fill: "none", stroke: tok(p.c), "stroke-width": 1.4, opacity: .55 }, svg); return { a: id(a), b: id(b), path }; });
   nodes.forEach((nd, i) => {
     const g = el("g", { style: "cursor:pointer" }, svg);
@@ -1005,17 +1004,20 @@ function drawRadial() {
     g.addEventListener("mouseleave", () => links.forEach(l => l.path.setAttribute("opacity", .55)));
   });
   txt(svg, cx, cy - 4, "1,286", { "text-anchor": "middle", fill: tok("--t3-text"), "font-size": 34, "font-weight": 600, "font-family": tok("--t3-font-display") });
-  txt(svg, cx, cy + 16, "CHUNKS INDEXED", { "text-anchor": "middle", fill: faint, "font-size": 10.5, "font-weight": 600, "letter-spacing": ".08em", "font-family": tok("--t3-font-display") });
+  txt(svg, cx, cy + 16, "CHUNKS INDEXED", { "text-anchor": "middle", fill: faint, "font-size": 11, "font-weight": 600, "letter-spacing": ".04em", "font-family": tok("--t3-font-display") });
 }
 
 /* ═════════ Runs: isometric stack ═════════ */
 function renderRuns() {
   $("#runsBody").innerHTML = `
-    <div class="view-head"><div><span class="t3-label">Run 128, started 09:41</span><h1 class="t3-display">Level 3 clash reroute</h1><p>Each plane is an agent. Time runs left to right. A vertical line is a message from one agent to another.</p></div>
+    <div class="view-head"><div><h1 class="t3-display">Level 3 clash reroute</h1><p>Run 128, started 09:41. Each plane is an agent. Time runs left to right. A vertical line is a message from one agent to another.</p></div>
       <div class="head-actions"><button class="t3-btn" id="replay"><i class="codicon codicon-debug-restart"></i>Replay</button><button class="t3-btn"><i class="codicon codicon-export"></i>Export Mermaid</button></div></div>
-    <div class="viz-box"><svg id="iso" style="display:block;width:100%" role="img" aria-label="Isometric view of the agent run"></svg></div>`;
+    <div class="viz-box"><svg id="iso" style="display:block;width:100%" role="img" aria-label="Isometric view of the agent run. The same events are listed in the table below."></svg></div>
+    <table class="t3-table" style="margin-top:14px"><thead><tr><th>#</th><th>Time</th><th>From</th><th>To</th><th>Message</th><th>Status</th></tr></thead><tbody>
+      ${[["09:41:02", "Coordinator", "Revit agent", "get_clashes(L3, Ducts, Framing)", "ok"], ["09:41:09", "Revit agent", "Coordinator", "14 clashes in 3 zones", "ok"], ["09:41:11", "Coordinator", "Spec reader", "Find corridor clearance rule", "ok"], ["09:41:18", "Spec reader", "Coordinator", "2.6 m minimum, Spec Div 23 p. 41", "ok"], ["09:41:20", "Coordinator", "Local checker", "Check 2 reroute options", "ok"], ["09:41:31", "Local checker", "Coordinator", "Option 2 keeps 2.62 m, option 1 fails", "ok"], ["09:41:33", "Coordinator", "Revit agent", "apply_reroute(B–D / 4–5, option 2)", "wait"]].map((r, i) => `<tr><td class="n">${String(i + 1).padStart(2, "0")}</td><td class="t3-data">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="t3-data">${r[3]}</td><td><span class="t3-status ${r[4] === "ok" ? "t3-status--ok" : "t3-status--warn"}">${r[4] === "ok" ? "Done" : "Waiting for you"}</span></td></tr>`).join("")}
+    </tbody></table>`;
   $("#replay").onclick = () => drawIso(true);
-  drawIso(true);
+  drawIso(false);
 }
 let isoTimer;
 function drawIso(animate) {
@@ -1039,7 +1041,8 @@ function drawIso(animate) {
       for (let x = 5; x < L; x += 5) el("line", { x1: P(x, y, 0)[0], y1: P(x, y, 0)[1], x2: P(x, y, D)[0], y2: P(x, y, D)[1], stroke: grid }, svg);
       el("line", { x1: P(0, y, D / 2)[0], y1: P(0, y, D / 2)[1], x2: P(L, y, D / 2)[0], y2: P(L, y, D / 2)[1], stroke: col, "stroke-opacity": .35, "stroke-dasharray": "12 4 2 4" }, svg);
       const [lx, ly] = P(0, y, D); el("line", { x1: lx, y1: ly, x2: lx - 26, y2: ly + 15, stroke: col, "stroke-opacity": .6 }, svg);
-      txt(svg, lx - 30, ly + 14, n.toUpperCase(), { "text-anchor": "end", fill: col, "font-size": 12, "font-weight": 700, "letter-spacing": ".08em", "font-family": tok("--t3-font-display") });
+      txt(svg, lx - 30, ly + 14, n.toUpperCase(), { "text-anchor": "end", fill: ink, "font-size": 12, "font-weight": 700, "letter-spacing": ".04em", "font-family": tok("--t3-font-display") });
+      el("rect", { x: lx - 30 - n.length * 7.2 - 14, y: ly + 5, width: 9, height: 9, rx: 2, fill: col }, svg);
       txt(svg, lx - 30, ly + 28, sub, { "text-anchor": "end", fill: faint, "font-size": 11 });
     });
     EV.slice(0, shown).forEach(([f, t, label, pend], i) => {
@@ -1053,7 +1056,7 @@ function drawIso(animate) {
       txt(svg, top[0] + 6, top[1] - 2, String(i + 1).padStart(2, "0") + "  " + label, { fill: pend ? col : ink, "font-size": 11, "font-family": tok("--t3-font-data") });
       el("line", { x1: top[0], y1: top[1] + 2, x2: P(x, Math.max(yf, yt) + 1, z)[0], y2: P(x, Math.max(yf, yt) + 1, z)[1], stroke: faint, "stroke-dasharray": "2 3" }, svg);
     });
-    ["09:41:02", "09:41:11", "09:41:20", "09:41:33"].forEach((t, i) => { const [tx, ty] = P(4 + i * 10.6, 0, D + 1.4); txt(svg, tx, ty + 12, t, { fill: faint, "font-size": 10, "font-family": tok("--t3-font-data") }); });
+    ["09:41:02", "09:41:11", "09:41:20", "09:41:33"].forEach((t, i) => { const [tx, ty] = P(4 + i * 10.6, 0, D + 1.4); txt(svg, tx, ty + 12, t, { fill: faint, "font-size": 11, "font-family": tok("--t3-font-data") }); });
   };
   draw();
   if (shown < EV.length) isoTimer = setInterval(() => { shown++; draw(); if (shown >= EV.length) clearInterval(isoTimer); }, 450);
@@ -1064,14 +1067,14 @@ function renderConn() {
   const G = [["Desktop apps on this PC", [["Rvt", "--t3-data-7", "Revit 2025", "2 instances: COLUMN-template and Riverside_MEP_L3", "ok", "Live, 18 tools"], ["Acd", "--t3-data-8", "AutoCAD 2025", "Layers, blocks, xrefs, plot to PDF", "err", "Not running"], ["Nwm", "--t3-data-1", "Navisworks Manage", "Clash tests and viewpoints", "ok", "Connected"], ["C3D", "--t3-data-4", "Civil 3D 2025", "Surfaces, alignments, pipe networks", "idle", "Found"], ["RCP", "--t3-data-6", "ReCap Pro", "Point clouds for Scan-to-BIM", "idle", "Found"], ["Inv", "--t3-data-3", "Inventor 2025", "Parts and assemblies", "idle", "Not found"]]],
     ["Cloud: Autodesk Platform Services", [["ACC", "--t3-data-neutral", "Autodesk Docs / ACC", "Hubs, sheets, issues and RFIs", "idle", "Sign in"], ["MD", "--t3-data-neutral", "Model Derivative", "View and query RVT, DWG, NWD, IFC", "idle", "Sign in"], ["DA", "--t3-data-neutral", "Design Automation", "Run Revit jobs in the cloud", "idle", "Sign in"], ["AEC", "--t3-data-neutral", "AEC Data Model", "Query elements across models", "idle", "Sign in"]]],
     ["AI providers", [["A", "--t3-data-5", "Anthropic Claude", "Opus 5.5, Sonnet 5.5, Haiku 5.5", "ok", "API key"], ["G", "--t3-data-7", "Google Gemini", "Gemini 2.5 Pro and Flash", "ok", "API key"], ["Ol", "--t3-data-neutral", "Ollama", "qwen2.5-coder, nomic-embed-text", "ok", "This PC"], ["O", "--t3-data-4", "OpenAI", "Not connected", "idle", "Add key"]]]];
-  $("#connBody").innerHTML = `<div class="view-head"><div><span class="t3-label">Connections</span><h1 class="t3-display">Apps, cloud and models</h1><p>Everything runs from your user folder. You do not need admin rights to connect.</p></div><div class="head-actions"><button class="t3-btn">Check all</button></div></div>` +
+  $("#connBody").innerHTML = `<div class="view-head"><div><h1 class="t3-display">Apps, cloud and models</h1><p>Everything runs from your user folder. You do not need admin rights to connect.</p></div><div class="head-actions"><button class="t3-btn">Check all</button></div></div>` +
     G.map(([t, items]) => `<span class="t3-label" style="display:block;margin:18px 0 8px">${t}</span><div class="hub-grid">${items.map(([ab, c, n, d, st, sl]) => `<div class="hub"><span class="ico" style="--c:var(${c})">${ab}</span><div><b>${n}</b><p>${d}</p><div class="foot"><span class="t3-status ${st === "ok" ? "t3-status--ok" : st === "err" ? "t3-status--err" : "t3-status--ring"}">${sl}</span><button class="t3-btn t3-btn--sm${st === "idle" && sl !== "Not found" ? " t3-btn--primary" : ""}"${sl === "Not found" ? " disabled" : ""}>${st === "idle" ? (sl === "Sign in" ? "Sign in" : sl === "Add key" ? "Add key" : "Connect") : "Check"}</button></div></div></div>`).join("")}</div>`).join("");
 }
 
 /* ═════════ Memory ═════════ */
 function renderMemory() {
   const M = [["Corridor clear height is 2.6 m; plant rooms 3.2 m.", "Riverside Clinic", "From chat, 14 Nov"], ["Duct naming: SA, RA, EA + width × height.", "Riverside Clinic", "Added by you"], ["You prefer tables over long paragraphs.", "All projects", "From chat, 2 Nov"], ["Answer in Vietnamese when I write in Vietnamese.", "All projects", "Added by you"], ["Precast cover is 30 mm unless the drawing says otherwise.", "PC Column", "Learned from review"]];
-  $("#memBody").innerHTML = `<div class="view-head"><div><span class="t3-label">Memory</span><h1 class="t3-display">What the assistant remembers</h1><p>Changes apply from your next conversation. Admins can read what is saved here.</p></div><div class="head-actions"><span class="t3-muted" style="display:inline-flex;gap:8px;align-items:center">Use memory<button class="t3-switch" role="switch" aria-checked="true" aria-label="Use memory"></button></span><button class="t3-btn t3-btn--primary"><i class="codicon codicon-add"></i>Add memory</button></div></div>
+  $("#memBody").innerHTML = `<div class="view-head"><div><h1 class="t3-display">What the assistant remembers</h1><p>Changes apply from your next conversation. Admins can read what is saved here.</p></div><div class="head-actions"><span class="t3-muted" style="display:inline-flex;gap:8px;align-items:center">Use memory<button class="t3-switch" role="switch" aria-checked="true" aria-label="Use memory"></button></span><button class="t3-btn t3-btn--primary"><i class="codicon codicon-add"></i>Add memory</button></div></div>
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;max-width:420px"><span class="t3-data t3-faint">12 of 40</span><div class="t3-meter" style="flex:1"><i style="width:30%;--c:var(--t3-data-1)"></i></div></div>
     <div style="max-width:780px">${M.map(([t, s, w]) => `<div class="mem"><div><p>${t}</p><span>${s}, ${w}</span></div><button class="t3-icon-btn" title="Forget"><i class="codicon codicon-close"></i></button></div>`).join("")}</div>`;
 }
