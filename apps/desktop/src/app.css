@@ -107,3 +107,7 @@ body { overflow: hidden; }
 .guide { padding: var(--t3-sp-5) var(--t3-sp-6); max-width: 100ch; }
 .guide-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--t3-sp-4); }
 .guide pre { margin: 0; white-space: pre-wrap; }
+
+/* Settings */
+.rail { padding-bottom: 8px; }
+.scroll-view .note { margin-top: var(--t3-sp-4); }

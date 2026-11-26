@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -28,20 +28,39 @@ pub fn parse_ready_line(line: &str) -> Option<CoreEndpoint> {
     serde_json::from_str(line.trim().strip_prefix(READY)?).ok()
 }
 
-/// Dev: `node <repo>/apps/core/dist/main.js` (or T3_CORE_ENTRY).
-/// Release: a bundled Node runtime and Core next to the exe (packaging comes in a later step).
+/// Node binary name inside `resources/node/`.
+const NODE_EXE: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+/// Where the Node runtime and the Core come from.
+/// Dev: `node` on PATH and `<repo>/apps/core/dist/main.js`.
+/// Release: the pinned Node and the bundled Core shipped as resources (scripts/package-resources.mjs).
+/// T3_NODE and T3_CORE_ENTRY override both, for testing a build.
+pub fn core_paths(resource_dir: &Path, release: bool) -> (PathBuf, PathBuf) {
+    let node = std::env::var_os("T3_NODE").map(PathBuf::from).unwrap_or_else(|| {
+        if release { resource_dir.join("node").join(NODE_EXE) } else { PathBuf::from("node") }
+    });
+    let entry = std::env::var_os("T3_CORE_ENTRY").map(PathBuf::from).unwrap_or_else(|| {
+        if release {
+            resource_dir.join("core").join("main.mjs")
+        } else {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../core/dist/main.js")
+        }
+    });
+    (node, entry)
+}
+
+/// Portable mode (docs/architecture.md 3.4): a `portable.flag` file next to the exe keeps all
+/// data next to the exe, so the app runs from a folder or USB stick and leaves nothing behind.
+pub fn portable_data_dir(exe_dir: &Path) -> Option<PathBuf> {
+    exe_dir.join("portable.flag").is_file().then(|| exe_dir.join("data"))
+}
+
 fn core_command(app: &AppHandle) -> Result<Command, String> {
-    let entry = match std::env::var("T3_CORE_ENTRY") {
-        Ok(p) => PathBuf::from(p),
-        Err(_) if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../core/dist/main.js"),
-        Err(_) => app
-            .path()
-            .resource_dir()
-            .map_err(|e| e.to_string())?
-            .join("core")
-            .join("main.js"),
-    };
-    let node = std::env::var("T3_NODE").unwrap_or_else(|_| "node".to_string());
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let (node, entry) = core_paths(&resources, !cfg!(debug_assertions));
+    if !cfg!(debug_assertions) && !node.is_file() {
+        return Err(format!("The bundled Node runtime is missing: {}", node.display()));
+    }
     let mut cmd = Command::new(node);
     cmd.arg(entry);
     Ok(cmd)
@@ -56,7 +75,10 @@ impl CoreProcess {
                 cmd.env(name, v);
             }
         }
-        if let Ok(dir) = app.path().app_local_data_dir() {
+        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+        if let Some(dir) = exe_dir.as_deref().and_then(portable_data_dir) {
+            cmd.env("T3_DATA_DIR", dir);
+        } else if let Ok(dir) = app.path().app_local_data_dir() {
             cmd.env("T3_DATA_DIR", dir.join("data"));
         }
         cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
@@ -111,6 +133,26 @@ mod tests {
             parse_ready_line("T3_CORE_READY {\"port\":47321,\"token\":\"abc\"}\n"),
             Some(CoreEndpoint { port: 47321, token: "abc".into() })
         );
+    }
+
+    #[test]
+    fn release_uses_the_bundled_runtime() {
+        let res = Path::new("C:/T3Lab/app");
+        if std::env::var_os("T3_NODE").is_none() && std::env::var_os("T3_CORE_ENTRY").is_none() {
+            let (node, entry) = core_paths(res, true);
+            assert_eq!(node, res.join("node").join(NODE_EXE));
+            assert_eq!(entry, res.join("core").join("main.mjs"));
+        }
+    }
+
+    #[test]
+    fn portable_flag_keeps_data_next_to_the_exe() {
+        let dir = std::env::temp_dir().join(format!("t3-portable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(portable_data_dir(&dir), None);
+        std::fs::write(dir.join("portable.flag"), "").unwrap();
+        assert_eq!(portable_data_dir(&dir), Some(dir.join("data")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

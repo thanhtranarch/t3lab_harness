@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.28.0",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "pnpm -r --filter ./packages/** --filter ./apps/core --filter ./apps/cli --filter ./apps/desktop build",
     "typecheck": "pnpm -r typecheck",
@@ -11,12 +13,18 @@
     "dev:core": "pnpm --filter @t3lab/core dev",
     "dev:web": "pnpm --filter @t3lab/desktop dev",
     "dev:app": "pnpm --filter @t3lab/desktop tauri dev",
-    "t3lab": "pnpm --silent --filter @t3lab/cli dev"
+    "t3lab": "pnpm --silent --filter @t3lab/cli dev",
+    "package:resources": "node scripts/package-resources.mjs"
   },
-  "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
   "devDependencies": {
     "typescript": "~5.7.3",
     "vitest": "^3.0.5",
-    "@types/node": "^22.13.0"
+    "@types/node": "^22.13.0",
+    "esbuild": "^0.25.12"
   }
 }

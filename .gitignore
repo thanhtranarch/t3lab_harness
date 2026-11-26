@@ -11,3 +11,6 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 # Local data when running the Core in dev
 .t3-data/
+# Packaged resources and downloaded runtimes
+apps/desktop/src-tauri/resources/
+.cache/

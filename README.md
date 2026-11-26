@@ -15,7 +15,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows and an approval card; project picker with instructions and folder; Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: the Revit bridge, one-click MCP install, the drawing viewer, knowledge search, memory, Gemini, the installer packaging of Node and the Core. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: the Revit bridge, one-click MCP install, the drawing viewer, knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -75,10 +75,26 @@ Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\
 
 A tool runs without asking only if the server marks it `readOnlyHint` or you list it in `trustedReadTools`. Every other tool asks first: allow once, allow for this chat, or deny.
 
+## Build the installer (Windows)
+
+```bash
+pnpm install && pnpm build
+pnpm package:resources --target win-x64      # bundles Core + t3lab CLI, downloads the pinned Node (SHA-256 checked)
+node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
+pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.json
+```
+
+- **Per-user install, no admin:** the NSIS installer (`installMode: currentUser`) installs to `%LOCALAPPDATA%`, with no UAC prompt and no PATH change.
+- **Self-contained:** the app ships its own Node runtime (version and checksums pinned in `apps/desktop/src-tauri/runtime.json`), the Core as one file, the `t3lab` CLI, and `THIRD_PARTY_NOTICES.txt`. Nothing is downloaded at run time.
+- **Portable:** CI also builds `T3Lab-Harness-portable-win-x64.zip`. Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
+- **Needs** Microsoft Edge WebView2, which Windows 10/11 normally have.
+- **CI** builds both on every push, installs the app silently for the current user and smoke-tests the installed Core and CLI. Get them from the run's artifacts.
+- **Not yet:** code signing (SmartScreen will warn), auto-update, and a test on a locked-down company PC.
+
 ## Check it
 
 ```bash
 pnpm typecheck
-pnpm test                                     # protocol, Core and UI tests
+pnpm test                                     # protocol, Core, CLI and UI tests (includes the no-outbound-network test)
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```

@@ -4,8 +4,9 @@ import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
+import { SettingsView } from "./views/SettingsView";
 
-type View = "chat" | "drawings" | "knowledge" | "agents" | "connections";
+type View = "chat" | "drawings" | "knowledge" | "agents" | "connections" | "settings";
 
 const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "chat", icon: "comment-discussion", label: "Chat" },
@@ -44,6 +45,11 @@ export function App() {
             <span className="sr-only">{r.label}</span>
           </button>
         ))}
+        <span className="grow" />
+        <button className="rail-btn" aria-current={view === "settings"} title="Settings" onClick={() => setView("settings")}>
+          <i className="codicon codicon-settings-gear" aria-hidden="true" />
+          <span className="sr-only">Settings</span>
+        </button>
       </nav>
 
       <CoreContext.Provider value={client}>
@@ -52,6 +58,7 @@ export function App() {
           <>
             {view === "chat" && <ChatView />}
             {view === "connections" && <ConnectionsView />}
+            {view === "settings" && <SettingsView />}
             {view === "drawings" && <Placeholder title="Drawings and model" text="The PDF sheet with the live Revit model in one viewport. It arrives with the Revit bridge in the next MVP step." />}
             {view === "knowledge" && <Placeholder title="Knowledge" text="Upload PDFs and search them with citations. It arrives after the chat and providers are stable." />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
