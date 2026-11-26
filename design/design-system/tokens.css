@@ -20,15 +20,15 @@
   --t3-overlay: #1C1C20;         /* menus, palette, dialogs */
 
   /* ── Lines ── */
-  --t3-line: rgba(255, 255, 255, .08);        /* hairline borders, dividers */
-  --t3-line-strong: rgba(255, 255, 255, .16); /* control borders */
+  --t3-line: #26262B;        /* hairline borders, dividers */
+  --t3-line-strong: #38383F; /* control borders */
   --t3-grid: rgba(255, 255, 255, .055);       /* chart grids, lattices */
   --t3-focus: #3FD0E8;                        /* keyboard focus ring */
 
   /* ── Text ── */
   --t3-text: #ECECEF;
   --t3-text-2: #A1A1AA;
-  --t3-text-3: #6E6E78;
+  --t3-text-3: #8B8B95;        /* 5.3:1 on surface-1; lightest allowed text */
   --t3-text-inverse: #0E0E10;
 
   /* ── Data palette: categorical, in this order ── */
@@ -57,7 +57,7 @@
   --t3-error: var(--t3-data-8);
   --t3-info: var(--t3-data-1);
   --t3-running: var(--t3-data-7);
-  --t3-live: #E5383B;
+  --t3-live: #C9302C;
   --t3-selected: #FFFFFF;        /* selected element in sheet and model */
   --t3-proposal: var(--t3-data-4);
 
@@ -100,7 +100,7 @@
   --t3-focus: #0B8FAA;
   --t3-text: #141418;
   --t3-text-2: #55555F;
-  --t3-text-3: #8A8A94;
+  --t3-text-3: #5F5F69;
   --t3-text-inverse: #FFFFFF;
   --t3-data-1: #0B9DB8;
   --t3-data-2: #C42B7E;
