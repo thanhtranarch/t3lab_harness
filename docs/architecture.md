@@ -1423,6 +1423,61 @@ Same pattern with a .NET plug-in:
 - The user (or their company) may need to register their own APS app and paste the Client ID;
   ACC accounts often need an admin to approve a custom integration. The connect wizard
   explains this. **[ASSUMPTION]** T3Lab can also register one shared public Client ID.
+- **As built (v1) [DECISION]:**
+  - **Redirect:** a loopback listener served by the Core, `http://127.0.0.1:<port>/aps/callback`,
+    open only while a sign-in waits (10 minutes), bound to 127.0.0.1, checking the Host header and
+    the `state` (constant time; a wrong state is refused and the sign-in keeps waiting). The port is
+    **fixed** (default 47390, the user can change it) because APS matches the callback URL of the
+    app exactly; a random port would need a wildcard APS does not offer. Not a custom scheme: that
+    needs a URL-scheme registration per user and a Tauri deep-link plugin (a new dependency), and
+    it would not work in the browser / dev setup. RFC 8252 recommends loopback for desktop apps.
+  - **Checked against Autodesk's docs (2026-11-27):** authorize
+    `GET https://developer.api.autodesk.com/authentication/v2/authorize` (response_type=code,
+    client_id, redirect_uri, scope, state, code_challenge, `code_challenge_method=S256` "always
+    S256"; nonce only with `openid`, not asked); token `POST …/authentication/v2/token`
+    (form-encoded, `grant_type=authorization_code` with client_id, code, code_verifier,
+    redirect_uri and no secret; `grant_type=refresh_token` with client_id in the body, an optional
+    narrower `scope`, and a **new refresh token** in every answer, so the newest is saved); revoke
+    `POST …/authentication/v2/revoke` (token, `token_type_hint`, client_id required for public
+    clients). App type "Desktop, Mobile, Single-Page App". Scopes `data:read viewables:read` only.
+    Data Management: `GET /project/v1/hubs`, `/project/v1/hubs/:hub/projects`, `…/topFolders`,
+    `GET /data/v1/projects/:project/folders/:folder/contents`, `…/items/:item/versions`,
+    `…/folders/:folder/search?filter[displayName]-contains=`, `…/versions/:version`; download through
+    the version's storage URN `urn:adsk.objects:os.object:<bucket>/<object>` and
+    `GET /oss/v2/buckets/:bucket/objects/:object/signeds3download` (answers `url` and `size`).
+    Not checked: refresh token lifetime (not on the pages read), whether 127.0.0.1 and localhost
+    are treated alike by the APS app's callback check (the panel shows the exact URL to register).
+  - **Tokens:** the access token only in the Core's memory. The refresh token through the Shell's
+    keychain (9.1); without the Shell (browser / dev) in memory only, and the UI says so. A saved
+    refresh token is used at the user's next Autodesk action, never at start-up. Sign-out revokes
+    the refresh and the access token. Links in API answers are followed only on the APS host, and the
+    signed storage URL gets no Authorization header.
+  - **Every call is recorded** (method, host, path without query, status, purpose) and shown in
+    Settings → Network calls. No APS call without a sign-in, a click, or an agent tool in a run the
+    user started after signing in.
+  - **Agent tools:** `aps.list`, `aps.search` (read), `aps.download` (risk `network`: asks, chat
+    runs only; the runner refuses network tools for CLI calls before any prompt). `clash.list`
+    (read). The CLI token gets no new RPC; device tokens only list (clash sets, clashes, issues,
+    Autodesk Docs folders).
+  - **APS Viewer:** Viewer `7.131.1` (2026-10-29, the newest public version at least two weeks
+    old) from Autodesk's CDN, loaded only when the user opens a cloud model. It runs in a frame the
+    Core serves at `/aps/viewer` with **its own CSP** (`script-src` / `style-src` the CDN;
+    `connect-src` developer.api, api.aps, cdn.derivative and its `wss:`, fonts.autodesk.com;
+    `worker-src blob:`; `frame-ancestors` the app's origins), from Autodesk's own host list for
+    embedding the Viewer. The app's CSP keeps "no remote scripts"; Tauri's CSP gains only
+    `frame-src http://127.0.0.1:*`. The app posts the URN and a token to the frame's origin only and
+    reads messages from that frame only.
+  - **IFC viewer:** web-ifc 0.0.79 (MPL-2.0, its WebAssembly bundled with the app, single thread so
+    no cross-origin isolation is needed) and three.js 0.187.0 (MIT), in a lazy chunk. The IFC file is
+    served by the Core from the project folder with the UI token (`/models/file`).
+  - **Clash import:** Navisworks XML (element names after the `nw-exchange` clash report:
+    `batchtest/clashtests/clashtest/clashresults/clashresult` with `name`, `guid`, `status`,
+    `distance`, `clashpoint/pos3f`, `gridlocation`, `createddate/date`,
+    `clashobjects/clashobject` with `objectattribute`, `layer`, `pathlink/node`, `smarttags`),
+    HTML (Tabular) best-effort, and a generic CSV. A small XML reader in the Core: no DTD, no
+    external entities. Clash sets as JSON in `data/clashes/<project>/`; issues as JSON in
+    `data/issues/<project>.json` in the shared `Issue` type (`packages/protocol/src/issues.ts`,
+    BCF-shaped) that the issue export reads. No migration.
 
 #### PDF, CAD files and others
 
@@ -1928,6 +1983,10 @@ Projection:
 - **Database** holds only `secret_ref`. Backups and exports contain no secrets.
 - **UI never gets a secret back.** After saving, the UI can only see "set / not set" and the
   last 4 characters.
+- **Tokens the Core gets from a sign-in** (the APS refresh token) go back to the keychain through
+  the Shell: started with `T3_SHELL_SECRETS=1`, the Core prints `T3_SECRET_SET {"name","value"}` on
+  its stdout, which only the Shell reads; the Shell accepts only the names in `CORE_WRITABLE` and
+  the UI cannot set them (secrets.rs). The value comes back as an environment variable at the next start.
 - **Core gets a secret only when needed** (to call a provider or start a server), keeps it in
   memory, and never writes it to disk or logs.
 - **Size limit:** one Windows credential blob is small (about 2.5 KB). Long tokens are split or
@@ -2030,6 +2089,7 @@ written as a promise we can test:
   | MCP servers and tools | Whatever that server calls (shown as a "network" label, 9.4) | The user enabled the server |
   | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
+  | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
   Harness cannot switch that off; the notice in 4.3 says so.
@@ -2327,6 +2387,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Hub 2: pipeline, parallel + judge, handoff, memory tools | Hub tools `pipeline_run`, `parallel_judge`, `handoff`, `memory_search`, `memory_save` (MCP and native tool host) and the UI entries `/pipeline`, `/parallel`, `/handoff`, "Hand off to…" and Connections → Agents → Pipelines (editor, Run, delegate model). Pipelines and parallel runs started by the user are coordinator runs (`Runner.coordinate`) with the delegate guards (depth, cycles checked per step, inherited and split budget, Stop for the tree, approvals in the parent chat). Parallel children stage their writes in their own chat (`RunInfo.isolated`); the judge's choice keeps one child's change sets open and discards the others with a note; nothing is applied. Handoff: `agent.handoff` with a budgeted summary from the step 16 compaction code (summary or extract, last 3 turns, open change sets, memories), the next agent continues in the same chat; an agent's handoff asks the user every time. `memory_save` makes proposed memories only (3 per chat run) with an inline Accept / Edit / Reject card; `memory_search` reads the project's and global active memories. Step 18 answers: Hub token per session kept; `question.respond` added to the device approve scope, phone Approvals tab shows questions, handoff confirmations and memory proposals (read-only); depth 2, 10-minute ask timeout and child-chat reuse kept; delegate model setting (`hub.json`). Run summary: orchestrations, handoff, lanes `pipeline` / `parallel` / `judge`. No migration: `pipelines.json`, `hub.json`, events. Not done: see the end of 5.4 |
 | Phones run everything | The owner's decision of 2026-11-27 ("a paired phone may run everything"): `DEVICE_SCOPE_METHODS` grew. `send`: agent / provider account / live model picker (lists without program paths, server addresses or key references), `pipeline.list` / `pipeline.run`, `parallel.run`, `chat.handoff`, `batch.start` (saved or recent configuration only) / `list` / `get` / `subscribe` / `cancel`, `composer.suggest` / `resolve` (project folder, no PDF upload), `knowledge.search` / `chunks`, `drawings.open` and the PDF route with the device token. `approve`: Revit change set apply / select / exclude / discard, memory proposal accept (with an edit) / reject (proposals only), batch write exclude / apply (default copy folder or in place) / discard. `DEVICE_NEVER_METHODS` and its test; the CLI token and Hub tokens unchanged; `batch.start` / `batch.apply` left `USER_ONLY_METHODS` (UI token or device). `approvals.subscribe` returns waiting memory proposals. Every new device action is audited. Phone UI at 375 px: model picker sheet, "⋯" sheet (Run pipeline, Run in parallel, Hand off to…), `/` and `@` in the composer, citation chips with the passage and Open sheet (pdf.js loaded on demand), memory proposal cards, Revit change set review as cards per element, batch write review, a Batch entry (list, Start / Run again, progress, report); the device list says once "Phones can now run pipelines, batches and Revit changes". Confirmed defaults: judge merge keeps the base answer's sets; 3 proposals per run, 2,000-token handoff summary, 8 pipeline steps. Server tests (`deviceRun.test.ts`: Revit apply with the fake add-in, memory proposals, pipeline / parallel / handoff, batches, cited sheet), scope tests (`devices.test.ts`), desktop tests (`RemoteParts.test.tsx`), Playwright check (iPhone 13 profile over the LAN listener). **Desktop-only on purpose:** active memory editing, pipeline editing, new batch files and folders, other copy folders, files from the phone, settings and secrets |
 | v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
+| v1: APS/ACC, model viewer, clash import | **APS sign-in:** OAuth 2.0 PKCE for a public client (the user's own APS app Client ID, no secret), loopback redirect `http://127.0.0.1:<port>/aps/callback` served by the Core only while a sign-in waits (fixed port, default 47390, because APS matches the callback exactly), `state` and Host checks, scopes `data:read viewables:read`; access token in memory, refresh token rotated and saved in the keychain through the Shell's new `T3_SECRET_SET` stdout line (memory only without the Shell), used at the next user action, never at start-up; sign-out revokes both tokens. Endpoints checked against Autodesk's docs (6.7). Every APS call recorded and listed in Settings → Network calls. **Autodesk Docs** (Models → Autodesk Docs): hubs → projects → top folders → contents → versions, folder search, read-only; Download asks with the name, size and target `aps/<file>` and never replaces without a tick (signed S3 URL without a token, 2 GB cap). Agent tools `aps.list`, `aps.search` (read) and `aps.download` (new risk `network`: asks, chat runs only, refused for the CLI before any prompt); RPCs `aps.*` for the UI token, devices may list only. **Model viewer:** local IFC with web-ifc 0.0.79 (MPL-2.0, WASM bundled) and three.js 0.187.0 (MIT) in a lazy chunk: spatial tree with filter, pick in 3D or tree, properties and property sets, select by GlobalId with a camera flight and a red clash sphere; the IFC is served from the project folder with the UI token (`/models/file`). Cloud models in the **APS Viewer 7.131.1** from Autodesk's CDN inside a Core-served frame with its own CSP (the app keeps "no remote scripts"; Tauri adds only `frame-src http://127.0.0.1:*`). **Clash import:** Navisworks XML, HTML (Tabular) best-effort and generic CSV (a small XML reader, no DTD or entities); clash sets as JSON in `data/clashes`; Clashes view with text, status and test filters, group by test, Show in model (IFC by GlobalId), Show in Revit (ElementId through the bridge's `revit.select`), Make issues into the shared `Issue` type (`packages/protocol/src/issues.ts`, JSON in `data/issues`); agent tool `clash.list`. No migration. Tests: PKCE, the sign-in against a fake APS on localhost (state, Host, denied sign-in, wrong verifier), refresh with rotation and the 401 retry, saved sign-in used on demand, sign-out revoke, Data Management listing and search, download with confirm and overwrite, the tools and CLI refusals, the viewer page CSP, the IFC route, the Shell secret line; clash XML / HTML / CSV parsing and clash → issues; the network test with APS RPCs; desktop: the IFC model wrapper on a generated IFC4 file (tree, properties, meshes), the APS Viewer message bridge, the clash view reducer; Rust: the secret line and the UI refusal; a Playwright run with a fake APS (screenshots). **Not done:** a run against real APS and ACC, the real Viewer in the frame (tested with a stub), large IFC files (geometry is streamed once, no web worker), BCF export (the issue export step), select by ElementId in the IFC viewer, IFC from a Revit link |
 
 #### Next steps, in order (each one is one small PR)
 

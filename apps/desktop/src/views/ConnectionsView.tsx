@@ -2,6 +2,7 @@ import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, Tool
 import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
+import { AutodeskPanel } from "./AutodeskPanel";
 import { McpCatalogPanel } from "./McpCatalogPanel";
 import { OcrEngine } from "./OcrEngine";
 import { RevitAddinPanel } from "./RevitAddinPanel";
@@ -294,6 +295,13 @@ export function ConnectionsView() {
         Use this to install it from the portable build or to repair it. If Revit is open, restart Revit afterwards; the app never closes it.
       </p>
       <RevitAddinPanel />
+
+      <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
+      <p className="t3-muted lead">
+        Sign in with your own Autodesk Platform Services app to browse Autodesk Docs (ACC / BIM 360), open cloud models in the Autodesk Viewer and download files into the project.
+        Read only. Nothing is sent to Autodesk until you press Sign in, and every call is listed in Settings → Network calls.
+      </p>
+      <AutodeskPanel />
 
       <h2 className="t3-title section">T3Lab MCP servers</h2>
       <p className="t3-muted lead">

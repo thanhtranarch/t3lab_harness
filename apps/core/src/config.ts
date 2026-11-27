@@ -47,6 +47,10 @@ export interface CoreConfig {
   addinDir?: string | undefined;
   /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
   hubRelay: { command: string; args: string[] } | undefined;
+  /** APS host for tests and the browser check (T3_APS_BASE_URL); default Autodesk's. */
+  apsBaseUrl?: string | undefined;
+  /** Where the Viewer script comes from, for tests (T3_APS_VIEWER_BASE); default Autodesk's CDN. */
+  apsViewerBase?: string | undefined;
 }
 
 /**
@@ -135,5 +139,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
     uiDir: findUiDir(env),
     addinDir: findAddinDir(env),
+    apsBaseUrl: env.T3_APS_BASE_URL || undefined,
+    apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
   };
 }

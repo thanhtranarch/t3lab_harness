@@ -6,8 +6,11 @@ import type { DrawingRef } from "./drawings.js";
 import type { KnowledgeToolResult } from "./knowledge.js";
 import type { JsonSchema } from "./provider.js";
 
-/** read: never changes anything, runs without asking. write: changes files or models, asks first. */
-export type ToolRisk = "read" | "write";
+/**
+ * read: never changes anything, runs without asking. write: changes files or models, asks first.
+ * network: sends or fetches data over the internet (an APS download), asks first and names the destination.
+ */
+export type ToolRisk = "read" | "write" | "network";
 
 export interface ToolInfo {
   /** Name the model sees, unique across servers: `<server>__<tool>`. */

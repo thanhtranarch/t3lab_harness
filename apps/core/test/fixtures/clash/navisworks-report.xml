@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Test fixture written for T3Lab Harness after the Navisworks Clash Detective XML report
+     (nw-exchange schema): exchange > batchtest > clashtests > clashtest > clashresults > clashresult. -->
+<exchange xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://download.autodesk.com/us/navisworks/schemas/nw-exchange-12.0.xsd" units="m" filename="Hospital-Coordination.nwf" filepath="C:\Projects\Hospital">
+  <batchtest name="Hospital-Coordination" internal_name="Hospital-Coordination" units="m">
+    <clashtests>
+      <clashtest name="ARC vs STR" test_type="hard" status="ok" tolerance="0.0100" merge_composites="0">
+        <linkage mode="none"/>
+        <left><clashselection selfintersect="0" primtypes="1"><locator>lcop_selection_set_tree/ARC</locator></clashselection></left>
+        <right><clashselection selfintersect="0" primtypes="1"><locator>lcop_selection_set_tree/STR</locator></clashselection></right>
+        <rules/>
+        <summary total="2" new="1" active="1" reviewed="0" approved="0" resolved="0">
+          <testtype>Hard</testtype>
+          <teststatus>OK</teststatus>
+        </summary>
+        <clashresults>
+          <clashresult name="Clash1" guid="0b5c7a4e-1f1e-4a39-9a0c-0c4f3f1a0001" href="Hospital-Coordination_files\cd000001.jpg" status="new" distance="-0.0490">
+            <description>Hard</description>
+            <resultstatus>New</resultstatus>
+            <clashpoint><pos3f x="2.5000" y="0.1000" z="1.2000"/></clashpoint>
+            <gridlocation>B-2 : Level 1</gridlocation>
+            <createddate><date year="2026" month="11" day="20" hour="9" minute="12" second="3"/></createddate>
+            <clashobjects>
+              <clashobject>
+                <objectattribute><name>IfcGUID</name><value>2O2Fr$t4X7Zf8NOew3FLOH</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-ARC.ifc</node><node>Level 1</node><node>IfcWall</node><node>Basic Wall: Exterior 200</node></pathlink>
+                <smarttags>
+                  <smarttag><name>Item Name</name><value>Basic Wall: Exterior 200</value></smarttag>
+                  <smarttag><name>Item Type</name><value>IfcWall</value></smarttag>
+                </smarttags>
+              </clashobject>
+              <clashobject>
+                <objectattribute><name>IfcGUID</name><value>1hOSvn6df7F8_7GcBWlRGQ</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-ARC.ifc</node><node>Level 1</node><node>IfcColumn</node><node>Concrete Column 400</node></pathlink>
+                <smarttags>
+                  <smarttag><name>Item Name</name><value>Concrete Column 400</value></smarttag>
+                  <smarttag><name>Item Type</name><value>IfcColumn</value></smarttag>
+                </smarttags>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Clash2" guid="0b5c7a4e-1f1e-4a39-9a0c-0c4f3f1a0002" href="Hospital-Coordination_files\cd000002.jpg" status="active" distance="-0.1200">
+            <description>Hard</description>
+            <resultstatus>Active</resultstatus>
+            <clashpoint><pos3f x="0.0000" y="2.0000" z="3.0000"/></clashpoint>
+            <gridlocation>A-1 : Level 2</gridlocation>
+            <createddate><date year="2026" month="11" day="20" hour="9" minute="12" second="3"/></createddate>
+            <clashobjects>
+              <clashobject>
+                <objectattribute><name>IfcGUID</name><value>3vB2YO$MX4xv5uCqZZG05x</value></objectattribute>
+                <layer>Level 2</layer>
+                <pathlink><node>Hospital-ARC.ifc</node><node>Level 2</node><node>IfcSlab</node><node>Floor: Slab 250</node></pathlink>
+                <smarttags><smarttag><name>Item Name</name><value>Floor: Slab 250</value></smarttag></smarttags>
+              </clashobject>
+              <clashobject>
+                <objectattribute><name>IfcGUID</name><value>1hOSvn6df7F8_7GcBWlRGQ</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-ARC.ifc</node><node>Level 1</node><node>IfcColumn</node><node>Concrete Column 400</node></pathlink>
+                <smarttags><smarttag><name>Item Name</name><value>Concrete Column 400</value></smarttag></smarttags>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+      <clashtest name="MEP vs STR" test_type="clearance" status="ok" tolerance="0.0500" merge_composites="0">
+        <summary total="2" new="1" active="0" reviewed="0" approved="0" resolved="1"><testtype>Clearance</testtype><teststatus>OK</teststatus></summary>
+        <clashresults>
+          <clashresult name="Clash1" guid="0b5c7a4e-1f1e-4a39-9a0c-0c4f3f1a0101" status="new" distance="-0.0300">
+            <description>Clearance</description>
+            <resultstatus>New</resultstatus>
+            <clashpoint><pos3f x="12.3000" y="4.5000" z="3.1000"/></clashpoint>
+            <gridlocation>C-3 : Level 1</gridlocation>
+            <clashobjects>
+              <clashobject>
+                <objectattribute><name>Element ID</name><value>356712</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-MEP.nwc</node><node>Level 1</node><node>Ducts</node><node>Rectangular Duct</node></pathlink>
+                <smarttags>
+                  <smarttag><name>Item Name</name><value>Rectangular Duct &amp; Fittings</value></smarttag>
+                  <smarttag><name>Item Type</name><value>Ducts</value></smarttag>
+                </smarttags>
+              </clashobject>
+              <clashobject>
+                <objectattribute><name>Element ID</name><value>298114</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-STR.nwc</node><node>Level 1</node><node>Structural Framing</node><node>W12x26</node></pathlink>
+                <smarttags>
+                  <smarttag><name>Item Name</name><value>W12x26</value></smarttag>
+                  <smarttag><name>Item Type</name><value>Structural Framing</value></smarttag>
+                </smarttags>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+          <clashresult name="Clash2" guid="0b5c7a4e-1f1e-4a39-9a0c-0c4f3f1a0102" status="resolved" distance="0.0100">
+            <description><![CDATA[Clearance < 50 mm]]></description>
+            <resultstatus>Resolved</resultstatus>
+            <clashpoint><pos3f x="14.0000" y="4.5000" z="3.1000"/></clashpoint>
+            <gridlocation>C-4 : Level 1</gridlocation>
+            <clashobjects>
+              <clashobject>
+                <objectattribute><name>Element ID</name><value>356713</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-MEP.nwc</node><node>Level 1</node><node>Pipes</node></pathlink>
+              </clashobject>
+              <clashobject>
+                <objectattribute><name>Element ID</name><value>298114</value></objectattribute>
+                <layer>Level 1</layer>
+                <pathlink><node>Hospital-STR.nwc</node><node>Level 1</node><node>Structural Framing</node></pathlink>
+              </clashobject>
+            </clashobjects>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+    </clashtests>
+  </batchtest>
+</exchange>

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -23,6 +23,12 @@ import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
+import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import type { ApsAuth } from "../aps/auth.js";
+import type { ApsData } from "../aps/dm.js";
+import { serveViewerPage } from "../aps/viewerPage.js";
+import type { ClashService } from "../clash/service.js";
+import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
@@ -88,6 +94,11 @@ export interface ServerDeps {
   /** Hub 2: saved pipelines and the delegate model. UI token only. */
   pipelines?: PipelineStore;
   hubSettings?: HubSettingsStore;
+  /** APS sign-in and Autodesk Docs (v1). Sign-in, sign-out and downloads are UI token only (not in CLI_METHODS or device scopes). */
+  aps?: { auth: ApsAuth; data: ApsData; viewerBase?: string };
+  /** Clash sets and the issues made from them. */
+  clashes?: ClashService;
+  issues?: IssueStore;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -242,6 +253,23 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
+    if (path === MODEL_FILE_ROUTE && !caller.remote) {
+      // IFC models for the in-app viewer: the UI token on loopback only.
+      void serveDrawingFile(req, res, {
+        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        rootFolder: (id) => {
+          const p = d.store.getProject(id);
+          return p ? p.rootFolder : undefined;
+        },
+        accept: { test: (p) => p.toLowerCase().endsWith(".ifc"), contentType: "application/x-step", label: "IFC" },
+      }).catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      return;
+    }
+    // The Autodesk Viewer frame (its own CSP with Autodesk's hosts); loopback only.
+    if (!caller.remote && d.aps && serveViewerPage(req, res, d.aps.viewerBase)) return;
     if (serveStatic(req, res, d.uiDir, caller.host)) return;
     res.writeHead(404, SECURITY_HEADERS).end();
   };
@@ -427,6 +455,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
+      if (isApsRpc(method)) {
+        try {
+          return await apsRpc({ store: d.store, tools: d.tools, ...(d.aps ? { aps: d.aps } : {}), ...(d.clashes ? { clashes: d.clashes } : {}), ...(d.issues ? { issues: d.issues } : {}) }, method, raw, life.signal);
+        } catch (err) {
+          if (err instanceof ApsError || err instanceof ClashError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       switch (method) {
         case "core.info":
           return {

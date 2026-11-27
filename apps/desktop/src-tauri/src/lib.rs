@@ -29,7 +29,7 @@ fn core_endpoint(state: State<'_, AppState>) -> Result<CoreEndpoint, String> {
 
 #[tauri::command]
 fn secret_set(name: String, value: String) -> Result<(), String> {
-    secrets::set(&name, &value)
+    secrets::set_from_ui(&name, &value)
 }
 
 #[tauri::command]

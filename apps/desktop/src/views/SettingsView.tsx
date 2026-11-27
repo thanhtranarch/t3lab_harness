@@ -1,4 +1,4 @@
-import type { KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import type { ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
 import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -26,6 +26,7 @@ export function SettingsView() {
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
+  const [aps, setAps] = useState<ApsStatus>();
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
   const [page, setPage] = useState<"general" | "devices">(() => (location.hash === "#devices" ? "devices" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
@@ -36,6 +37,7 @@ export function SettingsView() {
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
     core.call("tools.servers", {}).then(setServers).catch(() => {});
     core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
+    core.call("aps.status", {}).then(setAps).catch(() => {});
   }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
@@ -150,6 +152,26 @@ export function SettingsView() {
             <td className="t3-muted">{kbNet?.localModel.host ?? "huggingface.co"} (pinned files, SHA-256 checked)</td>
             <td className="t3-muted">You press Install model in Knowledge. Once; then it runs on this PC</td>
             <td>{kbNet?.localModel.installed ? <span className="t3-muted">Installed</span> : <span className="t3-faint">Not installed</span>}</td>
+          </tr>
+          <tr>
+            <td>Autodesk Platform Services (ACC / BIM 360)</td>
+            <td className="t3-muted">developer.api.autodesk.com (sign-in, Autodesk Docs), Autodesk's file storage for downloads, and Autodesk's Viewer CDN for cloud models</td>
+            <td className="t3-muted">You press Sign in, open a folder in Autodesk Docs, download a file or open a cloud model; an agent's aps tools after you signed in. A saved sign-in is used at your next Autodesk action, never at start-up</td>
+            <td>
+              {aps?.calls.length ? (
+                <ul className="net-list">
+                  {aps.calls.slice(0, 12).map((c, i) => (
+                    <li key={i}>
+                      <span className="t3-data">{c.method} {c.host}{c.path.length > 48 ? `${c.path.slice(0, 48)}…` : c.path}</span> <span className="t3-muted">{c.purpose}</span>{" "}
+                      <span className="t3-data t3-faint">{c.status} {c.at.slice(11, 19)}</span>
+                    </li>
+                  ))}
+                  {aps.calls.length > 12 && <li className="t3-faint">{aps.calls.length - 12} more</li>}
+                </ul>
+              ) : (
+                <span className="t3-faint">{aps?.state === "signed-in" ? "Signed in, no call yet" : "Not signed in"}</span>
+              )}
+            </td>
           </tr>
           <tr>
             <td>External agents (Claude Code, Codex…)</td>

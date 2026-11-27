@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 
 /** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
@@ -110,6 +110,17 @@ export class CoreClient {
     // A paired device asks its own origin; the Core checks the device token and its send scope.
     if ("device" in this.endpoint) return `${this.endpoint.origin}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
     return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+  }
+
+  /** The Core's own origin on this PC (the APS Viewer frame is served from it). Undefined for a paired device. */
+  coreOrigin(): string | undefined {
+    return "device" in this.endpoint ? undefined : `http://127.0.0.1:${this.endpoint.port}`;
+  }
+
+  /** URL of a project IFC model for the model viewer (desktop only); send authHeaders() with it. */
+  modelUrl(projectId: string, path: string): string | undefined {
+    const origin = this.coreOrigin();
+    return origin && `${origin}${MODEL_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
   }
 
   authHeaders(): Record<string, string> {

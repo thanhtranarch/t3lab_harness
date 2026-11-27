@@ -15,10 +15,13 @@ import { SettingsView } from "./views/SettingsView";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
 const DrawingsView = lazy(() => import("./views/DrawingsView").then((m) => ({ default: m.DrawingsView })));
+// Models, Autodesk Docs and Clashes; the 3D viewer (three.js, web-ifc) loads later still, when an IFC opens.
+const ModelsView = lazy(() => import("./views/ModelsView").then((m) => ({ default: m.ModelsView })));
 
 const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "chat", icon: "comment-discussion", label: "Chat" },
   { id: "drawings", icon: "layers", label: "Drawings" },
+  { id: "models", icon: "symbol-structure", label: "Models, Autodesk Docs and clashes" },
   { id: "knowledge", icon: "library", label: "Knowledge" },
   { id: "memory", icon: "bookmark", label: "Memory" },
   { id: "batch", icon: "checklist", label: "Batch runs (Revit files)" },
@@ -109,6 +112,11 @@ export function App() {
             {view === "drawings" && (
               <Suspense fallback={<main className="main-span t3-tile empty">Loading the viewer…</main>}>
                 <DrawingsView />
+              </Suspense>
+            )}
+            {view === "models" && (
+              <Suspense fallback={<main className="main-span t3-tile empty">Loading…</main>}>
+                <ModelsView />
               </Suspense>
             )}
             {view === "knowledge" && <KnowledgeView />}

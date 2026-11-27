@@ -46,6 +46,13 @@ import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
+import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
+import { ApsData } from "./aps/dm.js";
+import { shellSecretSink } from "./aps/secretSink.js";
+import { ClashService } from "./clash/service.js";
+import { IssueStore } from "./issues/store.js";
+import { ApsToolServer } from "./tools/aps.js";
+import { ClashToolServer } from "./tools/clash.js";
 
 export const VERSION = "0.1.0";
 
@@ -90,6 +97,10 @@ export interface CoreOptions {
   hub?: { maxDepth?: number; askTimeoutMs?: number };
   /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
   addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
+  /** APS (v1): tests pass a fake base URL, a fake browser opener and their own secret sink. */
+  aps?: Partial<Pick<ApsAuthOptions, "baseUrl" | "openUrl" | "secrets" | "fetch" | "timeoutMs">> & { viewerBase?: string };
+  /** Add the APS and clash tools to tools the test passed (they are always added to the built-in tools). */
+  apsTools?: boolean;
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -143,6 +154,24 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   catalog.load();
   if (catalog.loadError) console.error(`[core] ${catalog.loadError}`);
+  // APS / ACC (v1): Client ID in aps.json; the refresh token through the Shell's keychain or in memory.
+  const memoryOnly = !!opts.db || cfg.dataDir === ":memory:";
+  const apsAuth = new ApsAuth({
+    file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
+    secrets: opts.aps?.secrets ?? shellSecretSink(),
+    ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
+    ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
+    ...(opts.aps?.fetch ? { fetch: opts.aps.fetch } : {}),
+    ...(opts.aps?.timeoutMs ? { timeoutMs: opts.aps.timeoutMs } : {}),
+  });
+  const apsData = new ApsData(apsAuth);
+  const issues = new IssueStore(memoryOnly ? null : join(cfg.dataDir, "issues"));
+  const clashes = new ClashService({ dir: memoryOnly ? null : join(cfg.dataDir, "clashes"), issues });
+  if ((builtTools || opts.apsTools) && !tools.has("aps")) {
+    const projectOfConv = (conversationId: string) => store.getConversation(conversationId)?.projectId ?? null;
+    tools.add(new ApsToolServer(apsAuth, apsData));
+    tools.add(new ClashToolServer(clashes, projectOfConv));
+  }
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
@@ -254,7 +283,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -284,6 +314,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     hubPort: hubListener.port,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
+      apsAuth.close();
       await server.close();
       await runner.closeSessions();
       await hubListener?.close();

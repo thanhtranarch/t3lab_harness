@@ -1,0 +1,4 @@
+Test;Clash ID;Status;Distance;Grid;Level;X;Y;Z;A GUID;A Element ID;A Layer;A Name;B GUID;B Element ID;B Layer;B Name
+ARC vs STR;C-001;Active;-0,045;B-2;Level 1;2.5;0.1;1.2;2O2Fr$t4X7Zf8NOew3FLOH;;Walls;"Basic Wall; Exterior 200";1hOSvn6df7F8_7GcBWlRGQ;;Columns;Concrete Column 400
+ARC vs STR;C-002;Approved;-0.002;A-1;Level 2;0;2;3;3vB2YO$MX4xv5uCqZZG05x;;Floors;Slab 250;;412233;Columns;"Column ""C1"""
+MEP vs STR;C-003;open;;C-3;Level 1;;;;;356712;Ducts;Duct;;298114;Framing;W12x26

@@ -541,6 +541,8 @@ export class Runner {
 
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
+    // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
+    if (tool.risk === "network" && !tc.run) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
 
     // "Allow for this chat" is the chat the user looks at, also for a delegated agent.
     if (!staged && (this.permissions?.needsAsk(home.conversationId, tool) ?? tool.risk !== "read")) {

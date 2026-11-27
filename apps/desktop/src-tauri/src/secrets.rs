@@ -1,11 +1,28 @@
 //! Secrets live in the OS keychain: Windows Credential Manager on Windows.
 //! The UI can set or delete a secret and ask whether it exists, but never read it back.
-//! The Core will ask for values over a private pipe (not built yet).
+//! The Core gets the values as environment variables at start. It can save the few names in
+//! CORE_WRITABLE (the APS refresh token) by printing a `T3_SECRET_SET` line on its stdout, which
+//! only the Shell reads (core_process.rs).
 
 const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
-const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET"];
+const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN"];
+
+/// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
+const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN"];
+
+pub fn core_writable(name: &str) -> bool {
+    CORE_WRITABLE.contains(&name)
+}
+
+/// What the UI may set: an allowed name that is not a token the Core owns.
+pub fn set_from_ui(name: &str, value: &str) -> Result<(), String> {
+    if core_writable(name) {
+        return Err(format!("{name} is saved by the Core after a sign-in"));
+    }
+    set(name, value)
+}
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
     if !ALLOWED.contains(&name) {
@@ -53,6 +70,13 @@ mod tests {
     fn rejects_unknown_names() {
         assert!(entry("PATH").is_err());
         assert!(set("SOMETHING_ELSE", "x").is_err());
+    }
+
+    #[test]
+    fn the_ui_cannot_set_core_tokens() {
+        assert!(core_writable("APS_REFRESH_TOKEN"));
+        assert!(!core_writable("ANTHROPIC_API_KEY"));
+        assert!(set_from_ui("APS_REFRESH_TOKEN", "x").unwrap_err().contains("saved by the Core"));
     }
 
     #[test]

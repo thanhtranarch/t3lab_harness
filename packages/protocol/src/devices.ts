@@ -37,7 +37,10 @@ export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
  * outside proposals, pipeline save / delete, the Hub settings, and knowledge base management.
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
-  read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content"],
+  read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
+    // Clash results and issues, and ACC folders: read-only listing and viewing (v1 APS / clash import).
+    "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
+  ],
   approve: [
     "device.self", "permission.respond", "question.respond",
     "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select",
@@ -75,6 +78,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
+  // APS sign-in, downloads and the viewer token, clash import and issue making: at the PC only.
+  "aps.setClient", "aps.signIn", "aps.cancelSignIn", "aps.signOut", "aps.downloadInfo", "aps.download", "aps.viewerToken", "models.list",
+  "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

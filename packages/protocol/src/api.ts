@@ -24,6 +24,8 @@ import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchem
 import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
+import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
 export const MAX_IMAGE_BASE64 = 5_000_000;
@@ -391,6 +393,10 @@ export const RequestSchemas = {
   "remote.tailscaleServe": z.object({}),
   /** Runs `tailscale serve --https=443 off`. Only from the user's click. UI only. */
   "remote.tailscaleStop": z.object({}),
+  /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
+  ...ApsRequestSchemas,
+  /** Clash reports and the issues made from them (clash.ts). */
+  ...ClashRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -433,7 +439,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results {
+export interface Results extends ApsResults, ClashResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
