@@ -40,7 +40,7 @@ tool connections (MCP) for Revit, AutoCAD, APS, PDF and CAD files.
 
 | # | Goal |
 |---|------|
-| G1 | Install and update **without admin rights**. Also work as a portable folder. |
+| G1 | Install and update **without admin rights**. Also work as a portable folder. The Revit add-in is installed per user too (6.7). |
 | G2 | Connect AI providers by **API key** or, where the provider allows it, by the user's **subscription** (through the provider's own official CLI). Local models (Ollama, LM Studio) work with no internet. |
 | G3 | Run agents from many vendors (Claude Code, Gemini CLI, Codex CLI, custom agents) and let them **send work to each other** on one machine. |
 | G4 | Chat with projects, instructions, memories and context control, similar to Claude.ai projects. |
@@ -147,6 +147,34 @@ opens Knowledge features that need it (OCR, DWG/IFC, UMAP on large sets), the Co
 
 Rejected: bundling Python + Docling + PyTorch in the main installer (would be 1 GB or more).
 
+**[DONE v1, optional parts]** The worker's packages are locked in `apps/knowledge-py/uv.lock`
+(exact versions with SHA-256 hashes) and installed with `uv sync --frozen`. Two **optional
+parts** are `[project.optional-dependencies]` of the same lock; the user turns each on in
+Connections → Knowledge worker (the panel shows the download for this PC and the disk use),
+and the Core runs `uv sync --frozen --no-dev --extra …` with the full set wanted (a part left
+out is removed). Nothing is downloaded without that click.
+
+| Part | Packages (pinned) | Licence | Download win-x64 / linux-x64 | Disk (linux) |
+|---|---|---|---|---|
+| Base | rapidocr, onnxruntime, pypdfium2, sentencepiece | Apache-2.0, MIT, BSD | about 150 MB with Python | about 370 MB |
+| `formats` (CAD/IFC formats and PDF tables) | ezdxf 1.4.5, ifcopenshell 0.9.0.post1, pdfplumber 0.11.10 (+ pdfminer.six, cryptography, fonttools, lark, …: 14 packages) | MIT; **LGPL-3.0-or-later** (ifcopenshell); MIT | 60 MB / 79 MB | about 270 MB |
+| `umap` (vector map) | umap-learn 0.6.0 (+ numba, llvmlite, scipy, scikit-learn, pynndescent: 10 packages) | BSD-3-Clause; BSD-2 / Apache-2.0 with LLVM exception (llvmlite) | 91 MB / 109 MB | about 340 MB |
+
+- **ifcopenshell is LGPL-3.0-or-later.** It is never linked into the app: it is installed by
+  the user's click into the per-user worker environment and runs in a separate Python process
+  that the Core talks to over JSON lines. Users can replace it (`uv pip install` into the venv).
+  Wheels exist for CPython 3.12 on win_amd64 and manylinux_2_31 x86_64 (glibc 2.31 or newer).
+- **UMAP is optional** because numba and llvmlite are about 200 MB on disk and compile on the
+  first call (a few seconds). PCA needs only numpy, which the base already has, so the map works
+  without it.
+- `apps/knowledge-py/extras.json` holds the download size of each part per target, read from the
+  lock file by `tests/extras_lock.py`; `tests/test_extras.py` fails when a package of a part has
+  no wheel for CPython 3.12 on win_amd64 or manylinux x86_64 (the user's PC never builds from
+  source), or when `extras.json` is out of date. Packages new to the lock are held at releases at
+  least two weeks old (`[tool.uv] constraint-dependencies`).
+- Long requests (DXF, IFC, tables, map) send progress lines before their reply; the knowledge
+  base shows them as a progress bar on the document.
+
 ### 2.5 Vector store: LanceDB vs sqlite-vec vs Chroma
 
 **[DECISION] LanceDB** for chunks and vectors; **SQLite** for all other app data.
@@ -162,6 +190,16 @@ Rules:
 - Only the **Core writes** to LanceDB. The Python worker returns parsed chunks to the Core.
 - All access goes through a small `VectorStore` interface, so we can swap to sqlite-vec if
   LanceDB native binaries cause problems on some machines.
+
+**[DECISION, step 11] MVP ships without LanceDB.** Vectors are float32 BLOBs in a `kb_vector`
+table of the app's SQLite file, searched by brute-force cosine similarity over a per-base copy in
+memory, behind `VectorStore` (`apps/core/src/knowledge/vectors.ts`). Reasons: `@lancedb/lancedb`
+(0.41, Apache-2.0) needs a native module (the win32-x64 package is about 350 MB unpacked) and
+`apache-arrow`, which the single-file esbuild bundle of the Core and the installer would have to
+carry outside the bundle; `node:sqlite` cannot load sqlite-vec without an extension binary either.
+Brute force over 384–1024 dims is fast enough below about 100k chunks per base. Knowledge 3 keeps
+this store: reranking and score floors work on the fused list after the search (8.3). Keyword search
+stays SQLite FTS5. Revisit LanceDB (or sqlite-vec) when a base passes that size.
 
 ### 2.6 Embeddings: local vs API
 
@@ -179,6 +217,29 @@ Notes:
 - Anthropic does not offer an embeddings endpoint. Claude users pick local or another API.
 - The exact default model is an **[ASSUMPTION]**. Run a small Vietnamese/English test set
   (building codes, specs, drawing notes) before fixing it.
+- **Step 11 status:** API (OpenAI, Gemini) and local servers (Ollama, LM Studio, custom
+  OpenAI-compatible servers) work; the model is chosen from the provider's list, never built in.
+  **Local ONNX in the Python worker is not done yet:** it needs a tokenizer package in the worker
+  and a model download (about 120–470 MB) pinned by revision and SHA-256 on the user's Install
+  click, and we could not test it on Windows in this step. Until then "local" means a local model
+  server.
+- **[DECISION, Knowledge 3] Built-in local model: `multilingual-e5-small`, ONNX int8, in the
+  knowledge worker.** Files from the official repository `intfloat/multilingual-e5-small` (MIT) at
+  commit `614241f622f53c4eeff9890bdc4f31cfecc418b3`: `onnx/model_qint8_avx512_vnni.onnx`
+  (118,346,824 bytes) and `onnx/sentencepiece.bpe.model` (5,069,051 bytes), each pinned by
+  SHA-256 in `apps/core/src/knowledge/localEmbed.ts`, downloaded by the Core only on the user's
+  **Install model** click into `data/models/<model>/<revision>/` (`.part` file, hash checked,
+  then renamed). This is a pinned file artifact, not a provider model id; it is the only model
+  name in the code. The int8 graph gives vectors with a cosine of 0.994–0.997 to the float32
+  graph's on our check and is about twice as fast on a CPU, at a quarter of the size.
+  Tokenizer: `sentencepiece==0.2.3` (Apache-2.0, no dependencies) with the XLM-R id mapping
+  (`<s>` 0, `<pad>` 1, `</s>` 2, `<unk>` 3, piece ids + 1), checked id for id against the
+  repository's `tokenizer.json`; the `tokenizers` package was rejected because it pulls
+  `huggingface-hub` and about 10 other packages. Vectors: mean of the last hidden states over the
+  real tokens, unit length; e5's `query: ` / `passage: ` prefixes are added by the worker (queries
+  and chunks are embedded with their own kind). Shown in the embedding picker as **On this PC
+  (built-in)** (account id `builtin`). Tested on Linux with the real download and embedding; not
+  yet on Windows.
 
 ### 2.7 OCR
 
@@ -191,7 +252,14 @@ Notes:
    **[VERIFY Vietnamese quality on real scanned drawings]**.
 3. **Vision model OCR (optional, per knowledge base).** Send the page image to a vision model
    (cloud or local) for hard pages: tables, handwriting, title blocks. Costs tokens and may send
-   data to the cloud, so it is opt-in.
+   data to the cloud, so it is opt-in. **Built for tables** (8.1 "scanned tables"): the OCR
+   grid of step 2 is checked against the table crop by a "Table reader model".
+
+**Built (2026-11-27):** step 2 with RapidOCR 3.10 and the PP-OCRv6 *small* multilingual models
+that ship inside the package. First measurement of Vietnamese on rendered text: plain accents
+(Á, Í, Ú) read well, but horn letters and some tone marks are lost (`THƯỚC` → `THUC`,
+`BẰNG` → `BĂNG`). Search folds diacritics to compensate. Still **[VERIFY on real scanned
+T3Lab drawings]**; the medium model or a Vietnamese-specific model is the next step.
 
 Rejected: Tesseract (weaker on drawings and tables), Windows built-in OCR (needs language packs
 that may require admin and gives less layout information).
@@ -321,14 +389,16 @@ flowchart TB
 
 ```
 %LOCALAPPDATA%\T3Lab\Harness\
-  app\                 program files (replaced by updates)
+  app\                 program files (replaced by updates; the Tauri NSIS per-user folder in practice)
     T3LabHarness.exe
     core\              compiled Core (JS)
+    ui\                built web app the Core serves to paired phones and browsers (9.7)
     runtimes\node\     private Node
     runtimes\uv\       uv.exe
     addins\            Revit / AutoCAD add-in files (copied on "Connect")
   data\
-    harness.db         SQLite (WAL)
+    harness.db         SQLite (WAL); paired devices keep only a token hash here (9.7)
+    remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
     logs\
@@ -376,7 +446,7 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
 | Works offline | Yes, with local models | No |
 | Policy risk | Low | Medium to high, different per vendor (4.3) |
-| State in the code (2026-11-26) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, mock) | Designed, steps 4–6 in 12.2 |
+| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, mock) | Designed, steps 4–6 in 12.2 |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
 consumer service itself and never sends a plan token to a model API.
@@ -464,6 +534,24 @@ Design rules:
 - **Capabilities are data.** The UI hides "attach image" if `vision` is false. For local servers
   capabilities are often unknown, so we probe once (tiny test call) and let the user override.
 - **Model lists come from the provider's API at run time.** No model ids in source code.
+- **[DECISION 2026-11-27] Model capabilities come with the model list** (`ModelInfo`:
+  `contextWindow`, `maxOutput`, `inputModalities`, `caps.vision` / `caps.pdfInput`, `maxImages`,
+  `pdfLimits`), read from the same `listModels` call, never a call of its own
+  (`network.test.ts`): Anthropic Models API `max_input_tokens`, `max_tokens`,
+  `capabilities.image_input` / `pdf_input`; Gemini Model resource `inputTokenLimit`,
+  `outputTokenLimit`, `supportedGenerationMethods`, `thinking`; OpenAI-compatible `GET /models`
+  extras where a server adds them: llama.cpp `meta.n_ctx_train`, the router's
+  `memory.effective.n_ctx` and `architecture.input_modalities`, vLLM `max_model_len`, OpenRouter
+  `context_length` / `top_provider.max_completion_tokens` / `architecture.input_modalities`,
+  Groq `context_window`, Mistral `max_context_length` / `capabilities.vision`, LM Studio
+  `loaded_context_length`. The OpenAI API reports none of these, so nothing is invented for it.
+  What the list does not say comes from the provider's docs per provider kind, never per model
+  id (`packages/protocol/src/limits.ts`, with the sources): images per request (Anthropic 600,
+  Gemini 3,600, OpenAI 1,500), PDF pages and bytes (Anthropic 100 pages, 600 with a 1M window;
+  Gemini 1,000 pages and about 20 MB inline; OpenAI 50 MB). An unknown window is **assumed**
+  conservatively per provider kind (8K for local servers) for the attachment limits only, with
+  a note in the Context Inspector; it never triggers a summary. The user can set a window,
+  a max attachment share and the PDF choice per model in the Context Inspector.
 - **Keep provider-specific data** (`opaque`) when the provider needs it back (for example
   reasoning blocks that must be returned unchanged during a tool loop).
 
@@ -549,6 +637,49 @@ because a BIM workstation has **one** GPU, and Revit already uses much of the ma
 The Harness does not load-balance across several GPUs and does not start or manage model
 servers. That stays the job of Ollama, LM Studio or the office server.
 
+**Built in v1: fallback server and the consent rule [DECISION]** (code in
+`apps/core/src/providers/fallback.ts`, protocol in `packages/protocol/src/fallback.ts`):
+
+- **An ordered list, not one account.** Each account may name up to 4 fallbacks, each an account
+  and a model picked from that provider's live model list (never a model id in the code), and a
+  queue wait limit (1–600 s, or none). Stored in `fallback.json` in the data folder with the
+  projects' consents; edited in Connections → Providers → Set fallback (`fallback.get` / `set` /
+  `forget`, UI token only).
+- **When a request moves:** the account is unreachable (a connection error, code `network`),
+  answers with a retryable error before any output (429, 5xx), or the request waited in the
+  account's queue longer than its limit (the wait is aborted and the slot freed). Errors that
+  will not go away (`auth`, `not_found`, a bad request) never move. "Down" therefore also covers
+  "too busy to wait for", which the user sets; overflow load-balancing is still not a goal.
+- **A request that started is never moved:** stream events are held back until the first text,
+  reasoning or tool call; after that they pass through and an error ends the request as before.
+- **Sticky for the turn:** after a fallback, the rest of the native agent's turn (its later
+  model calls) stays on the account that answered; the next message starts at the primary again.
+- **Consent (the 4.5 rule, as asked by the owner for v1):** local → cloud needs the user's yes.
+  The first time in a chat, a card in the chat the user looks at (`consent.requested`,
+  `consent.resolved`; delegated runs ask in the parent chat): "Send this chat to <cloud host>? It
+  leaves this PC", with **Send for this chat** (kept in memory: a restart asks again), **Always
+  for this project** (stored) and **Don't send**. Denied, Stop, or no project: the request fails
+  with `fallback_refused` and a clear message, and the remaining cloud entries of the list are
+  skipped (local ones are still tried). The wall clock pauses while the card waits.
+  **Phones may answer the card (the owner's decision, 2026-11-27, confirmed):** `consent.respond`
+  and `consent.pending` are in the device `approve` scope (9.7), not in `USER_ONLY_METHODS`. The
+  card is pushed to phones with the approval events (`approvals.subscribe` returns open cards as
+  `consents`) and shown in the phone's chat and Approvals tab; "Always for this project" from a phone
+  is allowed and stored like the PC's. Each answer is a `device.action` row in the device audit
+  (`consentId`, `decision`) and `consent.resolved.byDevice` names the device. The fallback lists and
+  stored consents (`fallback.*`) stay UI token only; the CLI token answers nothing. This replaces the earlier
+  "turn it on per project first" idea: the card is the switch, "always" is the per-project one.
+- **No consent:** local → local (this PC ↔ office network) and cloud → cloud. Cloud → local
+  needs none; `model.fallback.toLocal` marks it and the chat says answers may differ.
+- **Recorded:** `model.fallback` (from, to with label / where / host, reason `unreachable` /
+  `error` / `queue_wait`, detail, consent `not_needed` / `chat` / `project`) in the run's events;
+  `RunSummary.fallbacks`, a mark in the timeline, a chat note ("Local server is down — answered by
+  <account> (cloud)."), and an edge to the fallback model in the live graph (5.7).
+- **Scope:** the native agent's model calls (chat, delegates, pipeline steps, parallel children).
+  Background callers (compaction, rerank, evals) keep their account; external agents bring
+  their own models. A privacy mode "local only" (screen 4) is not built yet; when it is, it
+  should refuse the card outright.
+
 ### 4.6 Picking a local model: BIM eval set and hardware guidance
 
 Users ask "which local model is good enough, and can it run on my PC without a GPU?" We answer
@@ -590,7 +721,7 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 | Protocol | What it is | Use in the Harness |
 |---|---|---|
 | **MCP** (Model Context Protocol) | Standard way to give tools/resources/prompts to a model or agent. | All tools. Also how agents call **back** into the Harness (Hub MCP server). |
-| **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself; Claude Code and Codex CLI have ACP adapters **[VERIFY current package names and flags]**. |
+| **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself (`gemini --acp`); Claude Code and Codex CLI have ACP adapters (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`), checked 2026-11-27 (5.5). |
 | **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2: connect to remote agents, and maybe publish Harness agents on the LAN. Not needed on one machine. |
 | **Internal bus** | Our own event stream inside the Core. | Everything is translated to it. It is the single source for the live view, the sequence diagram, and replay. |
 
@@ -606,20 +737,35 @@ it. We do not invent a new wire protocol between vendors.
 | **Custom process agent** | User's program | Anything | A Python agent that speaks ACP, or a simple "stdin prompt → stdout JSON lines" contract |
 | **Remote agent (v2)** | Other machine | — | A2A endpoint |
 
-All four implement one interface inside the Core:
+All four implement one interface inside the Core (`apps/core/src/agents/runtime.ts`, built in
+step 4):
 
 ```ts
 export interface AgentRuntime {
-  readonly descriptor: AgentDescriptor;   // id, name, vendor, kind, capabilities, icon
-  start(opts: { cwd: string; mcpServers: McpServerRef[]; env: Record<string,string> }): Promise<AgentSession>;
+  readonly descriptor: AgentDescriptor;   // id, name, kind, vendor, caps, status (packages/protocol)
+  start(opts: { conversationId: string; cwd: string | null }): Promise<AgentSession>; // one per conversation
 }
 export interface AgentSession {
-  prompt(parts: ContentPart[], signal?: AbortSignal): AsyncIterable<BusEvent>;
-  respondPermission(requestId: string, decision: PermissionDecision): Promise<void>;
-  cancel(): Promise<void>;
+  prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome>;
   close(): Promise<void>;
 }
+// What the Runner gives each turn; cancel is ctx.signal.
+interface TurnContext {
+  runId: string; conversationId: string; startedId: string; signal: AbortSignal;
+  emit(e): BusEvent;            // publish an event of this run (deltas are not stored)
+  history(): ChatMessage[];     // the conversation as model messages
+  runTool(call, from): Promise<ToolRunResult>; // tool.call, Permission Engine, tool.result
+}
 ```
+
+Two changes from the first sketch: the session receives a context instead of returning a stream
+of events, and there is no `respondPermission` on the session. Every agent asks through
+`ctx.runTool`, so approvals always go through the one Permission Engine, and an ACP agent's
+permission request (step 5) becomes the same `permission.requested` event. The Runner owns the
+run: user message, `run.started` (with `agentId` for non-native agents), and exactly one of
+`run.finished` / `run.failed` / `run.cancelled`, also when the agent throws. `chat.send` takes an
+optional `agentId`; `accountId` and `model` are required only for agents with
+`caps.choosesModel` (the native agent). `agents.list` returns the descriptors.
 
 ### 5.3 Event envelope (the bus message schema)
 
@@ -664,12 +810,14 @@ Event types (v1):
 | `tool.call` / `tool.result` / `tool.error` | MCP tool use |
 | `permission.requested` / `permission.resolved` | Ask the user |
 | `agent.handoff` | One agent gives a task to another |
+| `agent.delegated` / `agent.returned` | A Hub delegation started and ended (5.4); the child run is in its own chat |
+| `question.asked` / `question.answered` | An agent asked the user with `ask_user`, and the answer, timeout or cancel |
 | `agent.status` | idle / thinking / waiting_tool / waiting_permission / error |
 | `knowledge.query` / `knowledge.result` | Retrieval |
 | `memory.read` / `memory.write` | Memory use |
 | `context.compacted` | Compaction happened |
 | `plan.updated` | Agent's task list changed (ACP agents report plans) |
-| `changeset.updated` / `changeset.applied` / `changeset.discarded` | Planned, see 5.8. A proposed change to files or to the Revit model was added, applied or dropped |
+| `changeset.updated` / `changeset.applied` / `changeset.discarded` | See 5.8. A proposed change to files (later the Revit model) was added, applied or dropped. The payload is the whole set without file text |
 
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
@@ -693,7 +841,7 @@ Hub tools (proposed):
 
 Security: each agent session gets its **own** Hub URL token. The Hub knows who is calling,
 writes correct `from`/`to` in events, applies per-agent permissions, and enforces a
-**delegation depth limit** (default 3) and a per-run budget so agents cannot call each other
+**delegation depth limit** (default 2, see below) and a per-run budget so agents cannot call each other
 forever.
 
 Result: Claude Code can ask Gemini CLI to review a file, or a local Ollama agent can ask Codex to
@@ -702,6 +850,151 @@ write a script, without any vendor knowing about the other. They only see MCP to
 Limit from 4.3 rule 9: `agents_list` and `agent_delegate` never offer an agent that uses a
 Google consumer login. In the example above, "Gemini CLI" then means Gemini CLI with an **API
 key**, or a native agent on the Gemini API.
+
+**Built in step 18 [DECISION]** (code in `apps/core/src/hub/`):
+
+- **Tools:** `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. `agent_message`,
+  `memory_search` and `memory_save` are not built.
+- **Transport:** a **stdio** MCP server, because the ACP specification requires every agent to
+  accept stdio servers in `session/new` (HTTP and SSE only when the agent says so in
+  `mcpCapabilities`; we did not check what `codex-acp` and `claude-agent-acp` report
+  **[VERIFY]**). The server entry is `t3lab hub` (the bundled CLI, `node t3lab.mjs hub`): a
+  dependency-free relay that sends each MCP message line as one WebSocket frame to the **Hub
+  listener**, a second loopback listener (`127.0.0.1`, free port, path `/hub`) with its own
+  token check. The MCP protocol itself runs in the Core on the official
+  `@modelcontextprotocol/sdk` `Server` (already a dependency) over a small WebSocket transport.
+  The Hub has its own listener, apart from the UI / CLI / device listener, so the phone pairing
+  work does not touch it and a device token cannot reach it.
+- **Tokens:** one random token per external agent session, put in the server entry's `env`
+  (`T3_HUB_PORT`, `T3_HUB_TOKEN`) when the Harness starts the session, and deleted when the
+  session ends (kill switch, process exit, shutdown). The session's MCP server lives as long as
+  the session, so the token cannot change per run; instead it **acts only for the session's
+  active run**: the Runner binds it at run start and unbinds it at run end, and every call
+  between runs or after the session is refused. A Hub token can call the four tools in its
+  run's project and nothing else; it does not open the UI API, and the UI, CLI and device
+  tokens do not open the Hub. The CLI token gains nothing (`tools.list` for the CLI token
+  leaves the Hub tools out, and `tools.call` refuses them).
+- **Native agent:** the same tools from the tool host (server `hub`: `agents_list`,
+  `agent_delegate`, `ask_user`); its `knowledge_search` is the `knowledge.search` it already
+  has. Every Hub call, from either side, goes through the Runner's one tool path, so it is a
+  `tool.call` / `tool.result` like any other tool, with the calling agent as `from`.
+- **Delegation:** a child run of the target agent in a **child chat** (one per parent chat and
+  target agent, titled `↳ <agent>: <task>`, so a delegate keeps its context across tasks). Its
+  `run.started` carries `parent` (run, chat, label, depth). Events `agent.delegated` and
+  `agent.returned` (in the parent's chat, `causedBy` the tool call and the delegation) frame it;
+  the result is the delegate's final answer plus a one-line run summary. Guards: depth limit
+  **2** (default), no cycles (the chain of agent ids from the chat's run down), one delegate at a
+  time per run, and the child **inherits** what is left of the parent's wall clock, token budget
+  and model turns (`RunGuard.childLimits`); its tokens are added to the parent's budget when it
+  returns. Stopping the parent aborts the child (linked abort signal). Waiting for the user, in
+  any run of the chain, pauses the wall clocks of all of them. A native child uses the parent's
+  model, else the chat's last, else the agent profile; its requests queue with priority
+  `agent`.
+- **One place to review:** the child's file and Revit writes go to the **parent chat's** change
+  sets (per target and document), and its approvals are `permission.requested` events in the
+  parent chat with `via` (agent, its chat and run). "Allow for this chat" means the parent chat.
+  These events keep the child's `runId`, so the child's summary counts them
+  (`Store.runEvents` reads a run across chats).
+- **ask_user:** `question.asked` / `question.answered` in the chat the user looks at; the RPC
+  `question.respond` (UI token only) answers it. It is separate from `permission.respond`, so an
+  agent cannot approve its own request with it. Timeout 10 minutes; the run's Stop ends it
+  (`cancelled`). Waiting does not count for the wall clock.
+- **Switch:** "Can be delegated to" per agent in Connections → Agents, stored in
+  `agents-state.json` (`delegatable`). Default on for the native agent and ACP agents; off and
+  locked for agents with a Google sign-in (`AgentDescriptor.googleLogin`).
+- **Run summary:** `summarizeRun` gives `delegations` (with the child's own summary when the
+  child's events are passed as `children`), `questions`, `parent`, and timeline lanes
+  `delegate` and `question`; child spans come back on the parent's clock with `depth` and
+  `via`, shown as a nested lane.
+- **No database migration:** everything is events and the agents state file.
+
+**The owner's answers to the step 18 questions (2026-11-27) [DECISION]:**
+
+- **(a) Hub token per session**, as built: the session's MCP server lives as long as the
+  session, so the token is per session and acts only for the session's active run. No change.
+- **(b) Phones may answer `ask_user`.** `question.respond` is in the device `approve` scope
+  (9.7); `approvals.subscribe` also returns the questions still open, so a phone that connects
+  late sees them. The phone's Approvals tab shows question cards, the handoff confirmation (it is
+  a permission request) and memory proposals. **Changed 2026-11-27 ("a phone may run
+  everything", 9.7):** a phone with `approve` accepts, edits and rejects memory proposals;
+  active memories are still edited at the PC only, because a memory changes what every later
+  chat sends to the model.
+- **(c) Defaults kept:** delegation depth **2**, `ask_user` timeout **10 minutes**, and one child
+  chat per parent chat and agent (reused, so a delegate keeps its context). Parallel children
+  get a fresh chat each run (`‖ A <agent>: …`), because their change sets must stay apart.
+- **(d) Delegate model:** one global setting in Connections → Agents (`hub.json`,
+  `delegateModel`: provider account + model, picked from the provider's live model list; never
+  a model id in the code). It is used for native-agent children of delegate, pipeline and
+  parallel runs. Default `null` = "same as the parent" (the parent's model, else the chat's last,
+  else the agent profile). A pipeline step, or a parallel child by agent id (`parallel.run`
+  `models`), may set its own.
+
+**Built in Hub 2 [DECISION]** (code in `apps/core/src/hub/`, protocol in `packages/protocol/src/hub2.ts`):
+
+- **Tools:** `pipeline_run {pipelineId | steps, task}`, `parallel_judge {agentIds, judgeId,
+  task, rubric?}`, `handoff {agentId, note}`, `memory_search {query}` and `memory_save {kind,
+  body}`, in the MCP tool list (9 tools now) and the native tool host. All go through the
+  Runner's one tool path.
+- **Coordinator runs:** a pipeline or parallel run the user starts (`pipeline.run`,
+  `parallel.run`, UI token only) is a run of its own in the chat (`Runner.coordinate`, agent id
+  `hub:pipeline` / `hub:parallel`, `run.started.coordinator`), with guards and Stop like any
+  run; steps and children are its child runs. Started by an agent, the calling run is the parent.
+  Either way the delegate guards apply: depth, no cycles (checked for every step before the
+  first starts), one pattern or delegate at a time per run, inherited wall clock / budget /
+  turns, the child's tokens added to the parent's budget, Stop cancelling the tree, approvals in
+  the parent chat ("via").
+- **Pipeline:** steps run in order; each prompt has the instruction (`{{task}}`,
+  `{{previous}}` placeholders, else both are appended), the original task and the previous
+  step's output. A step that does not finish stops the pipeline. Writes go to the parent chat's
+  change sets, as for agent_delegate. Events `pipeline.started`, `pipeline.step` (running /
+  ended), `pipeline.finished`. Pipelines are data: `pipelines.json` in the data folder, edited
+  in Connections → Agents → Pipelines (at most 8 steps).
+- **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
+  **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
+  external agent's file write go to the change set of the child's own chat, so siblings never
+  race on a file. The judge gets the task, the rubric and every answer (A, B, …), and replies
+  `CHOICE: <letter>` or `CHOICE: MERGE BASE <letter>` plus `REASON:`. The chosen child's change
+  sets stay open for review; the others are **discarded with a note** (`ChangeSet.note`);
+  nothing is applied. If no child finished, the judge did not choose, or the budget ran out
+  before the judge, nothing is discarded and every set stays open. One finished child is chosen
+  without a judge. **Budget split:** each child and the judge get one equal part of what is left
+  (`budgetShare`, `RunGuard.childLimits(base, share)`); a child stopped by its share says so in
+  the stop message. Events `parallel.started`, `parallel.child`, `parallel.judged`.
+- **Handoff (5.6):** `chat.handoff` (UI, "Hand off to…" or `/handoff`) or the `handoff` tool.
+  The tool first checks the target, then asks the user with an approval card **every time**
+  (`Runner.confirm`; "Allow for this chat" is not remembered for it); only the chat's own run may
+  hand off. `agent.handoff` records the budgeted summary (`context/handoff.ts`, built from the
+  step 16 compaction code: the chat's last compaction summary or the plain extract of older
+  turns, the last 3 turns word for word, open change sets, active memories; about 2,000 tokens,
+  no model call). The next agent then runs in the **same chat** (`run.started.handoff`); an
+  external agent gets the summary before the message (`SendInput.preamble`, not shown as the
+  user's words); the native agent reads the chat itself. For an agent's handoff the next run
+  starts when the asking run has ended (`Runner.afterRun`). Same rules as delegation: "Can be
+  delegated to" and 4.3 rule 9.
+- **Memory tools:** `memory_search` reads the active memories of the run's project and the
+  global ones (no proposals, no archived, no other project). `memory_save` creates a
+  **proposed** memory linked to the user message of the chat run, publishes `memory.proposed`
+  in the chat (an inline card: Accept / Edit / Reject; also Memory → Waiting for you), and is
+  limited to **3 per chat run**, delegates included. Accepting publishes `memory.write`,
+  rejecting `memory.rejected`.
+- **Run summary:** `orchestrations` (kind, parts with status, judge choice, kept / discarded
+  sets), `handoff` (in / out), `delegations[].kind` (`delegate`, `pipeline`, `parallel`,
+  `judge`), and timeline lanes `pipeline`, `parallel` (one lane per child, `parallel` index,
+  also on the child's nested spans) and `judge`.
+- **No database migration:** pipelines and settings are JSON files; everything else is events
+  and the existing memory table.
+
+Not built yet: `agent_message`, a router agent, group chat, questions from other chats in the
+desktop approvals dock, per-agent permission rules inside the Hub, hiding an ACP agent's own
+report of a Hub call, a per-agent-profile delegate model (one global setting only), isolation of
+an external agent's **reads** in a parallel run (its `fs/read_text_file` reads the project folder,
+not its own staged text), and isolation of files an external agent writes with its own shell
+tools (only writes through the ACP client are staged). A merge by the judge keeps only the base
+answer's changes.
+
+**Confirmed defaults (owner, 2026-11-27) [DECISION]:** (2) on a judge **merge**, only the base
+answer's change sets are kept, as built; (4) **3 memory proposals per chat run**, a **2,000-token
+handoff summary** and **8 pipeline steps** stay as they are (`HUB2_DEFAULTS`).
 
 ### 5.5 Wrapping an external CLI agent
 
@@ -740,6 +1033,51 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
 - **Quota errors have their own class** (`usage_limit`, with the reset time if the agent
   reports it), so the UI can say "your plan limit is reached" instead of "failed".
 - **Tests use replay fixtures** recorded from the real agent, plus a small fake ACP agent in CI.
+
+**Built in v1: more ACP agents and the process (JSON) fallback [DECISION]:**
+
+- **Pre-filled entries** (`apps/core/src/agents/known.ts`), all off until the user turns them
+  on and accepts the notice; each command was checked on 2026-11-27 against the vendor's own
+  docs or repository (and the npm package's `bin` with `npm view`):
+
+  | Entry | Command | Checked against |
+  |---|---|---|
+  | Codex (kept) | `codex-acp` (`@agentclientprotocol/codex-acp`) | github.com/agentclientprotocol/codex-acp README; listed on agentclientprotocol.com/overview/agents |
+  | Claude Code (kept) | `claude-agent-acp` (`@agentclientprotocol/claude-agent-acp`) | github.com/agentclientprotocol/claude-agent-acp README |
+  | Gemini CLI | `gemini --acp` | geminicli.com/docs/cli/acp-mode and `docs/cli/acp-mode.md` in google-gemini/gemini-cli: the flag is `--acp` now (the older `--experimental-acp` is not in the docs) |
+  | OpenCode | `opencode acp` | opencode.ai/docs/acp |
+  | goose | `goose acp` | README of block/goose ("Build an app over ACP") |
+  | Qwen Code | `qwen --acp` | qwenlm.github.io/qwen-code-docs/en/users/integration-zed |
+  | GitHub Copilot CLI | `copilot --acp` (`@github/copilot`) | docs.github.com/en/copilot/reference/acp-server |
+  | Mistral Vibe | `vibe-acp` (`uv tool install mistral-vibe`) | `docs/acp-setup.md` in mistralai/mistral-vibe |
+  | Auggie | `auggie --acp` (`@augmentcode/auggie`) | docs.augmentcode.com/cli/acp |
+
+  Skipped: Kimi CLI (its README says the CLI is replaced by a new one, so the command may
+  change), Cursor, Kiro and the rest of the ACP agent list (not checked one by one yet).
+  Gemini CLI keeps 4.3 rule 9: it is a Google entry (`googleLogin`), gets the strongest
+  warning, is off, and is never a delegation, pipeline, parallel or handoff target; the install
+  text says to use a Gemini API key.
+- **Process (JSON) agent, the step 7 fallback:** agent kind `process`
+  (`apps/core/src/agents/process.ts`, schema `ProcessAgentConfigSchema` in
+  `packages/protocol/src/processAgent.ts`). It runs a command once per message in the project
+  folder (`{{prompt}}` in the arguments becomes the message as **one argument**, no shell; or the
+  message goes to stdin), reads one JSON result (`resultPath`, optional `errorPath`; the last JSON
+  line when the program prints other lines first) or JSON lines (`textPath` streamed into the
+  chat, `resultType` marks the final line). It has no harness tools, no permission round trip and
+  no writes through the harness, so the descriptor carries `limited` and the UI shows a
+  **Limited** tag in Connections → Agents and in the composer. Same guards as other external
+  agents: its own timeout (default 10 minutes), the run's wall clock and idle limit, and Stop,
+  which kills the process and the processes it started (process group on Linux and macOS,
+  `taskkill /T` on Windows). On Windows a `.cmd` shim runs through `cmd.exe`, so it must take the
+  message on stdin; with "arguments" it is refused with a clear message. No history is sent:
+  each message stands alone. Configured by the user, from templates checked against the docs
+  (Claude Code print mode `-p … --output-format json` / `stream-json`, Gemini CLI headless
+  `-p … --output-format json`) in Connections → Agents → Add a command agent (JSON), stored in
+  `process-agents.json` (`agents.saveProcess` / `removeProcess` / `processConfig`, UI token
+  only), or as an `agents.json` entry with `"type": "process"`. No known entry is pre-filled:
+  every program with a JSON mode that we checked also has an ACP entry, which is the better path.
+- **The CLI token gains nothing:** none of the new RPCs is in `CLI_METHODS`, and they are in
+  `USER_ONLY_METHODS`.
 
 #### CLI vs MCP for external agents: token cost and when to use each
 
@@ -801,15 +1139,16 @@ its messages, plans and tool calls, not every token it sends to its vendor.
 | **Single** | One agent answers. | MVP |
 | **Delegate (agent as tool)** | Agent A calls `agent_delegate` to use Agent B. Emerges naturally from the Hub. | v1 |
 | **Router** | A small model picks the best agent for each user message. | v1 |
-| **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as a command. | v1 |
-| **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". | v1 |
+| **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as data (`pipelines.json`), run with `/pipeline` or `pipeline_run`. | done (Hub 2) |
+| **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". Each child stages its writes apart; only the chosen one's stay. | done (Hub 2) |
 | **Group chat** | Agents share one conversation; a moderator decides who speaks next. | v2 |
-| **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | native: done; across runtimes: v1 |
+| **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | done (native; across runtimes in Hub 2, see 5.4) |
 
 Each run has guards: max steps, max delegation depth, token/cost budget, wall-clock timeout,
 and a visible **Stop** button that cancels the whole run tree.
 
-**Run guards in detail (the "watchdog").** Today the code has only the step limit (16 model
+**Run guards in detail (the "watchdog").** Built in step 7 (12.2); the limits are in Settings
+→ Run guards (`guards.json`). Before that, the code had only the step limit (16 model
 turns per run). A local model that loops, or a server that hangs, can still hold the GPU or
 spend money for a long time. **[DECISION]** add these guards; each stop is a `run.failed` event
 with its own code, a plain message and the buttons **Continue** and **Choose another model**:
@@ -833,6 +1172,11 @@ for unusual servers.
 Delegate, pipeline and parallel runs never include an agent with a Google consumer login
 (4.3 rule 9).
 
+**Built in Hub 2 [DECISION]:** pipeline, parallel + judge and handoff across runtimes, with the
+guards above; the details are in 5.4. Pipeline steps and parallel children are child runs, so the
+Stop button cancels the whole tree, and their tokens count for the run's budget. Parallel children
+split what is left of the budget equally with the judge.
+
 ### 5.7 From events to live views and sequence diagrams
 
 - **Live graph (Agents screen):** nodes = actors seen in the current run; edges = events between
@@ -848,6 +1192,47 @@ Delegate, pipeline and parallel runs never include an agent with a Google consum
   - The live view uses our own SVG renderer (fast, appends as events arrive). **Export**
     produces Mermaid text, so users can paste it into docs.
 - **Replay:** because the store is append-only, any old run can be played again step by step.
+
+**Built in v1 [DECISION]** (protocol `packages/protocol/src/graph.ts` and `sequence.ts`, UI
+`apps/desktop/src/views/LiveView.tsx`, `RunGraph.tsx`, `SequenceView.tsx`, `core/replay.ts`):
+
+- **Pure functions over events from several chats:** `buildGraph(events, {runIds?})`,
+  `layoutGraph(graph)`, `buildSequence(events, {runIds?, hideModel?, hideTools?})` and
+  `toMermaid(model)`. The input is the chat's events plus those of its child chats (delegates,
+  pipeline steps, parallel children, the judge), which the chat view follows live with
+  `events.subscribe`; runs are linked by `run.started.parent` and grouped by `agent.delegated`,
+  `pipeline.*` and `parallel.*` events. Tested on fixtures recorded from real Core runs
+  (`packages/protocol/fixtures/graph/`, written by `apps/core/test/graphFixtures.test.ts` with
+  `T3_RECORD_FIXTURES=1`): delegate, pipeline, parallel, handoff, tool calls and approvals.
+- **Graph nodes:** the user, one node per agent per group (a native run's model actor is its
+  agent "Assistant"; a judge that also answered is a second node "… (judge)"), one node per model
+  (account + model, from `model.request` / `response` / `fallback`), one per tool server (Revit,
+  Files, Hub, an MCP server, an external agent's own tools). Node status comes from the run's
+  events (working, running a tool, needs approval, waiting for you, queued, done, failed,
+  stopped); `agent.status` is not emitted, so it is not needed. **Edges** are undirected pairs
+  with a count, the kinds seen and the last event (its label and direction); the newest one is
+  lit. **Groups:** delegate, pipeline → steps, parallel → answers and judge.
+- **Layout without a graph library:** columns by depth (user, the chat's agents, their delegates,
+  … , then models and tools), one row per agent in depth-first group order, so each group is a
+  band of rows and nested groups never overlap; curves between columns. Deterministic: the same
+  events give the same picture.
+- **Sequence:** the 5.7 rules above, plus notes for fallbacks, consent cards, guard stops and the
+  judge's choice; a child run's prompt is the arrow from its parent (the `agent_delegate` call to
+  the Hub stays visible). "Overlap in time with the same parentId" is replaced by the explicit
+  `parallel.*` events: each parallel child is one `par` branch.
+- **Mermaid escaping:** participants get safe aliases (U, A1, M1, T1); every label has `# ; % & <
+  >` written as entity codes (`#59;`), line breaks become spaces, a label that is only a keyword
+  (`end`, `par`, …) gets a trailing entity, so no label can end a statement, open a comment or
+  add HTML. Copy, or save as `.mmd` (a download in the browser and the desktop app). SVG / PNG
+  export is not built.
+- **Replay:** a pure reducer (play, pause, step, seek, speed 0.5×–8×, real gaps between events
+  clamped to 80 ms–1.5 s) over one finished root run and its family. The chat view, the graph
+  and the sequence show the state at the cursor; the composer, approval, question and consent
+  actions are hidden. It never calls the Core: read-only by construction.
+- **Devices:** the views read `conversation.events`, which the phone's read scope already has;
+  no new RPC, so devices may view but never act. The phone UI does not show the views yet.
+- **Not built:** the isometric "agent run" stack of DESIGN.md, zoom, SVG / PNG export, an event
+  search, keyboard focus on graph nodes (links and arrows are focusable).
 
 Example of an exported diagram (user asks a question about walls in the open Revit model):
 
@@ -888,8 +1273,17 @@ Idea taken from T3 Code's "one Git worktree per thread → review diff → commi
 BIM, where projects are not Git repos and models are large binary files. Reasons and options
 are in review-t3code.md section 4.
 
-**[DECISION]** Each conversation has at most one open **change set**: a list of proposed changes
-that the user reviews and then applies or discards.
+**[DECISION]** Each conversation has at most one open **change set** for project files, and at
+most one open change set **per Revit document**: a list of proposed changes that the user reviews
+and then applies or discards. A Revit set is keyed by the document's path (Windows paths compare
+without case and with either slash), or, for a document that was never saved, by its title and the
+Revit window it is open in. So a chat can prepare changes in several open documents at once; each
+set has its own change bar ("3 changes in A.rvt", "5 changes in B.rvt"), review panel, Apply and
+Discard, and each Apply is **one undo item in that document**. Apply needs the document to be still
+open in a connected Revit window, active or not; selecting the changed elements afterwards works
+only in the active document, otherwise the panel says "Open B.rvt in Revit to see the selection".
+(Until step 9 a chat had one Revit set and Apply needed the document to be active; the add-in now
+reports all open documents, see 6.7.)
 
 | Target | How a change is held back | What the user reviews | Apply |
 |---|---|---|---|
@@ -924,6 +1318,60 @@ Rules:
 - **[ASSUMPTION]** Taking the file snapshot is fast enough on a real project folder when large
   files are compared by size and time only.
 
+**Built (v1): checks after each change set, apply to a copy, issue reports.**
+
+- **Checks** are data: `checks/<projectId>.json` in the data folder, edited in the project settings
+  (defaults: Revit warnings, JSON, YAML, Markdown links). After Apply or Apply to a copy the Core runs
+  the enabled checks for the set's target and stores the results on the set (`checks`), so the panel,
+  the `changeset.applied` event and `summarizeRun` (check rows with element ids or files) show them.
+  Revit: warning count before / after (`warnings.list` around `changes.apply`), a naming rule (regex on
+  sheet numbers or names, view names, or a category's name or parameter), parameters that must not be
+  empty for categories; on the changed elements or the whole model, read by the new add-in method
+  `elements.values` (also UniqueId and the IfcGUID parameter). Files: JSON and YAML parse (`yaml`
+  2.9.1, ISC), relative Markdown links resolve.
+- **Apply to a copy** (`changeset.applyToCopy`, user only). Files: the staged files go to a copy folder
+  (default `<project>/_t3lab-copies/<setId>/`); the project folder, a folder above it and project
+  subfolders outside `_t3lab-copies` are refused, and no file in the copy folder is overwritten. Revit:
+  the add-in's `changes.applyToCopy` copies the saved model file, opens the copy in the background,
+  runs the rows in one transaction group, reads the checks' data, saves and closes it; the open
+  document is not changed. It refuses a workshared document that is not detached (a copy of a local or
+  central file still belongs to its central model), a document never saved or with unsaved changes
+  (the copy is made from the file on disk; confirmed by the owner on 2026-11-27: it stays refused,
+  the user saves first) and an existing target; a detached model is saved as a new
+  central from a temporary copy. The set ends as `applied-to-copy` with `copy.path`; rows as `copied`.
+  Workshared "detach and save as new central" of the *open* local model stays out of scope.
+- **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
+  change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
+  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
+  **PDF decision:** written in the Core without a package (A4 landscape table) rather than HTML
+  printed by the webview, so the same file comes from the desktop, a phone and the tests without a
+  print dialog. **[DECISION, 2026-11-27] Built:** the text is set in Noto Sans Regular and Bold
+  (SIL OFL 1.1), embedded as TrueType CIDFontType2 fonts (Identity-H, glyph ids as CIDs, a W width
+  array and a ToUnicode CMap), so every Vietnamese letter keeps its marks and the text is selectable
+  and searchable; the "accents lost" note is gone. The fonts are subsets for U+0000–024F, U+0300–036F,
+  U+1EA0–1EF9 and some punctuation (about 55 KB each), made from the official NotoSans-v2.015 release
+  with fontTools 4.55.0, vendored in `apps/core/assets/fonts` with `OFL.txt` and a README on how
+  they were made, pinned by SHA-256 in `ttf.ts` and copied to `resources/core/fonts`. Letters the
+  subset lacks become `?` (arrows `->`). Test: a PDF with "Kiểm tra bản vẽ — Điều 5: Phòng cháy
+  chữa cháy" read back with pdf.js has every diacritic.
+  **BCF 2.1:** `bcf.version`, `project.bcfp`, one folder per topic with `markup.bcf` (Header file,
+  Topic with Guid, TopicType, TopicStatus, Title, Labels, CreationDate, CreationAuthor, Description,
+  Viewpoints) and `viewpoint.bcfv` (Components: the element as a selected Component with `IfcGuid`
+  when known and the Revit id as `AuthoringToolId`, default visibility; no snapshot, no camera). The
+  IFC GUID is the model's IfcGUID value or is computed from the UniqueId as Revit's exporter does.
+  The tests check the zip and the element order of the 2.1 schemas.
+  **[DECISION, 2026-11-27] BCF XSDs not vendored.** The official repository
+  (github.com/buildingSMART/BCF-XML) has a `release_2_1` branch (commit `92fdcf4b`, 2024-08-19)
+  with `Schemas/markup.xsd`, `visinfo.xsd`, `project.xsd`, `version.xsd`, but no licence file on that
+  branch; the repository's `LICENSE` on `main` (BCF 3.0, commit `8cb334f7`) reads "(c) buildingSMART
+  International Ltd. This work is licensed under the Creative Commons Attribution-NoDerivatives 4.0
+  International License." Whether that covers the 2.1 files is not stated, so they are not copied
+  into this repo. Instead `apps/core/test/bcfSchema.test.ts` validates the generated `bcf.version`,
+  `project.bcfp`, `markup.bcf` and `viewpoint.bcfv` with `xmllint --schema` against the XSDs that CI
+  fetches at the pinned commit (`T3_BCF_XSD_DIR`, libxml2-utils on the runner); without them the
+  file is skipped and the structural tests still run. It passes.
+  Files are also saved under `reports/` in the data folder.
+
 ---
 
 ## 6. MCP manager
@@ -939,6 +1387,36 @@ Rules:
 
 The catalogue is a signed JSON file shipped with the app and refreshed from our release
 server. Users and companies can add extra catalogue files (for internal servers).
+
+**Built (2026-11-27):** the first two entries, T3Lab Revit MCP and T3Lab CAD MCP, as plain data in
+`apps/core/src/tools/catalogEntries.ts` (id, publisher, needs, bridge path under `%APPDATA%`, Python
+lookup order, install command shown to copy, repo). They are installed by their own installers; the
+harness only detects them and connects (6.4 without the Installing step). Choices are kept in
+`mcp-catalog.json`.
+
+**[DECISION, 2026-11-27] Built (v1): package entries, signing.** Package entries (runtime `uvx` or
+`npx`) are validated JSON (`CatalogFileSchema` in `catalogEntries.ts`), the built-in ones in
+`apps/core/src/tools/catalog/builtin.json`: Filesystem (`@modelcontextprotocol/server-filesystem`
+1.0.0, npx; 2.x needs Node 24 and the bundled Node is 22), Fetch (`mcp-server-fetch` 2026.11.11,
+uvx, network internet) and Git (`mcp-server-git` 2026.11.11, uvx), all MIT (the npm one MIT /
+Apache-2.0, from the modelcontextprotocol/servers licence), at least two weeks old, checked on
+the registries on 2026-11-27. Each pins the exact version, the package hash (npm sha512 integrity
+or the PyPI wheel sha256) and a lock with a hash for every dependency, made with
+`scripts/catalog-lock.mjs` (dependencies no newer than 2026-11-13): uv requirements installed with
+`uv pip install --require-hashes` into a private venv made by the bundled uv, or a
+`package-lock.json` installed with the bundled Node's npm (`npm ci --ignore-scripts`; the
+installer now ships npm next to node.exe). Validation refuses ranges, a lock that does not match
+its sha256 or does not pin the package, and npm packages from another registry. Install runs only
+on the user's click (`mcpCatalog.install`, user only), after the UI shows the exact commands, into
+`<data>/runtimes/mcp/<id>/<version>/`, and checks the installed version. A project-scoped server
+runs with the project folder as its working folder (`{project}` in its args); its tools come
+through the normal MCP stdio path. Servers marked `network: internet` ask for every tool, read-only
+or not (unless a tool says `openWorldHint: false`). Signing: a catalogue file in `<data>/catalogs/`
+needs a detached Ed25519 signature (`.sig`, base64, over the exact bytes) by a key compiled into
+the app (`CATALOG_PUBLIC_KEYS` in `catalogSign.ts`, empty until the owner makes the pair) or an
+office key in `<data>/catalog-keys.json`; a file that fails is refused as a whole, and the
+built-in catalogue (inside the signed app, no `.sig`) always works. Not yet: remote refresh of the
+catalogue, secrets forms, health steps beyond connect.
 
 ```yaml
 # one catalogue entry (shown as YAML for reading; stored as JSON)
@@ -1083,6 +1561,20 @@ flowchart LR
 - **Add-in install without admin:** copy a `.addin` manifest and the DLL folder to
   `%APPDATA%\Autodesk\Revit\Addins\<year>\`. This folder is per user. "Connect Revit" does the
   copy for every Revit year found; the user restarts Revit once.
+  **[DECISION, 2026-11-27] Built:** the installer installs the add-in itself. Layout:
+  `T3Lab.Revit.addin` plus `T3Lab\<version>\` (DLLs and a `.t3lab-files` list of what we wrote).
+  Years: a year counts as installed when the per-user add-ins folder, Revit's per-user settings
+  folder (`%APPDATA%\Autodesk\Revit\Autodesk Revit <year>`), the all-users add-ins folder
+  (`%ProgramData%`) or `Revit.exe` under Program Files exists, or (since the 2026-11-27 decisions)
+  the registry has it, read-only (`addin/registry.ts`, docs/release.md "Registry"). One implementation,
+  `apps/core/src/addin/install.ts`, runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
+  `NSIS_HOOK_PREUNINSTALL` except on an update) as `resources/revit-addin/install.mjs` with the
+  bundled Node, and (b) in the Core behind Connections → Revit add-in → **Install / repair
+  add-in** / **Remove add-in** (`revitAddin.*`, user-only RPCs: never the CLI token or a device),
+  for the portable build and for repair. A locked DLL (Revit running) is never overwritten: the
+  new files go side by side (`<version>-2`), the manifest points to them, the user is told to
+  restart Revit, and old folders are removed once unlocked. Revit is never closed. The `AddInId`
+  is fixed. Uninstall removes only our manifest and recorded files.
 - **Two builds:** Revit 2025 and newer use .NET 8; Revit 2024 and older use .NET Framework 4.8.
   Share the code, compile twice.
 - **Threading:** a background thread reads the pipe and puts requests in a queue, then calls
@@ -1092,6 +1584,60 @@ flowchart LR
 - **Direction:** the add-in is the pipe **client** and connects out to the Harness. Many Revit
   windows can connect at once; each registers `{app, version, pid, activeDocument}`. Tools take
   an optional `target` when more than one is connected.
+- **Every open document (2026-11-27):** the add-in reports all documents of
+  `Application.Documents` except linked models (and its own batch documents) in `hello` and in a
+  `documents` message on open, create, close, save-as and view activation: title, path,
+  workshared, read-only, family, and which one is active. The list is built on Revit's UI thread
+  and only read from the pipe thread. Every read and write method takes an optional `document`
+  (path, file name or title, or a batch handle `batch:N`); without it, the active document, as
+  before. Tools have a `document` argument next to `target`; `revit.status` lists every document
+  per window. Writes (`changes.preview`, `changes.apply`) go to any open project document, active
+  or not, and are refused for linked models, read-only documents and family documents (unless a
+  future tool marks itself family-safe), in the Core before the dry run and again in the add-in.
+  The selection exists only in the active document. An older add-in that sends only the active
+  document still works: its list is that one document.
+- **Batch runs over closed files (2026-11-27):** the user picks a folder or files and a task in the
+  Batch view and presses Start (`batch.start`, a user-only RPC: never the CLI token or any other
+  token scope; agents can only propose a batch with `revit.propose_batch`). The Core then drives
+  one file at a time through the same ExternalEvent queue: `batch.inspect` (BasicFileInfo:
+  version, workshared, central), `batch.open` (`Application.OpenDocumentFile`, no audit;
+  workshared files **detached with worksets preserved**, all worksets open), the task with the
+  normal read methods or `changes.preview` on the handle, then `batch.close` without saving.
+  Policy: a newer file is refused; an older file (it would upgrade) only with "allow upgrade (saved
+  copy only)", **read-only checks included** (confirmed by the owner, 2026-11-27). Staged writes are
+  reviewed per file; Apply opens each file again, applies its rows as one transaction group
+  (conflict check as in 5.8), then saves a copy into a folder (`SaveAs`, never overwriting;
+  default `<folder>\T3Lab copies`) or in place (non-workshared, not upgraded), and closes.
+- **Workshared batch writes (the owner's decision, 2026-11-27, the safe way only):** a workshared
+  file opens with `OpenOptions.DetachFromCentralOption = DetachFromCentralOption.DetachAndPreserveWorksets`
+  for the dry run and again for Apply; the rows are applied in the detached document, which is
+  saved with `SaveAsOptions.SetWorksharingOptions(new WorksharingSaveAsOptions { SaveAsCentral = true })`
+  as a **new central model** at `<copy folder>\<name>.rvt` (the API reference says `SaveAsCentral`
+  must be true for a model opened detached), then the add-in relinquishes what it holds in the new
+  central (`WorksharingUtils.RelinquishOwnership`) and closes it. The original central is never
+  opened for editing, written to or synchronised with (no `SynchronizeWithCentral` anywhere). The
+  file's report has `savedAs: "newCentral"` and the new path. "Save in place" is refused for a
+  workshared file in the Core and again in the add-in. The review step shows *"Workshared: saved as
+  a new central copy; the original central is not touched."* (`BATCH_WORKSHARED_NOTE`).
+- **Revit dialogs during a batch (the owner's decision, 2026-11-27):** `BatchDialogs.cs` hooks
+  `UIApplication.DialogBoxShowing` and `Application.FailuresProcessing` only for the length of one
+  batch request (open, a request on a `batch:N` handle, save) and unhooks after it. Answers, safe and
+  non-destructive: `TaskDialog_Unresolved_References` (links or references not found) →
+  `OverrideResult((int)TaskDialogResult.CommandLink2)`, "Ignore and continue opening the project"
+  (task dialog button ids start at 1001 for the top-most link, so the second link is 1002); warning
+  failures → `FailuresAccessor.DeleteWarning`; error failures, including those with a
+  `FailureResolutionType.DeleteElements` resolution → never resolved, `ProceedWithRollBack`, the file
+  fails; any other task dialog → `TaskDialogResult.Cancel`, any other dialog or message box →
+  `IDCANCEL` (2), the file fails with the dialog id and text. An older file never reaches the upgrade
+  question (the allow-upgrade rule). Every dialog (id, kind, text, answer, outcome, stage) is logged
+  per file; the Core takes the log with `batch.dialogs` after the open, after the task and before a
+  save, puts it in `BatchFile.dialogs` (report and CSV) and fails the file on a cancelled one before
+  anything is saved. Revit's own transaction preprocessor in `changes.apply` (`Collector`) still
+  rolls back errors as before. Each file has a
+  time limit; a late `batch.open` closes the file itself (`notAfter`), and `batch.closeAll` runs at
+  the end of every batch. A failed, refused or timed-out file never stops the others; Cancel stops
+  after the current file. Reports are JSON and CSV in `data/batches`; progress is pushed to the UI
+  (`batch.subscribe`). No SQLite migration.
 - **Why named pipe, not HTTP on localhost:** no port conflicts, no firewall prompt, and the
   pipe's access control list allows only the same Windows user. A localhost WebSocket with a
   token is the fallback if a pipe is blocked.
@@ -1108,6 +1654,26 @@ flowchart LR
   cover the need **[VERIFY]**.
 
 #### AutoCAD
+
+**[DECISION, 2026-11-27] Built (v1): `apps/autocad-addin`.** A bridge logic library
+(`T3Lab.AutoCAD.Core`, netstandard2.0, no AutoCAD reference: pipe client, JSON, hello, dispatch,
+staged-change rules; tested with `dotnet run` on a fake drawing) and a thin host (`T3Lab.AutoCAD`,
+one build per year: 2024 .NET Framework 4.8, 2025–2026 .NET 8, 2027 .NET 10) compiled against
+Autodesk's own reference packages `AutoCAD.NET` on nuget.org (owner Autodesk, ObjectARX licence),
+with `ExcludeAssets="runtime"`, so no Autodesk binary is copied or committed and CI builds it on
+Linux. It connects to the same pipe as Revit with hello `app: "AutoCAD"`, version (from the
+product version: R24.3 → 2024 … R26.0 → 2027) and every open drawing. Requests are posted to the
+main thread's SynchronizationContext (Idle as fallback); reads lock the document and use an
+open-close transaction. Core tools `autocad.*` (read: status, drawing, layers, blocks,
+block_attributes, text_search, layouts, xrefs, entity_counts; write, staged: set_attributes,
+rename_layers) and change set target `autocad`: a dry run in an aborted transaction, Apply in one
+transaction under a document lock with the command name `T3LAB_APPLY` (one undo group), skipping
+rows whose value changed. Installed per user as `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle`
+(`PackageContents.xml`, one `Components` per series with `SeriesMin = SeriesMax`, `Platform="AutoCAD*"`,
+`LoadOnAutoCADStartup="True"`; format checked against Autodesk's PackageContents reference and
+Autoloader white paper) by the NSIS hook and Connections → Autodesk (`autocadAddin.*`, user only).
+Not tested inside AutoCAD yet [VERIFY]: the threading, the undo grouping and the security prompt for
+the per-user folder.
 
 Same pattern with a .NET plug-in:
 
@@ -1130,6 +1696,61 @@ Same pattern with a .NET plug-in:
 - The user (or their company) may need to register their own APS app and paste the Client ID;
   ACC accounts often need an admin to approve a custom integration. The connect wizard
   explains this. **[ASSUMPTION]** T3Lab can also register one shared public Client ID.
+- **As built (v1) [DECISION]:**
+  - **Redirect:** a loopback listener served by the Core, `http://127.0.0.1:<port>/aps/callback`,
+    open only while a sign-in waits (10 minutes), bound to 127.0.0.1, checking the Host header and
+    the `state` (constant time; a wrong state is refused and the sign-in keeps waiting). The port is
+    **fixed** (default 47390, the user can change it) because APS matches the callback URL of the
+    app exactly; a random port would need a wildcard APS does not offer. Not a custom scheme: that
+    needs a URL-scheme registration per user and a Tauri deep-link plugin (a new dependency), and
+    it would not work in the browser / dev setup. RFC 8252 recommends loopback for desktop apps.
+  - **Checked against Autodesk's docs (2026-11-27):** authorize
+    `GET https://developer.api.autodesk.com/authentication/v2/authorize` (response_type=code,
+    client_id, redirect_uri, scope, state, code_challenge, `code_challenge_method=S256` "always
+    S256"; nonce only with `openid`, not asked); token `POST …/authentication/v2/token`
+    (form-encoded, `grant_type=authorization_code` with client_id, code, code_verifier,
+    redirect_uri and no secret; `grant_type=refresh_token` with client_id in the body, an optional
+    narrower `scope`, and a **new refresh token** in every answer, so the newest is saved); revoke
+    `POST …/authentication/v2/revoke` (token, `token_type_hint`, client_id required for public
+    clients). App type "Desktop, Mobile, Single-Page App". Scopes `data:read viewables:read` only.
+    Data Management: `GET /project/v1/hubs`, `/project/v1/hubs/:hub/projects`, `…/topFolders`,
+    `GET /data/v1/projects/:project/folders/:folder/contents`, `…/items/:item/versions`,
+    `…/folders/:folder/search?filter[displayName]-contains=`, `…/versions/:version`; download through
+    the version's storage URN `urn:adsk.objects:os.object:<bucket>/<object>` and
+    `GET /oss/v2/buckets/:bucket/objects/:object/signeds3download` (answers `url` and `size`).
+    Not checked: refresh token lifetime (not on the pages read), whether 127.0.0.1 and localhost
+    are treated alike by the APS app's callback check (the panel shows the exact URL to register).
+  - **Tokens:** the access token only in the Core's memory. The refresh token through the Shell's
+    keychain (9.1); without the Shell (browser / dev) in memory only, and the UI says so. A saved
+    refresh token is used at the user's next Autodesk action, never at start-up. Sign-out revokes
+    the refresh and the access token. Links in API answers are followed only on the APS host, and the
+    signed storage URL gets no Authorization header.
+  - **Every call is recorded** (method, host, path without query, status, purpose) and shown in
+    Settings → Network calls. No APS call without a sign-in, a click, or an agent tool in a run the
+    user started after signing in.
+  - **Agent tools:** `aps.list`, `aps.search` (read), `aps.download` (risk `network`: asks, chat
+    runs only; the runner refuses network tools for CLI calls before any prompt). `clash.list`
+    (read). The CLI token gets no new RPC; device tokens only list (clash sets, clashes, issues,
+    Autodesk Docs folders).
+  - **APS Viewer:** Viewer `7.131.1` (2026-10-29, the newest public version at least two weeks
+    old) from Autodesk's CDN, loaded only when the user opens a cloud model. It runs in a frame the
+    Core serves at `/aps/viewer` with **its own CSP** (`script-src` / `style-src` the CDN;
+    `connect-src` developer.api, api.aps, cdn.derivative and its `wss:`, fonts.autodesk.com;
+    `worker-src blob:`; `frame-ancestors` the app's origins), from Autodesk's own host list for
+    embedding the Viewer. The app's CSP keeps "no remote scripts"; Tauri's CSP gains only
+    `frame-src http://127.0.0.1:*`. The app posts the URN and a token to the frame's origin only and
+    reads messages from that frame only.
+  - **IFC viewer:** web-ifc 0.0.79 (MPL-2.0, its WebAssembly bundled with the app, single thread so
+    no cross-origin isolation is needed) and three.js 0.187.0 (MIT), in a lazy chunk. The IFC file is
+    served by the Core from the project folder with the UI token (`/models/file`).
+  - **Clash import:** Navisworks XML (element names after the `nw-exchange` clash report:
+    `batchtest/clashtests/clashtest/clashresults/clashresult` with `name`, `guid`, `status`,
+    `distance`, `clashpoint/pos3f`, `gridlocation`, `createddate/date`,
+    `clashobjects/clashobject` with `objectattribute`, `layer`, `pathlink/node`, `smarttags`),
+    HTML (Tabular) best-effort, and a generic CSV. A small XML reader in the Core: no DTD, no
+    external entities. Clash sets as JSON in `data/clashes/<project>/`; issues as JSON in
+    `data/issues/<project>.json` in the shared `Issue` type (`packages/protocol/src/issues.ts`,
+    BCF-shaped) that the issue export reads. No migration.
 
 #### PDF, CAD files and others
 
@@ -1368,6 +1989,32 @@ Details:
   maps the boundary to the provider's caching feature when it has one.
 - **Token counting:** use the provider's count endpoint if it exists; else a tokenizer estimate
   with a 10% margin.
+- **[DECISION 2026-11-27] Model-aware limits instead of fixed ones** ("open everything according
+  to the limits of the model"). All attachments of one message may use about 50% of the window
+  left after the instructions, tool definitions and history; one file about 25% of the window
+  (never more than the total, at least 512 tokens); the number of attachments is the total over
+  1,000 tokens, at most 16 (the WebSocket frame). The composer resolves a chip for the chosen
+  model, and when a file is cut the chip says "Spec.md is about 50K tokens; this model allows
+  about 2K per file, so the model gets the first 2K". `chat.send` enforces the count and the
+  total (the last files are cut first). Without a model the old fixed 20,000 characters apply.
+  The share is a setting (Memory → Context, and per model).
+- **[DECISION 2026-11-27] Native PDF input.** A PDF goes to the model itself when the model list
+  says it reads PDFs (Anthropic `pdf_input`, Gemini generateContent models; OpenAI only when the
+  user turns it on for a model, since its list does not say) and it fits the provider's page and
+  byte limits and the per-file budget (estimate per page: Anthropic 2,300 text + 1,568 image
+  tokens, Gemini 560, OpenAI 2,300 + 1,105). The bytes are kept once by sha-256 in
+  `<data>/blobs` (a PDF from disk too); the message stores the hash and the text layer as the
+  fallback. The context engine fills the bytes only for a model that takes them, within the
+  per-request page and byte limits, newest first: Anthropic document block
+  (`source.type: base64`, `media_type: application/pdf`), Gemini `inlineData` with
+  `application/pdf`, OpenAI Chat Completions `{ type: "file", file: { filename, file_data } }`.
+  Every other case, and any adapter that gets no bytes, sends the text layer as before. Images
+  over the model's per-request limit are left out oldest first, with a one-line note.
+- **[DECISION 2026-11-27] Tool definitions keep counting** (they are real tokens). For a window
+  under 16K the Context Inspector warns how much of every request they take and suggests
+  turning off servers or tools. Deferred tool definitions (loaded on demand) are **not** built:
+  the native agent sends one fixed tool list per run and has no load-on-demand step, so a
+  warning is the simple option the decision allows.
 - **Context Inspector (UI):** for any assistant message the user can see exactly which blocks
   were sent, how many tokens each took, and why something was left out. This is the
   "harness/context management" feature that makes the app different from a simple chat UI.
@@ -1378,6 +2025,10 @@ Details:
 
 - **Trigger:** estimated context is above about 75% of the budget, or the user clicks
   "Compact".
+- **[DECISION 2026-11-27] The threshold stays a share (80%) of the window, but the turns kept
+  adapt:** as many recent turns as fit in about 30% of the window (`keepShare`), at least
+  `keepTurns` (2), and at least one turn summarised. A large window keeps many turns whole; a
+  small local model keeps two. An assumed window never triggers a summary.
 - **Step 1 (cheap):** replace old, large tool results with a one-line stub ("result of
   `get_elements`: 126 walls — stored, ask again if needed").
 - **Step 2:** summarise the oldest part of the conversation with a cheap model into a
@@ -1433,9 +2084,129 @@ What is realistic per file type:
 | **Scanned PDF / images** | OCR text with boxes | Small text on A0/A1 sheets needs tiling (cut the page into overlapping tiles at high DPI). Slow on CPU. |
 | **Drawings as PDF** | Title block fields (sheet number, name, revision) with a special extractor, notes, legends | Geometry is not "understood". For questions about geometry, use a vision model on the page image at question time. |
 | **DOCX / XLSX / CSV / MD** | Text, headings, tables (one row = one small chunk with header names) | — |
+| **Web page (Knowledge 3)** | Main text, headings and tables of one page, fetched on the user's Add or Refresh click | No sign-in pages, no JavaScript rendering, one page at a time (no crawl). |
 | **DXF** | Layers, blocks, block attributes, text/MTEXT, dimensions text, layout names (`ezdxf`) | No semantic understanding of lines. |
-| **DWG** | Same as DXF **after conversion** | DWG is a closed format. Options: (a) ask the AutoCAD plug-in to export DXF or extract data while AutoCAD is open — best; (b) ODA File Converter if the user installs it (licence terms apply); (c) APS Model Derivative in the cloud. No pure offline path that we can bundle freely **[VERIFY]**. |
+| **DWG** | Same as DXF **after conversion** | DWG is a closed format. Options: (a) ask the AutoCAD plug-in to export DXF or extract data while AutoCAD is open — best; (b) ODA File Converter if the user installs it (licence terms apply); (c) APS Model Derivative in the cloud. No pure offline path that we can bundle freely. **v1: not read**; adding a `.dwg` says so and suggests a DXF export or the AutoCAD plug-in. |
 | **IFC** | Spatial tree, element types, property sets, quantities (`ifcopenshell`) → one text record per type or per element group | Large IFC files are slow; ingest summaries, not every element. |
+
+**[DONE v1: DXF, IFC and table extraction]** with the worker's `formats` part (2.4):
+
+- **DXF** (`dxf_extract`, ezdxf `recover` so damaged files still open): per layout (model space
+  and each paper layout with its paper size) the texts and MTEXT as plain text with positions,
+  dimensions (measurement or override), block references with attributes, and the **title
+  block** (a block with two or more attributes whose block or layer name says title / border /
+  frame / sheet / khung, or any paper-space block with four or more); plus layers (on, frozen,
+  entity counts) and block definitions with reference counts and attribute tags. A summary
+  paragraph per layout. Chunks: the summary and title block per layout, then one section per
+  layer. Citation `[A-101.dxf, layout A1, layer A-ANNO]` (`model space` for model space).
+- **IFC** (`ifc_extract`): schema, project, sites, buildings, storeys with elevations, element
+  counts by IFC class, the spatial tree, and per element its GlobalId, class, name, type, storey,
+  tag, property sets and quantities. Chunks: a project summary, then per storey and class one
+  section with a line per element. A match on an element line cites `[Model.ifc, IfcWall
+  2O2Fr$t4X7Zf8NOew3FLOH]` (each line keeps its own reference in `lines_json`); other hits cite
+  the storey and class. Limits: 300 MB per file (ifcopenshell holds the model in memory, about
+  10 times the file), properties for the first 50,000 elements (the summary says when cut).
+- **Tables in PDFs** (`tables_extract`, pdfplumber's ruled-table finder): only pages with a text
+  layer. Each table is stored as markdown chunks after the page text (long tables are cut into
+  parts that repeat the header), with the page, the table's box (the hit opens the page with the
+  table outlined) and `range` "table n". Scanned pages are listed here; their tables come from
+  the scanned-tables pipeline below, which finds cells from the ruling lines in the image, not
+  from OCR boxes alone. camelot was not used: its lattice mode needs Ghostscript or another
+  external renderer.
+- Results are cached in `<data>/formats/<sha256>.<kind>.json`, so a file is read once for the
+  knowledge base and the tools. A PDF indexed before the part was installed gets its tables on
+  the next re-index.
+- **Agent tools** (risk `read`, the normal tool rules; no new RPC for the CLI or devices):
+  `dxf.inspect` (layouts, layers, block counts, title blocks; `find`, `layer`, `layout`),
+  `ifc.inspect` (project, storeys, class counts, spatial tree), `ifc.query` (by class, storey,
+  property and value, or name; all properties on request), `tables.extract` (CSV per table with
+  its page and a ref that opens it). Without the part they say how to install it.
+- **No migration**: the citation of a DXF/IFC chunk uses the existing `cell_range` column, and
+  the per-element reference lives in `lines_json`.
+
+**[DECISION, scanned tables] OCR grid + AI vision verification** (the owner's decision: text-layer
+PDFs had tables, scanned pages were only listed). Three stages, each stored with its method and
+confidence:
+
+1. **Local detection and draft (`ocr`, free, offline).** `ocr_page` in the worker
+   (`apps/knowledge-py/src/t3lab_knowledge/scan_tables.py`) also returns the page's tables, so
+   they come with every OCR'd page. OpenCV (already in the lock through RapidOCR; no new
+   package): adaptive threshold; ruling lines by morphological opening with a 5 mm horizontal
+   and vertical kernel; the areas the lines close off are the cells (a merged cell is one area);
+   touching cells form a table; their clustered edges are the grid lines and each cell's row and
+   column span follows. Before that the page is turned straight by the weighted median angle of
+   its long horizontal lines (fitLine per line). A grid whose cells mostly have no text is line
+   art (walls, frames) and is dropped. Without lines: OCR lines grouped into rows, a run of three
+   or more rows with two or more boxes, columns where no box covers x (whitespace gaps), a line
+   much closer than the usual spacing continues the row (multi-line cells), a box over two
+   columns is a merged cell. RapidOCR boxes go to the cell they overlap most; a box less than
+   75% inside one cell, a cell with ink but no text, and a cell read below 0.9 are read again
+   from the cell crop alone (the better reading is kept). Vertical text is read turned; a table
+   whose text is mostly vertical was scanned sideways and is read again turned 90 degrees (both
+   ways tried, the better OCR score wins). Header rows: the first row, the rows a merged first-row
+   cell reaches, then rows printed bolder than the body (ink per text box). Cell confidence = OCR
+   score x share of the box inside the cell (1.0 for an empty cell without ink, 0.2 for ink that
+   could not be read); table confidence = mean over cells with text (x 0.9 for borderless).
+   Pages OCR'd before this version get their tables with `scan_tables`, from the cached OCR
+   lines (no new OCR). On a page with a text layer only the scanned areas count: OCR lines on top
+   of layer text are dropped, and a table whose cells sit on layer text is left to pdfplumber.
+2. **AI verification (`ocr+ai`, on the user's choice).** A "Table reader model" per knowledge base
+   or per document (the document's own setting wins), picked from the live model lists filtered
+   to image input (`supportsImages`: the model's `caps.vision` or `inputModalities`; for
+   OpenAI-compatible servers the `/models` hints `architecture.input_modalities`, `modalities`,
+   `capabilities`, LM Studio's `type: "vlm"`, and Ollama's `POST /api/show` capabilities when
+   the list is opened). No model id in the code. The worker renders the table crop
+   (`table_crop`), clamped per provider kind (Anthropic 1568 px long side, OpenAI 2048, Gemini
+   3072, local servers 1344; PNG, else JPEG under the size cap). The request: instructions with
+   the strict JSON schema (rows, cols, cells with r, c, rs, cs, text, `changed`, `reason`), the
+   draft as Markdown and as JSON, then the image; through `providers.chat` at **background**
+   priority (the 4.5 queue). The answer must be one JSON object of the schema with every cell in
+   the grid and no overlaps (a code fence is tolerated); otherwise the draft is kept with a note.
+   Merge: agreement raises the cell's confidence (`1 - (1 - c) x 0.3`); disagreement keeps the
+   model's text, marks the cell AI-corrected (confidence 0.85) and keeps the OCR text in `alt`
+   with the model's reason; cells the user edited are never changed; another grid from the model
+   replaces the draft's, with a note. **Privacy:** nothing is sent before the user turns the reader
+   on for that base or document; a reader on this PC or the office network runs without asking;
+   a cloud reader (the existing local-to-cloud rule, `isLocalWhere`) needs the user's consent
+   when it is turned on, "Page images leave this PC" with the host named; the consent is stored
+   with that host and is void when the account's host changes. **Cost guard:** page and table
+   limits per run (default 10 and 20) and the plan shown before the run: "N tables on M pages;
+   estimated tokens X" (image about w x h / 750 tokens, plus the draft, the answer and the
+   instructions).
+3. **Review.** Drawings (sheet properties, **Scanned tables**) and Knowledge (the document's
+   tables) show each table with the page crop (pdf.js in the UI) beside the grid; cells below 80%
+   confidence get the `--t3-warn` tint (not error), AI-corrected cells an `AI` tag with the OCR text
+   and reason in the tooltip. The user edits a cell, accepts, rejects or exports CSV (with a BOM
+   so Excel reads Vietnamese; no XLSX writer is in the dependencies, so no XLSX). Chunks:
+   accepted tables and drafts at or above the threshold (default 0.9) become table chunks after
+   the text-layer tables (`range` "table K", K counted through the document, text tables first;
+   heading "Table K (p. N, scanned, OCR + AI)"); drafts below it only when "search drafts too" is
+   on, prefixed `[draft]`; rejected tables never. A review or a check re-reads the document in
+   every base of the project that holds it.
+
+- **Storage, no migration:** `<data>/scan-tables/<sha256>.json` (by the file's content hash, then
+  page: drafts, checks and review state) and `<data>/scan-tables/settings.json` (per base and
+  per document). The OpenSet now carries the content hash (`DrawingIndex` already reads the file).
+- **Agent tools:** `tables.extract` (read) returns text-layer and scanned tables with `method`
+  (`text-layer` / `ocr` / `ocr+ai`), confidence, review status and the citation
+  `[file, p. N, table K]`; rejected tables are left out. `tables.verify` (risk `network`) runs
+  stage 2 on chosen tables within the limits; in a chat it goes through the permission engine;
+  the CLI token may call it (`cliAsk`), but every CLI call waits for the user's approval in the
+  app, and stored allow rules do not skip that. All `tables.scan.*` RPCs are refused to the CLI
+  token; settings, detection and runs are USER_ONLY; a paired device may list (read), accept and
+  reject (approve), never edit cells or run the reader.
+- **Measured (2026-11-27, `apps/knowledge-py/tests/scan_eval.py`, four synthetic A4 scans at
+  200 dpi: a ruled room schedule in Vietnamese with merged headers, a door schedule with noise,
+  blur and a 1.5 degree skew, a borderless window schedule with units and a bold header, a load
+  table scanned sideways):** all four tables found, grids, spans and header rows right; stage 1
+  cells exact 72/97 (74%), 77/97 ignoring case, diacritics and spaces (79%); borderless table
+  25/25. Misses: horn letters and some tone marks (`Rộng` → `Rông`, `Bếp` → `Bp`), `900 x 2100`
+  read as `900×2100`, a lone `-` not found. Stage 2 with a fake vision model that applies the
+  known corrections: 95/97 (the two empty `-` cells have no OCR text to correct in that fake);
+  when the model misses one cell per table, 92/97. These are synthetic pages, not T3Lab scans:
+  **[VERIFY on real scanned schedules]**. Stage 1 adds a few seconds per page with tables (cell
+  re-reads); the confidence does not catch wrong-but-confident diacritics, so review or stage 2
+  still matters for Vietnamese.
 | **RVT** | Not parsed from disk. | Use the Revit add-in to export schedules/parameters from the **open** model into the knowledge base. |
 
 Ingestion runs in a background job queue with progress, pause, retry and per-document error
@@ -1454,6 +2225,22 @@ so re-adding the same file does nothing.
 - **Metadata stored per chunk:** document id, page, heading path, bounding box, language, type
   (text/table/titleblock/cad), sheet number if found.
 - Chunking settings are saved per knowledge base, so results can be reproduced.
+- **[DECISION, Knowledge 3; confirmed 2026-11-27] DOCX, XLSX and web pages are read in the Core**, not in the Python worker: a
+  ZIP reader on `node:zlib` (size limits against ZIP bombs, no ZIP64) and a small XML scanner
+  (`apps/core/src/knowledge/office.ts`), no new package. Reason: 2.4 keeps text documents working
+  without Python, and installing the worker (about 150 MB) to read a Word file is too much.
+  DOCX: Word heading styles and outline levels (the Title style sits above level 1), then the
+  numbered / `Điều` / `Chương` rules for other paragraphs; tracked deletions left out; a table is
+  one chunk when it fits, else row groups with the header row repeated, as Markdown. XLSX: one
+  chunk group per sheet (hidden sheets kept, very hidden left out), the first row with values is
+  the header and is repeated in every chunk, dates by number format, formulas as saved values;
+  each chunk stores its range (`kb_chunk.cell_range`, e.g. `'Door schedule'!A4:E7`), which is the
+  citation.
+- **Web pages:** readability-style extraction in the Core (`web.ts`): scripts, navigation,
+  headers, footers, sidebars and hidden nodes dropped, blocks scored by text length, commas and
+  link density, the best container kept with its headings and tables. The extracted text is kept
+  in `kb_document.web_json` with the address and fetch time, so re-index re-chunks without a
+  fetch.
 
 ### 8.3 Search: hybrid + rerank
 
@@ -1468,6 +2255,59 @@ so re-adding the same file does nothing.
 6. **Filters:** by document, folder, type, page range.
 7. **Answer with citations:** each chunk carries `document + page (+ box)`. The chat shows
    source chips; a click opens the page with the area highlighted.
+
+**[DECISION, Knowledge 3] What is built** (`KnowledgeService.retrieve`, used by the
+`knowledge.search` tool, the Hub's `knowledge_search` and `knowledge.retrieve`; settings per
+knowledge base in `kb.settings_json`):
+
+- **Query rewrite:** at most 3 queries: the question; a glossary rewrite (abbreviations both
+  ways, PCCC ↔ phòng cháy chữa cháy, TCVN, QCVN…, and synonym groups; built-in `glossary.json`
+  merged with the user's `knowledge-glossary.json` in the data folder; matching ignores case and
+  diacritics but keeps the question's own spelling); then a rewrite by the base's helper chat
+  model (background priority; on when a helper is chosen) or a variant without diacritics (useful
+  for the meaning search; keyword search folds anyway). Each query runs the hybrid search; the
+  lists are fused with RRF and duplicates merged. The queries are in the tool result and the
+  chat's tool row.
+- **Rerank:** the top N (default 20) of the fused list. (a) a rerank model the user picks from a
+  server's own model list, on a server added by address; request `{model, query, documents,
+  top_n}`, answer `results[{index, relevance_score}]`; on a 422 that names `texts`, or a 404
+  under `/v1`, TEI's native `POST /rerank {query, texts}` → `[{index, score}]` at the server
+  root. Checked against the official docs on 2026-11-27: llama.cpp server README (`/rerank`,
+  `/v1/rerank`, `/v1/reranking`; `documents` gives the Jina shape, `texts` the TEI shape), vLLM
+  scoring docs (`/rerank`, `/v1/rerank`, `/v2/rerank`, Jina v1 and Cohere v1/v2 compatible,
+  example answer with `results[].index` and `relevance_score`), Cohere `POST /v2/rerank`
+  reference (`model`, `query`, `documents`, `top_n`; `results[].index`, `relevance_score` in
+  0..1), TEI `openapi.json` (`RerankRequest {query, texts, raw_scores, truncate}`, `Rank {index,
+  score}`), Jina's reranker page (request `model`, `query`, `documents`, `top_n`; the answer
+  shape is not shown there, so it is taken as the Jina-compatible shape the others document).
+  Scores outside 0..1 (llama.cpp returns raw logits) go through a sigmoid. OpenAI and Ollama
+  have no rerank endpoint. (b) otherwise the helper chat model scores passages cut to 360
+  characters in one prompt that must answer `{"scores": [...]}` (strictly checked), at
+  background priority. (c) otherwise no rerank. A failed rerank keeps the fused order, with a
+  note. The rerank call itself does not go through the inference queue (only chat does).
+  **[Confirmed 2026-11-27]** Rerank stays outside the queue: it is one short call per search,
+  and queueing it behind a long chat would stall the search the chat is waiting for.
+- **Score floors:** reranked passages below the minimum relevance (default 0.2) are dropped;
+  without rerank, a hit found only by meaning is dropped when its cosine is below 0.75 × the best
+  one (both per base; 0 turns the cutoff off). The dropped count is reported. Note that e5
+  similarities are compressed (about 0.7–0.95), so the 0.75 cutoff rarely drops anything with e5;
+  rerank is the better floor.
+- **Citations:** passages come back numbered `[1]`, `[2]`… The number is per run (the tool keeps
+  chunk → number for the run; the Hub's calls carry the run id too; a CLI call numbers its own
+  passages from 1), so a chunk found again keeps its number. The numbered passages
+  (`KnowledgeCitation`: document, kind, page, line, cell range, address, section, passage text,
+  sheet ref, reranker) are stored in `tool.result.knowledge`, so the UI, a reload and
+  `summarizeRun` sources keep them. The UI turns markers into chips with a popover (passage,
+  document, page or range, section, "reranked by", Open sheet / Open file / Open page); a marker
+  with no passage in the run stays text, marked "unverified citation".
+- **"Answer only from sources"** (per chat, `chat.send.grounded`, stored on the user's
+  `message.created` so the toggle survives a reload; a base can make it the default for new
+  chats): the native agent gets grounding rules first in its system instructions, runs
+  `knowledge.search` with the question before its first model turn, and answers "Not found in
+  the sources." without a model call when nothing passed the floors (**confirmed 2026-11-27**:
+  the answer comes at once, no model call). The UI marks answer
+  sentences without a valid marker as "no source" (a cheap check on markers only, not on
+  meaning). External ACP agents get the rules as text in the prompt only.
 
 Vietnamese note: default full-text tokenizers split on spaces, which is acceptable for
 Vietnamese (syllables are space-separated) but not ideal. Normalise Unicode to NFC and
@@ -1498,6 +2338,40 @@ Projection:
   weighted average of the positions of its nearest neighbours.
 - Above about 200k chunks, plot a sample.
 
+**[DONE v1: vector map and query probe]** (Knowledge → a base with an embedding model):
+
+- **Where it runs.** The Core writes the base's vectors (one model only, float32) to a file and
+  the worker computes the map: **PCA with numpy** (eigenvectors of the covariance, fixed sign, so
+  the map does not flip) or **UMAP** (`umap-learn`, cosine, 15 neighbours, fixed seed) when the
+  optional `umap` part is installed. No umap-js: one implementation, and the worker is needed for
+  the built-in model anyway. With the map come k-means clusters on the unit vectors (2 to 12),
+  **near-duplicate** pairs (cosine above 0.98), **outliers** (mean cosine to the 5 nearest
+  neighbours more than 3.5 robust deviations below the median) and, from the Core, **documents
+  without vectors**.
+- **Cache instead of columns.** The map is cached as JSON in `<data>/vecmap/<hash>-<method>.json`
+  (and the fitted UMAP model as a pickle next to it), keyed by a hash of the model, the chunk ids
+  and the vectors: any change gives a new key, so nothing goes stale and no migration is needed.
+  Above 20,000 vectors an even sample is drawn and the map says so.
+- **UI.** An SVG scatter (no chart library) with equal axis scales, coloured by document, type or
+  cluster with a legend; outliers hollow; hover shows the citation and the passage; click opens
+  the chunk with "Show in chunk table" and, for PDFs, the page. Hints are listed under the map.
+- **[DECISION 2026-11-27] PCA without the worker.** When the knowledge worker is not installed,
+  PCA runs in the Core in TypeScript (`apps/core/src/knowledge/pca.ts`): subspace iteration on
+  products with the centred unit vectors (the covariance is never formed, so 3072 dims are fine),
+  a Rayleigh-Ritz step, and for large sets (n × dims above 4M) six randomised power iterations
+  with oversampling; the worker's sign rule, k-means (fitted on a sample for large sets) and the
+  same duplicate and outlier rules (skipped above a work budget, with a note: the worker finds
+  them). The result has the worker's shape and the same cache file (`<hash>-pca.json`), so the
+  cache is shared by vector-set hash either way. With the worker installed it still does PCA
+  (numpy); UMAP stays an optional worker part. A test compares the TypeScript PCA with numpy's
+  (the worker's own `pca`) on a 48 × 384 fixture, up to sign.
+- **Query probe.** The query is embedded with the base's own model (it goes where that model is,
+  as a search does), projected with the stored PCA mean and axes (in the Core) or UMAP's
+  `transform` (worker), and drawn as a cross. Its top-k nearest chunks (`n1`…, cosine) and the
+  hybrid search hits (`h1`…, fused score, found by keyword / meaning / both) are marked on the map
+  and listed in a table with ranks and scores. Rerank scores are not shown in the probe (they need
+  the rerank model; Test search shows them).
+
 ---
 
 ## 9. Security
@@ -1510,6 +2384,10 @@ Projection:
 - **Database** holds only `secret_ref`. Backups and exports contain no secrets.
 - **UI never gets a secret back.** After saving, the UI can only see "set / not set" and the
   last 4 characters.
+- **Tokens the Core gets from a sign-in** (the APS refresh token) go back to the keychain through
+  the Shell: started with `T3_SHELL_SECRETS=1`, the Core prints `T3_SECRET_SET {"name","value"}` on
+  its stdout, which only the Shell reads; the Shell accepts only the names in `CORE_WRITABLE` and
+  the UI cannot set them (secrets.rs). The value comes back as an environment variable at the next start.
 - **Core gets a secret only when needed** (to call a provider or start a server), keeps it in
   memory, and never writes it to disk or logs.
 - **Size limit:** one Windows credential blob is small (about 2.5 KB). Long tokens are split or
@@ -1529,8 +2407,13 @@ Projection:
 - The opt-in agent CLI (5.5) is the one case where a token is written to disk (`core.json`
   in the data folder). It is off by default, uses its own small-scope token, and the file is
   removed when the Core stops.
-- Remote clients (9.7) do not change this rule: the Core still listens on 127.0.0.1 and a
-  private tunnel forwards to it.
+- The Core prefers port **47381** on 127.0.0.1 and takes a free port when it is in use
+  (`T3_CORE_PORT_RANDOM=1` turns the preference off). A stable port keeps the web app installed
+  from this PC and `tailscale serve` working after a restart; the token is still new at each start.
+- Remote clients (9.7): with Tailscale the Core still listens on 127.0.0.1 and the tunnel forwards
+  to it. The **LAN listener** (added by the owner's decision, 2026-11-27) is the one exception: off
+  by default, turned on by the user in Settings → Devices, bound to one chosen address of the PC
+  (never `0.0.0.0`), and only for paired devices. Windows may show a Firewall prompt for it.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -1554,6 +2437,34 @@ event (audit trail).
 
 Modes per conversation: **Ask** (default), **Read-only** (all writes denied), **Auto-approve
 writes in project** (expert; destructive and execute still ask).
+
+**Built (v1).** The decision is a pure function, `decidePermission` in `packages/protocol`, so the
+Core decides with it and Settings shows the same reason for every tool:
+
+1. **Read-only** denies every call that is not `read` (Hub tools that ask the user themselves or only
+   propose are let through; their own calls are checked).
+2. **Stored rules** (`permissions.json` in the data folder): allow / ask / deny for a tool id or a glob
+   (`revit__*`, also `server.name`), or a risk class, scoped to everywhere, a project or a chat, with an
+   optional argument pattern (a glob on a named argument; for a list every value must match). The
+   narrowest scope with a matching rule wins (chat > project > global); within it deny > ask > allow.
+   **Destructive guard:** an allow reaches a `destructive` tool only from a rule the user made in
+   Settings that names the tool exactly or the class `destructive`; any other allow becomes ask.
+3. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
+4. The **mode's default**: read runs, write asks (runs in Auto-approve with a project folder),
+   destructive and execute ask every time, network asks.
+
+Risk classes: built-in, Revit and Hub tools declare theirs (Hub: `agent_delegate`, `pipeline_run`,
+`parallel_judge`, `handoff` are `execute`, `memory_save` is `write`, all self-approving); MCP tools take
+theirs from the MCP annotations (`readOnlyHint` → read, `destructiveHint` → destructive,
+`openWorldHint` → network, other annotated tools → write) and **`write` when a server gives no
+annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); ACP tool kinds map the
+same way. The approval card offers Allow once / Allow for this chat / Always allow in this project /
+Deny; the two "remember" answers store `prompt` rules and are not offered for destructive and execute
+tools; a phone's "in this project" counts as Allow once. Every tool call records the verdict and the
+reason in `tool.call` (`permission`), and the approval event carries the reason. `policy.json` in the
+data folder (`maxMode`) caps the modes: the hook for the v2 IT policy; a broken file counts as Read-only.
+Rules and modes are UI-token RPCs only (`permissions.*`, `USER_ONLY_METHODS`); the CLI token and device
+tokens cannot read or edit them.
 
 ### 9.4 Sandboxing — what is real on Windows without admin
 
@@ -1605,8 +2516,9 @@ written as a promise we can test:
   | Prompts, files and tool results | The model provider the user chose | A cloud model or external agent is used. Never for local models |
   | Model list and health check | The same provider | The user opens Providers or sends a message |
   | MCP servers and tools | Whatever that server calls (shown as a "network" label, 9.4) | The user enabled the server |
-  | Update check | Our release feed | Manual in the MVP; automatic later, with a switch |
+  | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
+  | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
   Harness cannot switch that off; the notice in 4.3 says so.
@@ -1628,25 +2540,32 @@ N", and the first answer to a permission request wins. What is missing is **auth
 |---|---|
 | Client | The same React UI, served by the Core as a web page with a phone layout. No native app, no app store. |
 | Network route 1 | A **private tunnel to loopback**, first Tailscale Serve. The Core keeps listening on `127.0.0.1` only, so there is no Windows Firewall prompt and no admin right is needed. The tunnel gives HTTPS. |
-| Network route 2 | Direct LAN listener. Needs an inbound firewall rule (IT / admin) and a company certificate. Not offered in the UI without a policy that allows it. |
+| Network route 2 | **Direct LAN listener — added by the owner's decision (2026-11-27).** Off by default; the user turns it on in Settings → Devices, after a note that **Windows may show a Firewall prompt** (allow Private networks only; office firewalls may still block it). The Core then also listens on one chosen address of the PC, port 47382 (`remote.json`), serving the web app and the device API to paired devices only; the UI token never works there. Plain http: no install and no service worker on phones, only a Home Screen shortcut. A company certificate (https on the LAN) is not built. |
+| Tailscale | The user's own tailnet and account; T3Lab stores only this PC's Tailscale name (to accept its `Host`). Settings → Devices finds the `tailscale` program (a file check), shows the exact `tailscale serve --bg http://127.0.0.1:<port>` command and runs it, with `tailscale status --json` first, only when the user presses the button. |
 | Cloud relay | **None.** No T3Lab server, no account. A company may put its own reverse proxy in front. |
-| Pairing | The desktop app shows a one-time code / QR (valid 10 minutes). The device exchanges it for a device token. The Core stores only a hash. Devices are listed in Settings and can be revoked; unused for 30 days → pair again. |
-| Scopes | `read` (conversations and events), `approve` (answer permission requests), `send` (write prompts, stop a run). Default for a new device: `read` + `approve`. There is **no** remote scope for settings, provider accounts, secrets, MCP configuration, CLI access or pairing. |
-| Per-call check | Every API method declares the scope it needs; the server checks it on each call. A valid connection alone gives no rights. The loopback UI token keeps all rights. |
-| Token transport | Remote clients never put a long-lived token in a WebSocket URL. They get a short-lived ticket over HTTPS first. `Origin` and `Host` checks stay. |
-| Approval limits | A remote device may approve `write`. `destructive` and `execute` must be approved at the desktop unless the user changes this per device. Applying a change set (5.8) counts as `write` for files and as `destructive` for Revit. |
-| Audit | Every remote action is an event with the device id as actor detail. |
+| Pairing | The desktop app shows a one-time code / QR (valid 10 minutes, single use; a new code replaces the old one). The QR holds the web app's URL with the code in the fragment. The device exchanges it (`POST /api/pair`) for a device token (32 random bytes) and keeps it in its own browser storage. The Core stores only the token's SHA-256 with name, scopes, created and last seen (SQLite migration 7: `device`, `device_audit`). Wrong codes: 5 per address and 20 in total per 10 minutes, then refused; the total limit also ends the code. Devices are listed in Settings and can be renamed, re-scoped and revoked; unused for 30 days → pair again. |
+| Scopes | `read` (conversations, events, waiting approvals, change sets), `approve`, `send`. **Default for a new device: `read` + `approve` + `send`** (owner's decision, 2026-11-27). **"A paired phone may run everything" (owner's decision, 2026-11-27, "ĐIỆN THOẠI CÓ THỂ CHẠY HẾT"):** `approve` answers permission requests, handoff confirmations and `ask_user` questions (`question.respond`), applies, discards, excludes and undoes file change sets, **applies, selects, excludes and discards Revit change sets**, **accepts (with or without an edit) and rejects memory proposals** (`memory.update` / `memory.delete`, checked per call: proposals only, accepted as `active`, in their own project or global), and **applies, excludes and discards batch writes**. `send` writes prompts, starts a chat, stops a run, **picks the agent, provider account and model** (`agents.list` without program paths, `providers.list` without `baseUrl` and `keyRef`, `provider.models`), **runs pipelines** (`pipeline.list`, `pipeline.run`), **parallel + judge** (`parallel.run`) and **handoff** (`chat.handoff`), **starts batches** (`batch.start` from a saved or recent configuration only: a proposed batch on its own files, or files and folder of an earlier batch; `batch.list`, `batch.get`, `batch.subscribe`, `batch.cancel`), uses `/` commands and `@` mentions (`composer.suggest` / `composer.resolve` in the project folder, no PDF upload from the device) and reads citations (`knowledge.search`, `knowledge.chunks`, `drawings.open`, and the PDF route with the device token). Batch copies from a device go to the batch's default `T3Lab copies` folder only (`batchCopyFolder`). There is **no** remote scope (`DEVICE_NEVER_METHODS`) for settings, provider keys and accounts, tool servers, the MCP catalogue, run guards, Improve, pairing and device management, the updater and the add-in install, memory create / edit / delete outside proposals (**active memories are edited at the PC only**), pipeline save / delete and the Hub settings, knowledge base management, file pickers (`batch.scan`), or CLI access. Devices paired earlier keep their scopes and so gained the new methods; the device list says so once ("Phones can now run pipelines, batches and Revit changes"). Without a pick, `chat.send` continues with the chat's last agent and model. |
+| Per-call check | An allow-list per scope (`DEVICE_SCOPE_METHODS`, like `CLI_METHODS`) is checked on every call against the device's current scopes; anything not listed is refused. On top, `deviceChecks` in `apps/core/src/api/server.ts` checks memory (proposals only), batches (saved or recent configuration, default copy folder) and the composer (no PDF upload). A valid connection alone gives no rights. Changing scopes or revoking closes the device's sockets at once. The loopback UI token keeps all rights; the CLI token gained nothing; Hub tokens open only the Hub listener, as before. |
+| Token transport | Remote clients never put a long-lived token in a WebSocket URL. They trade it for a 30-second, single-use ticket (`POST /api/ticket`) first. `Host` checks (loopback names, the LAN address, the remembered Tailscale name) stop DNS rebinding; `Origin` must be the same origin. The web app is served with a strict CSP (no inline script, sockets only to the same host). |
+| Consent card | **Phones may answer the cloud fallback card (owner's decision, 2026-11-27):** `consent.respond` and `consent.pending` are in `approve`; "Always for this project" from a phone is allowed; each answer is audited and `consent.resolved.byDevice` names the device; the card shows in the phone's chat and Approvals tab. `fallback.*` stays at the PC. |
+| Autodesk Docs | **Phones may browse Autodesk Docs (confirmed, 2026-11-27):** `aps.status`, `aps.browse` and `aps.search` are in `read`; sign-in, downloads and the viewer token are never for a device. The phone layout has no Docs browser screen yet; the calls are allowed. |
+| Fixed port, Wi-Fi across restarts | **Confirmed (2026-11-27):** the Core keeps preferring loopback port **47381** (9.2), and the Wi-Fi / LAN listener stays on across restarts when the user left it on (`remote.json` `lan.enabled`), until they turn it off or the chosen address is gone. |
+| Approval limits | A device may answer every permission request. Applying a **Revit** change set from a device is allowed since the owner's decision of 2026-11-27 (it was refused before): it is the same reviewed apply as at the PC, one item in Revit's Undo list, and it is written to the audit trail. A per-device "allow destructive" switch is not built. |
+| Audit | `device_audit` keeps `device.paired`, `device.revoked`, `device.renamed`, `device.scopes`, `device.expired` and every device action (method, ids, decision; never prompt text), shown in Settings → Devices. Chat events do not yet carry the device id. |
+| PWA | `manifest.webmanifest` (icons from the T3Lab mark, colours from the tokens, `display: standalone`) and a small service worker that caches only Vite's hashed files and the app page, never the API, the socket or project data. It is registered only in a secure context: localhost (Chrome/Edge "Install app") and https through Tailscale. |
 | Company control | Policy switch "remote clients" (default **off**), later in the IT policy file (v2). |
 
 Security effects to tell the user and IT:
 
 - A paired phone holds project text (messages, tool results, file names). That is company data
   on what may be a personal device.
-- Whoever holds a paired, unlocked phone can approve changes to the model. Keep the scopes small.
+- Whoever holds a paired, unlocked phone can apply changes to the Revit model, save batch writes, accept memories and start runs that call models. Revoke a lost phone at once; unused devices expire after 30 days; every action is in the audit trail.
 - The PC must stay awake with the Harness (and Revit) running. This is remote **control** of
   one PC, not a server product.
 - Tailscale or any tunnel is third-party software that IT must allow. If it is not allowed,
   this feature stays off; nothing else in the Harness depends on it.
+- The LAN listener lets anyone on the same network load the web page (not data). With send
+  scope, a paired phone can start runs that call cloud models and write staged changes.
 
 ---
 
@@ -1664,16 +2583,58 @@ Security effects to tell the user and IT:
   installers.
 - **Uninstall** removes `app\` and `runtimes\`, asks before removing `data\`, removes the
   credentials it created, and offers to remove the Autodesk add-in files.
+  **Built (2026-11-27):** the uninstaller removes the Revit add-in's manifest and the files it
+  wrote; other add-ins are not touched.
+  **[DECISION, 2026-11-27] Built: uninstall asks.** An interactive uninstall asks "Also remove the
+  T3Lab add-ins for Revit and AutoCAD?" (Yes is the default) before it removes the Revit add-in and
+  the AutoCAD bundle; No keeps them. Tauri's NSIS hooks are macros inserted into the uninstall
+  section and cannot add an uninstaller page, so it is a MessageBox in `NSIS_HOOK_PREUNINSTALL`
+  (`apps/desktop/src-tauri/windows/hooks.nsh`). A silent (`/S`) or passive (`/P`) uninstall removes
+  them without asking (`/SD IDYES`); the uninstall step of an update (`$UpdateMode = 1`) never
+  removes them. Compiled with makensis `-WX` in `scripts/test/nsis-hooks.test.mjs`; not yet clicked
+  through on Windows.
 - MSI is **not** used: per-user MSI is possible but harder, and MSI is mostly useful for IT
   deployment, which is a v2 topic (see 10.4).
 
 ### 10.2 Auto-update
 
-- Tauri updater plugin. It downloads a new installer from a static HTTPS location (for example
-  GitHub Releases), **checks our Ed25519 signature**, and runs it per user in silent mode.
-- Channels: `stable` and `beta`. The user can turn off automatic updates.
-- Flow: check at start and daily → download in background → "Restart to update". Before
-  replacing files: stop agents, MCP servers and the Core cleanly.
+- Tauri updater plugin. It downloads a new installer from a static HTTPS location, **checks our
+  Ed25519 signature**, and runs it per user in passive mode.
+- **[DECISION, 2026-11-27] Built (docs/release.md):**
+  - **Hosting:** T3Lab's own static web host, not GitHub Releases (the repo is private, so the
+    app could not read it). Host-agnostic: one HTTPS URL to `latest.json`, set at build time
+    (`T3LAB_UPDATE_URL`, default `<T3LAB_UPLOAD_PUBLIC_BASE_URL>/latest.json`). Layout
+    `<base>/latest.json`, `<base>/index.html`, `<base>/<version>/<files>`. CI uploads with the
+    AWS CLI to any S3-compatible bucket (R2, Supabase Storage, S3…); without the upload settings
+    it attaches the files as a workflow artifact. No address in a build → updates off, and the UI
+    says so.
+  - **Checks:** only on a click, or once a day with the "Check once a day" switch (off by
+    default; turning it on is the user's consent for that call). No network call at start-up
+    otherwise. The check and install live in the Shell (`src-tauri/src/updates.rs`, own
+    commands around `tauri-plugin-updater` 2.14.1, no JS plugin package); the rule is tested in
+    Rust (`check_due`) and in the UI controller.
+  - **Install:** always a click. The UI asks the Core for runs in progress (`runs.active`) before
+    the download and again before the install, and offers Wait or Stop. The package is verified
+    (signature and signed version, `requireSignedVersion`) before the Core is stopped; then the
+    NSIS installer runs per user in passive mode and starts the app again.
+  - **Keys:** the public key is committed in `tauri.conf.json` (a placeholder until the owner
+    generates the pair; release builds fail fast while it is there); the private key and its
+    password only in the CI secrets `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD`.
+  - **Portable:** detected by `portable.flag`. It may check but never installs; it links to the
+    new zip and the download page.
+  - **One version** for app, Core, CLI, protocol and Revit add-in (`scripts/bump-version.mjs`);
+    the release workflow refuses a tag that does not match.
+- **[DECISION, 2026-11-27] Built (v1): channels and offline pack.** Beta is a second manifest,
+  `<base>/beta/latest.json`; release.yml publishes a tag with a pre-release suffix there and a
+  plain tag to stable only. Settings → Updates has a Stable / Beta switch (stored in
+  `updates.json`); the Shell gives the updater the channel's endpoint and a version comparator
+  that only offers a newer version, so switching back to stable waits for the next stable
+  version, and the UI says so. The offline pack (docs/release.md) has the installer, the add-ins and
+  the knowledge worker's uv cache, Python and the e5 model (MIT), with `SHA256SUMS.txt` signed by
+  the updater key; the Shell checks that signature, every file and the installer's own signature
+  and version before it copies the knowledge files to `<data>/offline/` and runs the installer.
+- Not built yet: download in the background, a "Restart to update" badge outside Settings,
+  delta updates, remote refresh of the MCP catalogue.
 - Data migrations run at first start after update, with an automatic database backup
   (keep the last 3).
 - The **catalogue** and the **subscription kill switches** update separately from the app
@@ -1681,6 +2642,11 @@ Security effects to tell the user and IT:
 - Autodesk add-ins: a loaded DLL is locked by Revit. Keep the add-in a **thin loader** with a
   stable pipe protocol; when a new version is needed, copy it side by side and tell the user to
   restart Revit. Version the bridge protocol and accept one version back.
+  **Now (2026-11-27):** built that way. Every install and update copies the add-in into a
+  versioned folder for each Revit year found (side by side when the old DLL is locked) and points
+  the manifest there; see 6.7. The zips per Revit year stay on the download page for a manual
+  install. The hello's `addinVersion` is compared with the app version and Settings shows
+  "Revit add-in is older than the app, restart Revit after updating".
 - Offline sites: updates can be installed from a downloaded file; the app never requires an
   update to start.
 
@@ -1700,6 +2666,24 @@ Security effects to tell the user and IT:
   name. Keep bundled third-party binaries (Node, uv) with their original vendor signatures.
 - The updater's Ed25519 key is separate from the Windows certificate. Keep both keys out of the
   repo, in CI secrets or an HSM.
+- **[DECISION, 2026-11-27] Built, optional, driven by CI secrets** (docs/release.md "Code
+  signing"): (a) a PFX certificate (`WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD`,
+  optional `WINDOWS_TIMESTAMP_URL`), imported into the runner's user store and used through
+  Tauri's `certificateThumbprint`; or (b) Azure Trusted Signing through Tauri's `signCommand`
+  with `artifact-signing-cli` 0.12.0 (`AZURE_CLIENT_ID`/`_SECRET`/`_TENANT_ID` and the endpoint,
+  account and profile as variables). The add-in DLLs are signed before packaging; Tauri signs the
+  app exe, the uninstaller and the installer; CI checks each signature. Half-set secrets fail the
+  build. Without secrets the build is unsigned, the workflow summary says "unsigned: SmartScreen
+  will warn" and the download page tells users how to proceed. Since August 2024 EV certificates
+  no longer get SmartScreen reputation at once; OV, EV and Trusted Signing all build reputation
+  over time. The owner still has to choose and buy one.
+- **[DECISION, 2026-11-27] Which one** (docs/release.md "Which one to choose"): Azure Trusted
+  Signing if the organisation is eligible; Microsoft's quickstart (updated 2026-11-20) lists
+  organisations in the US, Canada, the EU, the UK, Australia, New Zealand, Japan, South Korea,
+  Singapore, Switzerland, Norway and Israel, so **a company in Vietnam is not eligible** for Public
+  Trust certificates. Otherwise an OV certificate as an exportable PFX, or an OV/EV key in a cloud
+  HSM used with signtool. Both modes stay. Pull-request CI builds are always unsigned (no secrets
+  reach them); only the release workflow signs. No code change.
 
 ### 10.4 Company environments
 
@@ -1750,7 +2734,7 @@ right panel also shows the **Change set** (screen 19).
 | 17 | **Activity and logs** | Trouble-shooting | Runs list with status, tokens, cost; event search; process list (agents, servers, worker) with CPU / RAM | Filter, open run, export diagnostics |
 | 18 | **Settings** | App settings | Language (EN / VI), theme, data folder, proxy and CA, update channel, privacy and telemetry, permission rules, runtimes disk use, about / licences | Change, clear cache, backup / restore |
 | 19 | **Change set review** (right panel or full page) | Review before apply (5.8) | Change set: target (files / Revit document), items — for files: path, kind, text diff; for Revit: element, category, parameter, before → after, created / deleted, warnings from the dry run; state (open / applied / discarded); who proposed each item | Apply, apply to a copy, export issue report, discard, exclude one item, select in Revit, undo (external-agent file writes) |
-| 20 | **Devices** (part of Settings, v1) | Remote clients (9.7) | Paired devices: name, scopes, last seen, route; pairing code / QR; remote switch state | Turn remote access on / off, pair, change scopes, revoke |
+| 20 | **Devices** (part of Settings, built 2026-11-27) | Remote clients (9.7) | Paired devices: name, scopes, last seen, last route; pairing code / QR with its route (this PC, Wi-Fi / LAN, Tailscale); LAN switch with the Firewall note; Tailscale command and URL; device activity | Turn Wi-Fi access on / off, run / stop `tailscale serve`, pair, rename, change scopes, revoke |
 | 21 | **Drawing / PDF sheet viewer** (layout in DESIGN.md "Viewer") | See the sheet an answer talks about | Drawing set: sheets (number, name, revision from page label or title block), page image, text layer, highlights from citations and tool results | Open sheet, zoom / pan, jump from a citation, mark a region and send it to the chat, next / previous revision |
 
 Shared UI objects (the designer and developers should use the same names): `Project`,
@@ -1816,7 +2800,7 @@ JSON Schema, which the C# and Python sides use for checks.
 
 ### 12.2 Roadmap
 
-#### Status on 2026-11-26 — what is DONE
+#### Status on 2026-11-27 — what is DONE
 
 | Area | Done (in the repo, with tests) |
 |---|---|
@@ -1824,36 +2808,72 @@ JSON Schema, which the C# and Python sides use for checks.
 | Install (step 1) | Per-user NSIS installer and portable zip built in CI, with a pinned Node runtime (SHA-256 checked), the Core and the `t3lab` CLI bundled as single files, and third-party notices. CI installs silently for the current user and smoke-tests the installed Core. Portable mode via `portable.flag`. Test "no outbound connection without a user action" and the Settings page "Network calls". **Not done:** code signing, a test on a locked-down company PC |
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
-| Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
-| Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. (The other risk classes and stored rules of 9.3 are not built) |
+| Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
 | Projects | Projects with instructions and a project folder |
-| UI | Chat with streaming, tool rows and approval card; project picker; Connections view (providers, tool servers, tools) |
+| Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
+| Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** citations inside answer text (step 10), revision compare |
+| OCR (2.7, step 2 of the ladder) | Python knowledge worker `apps/knowledge-py` (RapidOCR 3.10, PP-OCRv6 small, onnxruntime, pypdfium2), installed only on request by the bundled, pinned `uv` into the data folder; started on demand, low priority, idle stop. Tiled detection at 200 dpi, lines read at full size, boxes in text-layer coordinates. `drawings.ocr` tool and RPC, OCR text cached per file version. Search ignores diacritics. Measured: about 8 s and 800 MB per A1 sheet on 4 cores. **Not done:** vision-model OCR (ladder step 3), a larger model for Vietnamese |
+| Agent runtime (step 4) | `AgentRuntime` / `AgentSession` seam (5.2); the native tool loop is now `NativeAgent`; the Runner keeps the run lifecycle, one session per conversation and agent, and the shared tool and permission path. `chat.send` takes `agentId`; `agents.list`. No change for users |
+| Self-improvement | Versioned native-agent profile (model, reasoning, instructions, turn and tool-result limits) with undo; offline BIM eval set (10 cases, rule checks, throw-away chats, writes refused); optimizer (built-in one-change-at-a-time search, or a model that writes candidates) that proposes and never applies by itself; real-use stats per model and per tool from the event store. Code loop: `pnpm --filter @t3lab/core bench` with budgets, and a weekly workflow where Claude Code opens one draft PR with before/after numbers when a key is set. **Not done:** real T3Lab questions in the eval set (question 19 below), cost in money (needs prices the user enters) |
+| Generic ACP client (step 5) | `AcpAgent` on the official `@agentclientprotocol/sdk` 2.6.0 (ACP v1 over stdio); agents are data in `agents.json` ("Local ACP command"); passive health (program lookup only). initialize, session/new in the project folder, session/prompt per message, session/cancel on Stop. Session updates become events (text and thought chunks stream, tool calls become rows, plans become `plan.updated`). `session/request_permission` and `fs/write_text_file` go to the Permission Engine (never the agent's "always" options); fs reads and writes only inside the project folder; no terminals advertised; auth-required and usage-limit errors named; a dead agent restarts on the next message; every end path closes open tool calls. Agent picker in the chat. Tests with a fake ACP agent built on the same SDK; `T3_ACP_RECORD` records traffic. **Not done:** replay fixtures recorded from real Codex / Claude Code (needs a machine with them signed in), Windows Job Object for child processes |
+| External agents in the UI (step 6) | Pre-filled known entries (your Codex, your Claude Code via their `@agentclientprotocol/*-acp` adapters), off until the user turns them on and accepts a notice; per-agent switch saved in `agents-state.json` that also stops running turns and ends sessions; Google-sign-in entries (Gemini CLI, Antigravity) get the strongest warning and are off by default; passive health (program lookup, `--version` on request); agents start with `T3_CORE_PORT` / `T3_CORE_TOKEN` (CLI token) and the bundled `t3lab` on PATH, get the CLI note in their first message, and get the stdio servers of mcp.json in `session/new`; Agents table in Connections; chat picker lists only agents that are on. **Not done:** the remote kill switch from a signed catalogue (rule 4 of 4.3 B), the owner decision on the Claude Code adapter [VERIFY] |
+| Run guards (step 7) | The watchdog of 5.6: one guard object per run in the Runner, given to every agent. Native agent: tool loop (same call 3 times in a row, same failing call twice), repeating text and reasoning (cheap tail check every 256 characters), reasoning without answer, idle stream (first token / after), token budget per run. Runner: tool timeout per call (Revit tools longer; the tool's signal is aborted), wall clock that pauses while the user is asked. ACP agents: idle (no `session/update`), action timeout and wall clock, ending with `session/cancel`. Each stop is `run.failed` with its own code and aborts the provider request; never retried. Settings in `guards.json` (`guards.get` / `guards.set`, UI token only), with a per-account switch for the model guards; Settings → Run guards; the chat shows the stop with **Continue** and **Choose another model**. **Not done:** estimated cost budgets (tokens only). The wall clock also pauses while a request waits in a server queue (step 13) |
+| File change sets (step 8) | The change set core of 5.8 (`ChangeSet` with items, target `files`; `revit` comes in step 9), one open set per chat, stored in `data/changesets/<conversationId>/<setId>/` (`set.json`, overlay `files/`, old text `before/`). With staging on (default, Settings → Change sets) `files.write` of the native agent stages instead of writing and does not ask (Apply is the user's approval); reads and listings in the chat see the overlay. Apply writes the items not left out and refuses an item whose file changed on disk since staging (hash check); Discard drops the overlay. ACP `fs/write_text_file` writes (after approval) keep a snapshot first (old text or "did not exist"; no copy over 2 MB or of model files) and can be undone if the file did not change since. Events `changeset.updated` / `applied` / `discarded` with the whole set; RPCs `changeset.*` for the UI token only. UI: change bar above the composer, review panel with a line diff (own LCS diff in `packages/protocol`), include/exclude, Apply, Discard, Undo; tool rows say "Staged for review". **Not done:** folder snapshot before each external-agent run (writes with the agent's own tools), "apply anyway" on a conflict, export issue report, CLI tool calls still ask and write at once |
+| Revit change sets (step 9) | Item kind `revit` in the change set core (one open set per chat and target, `files` / `revit`; a Revit set is for one document; now one open set per document, see "Several Revit documents and batch runs" below). Write tools `revit.set_parameters` (instance parameters by name: text, numbers in project units converted to internal units, Yes/No, element ids; read-only, type parameters, unknown names and wrong types refused) and `revit.rename` (sheet number and name, view name) are risk `write` but only stage, without asking, also for CLI calls and with file staging off. They call the add-in's `changes.preview`: each operation in a transaction inside a transaction group that is always rolled back, with before / after values, the raw before value and Revit warnings (recorded and dismissed by a failures preprocessor). Apply (`changeset.apply`) sends one `changes.apply`: the add-in checks the active document and that Revit is not in an edit, refuses a request older than `notAfter` (half the bridge timeout, so a busy Revit cannot apply it later), skips a row whose raw value is no longer the dry run's "before" (conflict), runs the rest in one transaction group named "T3Lab: N changes" and assimilates it (one Undo item); then the Core selects the changed elements. `changeset.select` selects the set's elements (UI token only). Tool results are JSON with a `warnings` list for the run summary. UI: change bar with change and element counts and the document, review table (element id, category, name, parameter, before → after, warnings, state) with include / exclude, Select in Revit, Apply, Discard, and "You can undo it in Revit" after Apply. Tests with a fake add-in; the add-in builds for Revit 2024–2027. **Not done:** apply to a copy, export issue report, created / deleted elements, a test inside a real Revit |
+| Run summary and timeline (step 14) | `summarizeRun(events)` in `packages/protocol`: a pure function of one run's events that gives agent or model, status and end code, wall time, model turns with tokens (sum over turns), tool calls (count, by tool, failed, not allowed, did not finish, run time without the approval wait), approvals (asked, allowed, denied, waiting time), the change set items the run staged or wrote (with their latest state), sources (sheet refs of tool results and `knowledge.result` refs, deduplicated), checks (Revit warning counts first and last seen in JSON tool results; the guard stop) and timeline spans. Works for native runs, external agents (times from timestamps) and CLI calls. UI: a quiet Run summary card after the last message of each ended run (label / value rows, Review for an open change set, sources open the Drawings view) with a Timeline (rows for model, tools and approvals on a time axis, and a table with the same data). Computed in the UI from the replayed events, so it survives a reload. **Not done:** naming-rule results (no tool reports them yet), a `run.summary` RPC, the live view and sequence diagram (screens 7 and 8) |
+| Inference queue (step 13) | The queue of 4.5: one `InferenceQueue` per local account (this PC or office network; cloud accounts and the offline mock are not queued), owned by the `ProviderRegistry`, and every model call goes through `providers.chat(account, request, priority)`. Max concurrent requests per account (default 1) in `queue.json`; priority chat > agent > background (the Runner's `priority`: user chats are `chat`, eval runs and the optimizer model `background`), first come first served within a priority. A request stopped while it waits leaves the line at once and never reaches the server; a running one is aborted upstream and gives its slot back on the abort, even if the adapter is slow to end. Events: `model.queued` (server, priority, N ahead; sent again when the place changes), `model.request` (queue wait) and `model.response` (queue wait, time to first token, duration, tokens, output tokens per second, how it ended), never the text. The run's wall clock pauses while queued, and the idle guard starts when the request is sent. RPCs `queue.list` / `queue.set` (UI token only). UI: "Waiting for <server> · N ahead" in the chat, the numbers under each answer, a Queue column with editable max concurrent in Connections → Providers, and queue wait, first token and tokens/s per model in Improve → Real use. **Not done:** fallback server (v1), the embedding job as a background caller (step 11), no "agent" caller yet (Hub delegation, step 18) |
+| T3Lab MCP catalogue | Built-in catalogue (6.2) with T3Lab Revit MCP (`t3lab-revit-mcp`) and T3Lab CAD MCP (`t3lab-autocad`) as data in `catalogEntries.ts`. Passive detection of `%APPDATA%\T3LabRevitMCP\bridge.py` / `%APPDATA%\T3LabCAD\bridge.py` and of Python (embedded first for Revit, then `py -3`, `python`, `python3` on PATH; nothing is run). Connect starts `<python> -I <bridge.py>` as a normal stdio MCP server without a restart, tool risk from `readOnlyHint`; Disconnect stops it. Choices in `mcp-catalog.json`; connected servers also go to external agents in `session/new`. RPCs `mcpCatalog.list` / `.connect` / `.disconnect`, UI token only. Connections → T3Lab MCP servers with Copy install command (the app never runs installers) and "Bridge elsewhere"; Windows only. **Not done:** health probe (Revit `bridge.py --check`, `get_status`), `tools/list_changed` from the bridges, installing from the app |
+| Knowledge 1 (step 10) | Knowledge bases per project in SQLite (`kb`, `kb_document`, `kb_chunk`; migration 4), sources are files or folders of the project folder. Background ingestion with status per document (queued, reading, indexed, error); unchanged files skipped by size and date, then SHA-256; changed files read again, gone files removed. PDFs through the drawing index (text layer plus cached OCR text; scanned pages counted), text files (txt, md, csv, json…). Chunking per 8.2: headings first (Markdown, numbered, `Điều` / `Chương`, larger type, bookmarks), then paragraphs, at most 800 tokens with 12% overlap; PDF chunks stay on one page and keep line boxes; CSV rows grouped with the header. Keyword search with FTS5 and bm25 over folded text (no diacritics, `đ` as `d`), all words then any word, prefix match for words of 3+ letters, snippets with marks. `knowledge.search` read tool with citations `[document, p. N]` / `[document, line N]` and sheet refs that open the page with the lines highlighted. `knowledge.*` RPCs (UI token only); Knowledge view with knowledge bases, add files or folder, re-index, remove, document status and a test search whose hits open in the Drawings view. **Not done:** embeddings and hybrid search (step 11), the `PROJECT_KB` link table (a knowledge base belongs to one project), DOCX / XLSX, citations as chips inside answer text, OCR during ingestion (scans must be read in the Drawings view first) |
+| Knowledge 2 (step 11) | Optional embedding model per knowledge base (provider account + model id from the provider's list, kept in `kb.embedding_json`; migration 5), chosen at creation or later; existing bases stay keyword-only until the user picks one. `embed()` on the provider adapters: OpenAI-compatible `POST /embeddings` (OpenAI, Ollama, LM Studio, custom servers) and Gemini `batchEmbedContents` (100 per call; Gemini lists embedding models by method). Background embedding after reading, 32 chunks per request, status `embedding` / `embedded`, vectors count per document, errors keep the document keyword searchable; another model drops all vectors and embeds again. Vectors behind a `VectorStore` interface: float32 BLOBs in SQLite (`kb_vector`) with brute-force cosine search (see 2.5). Hybrid search: keyword top 30 + vector top 30, reciprocal rank fusion (k = 60), hits marked keyword / meaning / both; `knowledge.search` tool and RPC use it when a base has vectors, keyword only if the query cannot be embedded. Chunk table (8.4 MVP) with text, page and vector filters (`knowledge.chunks`). RPCs `knowledge.embeddingModels` / `setEmbedding` / `embed` / `chunks`, UI token only. The UI says where text goes (this PC / office network / internet). **Not done:** local ONNX embeddings in the Python worker (local means Ollama, LM Studio or a custom server for now), reranker, 2D map and query probe, quality hints, a similarity floor for weak vector hits, the inference queue (step 13) |
+| Memory and context (step 16) | Memories in SQLite (`memory`, migration 6): kind (fact, preference, decision, term), status (proposed, active, archived), scope (project or global), link to the source message. The user adds, edits, archives and deletes them in the Memory view, or confirms "Remember this" on a chat message (`memory.write` event); nothing is saved without the user, and the memory RPCs are for the UI token only. Context assembly of 7.3 in one module (`apps/core/src/context`) for the native agent: harness instructions, project instructions, active memories, summary, then the chat; token estimate per block (about 4 characters per token, 1000 per image) and the window from `ModelInfo.contextWindow` (cached from the model list, or a user override in `context.json`). Composer context meter (used / window, %, yellow near the threshold, red over the window) and a light Context Inspector (blocks and tokens of the next request, `context.inspect`, no provider call). Compaction (7.4) at 80% of the window: older turns (cut only between turns, so tool calls keep their results) are replaced by a summary from the same model, or a plain extract for the offline mock or when the call fails; used only when it makes the request smaller; `context.compacted` event with the summary and covered seq; the chat shows the one-line note with the summary and greys the summarised messages; nothing is deleted. **Not done:** agent-proposed memories (`memory_save` tool, the `proposed` status is ready), pinned memories and similarity retrieval, Markdown export, provider token counting and the 10% margin, the "Compact" button, trimming old tool results first (step 1 of 7.4), the cache boundary, message pinning |
+| Composer (step 17) | `/` commands as data in one list (`apps/desktop/src/core/composer.ts`): `/new`, `/search <query>` (runs `knowledge.search` and attaches the passages with their citations and sheet refs), `/attach` (file picker), `/remember <text>` (opens the memory form; saved only on Save), `/context` (Context Inspector), `/stop`, `/help`; they run in the UI or through existing RPCs and never reach the model. Keyboard list: arrow keys, Enter or Tab to pick, Esc to close. `@` mentions anywhere in the text: `composer.suggest` lists project files (same path rules and ignore list as the files tool: dot names and `node_modules` skipped; text types and PDFs) and the knowledge documents of the project; a pick adds a chip and `@name` to the text. The UI sends attachments as references (`AttachmentRef`: `file`, `knowledge`, `text`); the Core resolves them in `apps/core/src/composer` on `chat.send` and refuses a path outside the project folder (also through a link) whatever the UI sent. Text files: content cut at 20,000 characters with a note (files over 5 MB and binary files refused). PDFs in the project folder: text layer through the drawing index (OCR text included), one header per page; scans get a note pointing to OCR in the Drawings view. Knowledge documents: a reference with the base name, page count and citation form, and a pointer to `knowledge.search`. From disk (picker or drop): images as before, text files up to 2 MB, PDFs up to 10 MB (their text layer, read by `composer.resolve` without the drawing index); larger files are refused with a message; chips show name, size and estimated tokens. The resolved attachments are stored in `message.created` (`attachments`), so the history, compaction (summaries skip attachment blocks), the thread view after a reload and the run summary sources (attached PDFs and search hits) all use them. Context assembly puts each attachment as a tagged text block before the question and counts sent ones as an "Attachments" block; `context.inspect` takes the draft attachments and counts them as "Attachments, not sent yet", so the meter moves before sending. External ACP agents get a project file as an embedded `resource` block (file URI and text) when the agent reports `promptCapabilities.embeddedContext`, otherwise the same tagged text block; knowledge references and disk files always go as text. `composer.suggest` and `composer.resolve` are UI token only (not in `CLI_METHODS`). The offline mock names the attachments it got. **Not done:** (`$` skills: built in v1, see the last row) `@` sheets, Revit selection, agents or models (11, screen 2), user-defined commands from Markdown files (12.1 `commands/`), mentions do not see staged change-set text (they read the folder), DOCX/XLSX, PDF uploads are text only (no PDF input to providers that take PDFs), no OCR for PDFs dropped from disk, attachments are not editable after sending, the composer draft is lost on reload |
+| Custom model servers (step 12) | Add any OpenAI-compatible server by base URL (+ optional key) in Connections: `provider.addServer` / `removeServer` / `testServer`, listed by `providers.list` with `baseUrl` and `where` (this PC / office network / cloud, from the address; a name we cannot place counts as cloud; the user can mark it office network). Local = this PC or office network. Saved in `accounts.json` without keys; adding calls nothing, Test and Check connection call `GET /models`; models always come from the server. Built-in accounts carry `where` too. Settings → Network calls lists each server and its address. The CLI token cannot add or remove servers. Keys across restarts: see the row "Decisions: model-aware limits…" (OS keychain). **Not done:** the queue (step 13) |
+| UI | Chat with streaming, tool rows with "open sheet" buttons, image, file and knowledge attachments, `/` commands and `@` mentions, and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
+| Phone and installable app (remote clients, 9.7) | Settings → Devices: one-time pairing code and QR (10 minutes, single use, rate-limited), device token kept by the phone, only its SHA-256 in SQLite (migration 7: `device`, `device_audit`); rename, scopes (default read + approve + send), revoke (closes sockets), 30-day expiry, audit trail (`device.paired`, `device.revoked`, …, and every device action). Allow-list per scope (`DEVICE_SCOPE_METHODS`) checked on every call; settings, providers, keys, accounts, tool servers, catalogue, guards, Improve, memory, knowledge and drawings refused; Revit change sets applied only at the PC; the CLI token unchanged. Routes: browser on this PC (preferred port 47381), Wi-Fi / LAN listener (off by default, chosen address, port 47382, Firewall note, UI token refused), Tailscale (`tailscale serve` shown and run only on click). Core serves the built UI at `/` with a strict CSP, `Host` and `Origin` checks, 30-second WebSocket tickets. PWA: manifest, icons from the mark, a service worker that caches only hashed files and the app page, registered only in a secure context. Phone layout: chat list, chat with Stop, approvals tab, file change set review, device tab; the desktop rail becomes a bottom bar under 640 px. Browser check with Playwright (iPhone 13 profile in Chromium). **Not done:** IT policy switch, device id on chat events, https on the LAN, per-device "allow destructive" switch, a test on a real phone |
+| Several Revit documents and batch runs | **Documents:** the add-in reports every open document per window (not linked models) in `hello` and on open, close, save-as and activation (title, path, workshared, read-only, family, active); `HostBridge` keeps the list per session (`locate`, `findDocument` by key). Every Revit tool and add-in method takes `document` (path, file name, title) next to `target`; `revit.status` lists all documents; new `revit.warnings`. **Change sets per document** (5.8): `changeSetKey` = path, or title and window when unsaved; `stageRevit` opens one set per document instead of refusing a second one; each set has its own change bar, review panel, Apply (one undo item in that document, also when it is not active) and Discard; Apply refuses a closed document; selection only in the active document, else a note "Open B.rvt in Revit to see the selection"; linked, read-only and family documents refused. `summarizeRun` gives `changes.sets` (per set: target, document, counts, elements) with totals; the run summary card has one Changes row per document with its own Review; the UI reducer keeps the latest set per key. **Batch runs:** `BatchService` (`apps/core/src/batch`) with tasks `check` (counts, warnings, sheets, views, levels, naming by regex) and `write` (setParameter by category with an optional where, rename sheets / views by regex), add-in `batch.inspect` / `open` / `close` / `closeAll` (Batch.cs), one file at a time through the ExternalEvent queue, detached opening of workshared files for checks, refusal of workshared writes, newer files and (unless allowed) older files, per-file time limit, Cancel, per-file failure isolation, review then Apply with "save a copy to <folder>" (default) or "save in place", reports and CSV in `data/batches`, pushed progress (`batch.subscribe`). `batch.start` and `batch.apply` are user-only RPCs (`USER_ONLY_METHODS`; the CLI token gets no `batch.*` at all); agents propose with `revit.propose_batch`, and the proposal waits for the user's Start. UI: change bars per document (`ChangeBars`), Batch view with history, setup, live report table, per-file details, review with include / exclude, Apply and Export CSV. Tests: fake add-in with many documents and closed files (`fakeRevitApp`), per-document sets, two Applies, non-active writes, linked / read-only / family refusals, closed document, unsaved documents in two windows, batch progress, cancel, time-out, per-file failure, upgrade policy, workshared write refusal, save copy vs in place, CLI token refused; desktop reducer and run-row tests; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (document events, `OpenDocumentFile` with detach, `SaveAs`, `BasicFileInfo` on real files, undo items in a non-active document are untested), dismissing Revit dialogs during a background open, writes to workshared models (detach and save as a new central), "apply to a copy" for open documents, one Apply for several documents, more check types, a batch spread over several Revit windows |
+| Releases and updates | One version everywhere (`scripts/bump-version.mjs`) and `CHANGELOG.md`. `.github/workflows/release.yml` on a tag `vX.Y.Z` (or by hand): checks the tag against every version field, the updater public key (not the placeholder) and the update address; builds the Revit add-in 2024–2027 as zips, and the installer and portable zip with the same composite action as CI (`.github/actions/windows-build`) plus updater artifacts signed with `TAURI_SIGNING_PRIVATE_KEY`; writes `latest.json` (static format, `windows-x86_64`, notes from CHANGELOG.md or the tag message, plus page, installer, portable and add-in URLs with SHA-256), `SHA256SUMS.txt` and a static download page in T3 Lattice styling (`scripts/release-manifest.mjs`); uploads to any S3-compatible bucket from secrets and variables, or attaches the files as an artifact and says why. App: `tauri-plugin-updater` 2.14.1 behind Shell commands (`update_info`, `update_set_daily`, `update_check`, `update_download`, `update_install`, `update_open_link`; links only HTTPS on the update host), `requireSignedVersion`, passive per-user install that stops the Core after the package is verified and restarts the app. Settings → About and updates: version, channel, address, last checked, result, notes, Check for updates, Download and install (asks the Core `runs.active` first, Wait or Stop), "Check once a day" (off by default, listed in Network calls), portable link instead of install, "Revit add-in is older than the app" from the hello's `addinVersion` (`hosts` in `tools.servers`). Tests: release scripts (node --test), Rust (`check_due`, config, links, settings), UI states. **Not done:** a beta channel, a real end-to-end Windows release and update (needs the owner's key and host). Later: the signing choice, the uninstall question and the licence list are in the row "Decisions: uninstall asks, registry detection, licences, Vietnamese PDF font, BCF XSD" |
+| Hub MCP server (step 18) | The Hub of 5.4 in `apps/core/src/hub/`: `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. External agents get it in ACP `session/new` as a stdio MCP server, `t3lab hub`, a relay to a second loopback listener where the official MCP SDK `Server` runs; the native agent gets the tools from the tool host. A Hub token per agent session, acting only for the session's active run, scoped to the four tools and the run's project, deleted with the session; the UI, CLI and device tokens do not open the Hub and the CLI token gains nothing. Delegation: child run in a linked child chat (`run.started.parent`, `agent.delegated` / `agent.returned`), answer plus run summary back to the caller; depth limit 2, no cycles, one delegate at a time, the child inherits the parent's remaining wall clock, token budget and turns, Stop cancels the child; native children queue as `agent`; the child's writes land in the parent chat's change sets and its approvals are asked in the parent chat "via <agent>". `ask_user`: question card (one primary button), `question.respond` (UI only, never a permission answer), 10-minute timeout, Stop ends it. Connections → Agents: "Can be delegated to" (agents-state.json), locked off for Google sign-ins (4.3 rule 9). Chat: "Asked <agent>: <task>" rows with live state, the delegate's messages and a link to its chat; the run summary shows delegations and the child as a nested timeline lane. No migration. Tests: Hub over the real relay with a fake ACP agent (list, delegate, depth, cycle, one at a time, inherited guards, Stop, change set and approvals in the parent chat, ask_user answer, timeout and cancel, token scope and revocation, CLI token), `summarizeRun` with nested runs, reducer tests. **Not done:** pipeline and parallel + judge patterns, handoff across runtimes, `agent_message`, `memory_search` / `memory_save`, router agent, questions from other chats in the approvals dock, per-agent permissions inside the Hub, hiding an ACP agent's own report of a Hub call |
+| Knowledge 3: rerank, citations, grounded mode, more sources, local embeddings, query rewrite | **Rerank** per knowledge base after the hybrid fusion (top 20): a rerank model from a server's own list on its `/rerank` endpoint (Jina / Cohere v2 / vLLM / llama.cpp shape, TEI's native shape as a fallback; checked against their docs, see 8.3) or the helper chat model scoring short passages in one strict-JSON prompt at background priority; "reranked by <model>" on hits; minimum relevance 0.2 for reranked passages, a 0.75 × best similarity cutoff for meaning-only hits without rerank, both per base, dropped count reported; the pickers say when passages leave this PC. **Citations:** `knowledge.search` (same input; also the Hub's `knowledge_search`) returns passages numbered per run and asks the model to cite `[n]`; the numbered passages go into `tool.result.knowledge`; the chat turns markers into chips with a popover (passage, document, page or cell range, section, Open sheet / Open file / Open page), unknown markers stay text as "unverified citation"; run summary sources keep them. **Only from sources** per chat (composer toggle, stored on the user message; a base can make it the default): grounding rules in the native agent's instructions, a forced search before the first turn, "Not found in the sources." without a model call when nothing passes the floors, "no source" marks on uncited sentences; ACP agents get the rules as text only. Two grounded cases in the BIM eval set. **Sources:** DOCX (heading styles, outline levels, `Điều` / `Chương`, tables with the header repeated) and XLSX (per sheet, Markdown rows with the header repeated, `Sheet!A12:F30` citations) read in the Core without a new package; web pages by address, fetched only on Add or Refresh (robots.txt, 5 redirects, 20 s, 5 MB, readability-style text, address and date kept), listed in Settings → Network calls. **Local embeddings:** multilingual-e5-small (ONNX int8, pinned commit and SHA-256 per file, 118 MB, installed on the user's click into `data/models`) run by the knowledge worker with onnxruntime and `sentencepiece==0.2.3`, with e5's query / passage prefixes; "On this PC (built-in)" in the embedding picker. **Query rewrite:** up to 3 queries (the question, a glossary rewrite with Vietnamese building-code abbreviations and synonyms from `glossary.json` plus the user's `knowledge-glossary.json`, an LLM rewrite at background priority or a variant without diacritics), fused with RRF; shown in the tool result and the chat's tool row. RPCs `knowledge.retrieve` / `setSettings` / `addUrl` / `refreshUrl` / `localModel` / `installLocalModel` / `network`, UI token only (not in `CLI_METHODS`, not in the device scopes). Migration 8 (only adds columns to `kb`, `kb_document`, `kb_chunk`). Tests: rerank with a fake `/rerank` server and a fake LLM, floors, citation numbering and the event map, grounded instructions and the not-found path, DOCX / XLSX fixtures written in the test, web fetch against a local HTTP fixture, glossary and rewrite fusion, the model download against a local fixture (SHA-256 refusal), the network test; desktop marker parsing, chips, unverified markers, sentence check; Python tokenizer, pooling and (with `T3_E5_DIR`) the real model. **Not done:** a local cross-encoder reranker, the reranker through the inference queue, the "no source" check by meaning (it only looks for markers), web pages that need a sign-in or JavaScript, crawling, DOCX images / footnotes / comments, XLSX merged cells and charts, highlighting inside Word / Excel files (Open file shows the document's passages), ACP agents cannot be forced to search or cite, e5 not tested on Windows yet, the default e5 vs. a server model not measured on a Vietnamese test set |
+| Installer installs the Revit add-in; signing; R2 | The installer ships the add-in for 2024–2027 (`resources/revit-addin`: DLLs per year, `addin.json`, `install.mjs`) and installs it per user into `%APPDATA%\Autodesk\Revit\Addins\<year>\` for each Revit year found (NSIS `installerHooks`: post-install installs, pre-uninstall removes, not on an update's uninstall step); the same code in the Core behind Connections → Revit add-in (Install / repair, Remove; `revitAddin.*` user-only RPCs) for the portable build and repair. Versioned folder `T3Lab\<version>\`, side by side when Revit has the DLL locked, "restart Revit", Revit never closed, fixed `AddInId`, uninstall removes only recorded files. CI and release build the add-in before the installer and check on Windows that the hook installs into a stand-in year folder and the uninstaller removes only ours; add-in zips stay as extra downloads. Optional Authenticode signing from secrets (PFX via `certificateThumbprint`, or Azure Trusted Signing via `signCommand` and `artifact-signing-cli`), DLLs signed before packaging, signatures checked, unsigned builds say so in the summary and on the download page. Cloudflare R2 documented step by step as the default host (code stays host-agnostic); upload sets `immutable` on versioned files and `no-cache` on `latest.json` and `index.html`. Tests: install logic (Vitest, temp folders, simulated locked DLL), RPC scopes, signing config (node --test), NSIS hooks compiled with makensis. **Not done:** a signed build, the hook with a real Revit, and a side-by-side update while Revit runs have not run on Windows yet |
+| Hub 2: pipeline, parallel + judge, handoff, memory tools | Hub tools `pipeline_run`, `parallel_judge`, `handoff`, `memory_search`, `memory_save` (MCP and native tool host) and the UI entries `/pipeline`, `/parallel`, `/handoff`, "Hand off to…" and Connections → Agents → Pipelines (editor, Run, delegate model). Pipelines and parallel runs started by the user are coordinator runs (`Runner.coordinate`) with the delegate guards (depth, cycles checked per step, inherited and split budget, Stop for the tree, approvals in the parent chat). Parallel children stage their writes in their own chat (`RunInfo.isolated`); the judge's choice keeps one child's change sets open and discards the others with a note; nothing is applied. Handoff: `agent.handoff` with a budgeted summary from the step 16 compaction code (summary or extract, last 3 turns, open change sets, memories), the next agent continues in the same chat; an agent's handoff asks the user every time. `memory_save` makes proposed memories only (3 per chat run) with an inline Accept / Edit / Reject card; `memory_search` reads the project's and global active memories. Step 18 answers: Hub token per session kept; `question.respond` added to the device approve scope, phone Approvals tab shows questions, handoff confirmations and memory proposals (read-only); depth 2, 10-minute ask timeout and child-chat reuse kept; delegate model setting (`hub.json`). Run summary: orchestrations, handoff, lanes `pipeline` / `parallel` / `judge`. No migration: `pipelines.json`, `hub.json`, events. Not done: see the end of 5.4 |
+| Phones run everything | The owner's decision of 2026-11-27 ("a paired phone may run everything"): `DEVICE_SCOPE_METHODS` grew. `send`: agent / provider account / live model picker (lists without program paths, server addresses or key references), `pipeline.list` / `pipeline.run`, `parallel.run`, `chat.handoff`, `batch.start` (saved or recent configuration only) / `list` / `get` / `subscribe` / `cancel`, `composer.suggest` / `resolve` (project folder, no PDF upload), `knowledge.search` / `chunks`, `drawings.open` and the PDF route with the device token. `approve`: Revit change set apply / select / exclude / discard, memory proposal accept (with an edit) / reject (proposals only), batch write exclude / apply (default copy folder or in place) / discard. `DEVICE_NEVER_METHODS` and its test; the CLI token and Hub tokens unchanged; `batch.start` / `batch.apply` left `USER_ONLY_METHODS` (UI token or device). `approvals.subscribe` returns waiting memory proposals. Every new device action is audited. Phone UI at 375 px: model picker sheet, "⋯" sheet (Run pipeline, Run in parallel, Hand off to…), `/` and `@` in the composer, citation chips with the passage and Open sheet (pdf.js loaded on demand), memory proposal cards, Revit change set review as cards per element, batch write review, a Batch entry (list, Start / Run again, progress, report); the device list says once "Phones can now run pipelines, batches and Revit changes". Confirmed defaults: judge merge keeps the base answer's sets; 3 proposals per run, 2,000-token handoff summary, 8 pipeline steps. Server tests (`deviceRun.test.ts`: Revit apply with the fake add-in, memory proposals, pipeline / parallel / handoff, batches, cited sheet), scope tests (`devices.test.ts`), desktop tests (`RemoteParts.test.tsx`), Playwright check (iPhone 13 profile over the LAN listener). **Desktop-only on purpose:** active memory editing, pipeline editing, new batch files and folders, other copy folders, files from the phone, settings and secrets |
+| v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
+| v1: APS/ACC, model viewer, clash import | **APS sign-in:** OAuth 2.0 PKCE for a public client (the user's own APS app Client ID, no secret), loopback redirect `http://127.0.0.1:<port>/aps/callback` served by the Core only while a sign-in waits (fixed port, default 47390, because APS matches the callback exactly), `state` and Host checks, scopes `data:read viewables:read`; access token in memory, refresh token rotated and saved in the keychain through the Shell's new `T3_SECRET_SET` stdout line (memory only without the Shell), used at the next user action, never at start-up; sign-out revokes both tokens. Endpoints checked against Autodesk's docs (6.7). Every APS call recorded and listed in Settings → Network calls. **Autodesk Docs** (Models → Autodesk Docs): hubs → projects → top folders → contents → versions, folder search, read-only; Download asks with the name, size and target `aps/<file>` and never replaces without a tick (signed S3 URL without a token, 2 GB cap). Agent tools `aps.list`, `aps.search` (read) and `aps.download` (new risk `network`: asks, chat runs only, refused for the CLI before any prompt); RPCs `aps.*` for the UI token, devices may list only. **Model viewer:** local IFC with web-ifc 0.0.79 (MPL-2.0, WASM bundled) and three.js 0.187.0 (MIT) in a lazy chunk: spatial tree with filter, pick in 3D or tree, properties and property sets, select by GlobalId with a camera flight and a red clash sphere; the IFC is served from the project folder with the UI token (`/models/file`). Cloud models in the **APS Viewer 7.131.1** from Autodesk's CDN inside a Core-served frame with its own CSP (the app keeps "no remote scripts"; Tauri adds only `frame-src http://127.0.0.1:*`). **Clash import:** Navisworks XML, HTML (Tabular) best-effort and generic CSV (a small XML reader, no DTD or entities); clash sets as JSON in `data/clashes`; Clashes view with text, status and test filters, group by test, Show in model (IFC by GlobalId), Show in Revit (ElementId through the bridge's `revit.select`), Make issues into the shared `Issue` type (`packages/protocol/src/issues.ts`, JSON in `data/issues`); agent tool `clash.list`. No migration. Tests: PKCE, the sign-in against a fake APS on localhost (state, Host, denied sign-in, wrong verifier), refresh with rotation and the 401 retry, saved sign-in used on demand, sign-out revoke, Data Management listing and search, download with confirm and overwrite, the tools and CLI refusals, the viewer page CSP, the IFC route, the Shell secret line; clash XML / HTML / CSV parsing and clash → issues; the network test with APS RPCs; desktop: the IFC model wrapper on a generated IFC4 file (tree, properties, meshes), the APS Viewer message bridge, the clash view reducer; Rust: the secret line and the UI refusal; a Playwright run with a fake APS (screenshots). **Not done:** a run against real APS and ACC, the real Viewer in the frame (tested with a stub), large IFC files (geometry is streamed once, no web worker), BCF export (the issue export step), select by ElementId in the IFC viewer, IFC from a Revit link |
+| v1: live agent graph, sequence diagram, replay, fallback server, more ACP agents | **Run views (5.7):** Chat / Live graph / Sequence tabs over every chat; `buildGraph` + `layoutGraph` (actors with live status, edges with last message and count, delegate / pipeline / parallel groups, layered SVG, no graph library) and `buildSequence` + `toMermaid` (participants, arrows, notes, `par` per parallel child; Mermaid entity escaping; copy and save as `.mmd`) in `packages/protocol`, tested on event fixtures recorded from real runs; child chats followed live; replay of a finished run (play, pause, step, scrubber, speed) that drives the chat, graph and sequence and never calls the Core. **Fallback server (4.5):** ordered fallback list per account (account + model from the live list) and queue wait limit in `fallback.json`, Connections → Providers → Set fallback; moves only before output on unreachable, retryable error or queue wait; local → cloud asks once per chat with "Always for this project" stored, else fails with `fallback_refused`; `model.fallback` in events, run summary, timeline, chat note and graph. **ACP agents (5.5):** pre-filled Gemini CLI (`--acp`, Google rule kept), OpenCode, goose, Qwen Code, Copilot CLI, Mistral Vibe, Auggie, each checked against vendor docs; the limited process (JSON) agent type (json / stream-json, timeout, Stop kills the process tree, templates, `process-agents.json`). New RPCs are UI token only; the CLI token and devices gain no mutating RPC. No migration |
+| v1: risk classes, permission rules, checks, apply to a copy, issue reports | **Permissions (9.3):** risk classes `read` / `write` / `destructive` / `execute` / `network` on every tool (built-in, Revit, Hub; MCP from annotations, `write` without them, `toolRisk` in mcp.json; ACP kinds); stored allow / ask / deny rules per tool, glob or class, scoped global / project / chat, with an argument glob; chat > project > global, deny > ask > allow, destructive guard (only an explicit Settings rule for the tool or the class auto-approves); modes Ask / Read-only / Auto-approve writes in project, capped by `policy.json` (IT policy hook); `permissions.json` in the data folder; approval card adds "Always allow in this project" (not for destructive / execute; a phone's counts as Allow once); `tool.call` records the verdict and reason; Settings → Permissions (mode, rules list / add / edit / delete, every tool with its class and why). **Checks after each change set (5.8):** `checks/<projectId>.json` edited in the project settings; Revit warnings before / after, naming rule, parameters filled (changed elements or whole model, new add-in method `elements.values`); JSON / YAML parse (`yaml` 2.9.1, ISC) and Markdown links; results on the set, in the review panel and as `summarizeRun` check rows with element ids. **Apply to a copy:** files into `<project>/_t3lab-copies/<setId>/` (or a chosen folder, never over the originals); Revit through the add-in's `changes.applyToCopy` (copy the saved file, open in the background, apply, check, save, close; workshared refused unless detached, unsaved changes refused); state `applied-to-copy` with the path. **Issue reports:** `report.export` from a change set, a batch, check results or the project's stored issues (`Issue` of issues.ts, e.g. from clash import; every element a BCF component) as CSV, PDF (own writer in the Core, standard fonts) or BCF 2.1 (markup + viewpoint per topic, IfcGuid where known, no snapshot); buttons in the change set panels, the batch report and the run summary. RPCs `permissions.*`, `checks.set`, `changeset.applyToCopy` are UI only (`USER_ONLY_METHODS`); devices get only `checks.get` and `report.export` (read scope); the CLI token gains nothing. No migration. Tests: rule precedence, guard, modes, policy, argument globs, prompt rules, risk classes of every built-in tool, MCP / ACP mapping, Runner verdicts, file and Revit checks after Apply with the run summary, files and Revit apply-to-copy with the fake add-in (workshared, detached, unsaved), CSV / PDF / BCF content with the zip and 2.1 element order checked, IFC GUID from UniqueId, CLI and device refusals; desktop rules UI, approval card, export buttons, check rows, checks editor; browser check with Playwright; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (`elements.values`, `changes.applyToCopy`: File.Copy of an open model, detached save as new central, IfcGUID values), a Unicode font in the PDF, vendored BCF XSDs, Select in Revit for check failures outside the set, per-chat mode switch in the chat UI (RPC exists), the IT policy file itself (v2) |
+| v1: MCP catalogue uvx/npx, AutoCAD plug-in, skills, beta channel and offline pack | **MCP catalogue (6.2):** package entries `uvx` (bundled uv, private venv, `uv pip install --require-hashes`) and `npx` (bundled Node and its npm, `npm ci --ignore-scripts`), validated JSON in `apps/core/src/tools/catalog/builtin.json`: Filesystem (`@modelcontextprotocol/server-filesystem` 1.0.0), Fetch (`mcp-server-fetch` 2026.11.11, network internet) and Git (`mcp-server-git` 2026.11.11), each with exact version, package hash and a lock with a hash for every dependency (`scripts/catalog-lock.mjs`); Install only on a click after showing the exact commands (`mcpCatalog.install`, user only), into `<data>/runtimes/mcp`; project servers run in the project folder; read-only tools of an internet server are risk class `network`. Signed catalogue files in `<data>/catalogs` (Ed25519 over the bytes, keys in the app or `catalog-keys.json`, `scripts/catalog-sign.mjs`), built-in fallback. **AutoCAD plug-in (6.7):** `apps/autocad-addin` (testable bridge core + thin host for AutoCAD 2024–2027 against Autodesk's `AutoCAD.NET` reference packages, built on Linux in CI), same pipe and hello as Revit; `autocad.*` read tools and staged `set_attributes` / `rename_layers` (change set target `autocad`, dry run, one undo group, conflicts skipped); per-user `ApplicationPlugins` bundle installed by the NSIS hook and Connections → Autodesk (`autocadAddin.*`). **Skills (`$`):** Markdown skills in `.t3lab/skills/`, `<data>/skills/` and 3 built-in BIM examples; `$` picker and argument form; sent as a tagged skill attachment through context assembly; Skills view to create and edit (user only); phones list and send. **Updates (10.2):** Stable / Beta switch (`<base>/beta/latest.json`, release.yml by tag suffix, never a downgrade); offline pack (installer, add-ins, uv cache, Python, e5 model, signed SHA256SUMS) and Install from offline pack in the Shell. Tests: Core (catalogue validation and signatures, uvx/npx install with stub uv/npm, fake AutoCAD bridge, installer, skills), C# bridge tests, release-script tests, Rust offline-pack and channel tests. Not run inside AutoCAD or on Windows end to end yet |
+| Decisions: phone consent, workshared batch copies, batch dialog handling | The owner's decisions of 2026-11-27 (b). **Phone consent (4.5, 9.7):** `consent.respond` / `consent.pending` moved from `USER_ONLY_METHODS` into the device `approve` scope; open cards come with `approvals.subscribe` (`consents`) and are pushed with the approval events; the card shows in the phone chat and the Approvals tab (count included); "Always for this project" from a phone is stored like the PC's; each answer is a `device.action` audit row (`consentId`, `decision`) and `consent.resolved.byDevice` names the device; `fallback.*` stays UI only; the CLI token gains nothing. **Workshared batch writes (6.7):** staged and applied in a document opened detached with worksets kept; Apply saves a new central model in the copy folder (`WorksharingSaveAsOptions.SaveAsCentral`, then `RelinquishOwnership` on the new central), `savedAs: "newCentral"` and the path in the report; save in place refused in the Core and the add-in; review note `BATCH_WORKSHARED_NOTE` on the PC and the phone. **Batch dialogs:** `BatchDialogs.cs` (`UIApplication.DialogBoxShowing`, `Application.FailuresProcessing`, hooked per batch request only): unresolved references ignored (CommandLink2), warnings dismissed, delete-elements errors rolled back and the file failed, unknown dialogs cancelled and the file failed with id and text; new add-in method `batch.dialogs`; `BatchFile.dialogs` in the report, details table and CSV. **Confirmed, unchanged:** phones browse Autodesk Docs (`aps.browse` / `aps.search` in `read`), loopback port 47381, Wi-Fi access stays on across restarts, "allow upgrade" also for read-only checks of older files, and "apply to a copy" keeps refusing Revit documents with unsaved changes. Tests: device consent flow (device answer, audit, stored project consent, read-only device and CLI refused), scope lists, workshared fake (detached open, new central path, original untouched, in place refused), dialog log from fake dialogs (link ignored, unknown → failed, delete elements → cancelled), phone consent card and workshared review views; browser check with Playwright (iPhone 13 profile: the phone answers a consent card); the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (detached open and `SaveAs` central, `RelinquishOwnership`, which dialogs reach `DialogBoxShowing` during `OpenDocumentFile`, the exact dialog ids and button order), more dialog ids with a known safe answer (for example missing third-party updaters), a Docs browser screen on the phone |
+| Decisions: uninstall asks, registry detection, licences, Vietnamese PDF font, BCF XSD | **Uninstall** (10.1): an interactive uninstall asks before it removes the Revit and AutoCAD add-ins (MessageBox in `NSIS_HOOK_PREUNINSTALL`, default Yes); `/S` and `/P` remove them; an update never does; compiled with makensis. **Registry detection:** `apps/core/src/addin/registry.ts` reads HKLM and HKCU with `reg query` only (reg.exe without a shell, Windows only, cached a minute): `SOFTWARE\Autodesk\Revit\<year>\REVIT-…`, `SOFTWARE\Autodesk\AutoCAD\R24.3|R25.0|R25.1|R26.0\ACAD-…` (HKCU: `CurVer`) and the uninstall entries' `DisplayName` (Autodesk Revit / AutoCAD / Civil 3D <year>), after the folder checks of `detectRevit` / `detectAutocad`; a pure parser tested on reg.exe-shaped fixtures; never writes. **Licences:** `scripts/third-party.mjs` walks the production dependency trees of the Core, the CLI and the UI (web-ifc MPL-2.0, three MIT, pdfjs-dist Apache-2.0, qrcode-generator MIT…) with their licence texts, adds Node.js, uv and the fonts, and lists the parts downloaded on a click (every non-dev package of `apps/knowledge-py/uv.lock` with its licence from `scripts/third-party/downloaded.json`, ifcopenshell LGPL-3.0 with how to replace it, CPython, the e5 model MIT, the MCP catalogue, the APS Viewer under Autodesk's terms from Autodesk's CDN); `THIRD_PARTY_NOTICES.txt` and Settings → About → Licences (searchable, full texts, loaded from the app's own `third-party-licenses.json`); CI fails on a missing licence, GPL/AGPL, LGPL shipped, or LGPL downloaded in-process. **PDF:** Noto Sans Regular and Bold (OFL 1.1) subsets embedded as CIDFontType2 with ToUnicode; Vietnamese round-trips through pdf.js. **BCF XSD:** not vendored (licence unclear: no LICENSE on `release_2_1`, CC BY-ND 4.0 on `main`); CI fetches them at a pinned commit and validates the export with xmllint. **Signing:** docs only (Trusted Signing not open to Vietnam; OV PFX or cloud HSM); PR CI stays unsigned. **Not done:** the uninstall question and registry detection on a real Windows PC with Revit and AutoCAD |
+| Decisions: model-aware limits, native PDF input, keychain keys for custom servers, PCA without the worker | Owner's decisions of 2026-11-27 ("open everything according to the limits of the model / AI client"). **Capabilities** (4.2): `ModelInfo` gains `inputModalities`, `maxImages`, `pdfLimits` and `windowFrom`, filled from the existing model list only: Anthropic Models API, Gemini Model resource, and the extra fields llama.cpp (`meta.n_ctx_train`, router `memory.effective.n_ctx`, `architecture.input_modalities`), vLLM (`max_model_len`), OpenRouter, Groq, Mistral and LM Studio add to `GET /models`; provider-documented defaults per kind in `packages/protocol/src/limits.ts` with the doc links; an unknown window is assumed (8K for local servers) for limits only. **Limits** (7.3, 7.4): attachments about 50% of the free window together, 25% of the window per file, count from the window (at most 16), enforced in `chat.send`, shown on the chip ("this file is about N tokens; this model allows M") and in the Context Inspector with a per-model editor (window, max attachment share, PDF choice) and a global "Max attachment share" in Memory → Context; compaction at 80% keeps as many recent turns as fit in 30% of the window (at least 2); tool definitions counted, with a Context Inspector warning under 16K (no deferred tools: the native loop has no load-on-demand step). **Native PDF** (7.3): Anthropic document blocks, Gemini `inlineData` `application/pdf`, OpenAI file parts (user opt-in per model), bytes kept by sha-256 in `<data>/blobs`, text layer as the fallback for every other model and adapter; images over the model's per-request limit left out oldest first. **Keychain** (4.5): custom server keys are saved by the UI in the OS keychain as `T3_SERVER_KEY_<ID>` (secrets.rs allows that pattern only, never read back), removed with the server, and passed by the Shell at start from the ids in `accounts.json`; never written to `accounts.json`; browser/dev mode keeps them in memory with a note; such a server shows "Key in Windows Credential Manager". **PCA without the worker** (8.4): TypeScript PCA, k-means and quality hints in the Core with the worker's output and cache file. **Confirmed, no change:** rerank outside the queue, DOCX / XLSX / web in the Core, grounded mode answers "Not found in the sources." at once. **Not built:** tables on scanned pages (item 21; explained to the owner). CLI and device tokens gain nothing (no new methods). Tests: capability parsing per provider from recorded shapes, derived limits for small and large windows, keepTurns, native PDF blocks per provider with the text fallback, blob storage for project and dropped PDFs, PCA vs numpy (fixture from the worker's `pca`) and a randomised 3072-dim case, `cargo test` for the server key pattern and the `accounts.json` names, UI tests for the chip note and the inspector warning. **Not done:** chips resolved before a model change keep the old limit until sent (the send re-checks); provider token counting; OpenAI PDF input is opt-in per model because its model list does not say; llama.cpp's runtime context outside router mode is only in `/props`, which is not called (the training context is used, the user can set the real one) |
+| Scanned tables: OCR grid + AI vision verification | **Stage 1 (local, offline, `ocr`):** `ocr_page` also returns the page's tables (`scan_tables.py`, OpenCV from the existing lock): ruling lines by morphology, cells from the areas they close (merged cells), deskew by the angle of long lines, line art without text dropped; borderless tables from whitespace columns of the OCR rows; OCR boxes to cells by overlap with crop re-reads for straddling, inky-but-empty and low-score cells; vertical text and tables scanned sideways; header rows (first row, merged header, bold); confidence per cell (OCR score x overlap). `scan_tables` finds them from cached OCR lines for pages read earlier; on mixed pages only the scanned area counts. **Stage 2 (`ocr+ai`, the user's choice):** a Table reader model per base or document from the live lists filtered to image input (`supportsImages`, `/models` hints, Ollama `/api/show`), crop by the worker clamped per provider, strict JSON schema, background priority, merge (agree raises confidence, disagree keeps the model's cell as AI-corrected with the OCR text in `alt`, invalid JSON keeps the draft with a note), page and table limits with the "N tables on M pages; estimated tokens X" plan; local readers run without asking, cloud readers need consent with the host named ("Page images leave this PC"), void when the host changes. **Stage 3:** review panel in Drawings and Knowledge (crop beside grid, warn tint for cells below 80%, AI tag, edit, accept, reject, CSV); accepted tables and drafts above the threshold become chunks, drafts below only when searchable (`[draft]`). `tables.extract` returns scanned tables with method, confidence and `[file, p. N, table K]`; `tables.verify` (network; the CLI only after the user approves each call). `tables.scan.*` RPCs: settings and runs USER_ONLY, devices list, accept and reject. JSON by content hash in `<data>/scan-tables`, no migration. Measured on four synthetic scans: stage 1 74% of cells exact (79% folded), all spans; stage 2 with a fake vision model 95/97. Tests: worker (grid, skew, borderless, assignment, header, sideways, crop, accuracy floor, protocol), Core (merge rules, strict JSON, pipeline, consent, queue priority, cost guard, chunk threshold, detect, tools, CLI approval and device scopes over the API, network test), desktop (review panel), browser check with a fake OpenAI-compatible vision server. **[VERIFY on real T3Lab scanned schedules]** |
+| v1: Vietnamese UI | **i18n decision:** no library. A typed catalogue in `apps/desktop/src/i18n/`: `en.ts` is the source of truth, `vi.ts` is typed against it (`Catalogue`), so a missing or extra key fails typecheck; keys are `namespace.key` literals. `t()` / `useT()` (re-renders on a change through `useSyncExternalStore`, no reload), `t.rich()` for values that are React nodes, `{name}` interpolation, plurals `{ one, other }` picked with `Intl.PluralRules` (Vietnamese has one form). `Intl` formatting for `en` / `vi-VN`: numbers, dates, durations ("1,2 giây", "3 phút 05 giây"), relative times. Protocol enums (`RISK_LABEL`, `WHERE_LABEL`, device scopes, modes, check kinds, fallback reasons) keep their English maps for the Core and the CLI and get UI labels in `i18n/labels.ts`; the English labels that `summarizeRun`, `buildGraph` and `buildSequence` build are mapped to the UI language in `i18n/flow.ts` (timeline, live graph, sequence SVG and its Mermaid export). **Settings → Language:** English / Tiếng Việt / Follow the system, kept by the Core for the user in `ui.json` (`ui.settings` / `ui.setSettings`, UI token only: not in `CLI_METHODS`, in `DEVICE_NEVER_METHODS`) and remembered in the browser for the first paint; a paired phone picks its own language in its Device tab, kept in its browser only (no new device method). **Agent answers in:** same as my message (default) / Vietnamese / English, a separate setting in `ui.json`; Vietnamese or English adds one line to the native agent's harness instructions; the UI language never changes it; external agents are not changed. **Translated:** every view, dialog, empty state and UI-made error of the desktop and the phone, the `/` command descriptions (keywords stay), approval cards, run summary, change set panels, Settings, Connections, Knowledge, Memory, Batch, Models / Clashes, Skills, Devices, Updates, Licences, Scanned tables; terms kept in English per `i18n/GLOSSARY.md`. Fonts: Inter, Barlow Condensed and JetBrains Mono from @fontsource already ship the `vietnamese` subset (U+1EA0–1EF9). Layout: rows of buttons wrap, tags and side labels end in an ellipsis, the phone's buttons wrap at 480 px; no type below the scale. Tests: every key used in the code exists, `vi` has every key with the same placeholders and plural shape (also at run time), NFC diacritics, formatting, five components rendered in Vietnamese; the Core keeps `ui.json` and adds the answer line only when picked. **Not done:** error texts the Core sends (RPC errors, permission reasons, check and add-in messages) stay English, as does text that goes to the model; no error codes → messages map yet. |
 
 #### Next steps, in order (each one is one small PR)
 
 | # | Step | Contents | Why here |
 |---|---|---|---|
 | 1 | **Installer packaging** (DONE, see above) | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
-| 2 | **Revit bridge, read** | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
-| 3 | **Drawing / PDF sheet viewer** | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
-| 4 | **Agent runtime seam** | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
-| 5 | **Generic ACP client** | Strict ACP over stdio (5.5). "Local ACP command" agents from a config file. Session updates → events; the agent's permission requests → our Permission Engine. A fake ACP agent and replay fixtures in CI | Small, and it opens all ACP agents at once |
-| 6 | **External agents in the UI** | Agents list in Connections: detect Codex and Claude Code, passive health, "uses your own plan" notice, off by default, kill switch per agent, Google warning for user-added Gemini CLI / Antigravity. Start agents with `T3_CORE_PORT` / `T3_CORE_TOKEN` so they can use the CLI. Pass our MCP tool servers in the ACP session | **Moved up from v1**: it is the owner's first request (use existing subscriptions). The agents are only **engines**; they come after the first BIM tools so that they have Revit and drawing tools to use from day one |
-| 7 | **Run guards (watchdog)** | Tool-loop detection, repeating-output and no-answer detection, idle-stream and tool timeouts, optional token / cost budget per run, clear stop messages with Continue / Choose another model (5.6) | Small, and it protects money and the GPU before agents get more tools. External agents get the idle and wall-clock guards |
-| 8 | **File change sets** | Staging overlay for the Files write tools, change bar, review panel with text diff, apply / discard. Snapshot + undo for external agents (5.8) | The review pattern must exist **before** the first Revit write tool (risk R6). Also used for schedules, reports and naming lists written to the project folder |
-| 9 | **Revit change sets** | A few safe write tools as operations (set parameters, rename sheets and views), dry run with roll-back, review table (element id, category, parameter, before → after), highlight changed elements in Revit, apply as one undo item | The BIM review flow that makes model writes safe. Depends on steps 2 and 8 |
-| 10 | **Knowledge 1** | PDF with text layer + text files: ingest, chunk, keyword search (SQLite FTS), `knowledge_search` tool, citations | Daily value: ask the spec, the code, the BIM execution plan. Keyword search first keeps the PR small; hits open in the sheet viewer |
-| 11 | **Knowledge 2** | Embeddings (local or API), LanceDB, hybrid search, chunk table | Completes section 8 for the MVP |
-| 12 | **Custom model servers** | Add an OpenAI-compatible account by base URL (+ optional key): llama.cpp, vLLM, LM Studio on another port, an office GPU server on the LAN. Label where it runs; flag local / cloud (4.5) | Local-first users need more than the two fixed local servers; needed before the queue |
-| 13 | **Inference queue** | Queue per local server with max concurrent requests, priority chat > agents > background jobs, "waiting, N ahead" state, cancel on stop, per-request timing in events (4.5) | After Knowledge 2, because from then on embeddings and chat compete for one GPU |
-| 14 | **Run summary and timeline** | Summary card per run (duration, tokens, tools, change set, checks such as Revit warnings before / after and naming-rule results, sources) and a simple run timeline | Pure function of events; makes agent work easy to trust |
-| 15 | **Gemini API adapter** | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
-| 16 | **Memory and context** | Manual memories, basic context meter, simple compaction | After knowledge, because both feed the same context assembly (7.3) |
-| 17 | **Composer** | `/` commands, `@` project files and knowledge documents, attachments (image, PDF text) | Needs commands, knowledge and memory to point at |
-| 18 | **Hub MCP server** | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
+| 2 | **Revit bridge, read** (DONE, see above) | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
+| 3 | **Drawing / PDF sheet viewer** (DONE, see above) | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
+| 4 | **Agent runtime seam** (DONE, see above) | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
+| 5 | **Generic ACP client** (DONE, see above) | Strict ACP over stdio (5.5). "Local ACP command" agents from a config file. Session updates → events; the agent's permission requests → our Permission Engine. A fake ACP agent and replay fixtures in CI | Small, and it opens all ACP agents at once |
+| 6 | **External agents in the UI** (DONE, see above) | Agents list in Connections: detect Codex and Claude Code, passive health, "uses your own plan" notice, off by default, kill switch per agent, Google warning for user-added Gemini CLI / Antigravity. Start agents with `T3_CORE_PORT` / `T3_CORE_TOKEN` so they can use the CLI. Pass our MCP tool servers in the ACP session | **Moved up from v1**: it is the owner's first request (use existing subscriptions). The agents are only **engines**; they come after the first BIM tools so that they have Revit and drawing tools to use from day one |
+| 7 | **Run guards (watchdog)** (DONE, see above) | Tool-loop detection, repeating-output and no-answer detection, idle-stream and tool timeouts, optional token / cost budget per run, clear stop messages with Continue / Choose another model (5.6) | Small, and it protects money and the GPU before agents get more tools. External agents get the idle and wall-clock guards |
+| 8 | **File change sets** (DONE, see above) | Staging overlay for the Files write tools, change bar, review panel with text diff, apply / discard. Snapshot + undo for external agents (5.8) | The review pattern must exist **before** the first Revit write tool (risk R6). Also used for schedules, reports and naming lists written to the project folder |
+| 9 | **Revit change sets** (DONE, see above) | A few safe write tools as operations (set parameters, rename sheets and views), dry run with roll-back, review table (element id, category, parameter, before → after), highlight changed elements in Revit, apply as one undo item | The BIM review flow that makes model writes safe. Depends on steps 2 and 8 |
+| 10 | **Knowledge 1** (DONE, see above) | PDF with text layer + text files: ingest, chunk, keyword search (SQLite FTS), `knowledge_search` tool, citations | Daily value: ask the spec, the code, the BIM execution plan. Keyword search first keeps the PR small; hits open in the sheet viewer |
+| 11 | **Knowledge 2** (DONE, see above) | Embeddings (local or API), LanceDB, hybrid search, chunk table | Completes section 8 for the MVP |
+| 12 | **Custom model servers** (DONE, see above) | Add an OpenAI-compatible account by base URL (+ optional key): llama.cpp, vLLM, LM Studio on another port, an office GPU server on the LAN. Label where it runs; flag local / cloud (4.5) | Local-first users need more than the two fixed local servers; needed before the queue |
+| 13 | **Inference queue** (DONE, see above) | Queue per local server with max concurrent requests, priority chat > agents > background jobs, "waiting, N ahead" state, cancel on stop, per-request timing in events (4.5) | After Knowledge 2, because from then on embeddings and chat compete for one GPU |
+| 14 | **Run summary and timeline** (DONE, see above) | Summary card per run (duration, tokens, tools, change set, checks such as Revit warnings before / after and naming-rule results, sources) and a simple run timeline | Pure function of events; makes agent work easy to trust |
+| 15 | **Gemini API adapter** (DONE, see above) | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
+| 16 | **Memory and context** (DONE, see above) | Manual memories, basic context meter, simple compaction | After knowledge, because both feed the same context assembly (7.3) |
+| 17 | **Composer** (DONE, see above) | `/` commands, `@` project files and knowledge documents, attachments (image, PDF text) | Needs commands, knowledge and memory to point at |
+| 18 | **Hub MCP server** (DONE, see above) | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
 **Focus: AEC and BIM.** The product value is BIM tools, BIM context and BIM review flows. The
 order follows that, with one line of reason per block:
 
@@ -1891,7 +2911,7 @@ The MVP is complete after step 17. Scope:
 | Security | Credential Manager, localhost + token, permission rules, no telemetry (9.6) |
 | UI | Onboarding, Chat, Projects, Providers, Connections (with Agents), Drawing / PDF sheet viewer, Change set review, Knowledge sources, Settings |
 
-Not in MVP: agent-to-agent delegation (Hub), remote clients, sequence diagrams, OCR, vector
+Not in MVP: agent-to-agent delegation (Hub), remote clients, sequence diagrams, vision-model OCR, vector
 map, builder, AutoCAD, APS, auto-update.
 
 Why this cut: it proves the hard and special parts early (no-admin install, Revit bridge,
@@ -1910,22 +2930,26 @@ tools; they are not a goal of their own.
   badges in Providers and the measured CPU-only / GPU hardware guide (4.6) — one PR.
 - More ACP agents as pre-filled entries; the limited "non-interactive JSON" fallback (5.5).
 - Live agent graph and sequence diagram with Mermaid export, replay.
-- Python worker on demand: OCR, DXF, IFC, table extraction.
-- Vector map (PCA + UMAP), query probe.
+- Python worker on demand: OCR, DXF, IFC, table extraction (DONE, see above).
+- Vector map (PCA + UMAP), query probe (DONE, see above).
 - MCP catalogue with `uvx` / `npx` servers, AutoCAD plug-in, APS / ACC with OAuth PKCE, in-app
   model view (IFC or APS Viewer), clash result import (for example from a Navisworks report).
 - Commands and skills in the composer (`/`, `$`), Context Inspector, proposed memories.
-- Full risk classes and stored permission rules (9.3); checks that run after each change set.
-- Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF).
+- Full risk classes and stored permission rules (9.3); checks that run after each change set (DONE, see above).
+- Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF) (DONE, see above).
 - Auto-update, beta channel, offline pack.
-- Vietnamese UI.
+- Vietnamese UI (DONE, see above).
+
+v1 is complete except for one bullet: the **offline BIM eval set as `evals/bim/` with a runner command and a
+results table, eval badges in Providers and the measured hardware guide (4.6)** are not in the repo (the 10-case eval
+set of Improve exists).
 
 #### v2 — "builder and beyond one machine"
 
 - Tool Builder (HTTP and script tools) and agent wizard, pipeline editor.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
-- Reranker, vision OCR, title-block extractor, Revit model export to knowledge.
+- Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
 - Bedrock / Vertex / Azure adapters.
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.
@@ -1954,7 +2978,7 @@ tools; they are not a goal of their own.
 | R13 | **Anthropic conditions are easy to break by accident.** Running Claude Code in a product needs the Commercial Terms; the binary must stay unmodified with all its sign-in methods; no "Sign in with Claude" in our UI; no vendor name in our feature names; the usual ACP adapter is built on the Agent SDK, for which Anthropic asks for API keys unless approved. | High | Owner accepts the Commercial Terms before the Claude Code agent is turned on. Written question to Anthropic about the ACP adapter. Fallback: the binary's own non-interactive JSON mode. Review UI texts for vendor names before each release. |
 | R14 | **Agent CLI opens a new door.** With CLI access on, a token is in a file on disk, and any program running as the user can call Harness tools. The agent needs shell access, which is itself a strong permission. Calls found through the discovery file have no known caller. | Medium–High | Off by default. Separate small-scope token, file for the current user only, removed on exit. Write tools still ask in the UI; a CLI call can never approve itself. Show CLI calls in the event log with actor "CLI". Prefer MCP when the agent has no need for a shell. |
 | R15 | **Name collision with T3 Code.** T3 Tools, Inc. claims the "T3" wordmark and ships a CLI named `t3` (npm package `t3`). Our CLI is also called `t3`. On a PC with both, the wrong program runs. Users may think the products are related. | Medium–High | Do not install a `t3` command on `PATH`; use another name (proposal: `t3lab`) and the injected environment variables. State clearly that T3Lab Harness is not related to T3 Code. Owner decides if legal advice on the product name is needed. |
-| R16 | **Remote clients widen the attack surface** and put project data on phones. | Medium | v1 only, off by default, loopback + private tunnel, scoped device tokens, per-call scope checks, no remote access to settings or secrets, policy switch for IT (9.7). |
+| R16 | **Remote clients widen the attack surface** and put project data on phones. Since the owner's decision of 2026-11-27 a paired phone may also **run** things: pipelines, parallel runs, batches over closed Revit files, Revit change sets and memory proposals, so a lost or stolen unlocked phone can change the model. | Medium | Off by default: no device until the user pairs one, LAN listener only after the user turns it on (one address, Firewall note), Tailscale only on the user's click. Hashed device tokens, single-use codes with rate limits, per-call scope allow-list plus per-call checks (memory proposals only, batches from saved or recent configurations, batch copies to the default folder, no PDF uploads), a never-list (settings, keys, accounts, tool servers, guards, Improve, pairing, updater, add-in install, memory editing, pipeline editing, knowledge management), UI token refused off loopback, `Host` / `Origin` checks, strict CSP. **Kept for the larger power:** revoke cuts sockets at once, 30-day expiry of unused devices, and the audit trail of every device action (pipeline, parallel, handoff, batch start / exclude / apply / discard, change set apply / select / exclude, memory accept / reject). Still open: policy switch for IT, a per-device "allow destructive" switch. |
 | R17 | **Change set preview is wrong**: the Revit dry run and the real run differ, or project files change between review and apply. | Medium | Compare the real result with the dry run and roll back on a difference; hash check before copying files; tools that cannot be previewed are marked and always ask (5.8). |
 | R18 | **External agents write files with their own tools**, outside our Permission Engine and staging overlay. | Medium | Say it in the UI. Snapshot + undo for small text files. Start the agent in the project folder only. Recommend the vendor's own "ask before edit" mode. Model files are changed only through the Revit bridge. |
 | R19 | **Local model runs away or hangs**: loops on one tool, repeats text, or the server stops answering while holding the GPU that Revit also needs. | Medium | Run guards in 5.6 (step 7 of the roadmap), queue with max concurrent requests (4.5), cancel upstream on Stop. |
@@ -1997,6 +3021,10 @@ tools; they are not a goal of their own.
     Open: do we also need legal advice on the product name "T3Lab"?
 15. **Remote clients:** is Tailscale (or another private tunnel) allowed in T3Lab's office and at
     your clients? If not, phone approvals are not worth building.
+    **Answered 2026-11-27:** build both routes — same Wi-Fi / LAN **and** Tailscale. The LAN
+    listener is off by default and turned on by the user (with the Windows Firewall note);
+    Tailscale keeps the Core on loopback and runs `tailscale serve` only on the user's click, on
+    the user's own account. Default device scopes: read + approve + send. Built (9.7, 12.2).
 16. **Revit change sets:** is "preview table → apply as one undo item" the right default for
     every write, or should small writes apply at once after an approval?
 17. **Work sharing:** may the Harness ever start "Synchronize with Central"? This document

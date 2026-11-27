@@ -1,0 +1,87 @@
+import type { Conversation, DeviceScope, Project } from "@t3lab/protocol";
+import { useEffect, useState } from "react";
+import { useCore } from "../core/useCore";
+import { useT, t } from "../i18n";
+
+const age = (iso: string) => {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return t("phone.now");
+  if (s < 3600) return t("phone.ageMin", { n: Math.floor(s / 60) });
+  if (s < 86_400) return t("phone.ageH", { n: Math.floor(s / 3600) });
+  return t("phone.ageD", { n: Math.floor(s / 86_400) });
+};
+
+/** The chat list on a phone, newest first, with the project of each chat. */
+/** onBatch opens the batch runs (the small "Batch" entry). */
+export function RemoteChats({ scopes, onOpen, onBatch }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void }) {
+  const t = useT();
+  const core = useCore();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [convs, setConvs] = useState<Conversation[]>();
+  const [projectId, setProjectId] = useState("");
+  const [error, setError] = useState<string>();
+  const canRead = scopes.includes("read");
+
+  useEffect(() => {
+    if (!canRead) return;
+    core.call("project.list", {}).then(setProjects, () => {});
+    core.call("conversation.list", {}).then(setConvs, (e: Error) => setError(e.message));
+  }, [core, canRead]);
+
+  const newChat = async () => {
+    setError(undefined);
+    try {
+      const pid = projectId || projects[0]?.id;
+      const c = await core.call("conversation.create", pid ? { projectId: pid } : {});
+      onOpen(c.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  if (!canRead) return <main className="remote-page"><p className="t3-muted">{t("phone.noRead")}</p></main>;
+  const shown = (convs ?? []).filter((c) => !projectId || c.projectId === projectId);
+  const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? "";
+
+  return (
+    <main className="remote-page">
+      <div className="remote-head">
+        <h1 className="t3-title">{t("chat.chats")}</h1>
+        <span className="grow" />
+        {onBatch && (scopes.includes("send") || scopes.includes("approve")) && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onBatch}>
+            <i className="codicon codicon-files" aria-hidden="true" /> {t("phone.batch")}
+          </button>
+        )}
+        {scopes.includes("send") && (
+          <button className="t3-btn t3-btn--sm" onClick={() => void newChat()}>
+            <i className="codicon codicon-add" aria-hidden="true" /> {t("chat.newChat")}
+          </button>
+        )}
+      </div>
+      {projects.length > 1 && (
+        <select className="t3-select remote-filter" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">{t("memory.allProjects")}</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      {convs && shown.length === 0 && <p className="t3-muted">{t("phone.noChats")}</p>}
+      <ul className="remote-list">
+        {shown.map((c) => (
+          <li key={c.id}>
+            <button className="remote-row" onClick={() => onOpen(c.id)}>
+              <span className="remote-row-title">{c.title}</span>
+              <span className="t3-faint remote-row-sub">
+                {projectName(c.projectId)}
+                <span className="t3-data">{age(c.updatedAt)}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}

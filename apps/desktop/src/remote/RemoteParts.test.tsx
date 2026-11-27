@@ -1,0 +1,156 @@
+import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type BatchRun, type BusEvent, type ConsentRequestedPayload, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { RunEverythingNote } from "../views/DevicesSettings";
+import { PHONE_COMMANDS } from "./RemoteChat";
+import { RemoteApprovalsView } from "./RemoteApprovals";
+import { BatchDetailView, BatchListView, BatchWriteReviewView, ChatActionsView, ModelPickerView, RemoteSheet, RevitReviewCards, byElement, pickLabel } from "./RemoteParts";
+
+const noop = () => {};
+const primaries = (html: string) => (html.match(/t3-btn--primary/g) ?? []).length;
+const agent = (id: string, choosesModel: boolean): AgentDescriptor =>
+  ({ id, name: id === "native" ? "Assistant" : "Fake Agent", kind: id === "native" ? "native" : "acp", status: "ready", caps: { tools: true, images: false, reasoning: false, choosesModel } }) as AgentDescriptor;
+const model = (id: string): ModelInfo => ({ id, displayName: id, caps: {}, source: "api" }) as unknown as ModelInfo;
+
+const item = (id: string, elementId: number, parameter: string, patch: Partial<RevitChangeItem> = {}): RevitChangeItem => ({
+  id, kind: "revit", mode: "staged", status: "pending", excluded: false, from: { kind: "agent", id: "native" }, op: { kind: "setParameter", elementId, parameter, value: "x" } as RevitChangeItem["op"],
+  elementId, category: "Walls", elementName: "Basic Wall: Ext 300", parameter, before: null, after: "Checked", beforeRaw: null, warnings: [], updatedAt: "", ...patch,
+});
+const revitSet = (patch: Partial<ChangeSet> = {}): ChangeSet => ({
+  id: "cs1", conversationId: "c1", target: "revit", state: "open", createdAt: "", updatedAt: "", document: { title: "Riverside-ARC", path: "D:\\P\\Riverside-ARC.rvt", version: "2025" } as ChangeSet["document"],
+  items: [item("i1", 1001, "Comments"), item("i2", 1001, "Mark", { before: "W1", after: "W-01", warnings: ["Elements have duplicate \"Mark\" values."] }), item("i3", 1002, "Comments", { excluded: true })],
+  ...patch,
+});
+const batch = (patch: Partial<BatchRun> = {}): BatchRun => ({
+  id: "b1", title: "Comments in Riverside", state: "done", task: { kind: "check", checks: ["counts"] }, options: { allowUpgrade: false, fileTimeoutSec: 600 }, folder: "D:\\Models", proposedBy: "You", createdAt: "",
+  files: [{ path: "D:\\Models\\A.rvt", name: "A.rvt", status: "done", values: [{ check: "counts", metric: "elements", value: 3 }], durationMs: 1200 }, { path: "D:\\Models\\B.rvt", name: "B.rvt", status: "failed", message: "The file is damaged." }],
+  ...patch,
+});
+
+describe("phone: agent and model picker", () => {
+  const agents = [agent("native", true), agent("fake", false)];
+  it("the Assistant gets a provider and a live model; an external agent uses its own sign-in", () => {
+    const html = renderToStaticMarkup(<ModelPickerView agents={agents} accounts={[{ id: "mock", label: "Offline mock" }]} models={[model("mock-echo")]} value={{ agentId: "native", accountId: "mock", model: "mock-echo" }} onChange={noop} onDone={noop} />);
+    for (const t of ['aria-label="Agent"', 'aria-label="Provider"', 'aria-label="Model"', ">mock-echo<", "Use this model", "Keys and accounts are set up at the PC"]) expect(html).toContain(t);
+    expect(primaries(html)).toBe(1);
+    const ext = renderToStaticMarkup(<ModelPickerView agents={agents} accounts={[]} models={undefined} value={{ agentId: "fake", accountId: "", model: "" }} onChange={noop} onDone={noop} />);
+    expect(ext).toContain("Fake Agent uses its own sign-in and model.");
+    expect(ext).not.toContain('aria-label="Model"');
+    const loading = renderToStaticMarkup(<ModelPickerView agents={agents} accounts={[{ id: "a", label: "A" }]} models={undefined} value={{ agentId: "native", accountId: "a", model: "" }} onChange={noop} onDone={noop} />);
+    expect(loading).toContain("Loading models");
+    expect(pickLabel({ agentId: "fake", accountId: "", model: "" }, agents)).toBe("Fake Agent");
+    expect(pickLabel({ agentId: "native", accountId: "mock", model: "mock-echo" }, agents)).toBe("mock-echo");
+  });
+
+  it("the More sheet: Run pipeline, Run in parallel, Hand off to… (off before the first message)", () => {
+    const html = renderToStaticMarkup(<RemoteSheet title="More" onClose={noop}><ChatActionsView canHandOff={false} onPick={noop} /></RemoteSheet>);
+    for (const t of ['role="dialog"', 'aria-label="More"', "Run pipeline", "Run in parallel", "Hand off to…", "Send a message first", "disabled"]) expect(html).toContain(t);
+    expect(PHONE_COMMANDS.map((c) => c.name)).toEqual(["search", "pipeline", "parallel", "handoff"]);
+  });
+});
+
+describe("phone: Revit change set review as cards", () => {
+  it("one card per element, parameter with before → after, warnings, a tick to leave out, one primary Apply", () => {
+    expect(byElement(revitSet().items as RevitChangeItem[]).map((g) => [g.elementId, g.items.length])).toEqual([[1001, 2], [1002, 1]]);
+    const html = renderToStaticMarkup(<RevitReviewCards changeSet={revitSet()} onExclude={noop} onApply={noop} onDiscard={noop} onSelect={noop} />);
+    for (const t of ['aria-label="Element 1001"', 'aria-label="Element 1002"', "Walls · Basic Wall: Ext 300", ">Mark<", ">W1<", ">W-01<", "duplicate", "Leave out Comments of 1002", "Left out", "Apply 2 changes to 1 element", "Select in Revit", ">Discard<", "Riverside-ARC.rvt (Revit 2025)"]) expect(html).toContain(t);
+    expect(html).toContain('aria-label="Leave out Comments of 1002" checked=""');
+    expect(primaries(html)).toBe(1);
+    const applied = renderToStaticMarkup(<RevitReviewCards changeSet={revitSet({ state: "applied", undoName: "T3Lab: 2 changes", items: [item("i1", 1001, "Comments", { status: "applied" })] })} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    expect(applied).toContain("Applied 1 change as &quot;T3Lab: 2 changes&quot;");
+    expect(applied).not.toContain("Leave out");
+    expect(primaries(applied)).toBe(0);
+  });
+});
+
+describe("phone: batch runs", () => {
+  it("list, report with progress, and Run again as the one primary action", () => {
+    const list = renderToStaticMarkup(<BatchListView batches={[batch(), batch({ id: "b2", title: "Proposed one", state: "proposed" })]} onOpen={noop} />);
+    for (const t of ["Comments in Riverside", "2 files · 1 done · 1 failed", "Proposed"]) expect(list).toContain(t);
+    expect(renderToStaticMarkup(<BatchListView batches={[]} onOpen={noop} />)).toContain("Make the first one at the PC");
+    const done = renderToStaticMarkup(<BatchDetailView b={batch()} canStart onStart={noop} onRerun={noop} onCancel={noop} />);
+    for (const t of ["counts elements: 3", "The file is damaged.", "1.2 s", "Run again"]) expect(done).toContain(t);
+    expect(primaries(done)).toBe(1);
+    const running = renderToStaticMarkup(<BatchDetailView b={batch({ state: "running", files: [{ path: "a", name: "A.rvt", status: "done" }, { path: "b", name: "B.rvt", status: "running" }] })} canStart onStart={noop} onRerun={noop} onCancel={noop} />);
+    expect(running).toContain('role="progressbar"');
+    expect(running).toContain('aria-valuenow="1"');
+    expect(running).toContain("Stop after this file");
+    expect(primaries(running)).toBe(0);
+    expect(renderToStaticMarkup(<BatchDetailView b={batch({ state: "proposed" })} canStart={false} onStart={noop} onRerun={noop} onCancel={noop} />)).toContain("This device may not start batches.");
+  });
+
+  it("write review: files with staged rows, leave one out, Apply to the default copy folder or in place", () => {
+    const b = batch({
+      state: "review", task: { kind: "write", rules: [{ kind: "setParameter", category: "Walls", parameter: "Comments", value: "Batch" }] },
+      files: [
+        { path: "D:\\Models\\A.rvt", name: "A.rvt", status: "done", rows: [{ op: { kind: "setParameter" } as never, elementId: 11, category: "Walls", elementName: "W", parameter: "Comments", before: null, after: "Batch", beforeRaw: null, warnings: [], status: "pending" }] },
+        { path: "D:\\Models\\B.rvt", name: "B.rvt", status: "done", excluded: true, rows: [{ op: { kind: "setParameter" } as never, elementId: 12, category: "Walls", elementName: "W", parameter: "Comments", before: "x", after: "Batch", beforeRaw: "x", warnings: [], status: "pending" }] },
+      ],
+    });
+    expect(batchCopyFolder(b)).toBe("D:\\Models\\T3Lab copies");
+    const html = renderToStaticMarkup(<BatchWriteReviewView b={b} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    for (const t of ["A.rvt", "11 · Comments", "Leave out B.rvt", "D:\\Models\\T3Lab copies", "In place", "Apply 1 change in 1 file", ">Discard<", "Another folder for the copies is chosen at the PC"]) expect(html).toContain(t);
+    expect(primaries(html)).toBe(1);
+  });
+});
+
+describe("phone Approvals: Revit changes and batch writes open their own review", () => {
+  it("summary rows with Review; no Apply on the list itself", () => {
+    const html = renderToStaticMarkup(<RemoteApprovalsView waiting={[]} canApprove onResolved={noop} onOpenChat={noop} titleOf={() => "Walls"} onDecide={noop} onAnswer={noop}
+      revit={[revitSet()]} batches={[batch({ state: "review", files: [{ path: "a", name: "A.rvt", status: "done", rows: [{ status: "pending" } as never, { status: "pending" } as never] }] })]} />);
+    for (const t of ["Revit changes", "2 Revit changes", "Riverside-ARC.rvt", "Batch writes", "2 changes in 1 file", ">Review<"]) expect(html).toContain(t);
+    expect(html).not.toContain("Nothing waits");
+    expect(primaries(html)).toBe(0);
+    const none = renderToStaticMarkup(<RemoteApprovalsView waiting={[]} canApprove={false} onResolved={noop} onOpenChat={noop} titleOf={() => ""} onDecide={noop} onAnswer={noop} revit={[revitSet()]} />);
+    expect(none).not.toContain("2 Revit changes");
+  });
+});
+
+describe("desktop device list: the note, once", () => {
+  it("says phones can now run pipelines, batches and Revit changes, until dismissed", () => {
+    expect(renderToStaticMarkup(<RunEverythingNote seen={false} />)).toContain(`${DEVICE_RUN_EVERYTHING_NOTE}.`);
+    expect(DEVICE_RUN_EVERYTHING_NOTE).toBe("Phones can now run pipelines, batches and Revit changes");
+    expect(renderToStaticMarkup(<RunEverythingNote seen />)).toBe("");
+  });
+});
+
+describe("phone: the cloud fallback consent card (4.5, 9.7)", () => {
+  const card = {
+    id: "e1", seq: 1, ts: "", conversationId: "c1", runId: "r1", type: "consent.requested", from: "system", to: "user",
+    payload: { consentId: "consent_1", kind: "cloud_fallback", reason: "unreachable", detail: "connect ECONNREFUSED", projectId: "p1", projectName: "Riverside",
+      from: { accountId: "local", model: "m", label: "Ollama (this PC)", where: "this-pc" }, to: { accountId: "cloud", model: "c", label: "Cloud gateway", where: "cloud", host: "api.example.com" } },
+  } as unknown as BusEvent<ConsentRequestedPayload>;
+  const view = (canApprove: boolean, consents = [card]) =>
+    renderToStaticMarkup(<RemoteApprovalsView waiting={[]} consents={consents} canApprove={canApprove} onResolved={noop} onOpenChat={noop} titleOf={() => "Site chat"} onDecide={noop} onAnswer={noop} onConsent={noop} />);
+  it("shows the card in the Approvals tab with all three answers, 'Always for this project' included", () => {
+    const html = view(true);
+    for (const t of ["Send this chat to <b>api.example.com</b>? It leaves this PC.", "Send for this chat", "Always for &quot;Riverside&quot;", "Don&#x27;t send", "Site chat"]) expect(html).toContain(t);
+    expect(primaries(html)).toBe(1);
+    expect(html).not.toContain("Nothing waits for your approval");
+  });
+  it("a device without approve sees the card but no buttons", () => {
+    const html = view(false);
+    expect(html).toContain("Send this chat to <b>api.example.com</b>?");
+    expect(html).not.toContain("Send for this chat");
+    expect(html).toContain("This device may not approve or answer");
+  });
+  it("nothing waiting once it is answered", () => {
+    expect(view(true, [])).toContain("Nothing waits for your approval or answer.");
+  });
+});
+
+describe("phone: workshared batch review", () => {
+  it("says the workshared file is saved as a new central copy and shows the Revit dialogs", () => {
+    const b = batch({
+      state: "review", task: { kind: "write", rules: [{ kind: "setParameter", category: "Walls", parameter: "Comments", value: "Done" }] },
+      files: [{ path: "D:\\Models\\W.rvt", name: "W.rvt", status: "done", info: { format: "2025", workshared: true, central: true, currentVersion: true, laterVersion: false }, detached: true,
+        dialogs: [{ id: "TaskDialog_Unresolved_References", kind: "dialog", text: "2 links not found", answer: "Ignore and continue opening the project", outcome: "continued", stage: "open" }],
+        rows: [{ op: { kind: "setParameter", elementId: 13, parameter: "Comments", value: "Done" }, elementId: 13, category: "Walls", elementName: "Wall", parameter: "Comments", before: null, after: "Done", beforeRaw: null, warnings: [], status: "pending" }] }],
+    });
+    const html = renderToStaticMarkup(<BatchWriteReviewView b={b} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    expect(html).toContain("Workshared: saved as a new central copy; the original central is not touched.");
+    expect(html).toContain("TaskDialog_Unresolved_References");
+    const plain = renderToStaticMarkup(<BatchWriteReviewView b={{ ...b, files: [{ ...b.files[0]!, info: { ...b.files[0]!.info!, workshared: false } }] }} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    expect(plain).not.toContain("Workshared: saved as a new central copy");
+  });
+});

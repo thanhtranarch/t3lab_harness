@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { runHub } from "./hub.js";
 import { run } from "./run.js";
 
 const readStdin = async () => {
@@ -7,7 +8,13 @@ const readStdin = async () => {
   return s;
 };
 
-process.exitCode = await run(process.argv.slice(2), {
+const argv = process.argv.slice(2);
+if (argv[0] === "hub") {
+  // `t3lab hub` is a long-running stdio MCP relay for agents the app starts (5.4).
+  // It exits when the relay ends, even though stdin may still be open.
+  process.exit(await runHub({ env: process.env, stdin: process.stdin, stdout: process.stdout, err: (s) => process.stderr.write(`${s}\n`) }));
+}
+process.exitCode = await run(argv, {
   out: (s) => process.stdout.write(`${s}\n`),
   err: (s) => process.stderr.write(`${s}\n`),
   stdin: readStdin,

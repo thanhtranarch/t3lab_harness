@@ -1,0 +1,178 @@
+import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem } from "@t3lab/protocol";
+import { AutocadChangeSetPanel } from "./AutocadChangeSetPanel";
+import { useEffect, useMemo, useState } from "react";
+import { changeSummary } from "../core/thread";
+import { useCore } from "../core/useCore";
+import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
+import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
+import type { MessageKey } from "../i18n";
+import { useT, t } from "../i18n";
+
+const STATUS: Record<FileChangeItem["status"], [string, MessageKey]> = {
+  pending: ["t3-status--warn", "cs.staged"],
+  applied: ["t3-status--ok", "cs.applied"],
+  copied: ["t3-status--ok", "cs.inCopy"],
+  conflict: ["t3-status--warn", "cs.conflictDisk"],
+  failed: ["t3-status--err", "common.failed"],
+  discarded: ["t3-status--ring", "cs.discarded"],
+  undone: ["t3-status--ring", "cs.undone"],
+};
+
+function itemState(i: FileChangeItem): [string, string] {
+  if (i.mode === "staged" && i.status === "pending" && i.excluded) return ["t3-status--ring", t("cs.leftOut")];
+  if (i.mode === "written" && i.status === "applied") return ["t3-status--ok", t("cs.writtenByAgent")];
+  const [cls, key] = STATUS[i.status];
+  return [cls, t(key)];
+}
+
+/** The text diff of one item: changed lines with 3 lines around them. */
+function Diff({ content }: { content: ChangeItemContent }) {
+  const t = useT();
+  const rows = useMemo(() => diffHunks(lineDiff(content.before, content.after)), [content]);
+  if (content.before === content.after) return <p className="t3-faint hint">{t("cs.noChange")}</p>;
+  return (
+    <div className="diff t3-data" role="table" aria-label={t("cs.textDiff")}>
+      {rows.map((r, i) =>
+        "skipped" in r ? (
+          <div key={i} className="diff-skip" role="row">{t("cs.unchangedLines", { count: r.skipped })}</div>
+        ) : (
+          <div key={i} className={`diff-line diff-line--${r.kind}`} role="row">
+            <span className="diff-no">{r.a ?? ""}</span>
+            <span className="diff-no">{r.b ?? ""}</span>
+            <span className="diff-sign" aria-label={r.kind === "add" ? t("cs.added") : r.kind === "del" ? t("cs.removed") : undefined}>{r.kind === "add" ? "+" : r.kind === "del" ? "−" : " "}</span>
+            <span className="diff-text">{r.text || " "}</span>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * Change set review (screen 19, docs/architecture.md 5.8): the files of the chat's change
+ * set with a text diff. Staged files reach the project folder only on Apply. Files an
+ * external agent already wrote can be undone.
+ */
+export function ChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
+  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
+}
+
+function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  const t = useT();
+  const core = useCore();
+  const changeSet = { ...set, items: set.items.filter((i): i is FileChangeItem => i.kind === "file") };
+  const [selected, setSelected] = useState(changeSet.items[0]?.id);
+  const [content, setContent] = useState<ChangeItemContent>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const item = changeSet.items.find((i) => i.id === selected) ?? changeSet.items[0];
+  const sum = changeSummary(set);
+  const open = changeSet.state === "open";
+  const staged = changeSet.items.some((i) => i.mode === "staged");
+  const agents = [...new Set(changeSet.items.filter((i) => i.mode === "written").map((i) => i.from.label ?? i.from.id))];
+
+  useEffect(() => {
+    setContent(undefined);
+    if (!item) return;
+    core.call("changeset.content", { changeSetId: changeSet.id, itemId: item.id }).then(setContent, (e: Error) => setError(e.message));
+  }, [core, changeSet.id, item?.id, item?.updatedAt]);
+
+  const act = async (f: () => Promise<unknown>) => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
+  const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
+  const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
+  const exclude = (i: FileChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
+  const undo = (i: FileChangeItem) => act(() => core.call("changeset.undo", { changeSetId: changeSet.id, itemId: i.id }));
+
+  return (
+    <section className="review" aria-label={t("cs.review")}>
+      <div className="review-head">
+        <span className="t3-label">{t("cs.changeSet")}</span>
+        <span className="t3-tag">{t(SET_STATE[changeSet.state])}</span>
+        <span className="t3-faint t3-data">{t("run.files", { count: sum.files })} · +{sum.added} −{sum.removed}</span>
+        <span className="grow" />
+        <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={onClose}>
+          <i className="codicon codicon-close" aria-hidden="true" />
+        </button>
+      </div>
+
+      {agents.length > 0 && (
+        <p className="t3-muted hint review-note">
+          {t(sum.written === 1 ? "cs.alreadyWroteOne" : "cs.alreadyWrote", { agents: agents.join(", ") })}
+        </p>
+      )}
+      {staged && open && <p className="t3-muted hint review-note">{t("cs.nothingInFolder")}</p>}
+      {changeSet.copy && <p className="t3-muted hint review-note">{t.rich("cs.writtenToCopy", { path: <span className="t3-data">{changeSet.copy.path}</span> })}</p>}
+
+      <ul className="review-items">
+        {changeSet.items.map((i) => {
+          const [cls, label] = itemState(i);
+          return (
+            <li key={i.id} className="review-item" aria-current={i.id === item?.id}>
+              {i.mode === "staged" && open && i.status === "pending" ? (
+                <input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.path })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
+              ) : (
+                <span className="review-check" />
+              )}
+              <button className="review-pick" onClick={() => setSelected(i.id)}>
+                <span className="t3-data review-path" title={i.path}>{i.path}</span>
+                <span className="t3-faint review-sub">
+                  <span className={`t3-status ${cls}`}>{label}</span>
+                  <span className="t3-data">{i.op === "create" ? t("cs.new") : t("cs.changed")} · +{i.added} −{i.removed}</span>
+                  <span>{i.from.label ?? i.from.id}</span>
+                </span>
+              </button>
+              {i.mode === "written" && i.status === "applied" && (
+                <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void undo(i)}>{t("cs.undo")}</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="review-diff">
+        {item && (
+          <>
+            <div className="review-diff-head">
+              <span className="t3-data">{item.path}</span>
+              {item.message && <span className={`hint ${item.status === "failed" ? "err" : "warn"}`}>{item.message}</span>}
+            </div>
+            {content?.note && <p className="t3-faint hint">{content.note}</p>}
+            {content ? <Diff content={content} /> : <p className="t3-faint hint">{t("common.loading")}</p>}
+          </>
+        )}
+      </div>
+
+      {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
+
+      {error && <p className="hint err review-err" role="alert">{error}</p>}
+      {open && (
+        <div className="perm-actions review-actions">
+          {staged ? (
+            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0} onClick={() => void apply()}>
+              {t("cs.applyFiles", { count: sum.pending })}
+            </button>
+          ) : (
+            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void apply()}>{t("cs.keepChanges")}</button>
+          )}
+          {staged && sum.pending > 0 && !core.isDevice && <ApplyToCopy target="files" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/`} busy={busy} onApply={(f) => void toCopy(f)} />}
+          {staged && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>{t("common.discard")}</button>}
+        </div>
+      )}
+      <div className="review-actions review-export">
+        <ExportButtons source={{ kind: "changeset", id: changeSet.id }} />
+      </div>
+    </section>
+  );
+}

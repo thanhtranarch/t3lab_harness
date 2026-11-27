@@ -1,0 +1,161 @@
+/**
+ * The seam every agent goes through (docs/architecture.md 5.2). The Runner owns the
+ * run: it records the user message, run.started and how the run ended. An agent's
+ * session only does the turn, through a context that publishes its events and runs
+ * tools with the same Permission Engine for every kind of agent.
+ */
+import type { RunGuards } from "../orchestrator/guards.js";
+import type { FallbackReason, FallbackSide } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
+
+/** What the native agent asks the context engine for. */
+export interface ContextRequest {
+  accountId: string;
+  model: string;
+  /** Harness instructions (agent profile). */
+  instructions?: string;
+  toolResultChars?: number;
+  tools?: ToolSpec[];
+}
+
+export interface AgentStartOptions {
+  conversationId: string;
+  /** The project folder, where an external agent works; null when the project has none. */
+  cwd: string | null;
+  /**
+   * The Hub (5.4) as a stdio MCP server for this session: the `t3lab hub` relay with a
+   * token of its own. External agents add it to session/new; the native agent ignores it.
+   */
+  hubServer?: StdioServerSpec;
+}
+
+/** A stdio MCP server in the shape ACP's session/new takes it. */
+export interface StdioServerSpec {
+  name: string;
+  command: string;
+  args: string[];
+  env: { name: string; value: string }[];
+}
+
+export interface AgentPrompt {
+  text: string;
+  images?: ImageAttachment[];
+  /** Attachments of the user message (step 17). The native agent reads them from the history; external agents get them as content blocks. */
+  attachments?: MessageAttachment[];
+  /** Set for agents whose caps.choosesModel is true. */
+  accountId?: string;
+  model?: string;
+  reasoning?: ReasoningLevel;
+  /**
+   * "Answer only from sources" (Knowledge 3). The native agent searches first and answers only
+   * from cited passages; external agents get the rule as text, which they may not follow.
+   */
+  grounded?: boolean;
+}
+
+export interface EmitInput<P = unknown> {
+  type: EventType;
+  from: Actor;
+  to?: Actor;
+  causedBy?: string;
+  payload: P;
+  meta?: EventMeta;
+}
+
+export interface ToolRunResult {
+  text: string;
+  isError: boolean;
+  durationMs: number;
+  refs?: DrawingRef[];
+  knowledge?: KnowledgeToolResult;
+}
+
+export interface TurnContext {
+  runId: string;
+  conversationId: string;
+  /** The run.started event; events of the turn point to it. */
+  startedId: string;
+  signal: AbortSignal;
+  /** Publishes one event of this run on the bus (stored unless it is a delta). */
+  emit<P>(e: EmitInput<P>): BusEvent<P>;
+  /** The conversation so far as model messages, with project instructions first. */
+  history(): ChatMessage[];
+  /**
+   * The native agent's request (7.3): harness and project instructions, memories,
+   * summary of older turns, then the conversation. May summarise older turns first
+   * (7.4). Missing when the Core has no context engine: use history().
+   */
+  context?(opts: ContextRequest): Promise<ChatMessage[]>;
+  /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
+  runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
+  /**
+   * The agent wants to do something itself (an ACP permission request, a file write
+   * through the client). Asks the user through the Permission Engine; `causedBy` is
+   * the tool.call event it belongs to.
+   */
+  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk }, causedBy?: string): Promise<PermissionDecision>;
+  /**
+   * A model request would fall back from a local server to a cloud account (4.5): asks the user
+   * once per chat (or uses "always for this project"). Missing: nobody can answer, so it is refused.
+   */
+  consent?(from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string): Promise<"chat" | "project" | "deny">;
+  /** Place of this run's model requests in a local server's queue (4.5): chat, agent or background. */
+  priority: InferencePriority;
+  /** The run guards (5.6): limits for this run, and stop() to end it with a guard code. */
+  guards: RunGuards;
+  /**
+   * Writes a file the user allowed an external agent to write, after keeping a
+   * snapshot of the old text so the user can Undo it (5.8). Path relative to the
+   * project folder. Missing when there are no change sets: write directly.
+   */
+  writeFile?(path: string, text: string, from: Actor): Promise<void>;
+}
+
+/** How a turn ended; the Runner turns it into run.finished or run.failed. */
+export interface TurnOutcome {
+  finishReason: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  failed?: RunFailedPayload;
+}
+
+export interface AgentSession {
+  prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome>;
+  close(): Promise<void>;
+  /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
+  alive?(): boolean;
+}
+
+export interface AgentRuntime {
+  readonly descriptor: AgentDescriptor;
+  /** The per-agent switch (external agents). */
+  setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
+  /** Passive health check (external agents). */
+  check?(): Promise<AgentCheck>;
+  /** One session per conversation; external agents keep their process and session here. */
+  start(opts: AgentStartOptions): Promise<AgentSession>;
+}
+
+/** The agents the Core knows, by id. */
+export class AgentRegistry {
+  private readonly agents = new Map<string, AgentRuntime>();
+
+  add(agent: AgentRuntime): this {
+    this.agents.set(agent.descriptor.id, agent);
+    return this;
+  }
+
+  get(id: string): AgentRuntime | undefined {
+    return this.agents.get(id);
+  }
+
+  remove(id: string): boolean {
+    return this.agents.delete(id);
+  }
+
+  /** The built-in agent first, then the others in the order they were added. */
+  list(): AgentDescriptor[] {
+    const all = [...this.agents.values()].map((a) => a.descriptor);
+    return [...all.filter((a) => a.kind === "native"), ...all.filter((a) => a.kind !== "native")];
+  }
+}

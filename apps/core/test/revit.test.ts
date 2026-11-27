@@ -53,7 +53,7 @@ describe("Revit bridge and read tools", () => {
     });
     await until(() => bridge.sessions().length === 1);
     expect(revit.info().detail).toBe("Connected: Riverside-ARC (Revit 2025)");
-    expect((await revit.call("status", {}, ctx)).text).toBe("session\trevit\tdocument\tpath\nrevit-1\t2025\tRiverside-ARC\tC:\\Projects\\Riverside-ARC.rvt");
+    expect((await revit.call("status", {}, ctx)).text).toBe("session\trevit\tdocument\tactive\tworkshared\treadOnly\tpath\nrevit-1\t2025\tRiverside-ARC\tyes\t\t\tC:\\Projects\\Riverside-ARC.rvt");
     expect((await revit.call("levels", {}, ctx)).text).toBe("id\tname\televationMm\n311\tLevel 1\t0\n312\tLevel 2\t3600");
     r.setDocument("Riverside-STR");
     await until(() => bridge.sessions()[0]?.document?.title === "Riverside-STR");

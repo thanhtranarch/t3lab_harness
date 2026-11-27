@@ -1,0 +1,14 @@
+<Project>
+  <!-- Shared by the T3Lab AutoCAD plug-in projects. One version for the whole app (scripts/bump-version.mjs). -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Autodesk marks API members obsolete between releases; keep those visible but not fatal. -->
+    <WarningsNotAsErrors>CS0618</WarningsNotAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+</Project>

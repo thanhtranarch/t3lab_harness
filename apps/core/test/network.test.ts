@@ -58,7 +58,14 @@ describe("network privacy", () => {
       throw new Error(`no answer to ${method}`);
     };
 
-    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list"]) await call(m);
+    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list", "knowledge.localModel", "knowledge.network", "ocr.status", "aps.status"]) await call(m);
+    // The v1 format tools are listed (read-only; tables.verify sends nothing until the user turns a table reader on) and installing their packages stays a click away.
+    const tools = (await call("tools.list")) as { id: string; risk: string }[];
+    expect(tools.filter((t) => /^(dxf|ifc|tables)__/.test(t.id)).map((t) => [t.id, t.risk])).toEqual([["dxf__inspect", "read"], ["ifc__inspect", "read"], ["ifc__query", "read"], ["tables__extract", "read"], ["tables__verify", "network"]]);
+    // APS (v1): with no sign-in, browsing and the viewer token answer at once and call nothing.
+    await call("aps.setClient", { clientId: "NetworkTestClientId" });
+    for (const m of ["aps.browse", "aps.viewerToken"]) await call(m, { kind: "hubs" }).catch(() => {});
+    await call("clash.sets", { projectId: ((await call("project.list")) as { id: string }[])[0]!.id });
     const conv = (await call("conversation.create")) as { id: string };
     await call("events.subscribe", { conversationId: conv.id });
     await call("provider.models", { accountId: "mock" });

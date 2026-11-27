@@ -1,14 +1,70 @@
 //! Secrets live in the OS keychain: Windows Credential Manager on Windows.
 //! The UI can set or delete a secret and ask whether it exists, but never read it back.
-//! The Core will ask for values over a private pipe (not built yet).
+//! The Core gets the values as environment variables at start. It can save the few names in
+//! CORE_WRITABLE (the APS refresh token) by printing a `T3_SECRET_SET` line on its stdout, which
+//! only the Shell reads (core_process.rs).
+//!
+//! Keys of custom model servers (docs/architecture.md 4.5) are stored as `T3_SERVER_KEY_<ID>`,
+//! the name the Core gives each server (`keyRefFor` in apps/core/src/providers/servers.ts). They
+//! are never written to accounts.json; at start the Shell reads the server ids from that file
+//! and hands each key that exists to the Core as an environment variable.
 
 const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
-const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET"];
+const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN"];
+
+/// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
+const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN"];
+
+/// Prefix of a custom server's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
+pub const SERVER_KEY_PREFIX: &str = "T3_SERVER_KEY_";
+
+/// A name of the form `T3_SERVER_KEY_<ID>`.
+pub fn is_server_key(name: &str) -> bool {
+    name.strip_prefix(SERVER_KEY_PREFIX).is_some_and(|rest| {
+        (1..=64).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// A name the keychain may hold: a fixed one, or a custom server's key.
+pub fn is_allowed(name: &str) -> bool {
+    ALLOWED.contains(&name) || is_server_key(name)
+}
+
+/// The keychain name of a server's key, as the Core computes it: `srv-office-gpu-1a2b` → `T3_SERVER_KEY_OFFICE_GPU_1A2B`.
+pub fn server_key_ref(id: &str) -> String {
+    let rest = id.strip_prefix("srv-").unwrap_or(id);
+    let mapped: String = rest.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    format!("{SERVER_KEY_PREFIX}{mapped}")
+}
+
+/// The key names of the servers in accounts.json (`{"servers":[{"id":"srv-..."}]}`). A broken file gives none.
+pub fn server_key_names(accounts_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(accounts_json) else { return vec![] };
+    let Some(list) = v.get("servers").and_then(|s| s.as_array()) else { return vec![] };
+    list.iter()
+        .filter_map(|s| s.get("id")?.as_str())
+        .filter(|id| id.starts_with("srv-") && id.len() <= 64)
+        .map(server_key_ref)
+        .filter(|n| is_server_key(n))
+        .collect()
+}
+
+pub fn core_writable(name: &str) -> bool {
+    CORE_WRITABLE.contains(&name)
+}
+
+/// What the UI may set: an allowed name that is not a token the Core owns.
+pub fn set_from_ui(name: &str, value: &str) -> Result<(), String> {
+    if core_writable(name) {
+        return Err(format!("{name} is saved by the Core after a sign-in"));
+    }
+    set(name, value)
+}
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
-    if !ALLOWED.contains(&name) {
+    if !is_allowed(name) {
         return Err(format!("Unknown secret name: {name}"));
     }
     keyring::Entry::new(SERVICE, name).map_err(|e| e.to_string())
@@ -53,6 +109,36 @@ mod tests {
     fn rejects_unknown_names() {
         assert!(entry("PATH").is_err());
         assert!(set("SOMETHING_ELSE", "x").is_err());
+    }
+
+    #[test]
+    fn the_ui_cannot_set_core_tokens() {
+        assert!(core_writable("APS_REFRESH_TOKEN"));
+        assert!(!core_writable("ANTHROPIC_API_KEY"));
+        assert!(set_from_ui("APS_REFRESH_TOKEN", "x").unwrap_err().contains("saved by the Core"));
+    }
+
+    #[test]
+    fn allows_server_keys_by_pattern_only() {
+        assert!(is_allowed("T3_SERVER_KEY_OFFICE_GPU_1A2B"));
+        assert!(is_server_key("T3_SERVER_KEY_X"));
+        assert!(!is_allowed("T3_SERVER_KEY_"));
+        assert!(!is_allowed("T3_SERVER_KEY_lower"));
+        assert!(!is_allowed("T3_SERVER_KEY_A-B"));
+        assert!(!is_allowed(&format!("T3_SERVER_KEY_{}", "A".repeat(65))));
+        assert!(!is_allowed("SERVER_KEY_X"));
+        assert!(!is_allowed("PATH"));
+        // The UI may set them (they are typed by the user), the Core may not.
+        assert!(!core_writable("T3_SERVER_KEY_X"));
+    }
+
+    #[test]
+    fn computes_server_key_names_like_the_core() {
+        assert_eq!(server_key_ref("srv-office-gpu-1a2b"), "T3_SERVER_KEY_OFFICE_GPU_1A2B");
+        let json = r#"{"version":1,"servers":[{"id":"srv-office-gpu-1a2b","label":"GPU"},{"id":"evil"},{"label":"no id"},{"id":"srv-lm-studio-00ff"}]}"#;
+        assert_eq!(server_key_names(json), vec!["T3_SERVER_KEY_OFFICE_GPU_1A2B", "T3_SERVER_KEY_LM_STUDIO_00FF"]);
+        assert!(server_key_names("not json").is_empty());
+        assert!(server_key_names("{\"servers\":3}").is_empty());
     }
 
     #[test]

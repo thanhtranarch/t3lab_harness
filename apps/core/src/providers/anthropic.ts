@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ChatMessage, ChatRequest, ContentPart, HealthResult, ModelInfo, ProviderAdapter, StreamEvent } from "@t3lab/protocol";
+import { withProviderDefaults, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type InputModality, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import { errorEvent, isAbort } from "./errors.js";
 
 type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -30,9 +30,16 @@ function supported(caps: unknown, ...path: string[]): boolean {
   return !!node && typeof node === "object" && (node as { supported?: unknown }).supported === true;
 }
 
+/**
+ * Models API entry → ModelInfo. Fields as documented in the Models API reference
+ * (https://platform.claude.com/docs/en/api/models/list): `max_input_tokens` (context window),
+ * `max_tokens` (largest max_tokens), `capabilities.image_input` and `capabilities.pdf_input`.
+ * Images per request and PDF pages come from the provider docs (limits.ts).
+ */
 export function toModelInfo(m: SdkModel): ModelInfo {
   const c = m.capabilities;
-  return {
+  const modalities: InputModality[] = ["text", ...(supported(c, "image_input") ? (["image"] as const) : []), ...(supported(c, "pdf_input") ? (["pdf"] as const) : [])];
+  return withProviderDefaults("anthropic", {
     id: m.id,
     displayName: m.display_name,
     ...(m.max_input_tokens ? { contextWindow: m.max_input_tokens } : {}),
@@ -47,8 +54,10 @@ export function toModelInfo(m: SdkModel): ModelInfo {
       jsonSchemaOutput: supported(c, "structured_outputs"),
       promptCaching: true,
     },
+    ...(c ? { inputModalities: modalities } : {}),
+    ...(m.max_input_tokens ? { windowFrom: "api" as const } : {}),
     source: "api",
-  };
+  });
 }
 
 const textOfParts = (parts: ContentPart[]) => parts.map((p) => (p.type === "text" ? p.text : "")).join("");
@@ -76,6 +85,11 @@ export function toAnthropicMessages(messages: ChatMessage[]): { system?: string;
           break;
         case "image":
           blocks.push({ type: "image", source: { type: "base64", media_type: p.mediaType as "image/png", data: p.data } });
+          break;
+        case "document":
+          // A document block (PDF support docs); without bytes, the text layer instead.
+          if (p.data) blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: p.data }, title: p.name.slice(0, 500) });
+          else if (p.fallbackText) blocks.push({ type: "text", text: p.fallbackText });
           break;
         case "reasoning":
           // Thinking blocks must go back unchanged during a tool loop; we keep the raw block in `opaque`.

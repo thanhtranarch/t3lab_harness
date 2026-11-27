@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
@@ -18,7 +18,11 @@ export function insideRoot(root: string, p: string): string {
 const ok = (text: string): ToolOutput => ({ text, isError: false });
 const fail = (text: string): ToolOutput => ({ text, isError: true });
 
-/** Built-in access to the project folder: three read tools and one write tool that always asks first. */
+/**
+ * Built-in access to the project folder: three read tools and one write tool.
+ * With a change set (ctx.staging, 5.8) the write is staged for review and reads see
+ * the staged text; without one the write goes to the folder after the user approves it.
+ */
 export class FilesServer implements ToolServer {
   readonly id = "files";
   readonly label = "Project folder";
@@ -57,9 +61,10 @@ export class FilesServer implements ToolServer {
       {
         name: "write",
         title: "Write text file",
-        description: "Create or replace a text file in the project folder, for example a report or notes. The user approves every write.",
+        description: "Create or replace a text file in the project folder, for example a report or notes. The user reviews every write before it reaches the folder.",
         inputSchema: { type: "object", properties: { path: { type: "string" }, text: { type: "string" } }, required: ["path", "text"], additionalProperties: false },
         risk: "write",
+        staged: true,
       },
     ];
   }
@@ -71,6 +76,7 @@ export class FilesServer implements ToolServer {
       if (!a.path || typeof a.text !== "string") return fail("path and text are required");
       try {
         const file = insideRoot(ctx.rootFolder, a.path);
+        if (ctx.staging) return ok(await ctx.staging.stage(a.path, a.text));
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, a.text, "utf8");
         return ok(`Wrote ${a.text.length} characters to ${a.path}`);
@@ -81,14 +87,25 @@ export class FilesServer implements ToolServer {
     try {
       if (name === "list") {
         const dir = insideRoot(ctx.rootFolder, a.path ?? ".");
-        const entries = await readdir(dir, { withFileTypes: true });
+        const entries = await readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+          if (err.code === "ENOENT" && ctx.staging) return [];
+          throw err;
+        });
         const lines = entries.slice(0, MAX_LIST).map((e) => `${e.isDirectory() ? "[dir] " : ""}${e.name}`);
+        // New files waiting in the change set show here too.
+        const names = new Set(entries.map((e) => e.name));
+        for (const p of ctx.staging?.paths() ?? []) {
+          const full = insideRoot(ctx.rootFolder, p);
+          if (dirname(full) === dir && !names.has(basename(full))) lines.push(`${basename(full)} (staged, not applied yet)`);
+        }
         if (entries.length > MAX_LIST) lines.push(`… ${entries.length - MAX_LIST} more`);
         return ok(lines.join("\n") || "(empty folder)");
       }
       if (name === "read") {
         if (!a.path) return fail("path is required");
         const file = insideRoot(ctx.rootFolder, a.path);
+        const staged = ctx.staging?.read(a.path);
+        if (staged !== undefined) return ok(`${staged.length > MAX_READ ? `${staged.slice(0, MAX_READ)}\n… cut at ${MAX_READ} characters of ${staged.length}` : staged}\n\n(This is the staged version in the change set. It is not applied yet.)`);
         const s = await stat(file);
         if (!s.isFile()) return fail(`${a.path} is not a file`);
         const buf = await readFile(file);

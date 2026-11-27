@@ -1,31 +1,92 @@
-import type {
-  Actor,
-  BusEvent,
-  ChatMessage,
-  MessageCreatedPayload,
-  PermissionRequestedPayload,
-  PermissionResolvedPayload,
-  ReasoningLevel,
-  RunFailedPayload,
-  RunFinishedPayload,
-  RunStartedPayload,
-  ToolCallPayload,
-  ToolResultPayload,
+import {
+  DEFAULT_GUARDS,
+  NATIVE_AGENT_ID,
+  type Actor,
+  type AgentDescriptor,
+  type BusEvent,
+  type ChatMessage,
+  type ActiveRun,
+  type DrawingRef,
+  type GuardSettings,
+  type ImageAttachment,
+  type MessageAttachment,
+  type InferencePriority,
+  type MessageCreatedPayload,
+  type PermissionDecision,
+  type ToolRisk,
+  type PermissionRequestedPayload,
+  type PermissionResolvedPayload,
+  type ReasoningLevel,
+  type RevitDocumentRef,
+  type RunFailedPayload,
+  type RunFinishedPayload,
+  type RunStartedPayload,
+  type ToolCallPayload,
+  type ToolResultPayload,
+  type KnowledgeToolResult,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
+import { NativeAgent, type NativeSettings } from "../agents/native.js";
+import { AgentRegistry, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
+import type { ToolOutput } from "../tools/types.js";
+import type { AutocadRow, ChangeSets, RevitRow } from "../changesets/changesets.js";
+import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
+import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
+import type { ContextEngine } from "../context/engine.js";
+import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
+import type { ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
 
 export interface SendInput {
   conversationId: string;
-  accountId: string;
-  model: string;
+  /** The native agent when left out. */
+  agentId?: string;
+  accountId?: string;
+  model?: string;
   text: string;
+  images?: ImageAttachment[];
+  /** Files, knowledge documents and text the user attached, already resolved by the Composer (step 17). */
+  attachments?: MessageAttachment[];
   reasoning?: ReasoningLevel;
+  /** Place in a local server's queue (4.5). The Runner's default when left out. */
+  priority?: InferencePriority;
+  /** Internal: the run that delegated this one through the Hub (5.4). Never from chat.send. */
+  parentRunId?: string;
+  /** "Answer only from sources" (Knowledge 3). */
+  grounded?: boolean;
+  /**
+   * Internal (Hub 2, parallel children): the run's writes are always staged, in the change sets
+   * of its own chat, apart from its siblings'; an external agent's file writes are staged too.
+   */
+  isolateWrites?: boolean;
+  /** Internal (Hub 2, parallel children): this run gets one part of what is left of the parent's token budget. */
+  budgetShare?: { parts: number; note: string };
+  /** Internal (Hub 2, handoff): text an external agent gets before the message; the chat shows only the message. */
+  preamble?: string;
+  /** Internal (Hub 2): extra run.started fields. */
+  startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
 }
+
+/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+export interface CoordinateInput {
+  conversationId: string;
+  /** The user's message: what is run, on which task. */
+  text: string;
+  kind: "pipeline" | "parallel";
+  /** Shown as the run's agent, e.g. "Pipeline: Review". */
+  label: string;
+  /** The chat's model: what "same as the parent" means for native children. */
+  accountId?: string;
+  model?: string;
+  work: (run: RunInfo) => Promise<{ text: string; failed?: RunFailedPayload }>;
+}
+
+/** The tool server id of the Hub tools in the tool host (src/hub). */
+export const HUB_TOOL_SERVER = "hub";
 
 export interface DirectCallInput {
   toolId: string;
@@ -37,8 +98,33 @@ export interface DirectCallInput {
 }
 
 export interface RunnerOptions {
-  /** Model turns per run before stopping, so a tool loop cannot run forever. */
+  /** Model turns per run of the native agent, so a tool loop cannot run forever. */
   maxSteps?: number;
+  /** Agents besides the native one (tests, and external agents from step 5). */
+  agents?: AgentRegistry;
+  /** The active profile of the native agent (self-improvement). */
+  nativeSettings?: () => NativeSettings | undefined;
+  /** The line on the answer language for the native agent's harness instructions (12.2); none for "same as my message". */
+  answerLanguage?: () => string | undefined;
+  /** The run guard settings (5.6), read at the start of every run and tool call. */
+  guards?: () => GuardSettings;
+  /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
+  changes?: ChangeSets;
+  /** Queue priority of this Runner's runs: "chat" (default) for the user's chats, "background" for evals. */
+  priority?: InferencePriority;
+  /** Context assembly and compaction for the native agent (7.3, 7.4). Without it, the plain history is sent. */
+  context?: ContextEngine;
+  /** The Hub (5.4): tokens for external agents' sessions. Can also be set later with setHub(). */
+  hub?: HubLink;
+  /** Fallback lists and the consent questions for local → cloud (4.5). */
+  fallback?: { store: FallbackStore; consents: ConsentBroker };
+}
+
+/** A request the Runner refuses before it starts (unknown agent, missing model). */
+export class SendError extends Error {
+  constructor(readonly code: "not_found" | "bad_request", message: string) {
+    super(message);
+  }
 }
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
@@ -79,25 +165,124 @@ export const CLI_CHAT = "Agent CLI";
 const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" };
 
 /**
- * Runs one user request: model turn -> tool calls (with permission checks) ->
- * results back to the model -> ... until the model stops (section 4.2: adapters
- * stream tool calls, the Orchestrator runs them).
+ * Runs one user request with the agent the chat names: records the user message,
+ * run.started and how the run ended, keeps one agent session per conversation,
+ * and runs every tool call through the Permission Engine, whichever agent asks.
+ */
+/** What the Runner needs from the Hub (5.4); the Hub itself is in src/hub. */
+export interface HubLink {
+  /** The `t3lab hub` stdio server, with a new token, for an external agent's session. */
+  sessionServer(conversationId: string, agentId: string): StdioServerSpec | undefined;
+  /** The session's token now acts for this run (and only while it runs). */
+  bindRun(conversationId: string, agentId: string, runId: string): void;
+  /** The run ended: its hub calls are refused from now on. */
+  endRun(runId: string): void;
+  /** The session ended: its token is deleted. */
+  revokeSession(conversationId: string, agentId: string): void;
+}
+
+/** One active run, as the Hub and the tool path see it. */
+export interface RunInfo {
+  runId: string;
+  conversationId: string;
+  agentId: string;
+  /** The agent's (or model's) actor, and the agent's name. */
+  actor: Actor;
+  label: string;
+  projectId: string | null;
+  rootFolder: string | null;
+  /** 0 for a chat's run; 1 for a run it delegated; 2 below that. */
+  depth: number;
+  /** Agent ids from the chat's run down to this one, for the cycle check. */
+  chain: string[];
+  parentRunId?: string;
+  /** The chat the user looks at: approvals, questions and change sets of delegated runs go there. */
+  home: { conversationId: string; runId: string };
+  signal: AbortSignal;
+  guard: RunGuard;
+  accountId?: string;
+  model?: string;
+  /** A delegate of this run is running (one at a time). */
+  delegating?: boolean;
+  /** The chat whose change sets get this run's writes: home, or its own chat for a parallel child (Hub 2). */
+  writeHome: string;
+  /** Writes always staged, apart from sibling runs (a parallel child). */
+  isolated: boolean;
+  /** The user message (or task) this run answers. */
+  userMessageId: string;
+  /** Set for a pipeline or parallel run the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel";
+  startedId: string;
+  /** When the run started (ISO time), for runs.active. */
+  startedAt: string;
+}
+
+/** Where one tool call runs: its own run, and the chat that approves it. */
+interface ToolCtx {
+  base: { conversationId: string; runId: string };
+  rootFolder: string | null;
+  signal: AbortSignal;
+  home: { conversationId: string; runId: string };
+  /** The run, when the call is part of one (not a CLI call). */
+  run?: RunInfo;
+}
+
+/**
+ * Runs one user request with the agent the chat names: records the user message,
+ * run.started and how the run ended, keeps one agent session per conversation,
+ * and runs every tool call through the Permission Engine, whichever agent asks.
  */
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
   private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
-  private readonly maxSteps: number;
+  readonly agents: AgentRegistry;
+  private readonly sessions = new Map<string, Promise<AgentSession>>();
+  /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
+  private readonly runInfo = new Map<string, RunInfo>();
+  private readonly guardSettings: () => GuardSettings;
+  private readonly changes: ChangeSets | undefined;
+  private readonly priority: InferencePriority;
+  private readonly context: ContextEngine | undefined;
+  private hub: HubLink | undefined;
+  private readonly fallback: RunnerOptions["fallback"];
+  /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
+  private readonly chatConsents = new Map<string, Set<string>>();
+  /** consent.requested events still open, so a UI that connects late can show them. */
+  private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
+  /** The device that answered a consent card, read when consent.resolved is published. */
+  private readonly consentBy = new Map<string, string>();
+  /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
+  private readonly after = new Map<string, (() => void)[]>();
 
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
-    private readonly providers: ProviderRegistry,
+    providers: ProviderRegistry,
     private readonly tools?: ToolHost,
     private readonly permissions?: PermissionEngine,
     opts: RunnerOptions = {},
   ) {
-    this.maxSteps = opts.maxSteps ?? 16;
+    this.agents = opts.agents ?? new AgentRegistry();
+    this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
+    this.changes = opts.changes;
+    this.priority = opts.priority ?? "chat";
+    this.context = opts.context;
+    this.hub = opts.hub;
+    this.fallback = opts.fallback;
+    if (!this.agents.get(NATIVE_AGENT_ID)) {
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
+    }
+  }
+
+  /** Connects the Hub after both exist. */
+  setHub(hub: HubLink): void {
+    this.hub = hub;
+  }
+
+  /** An active run, or undefined once it ended. */
+  run(runId: string): RunInfo | undefined {
+    return this.runInfo.get(runId);
   }
 
   /** Rebuilds the model history from stored events: messages, tool calls and tool results, in order. */
@@ -107,136 +292,253 @@ export class Runner {
     const project = conv?.projectId ? this.store.getProject(conv.projectId) : undefined;
     if (project?.instructions.trim()) out.push({ role: "system", parts: [{ type: "text", text: project.instructions }] });
 
-    for (const e of this.store.events(conversationId, 0, ["message.created", "tool.result", "tool.error"])) {
-      if (e.type === "message.created") {
-        const p = e.payload as MessageCreatedPayload;
-        const parts: ChatMessage["parts"] = [];
-        for (const r of p.reasoning ?? []) parts.push({ type: "reasoning", text: r.text, opaque: r.opaque });
-        if (p.text) parts.push({ type: "text", text: p.text });
-        for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
-        out.push({ role: p.role, parts });
-      } else {
-        const p = e.payload as ToolResultPayload;
-        out.push({ role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }], isError: p.isError }] });
-      }
+    for (const e of this.store.events(conversationId, 0, HISTORY_EVENT_TYPES)) {
+      const m = eventToMessage(e);
+      if (m) out.push(m);
     }
     return closeOpenToolCalls(out);
   }
 
-  /** Starts a run and returns at once; progress arrives as bus events. */
+  /** Checks the request, starts the run and returns at once; progress arrives as bus events. */
   send(input: SendInput): { runId: string; messageId: string; done: Promise<void> } {
-    const adapter = this.providers.get(input.accountId);
-    if (!adapter) throw new Error(`Unknown provider account: ${input.accountId}`);
+    const agentId = input.agentId ?? NATIVE_AGENT_ID;
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new SendError("not_found", `Unknown agent: ${agentId}`);
+    const d: AgentDescriptor = agent.descriptor;
+    if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
+    if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
     const conv = this.store.getConversation(input.conversationId);
-    if (!conv) throw new Error(`Unknown conversation: ${input.conversationId}`);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
+    // A run delegated through the Hub (5.4) belongs to its parent run.
+    const parent = input.parentRunId ? this.runInfo.get(input.parentRunId) : undefined;
+    if (input.parentRunId && !parent) throw new SendError("not_found", "The run that delegated this task has ended");
 
     const runId = `run_${ulid()}`;
-    const firstMessageId = `msg_${ulid()}`;
-    const model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
+    const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
+    const target: Actor = d.caps.choosesModel ? { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! } : { kind: "agent", id: agentId, label: d.name };
+    const asker: Actor = parent ? { kind: "agent", id: parent.agentId, label: parent.label } : USER;
 
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: `msg_${ulid()}`, role: "user", text: input.text } });
-    const started = this.bus.publish<RunStartedPayload>({ ...base, type: "run.started", from: USER, to: model, payload: { accountId: input.accountId, model: input.model } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}) } });
+    const started = this.bus.publish<RunStartedPayload>({
+      ...base, type: "run.started", from: asker, to: target,
+      payload: {
+        ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
+        ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
+        ...(input.startedExtra ?? {}),
+      },
+    });
 
     const ac = new AbortController();
     this.active.set(runId, ac);
+    // Stopping the parent stops the child; the child inherits what is left of the parent's guards.
+    const onParentAbort = () => ac.abort();
+    if (parent) {
+      if (parent.signal.aborted) ac.abort();
+      else parent.signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+    const own = limitsFor(this.guardSettings(), input.accountId, agentId);
+    const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
+    const rootFolder = project?.rootFolder ?? null;
+    const info: RunInfo = {
+      runId, conversationId: input.conversationId, agentId, actor: target, label: d.name, projectId: conv.projectId, rootFolder,
+      depth: parent ? parent.depth + 1 : 0, chain: [...(parent?.chain ?? []), agentId],
+      ...(parent ? { parentRunId: parent.runId } : {}),
+      home: parent ? parent.home : base, signal: ac.signal, guard,
+      ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
+      // A parallel child writes to its own chat; other delegates to the chat the user looks at.
+      writeHome: input.isolateWrites ? input.conversationId : (parent ? parent.home : base).conversationId,
+      isolated: !!input.isolateWrites,
+      userMessageId,
+      startedId: started.id,
+      startedAt: new Date().toISOString(),
+    };
+    this.runInfo.set(runId, info);
+    guard.start();
     const t0 = Date.now();
+    const tc: ToolCtx = { base, rootFolder, signal: ac.signal, home: info.home, run: info };
 
     const done = (async () => {
-      let usage = { inputTokens: 0, outputTokens: 0 };
-      let finishReason = "stop";
-      let failed: RunFailedPayload | undefined;
-      const specs = this.tools?.specs() ?? [];
-
+      let outcome: { finishReason: string; inputTokens?: number; outputTokens?: number; failed?: RunFailedPayload };
       try {
-        for (let step = 0; step < this.maxSteps && !ac.signal.aborted; step++) {
-          const messageId = step === 0 ? firstMessageId : `msg_${ulid()}`;
-          let text = "";
-          const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
-          const names = new Map<string, string>();
-          const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
-          const stepStart = Date.now();
-
-          const stream = adapter.chat({
-            model: input.model,
-            messages: this.history(input.conversationId),
-            signal: ac.signal,
-            ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
-            ...(input.reasoning ? { reasoning: input.reasoning } : {}),
-          });
-          for await (const ev of stream) {
-            if (ev.type === "text_delta") {
-              text += ev.text;
-              this.bus.publish({ ...base, type: "message.delta", from: model, payload: { messageId, text: ev.text } });
-            } else if (ev.type === "reasoning_delta") {
-              this.bus.publish({ ...base, type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
-            } else if (ev.type === "reasoning_block") {
-              reasoning.push({ text: ev.text, opaque: ev.opaque });
-            } else if (ev.type === "tool_call_start") {
-              names.set(ev.id, ev.name);
-            } else if (ev.type === "tool_call_end") {
-              calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
-            } else if (ev.type === "usage") {
-              usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-            } else if (ev.type === "finish") {
-              finishReason = ev.reason;
-            } else if (ev.type === "error") {
-              failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
-            }
-          }
-
-          if (text || reasoning.length || calls.length) {
-            this.bus.publish<MessageCreatedPayload>({
-              ...base, type: "message.created", from: model, causedBy: started.id,
-              payload: { messageId, role: "assistant", text, model: input.model, accountId: input.accountId, ...(reasoning.length ? { reasoning } : {}), ...(calls.length ? { toolCalls: calls } : {}) },
-              meta: { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, durationMs: Date.now() - stepStart },
-            });
-          }
-          if (failed || ac.signal.aborted || calls.length === 0) break;
-
-          // Run every tool call of this turn, then give all results back in one go.
-          for (const call of calls) await this.runTool(base, model, input.conversationId, project?.rootFolder ?? null, call, ac.signal);
-          if (step === this.maxSteps - 1) {
-            failed = { code: "max_steps", message: `Stopped after ${this.maxSteps} model turns. Ask again to continue.`, retryable: true };
-          }
+        const key = `${input.conversationId}|${agentId}`;
+        let session = this.sessions.get(key);
+        // An external agent whose process ended starts again with a new session.
+        if (session && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
+          this.sessions.delete(key);
+          this.hub?.revokeSession(input.conversationId, agentId);
+          session = undefined;
         }
+        if (!session) {
+          const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(input.conversationId, agentId);
+          session = agent.start({ conversationId: input.conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
+          this.sessions.set(key, session);
+          session.catch(() => {
+            this.sessions.delete(key);
+            this.hub?.revokeSession(input.conversationId, agentId);
+          }); // a failed start is tried again next time
+        }
+        const s = await session;
+        this.hub?.bindRun(input.conversationId, agentId, runId);
+        outcome = await s.prompt(
+          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
+          {
+            runId,
+            conversationId: input.conversationId,
+            startedId: started.id,
+            signal: ac.signal,
+            emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
+            history: () => this.history(input.conversationId),
+            ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
+            runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
+            askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
+            ...(this.fallback ? { consent: (from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string) => this.askConsent(tc, from, to, reason, detail) } : {}),
+            guards: guard,
+            priority: input.priority ?? this.priority,
+            // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
+            // A parallel child's writes are staged in its own chat, so siblings never race (Hub 2).
+            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => (info.isolated ? this.changes!.stage(info.writeHome, path, text, from, runId) : this.changes!.writeWithUndo(info.writeHome, path, text, from, runId)).then(() => {}) } : {}),
+          },
+        );
       } catch (err) {
-        failed = { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false };
+        outcome = { finishReason: "error", failed: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false } };
       } finally {
+        this.hub?.endRun(runId);
         this.active.delete(runId);
+        this.runInfo.delete(runId);
+        parent?.signal.removeEventListener("abort", onParentAbort);
+        guard.dispose();
       }
 
-      if (ac.signal.aborted) {
-        this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
-      } else if (failed) {
-        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: model, causedBy: started.id, payload: failed });
+      const usage = { inputTokens: outcome.inputTokens ?? 0, outputTokens: outcome.outputTokens ?? 0 };
+      // A guard aborts the run too, but the run ends as failed with the guard's code, not as cancelled.
+      if (guard.failure) {
+        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
+      } else if (ac.signal.aborted) {
+        this.bus.publish({ ...base, type: "run.cancelled", from: parent ? asker : USER, causedBy: started.id, payload: {} });
+      } else if (outcome.failed) {
+        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: outcome.failed });
       } else {
-        this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: model, causedBy: started.id, payload: { finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
+        this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: target, causedBy: started.id, payload: { finishReason: outcome.finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
       }
+      this.runAfter(runId);
     })();
 
-    return { runId, messageId: firstMessageId, done };
+    return { runId, messageId: userMessageId, done };
   }
 
-  private async runTool(
-    base: { conversationId: string; runId: string },
-    model: Actor,
-    conversationId: string,
-    rootFolder: string | null,
-    call: { id: string; name: string; args: unknown },
-    signal: AbortSignal,
-  ): Promise<{ text: string; isError: boolean; durationMs: number }> {
+  /** Runs `fn` once the run ended (its end event is stored); at once if it already ended. */
+  afterRun(runId: string, fn: () => void): void {
+    if (!this.runInfo.has(runId)) return void queueMicrotask(fn);
+    this.after.set(runId, [...(this.after.get(runId) ?? []), fn]);
+  }
+
+  private runAfter(runId: string): void {
+    const fns = this.after.get(runId) ?? [];
+    this.after.delete(runId);
+    for (const fn of fns) {
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[runner] after run ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  /**
+   * A pipeline or parallel run the user started (Hub 2): a run of its own in the chat, with
+   * guards and Stop like any run, whose steps or children are child runs (parentRunId). It has
+   * no agent session; its answer is what the work returns.
+   */
+  coordinate(input: CoordinateInput): { runId: string; messageId: string; done: Promise<void> } {
+    const conv = this.store.getConversation(input.conversationId);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
+    const runId = `run_${ulid()}`;
+    const userMessageId = `msg_${ulid()}`;
+    const base = { conversationId: input.conversationId, runId };
+    const agentId = `hub:${input.kind}`;
+    const me: Actor = { kind: "agent", id: agentId, label: input.label };
+    if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text } });
+    const started = this.bus.publish<RunStartedPayload>({
+      ...base, type: "run.started", from: USER, to: me,
+      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}) },
+    });
+    const ac = new AbortController();
+    this.active.set(runId, ac);
+    const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId), ac);
+    const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
+    const info: RunInfo = {
+      runId, conversationId: input.conversationId, agentId, actor: me, label: input.label, projectId: conv.projectId, rootFolder: project?.rootFolder ?? null,
+      depth: 0, chain: [], home: base, signal: ac.signal, guard,
+      ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
+      writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
+      startedId: started.id, startedAt: new Date().toISOString(),
+    };
+    this.runInfo.set(runId, info);
+    guard.start();
+    const t0 = Date.now();
+    const done = (async () => {
+      let out: { text: string; failed?: RunFailedPayload };
+      try {
+        out = await input.work(info);
+      } catch (err) {
+        out = { text: "", failed: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false } };
+      } finally {
+        this.active.delete(runId);
+        this.runInfo.delete(runId);
+        guard.dispose();
+        this.hub?.endRun(runId);
+      }
+      if (out.text) this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: me, causedBy: started.id, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: out.text } });
+      if (guard.failure) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
+      else if (ac.signal.aborted) this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
+      else if (out.failed) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: out.failed, meta: { durationMs: Date.now() - t0 } });
+      else this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: me, causedBy: started.id, payload: { finishReason: "stop", inputTokens: 0, outputTokens: 0 }, meta: { durationMs: Date.now() - t0 } });
+      this.runAfter(runId);
+    })();
+    return { runId, messageId: userMessageId, done };
+  }
+
+  /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
+  async closeSessions(agentId?: string): Promise<void> {
+    const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
+    for (const [runId, info] of this.runInfo) if (agentId === undefined || info.agentId === agentId) this.active.get(runId)?.abort();
+    const all = keys.map((k) => this.sessions.get(k)!);
+    for (const k of keys) {
+      this.sessions.delete(k);
+      const [conv, agent] = k.split("|") as [string, string];
+      this.hub?.revokeSession(conv, agent);
+    }
+    await Promise.all(all.map((s) => s.then((x) => x.close()).catch(() => {})));
+  }
+
+  /**
+   * Runs a Hub tool for an external agent's MCP call (5.4): the same tool.call,
+   * permission and tool.result path as every other tool, in the agent's run.
+   */
+  runHubTool(runId: string, toolId: string, args: unknown, signal?: AbortSignal): Promise<ToolRunResult> {
+    const run = this.runInfo.get(runId);
+    if (!run) return Promise.resolve({ text: "The run this call belongs to has ended.", isError: true, durationMs: 0 });
+    const sig = signal ? AbortSignal.any([run.signal, signal]) : run.signal;
+    return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args }, run.isolated || (this.changes?.settings().stageWrites ?? false));
+  }
+
+  private async runTool(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false): Promise<ToolRunResult> {
+    const { base, rootFolder, signal, home } = tc;
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult) => {
       const durationMs = Date.now() - t0;
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs } });
-      return { text, isError, durationMs };
+      const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r } });
+      return { text, isError, durationMs, ...r };
     };
 
     if (!tool || !this.tools) {
@@ -244,31 +546,204 @@ export class Runner {
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
 
+    // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
+    // Revit write tools always stage (also for CLI calls and with file staging off): the
+    // model never changes without the user's Apply.
+    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || (stage && !!rootFolder));
+    // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
+    const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
+    const verdict = this.permissions?.decide({
+      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
+      ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+    });
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
-      payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk },
+      payload: {
+        callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
+        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+      },
     });
 
-    if (this.permissions?.needsAsk(conversationId, tool) ?? tool.risk !== "read") {
+    // Hub tools work only inside a run (never for the CLI token: 5.4).
+    if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
+    // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
+    // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, but every call asks the user.
+    if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
+    const cliMustAsk = !!tool.cliAsk && !tc.run;
+
+    if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
+    if (cliMustAsk || (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read")) {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const { requestId, decision } = this.permissions.ask(conversationId, tool.id, signal);
-      const asked = this.bus.publish<PermissionRequestedPayload>({
-        ...base, type: "permission.requested", from: SYSTEM, to: USER, causedBy: callEv.id,
-        payload: { requestId, callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk },
-      });
-      this.openApprovals.set(requestId, asked);
-      const d = await decision;
-      this.openApprovals.delete(requestId);
-      this.bus.publish<PermissionResolvedPayload>({ ...base, type: "permission.resolved", from: USER, causedBy: callEv.id, payload: { requestId, callId: call.id, decision: d } });
+      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
     }
 
-    const out = await this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal });
-    return result(out.text, out.isError, callEv.id);
+    // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
+    // Hub tools that wait for another agent or the user have their own limits.
+    const s = this.guardSettings();
+    const limit = tool.server === HUB_TOOL_SERVER ? 0 : tool.server === "revit" || tool.server === "autocad" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
+    const tcAbort = new AbortController();
+    const onAbort = () => tcAbort.abort();
+    if (signal.aborted) tcAbort.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
+    const late = new Promise<ToolOutput>((resolve) => {
+      if (!limit) return;
+      timer = setTimeout(() => {
+        timedOut = true;
+        tcAbort.abort();
+        resolve({ text: `Stopped: ${tool.title ?? tool.name} ran longer than ${fmtDuration(limit)}.`, isError: true });
+      }, limit);
+    });
+    try {
+      // Reads see the overlay whenever staging is on; writes of staged tools go to it.
+      // A delegated agent stages into the change set of the chat the user looks at (5.4).
+      // A parallel child stages into its own chat's change set instead (Hub 2).
+      const writeTo = tc.run?.writeHome ?? home.conversationId;
+      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
+      const changes = this.changes;
+      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) }, autocadStaging: { stage: (doc: RevitDocumentRef, rows: AutocadRow[]) => changes.stageAutocad(writeTo, doc, rows, model, base.runId) } } : {};
+      const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
+      if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
+      return r;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /** The run and the runs above it: waiting for the user pauses all their wall clocks. */
+  private chain(run: RunInfo | undefined): RunInfo[] {
+    const out: RunInfo[] = [];
+    for (let r = run; r; r = r.parentRunId ? this.runInfo.get(r.parentRunId) : undefined) out.push(r);
+    return out;
+  }
+
+  /** Pauses the wall clocks of a run and its parents while it waits for the user; returns the resume. */
+  waitForUser(run: RunInfo | undefined): () => void {
+    const runs = this.chain(run);
+    for (const r of runs) r.guard.waitStart();
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      for (const r of runs) r.guard.waitEnd();
+    };
+  }
+
+  /**
+   * Asks the user through the Permission Engine and records the question and the answer.
+   * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
+   */
+  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null): Promise<PermissionDecision> {
+    const { home, run } = tc;
+    const delegated = home.runId !== tc.base.runId;
+    // In the parent chat, but still an event of the delegated run (its summary counts it).
+    const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
+    const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
+    const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
+    const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
+    this.openApprovals.set(requestId, asked);
+    // Time spent waiting for the user does not count for the wall clock (of the parents either).
+    const resume = this.waitForUser(run);
+    let d: PermissionDecision;
+    try {
+      d = await decision;
+    } finally {
+      resume();
+      this.openApprovals.delete(requestId);
+    }
+    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d } });
+    return d;
+  }
+
+  /**
+   * An agent's own permission request (ACP): always the user's decision, unless the
+   * user already allowed this kind of action for the chat. Without a Permission
+   * Engine nobody can answer, so it is denied.
+   */
+  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk }, causedBy: string | undefined): Promise<PermissionDecision> {
+    if (!this.permissions) return "deny";
+    // The agent's own tools have no read class here: it asks only for actions that change something.
+    const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
+    const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
+    const v = this.permissions.decide({ toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId, inProject: !!tc.rootFolder });
+    if (v.decision === "deny") return "deny";
+    if (v.decision === "allow") return "allow_conversation";
+    const { risk: _r, ...rest } = req;
+    return this.askUser(tc, { ...rest, risk, reason: v.reason }, causedBy, projectId);
+  }
+
+  /**
+   * Asks the user to confirm something a Hub tool does (a handoff, Hub 2): an approval card in
+   * the chat the user looks at, every time ("Allow for this chat" is not remembered for it).
+   * Without a Permission Engine nobody can answer, so it is denied.
+   */
+  async confirm(run: RunInfo, req: { callId: string; toolId: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision> {
+    if (!this.permissions) return "deny";
+    const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
+    return this.askUser(tc, { ...req, server: HUB_TOOL_SERVER, risk: "write" }, causedBy);
+  }
+
+  /**
+   * Local → cloud fallback (4.5): allowed for this chat, or "always" for the project, or asked now
+   * with a card in the chat the user looks at. Waiting does not count for the wall clock.
+   */
+  private async askConsent(tc: ToolCtx, from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string): Promise<"chat" | "project" | "deny"> {
+    const fb = this.fallback;
+    if (!fb) return "deny";
+    const home = tc.home.conversationId;
+    const projectId = tc.run?.projectId ?? this.store.getConversation(home)?.projectId ?? null;
+    if (this.chatConsents.get(home)?.has(to.accountId)) return "chat";
+    if (fb.store.projectAllows(projectId, to.accountId)) return "project";
+    const delegated = tc.home.runId !== tc.base.runId;
+    const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
+    const project = projectId ? this.store.getProject(projectId) : undefined;
+    const { consentId, decision } = fb.consents.ask(tc.signal);
+    const asked = this.bus.publish<ConsentRequestedPayload>({
+      ...where, type: "consent.requested", from: SYSTEM, to: USER,
+      payload: { consentId, kind: "cloud_fallback", from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) },
+    });
+    this.openConsents.set(consentId, asked);
+    const resume = this.waitForUser(tc.run);
+    let d: Awaited<typeof decision>;
+    try {
+      d = await decision;
+    } finally {
+      resume();
+      this.openConsents.delete(consentId);
+    }
+    const byDevice = this.consentBy.get(consentId);
+    this.consentBy.delete(consentId);
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) } });
+    if (d === "deny") return "deny";
+    if (d === "allow_project" && projectId) {
+      fb.store.allowProject(projectId, to.accountId);
+      return "project";
+    }
+    let set = this.chatConsents.get(home);
+    if (!set) this.chatConsents.set(home, (set = new Set()));
+    set.add(to.accountId);
+    return "chat";
+  }
+
+  /** Answers a consent card (consent.respond: the UI token, or a device with approve, whose name is `byDevice`). */
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string): boolean {
+    if (!this.fallback?.consents.has(consentId)) return false;
+    if (byDevice) this.consentBy.set(consentId, byDevice);
+    return this.fallback.consents.respond(consentId, decision);
+  }
+
+  pendingConsents(): BusEvent<ConsentRequestedPayload>[] {
+    return [...this.openConsents.values()];
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {
@@ -293,7 +768,7 @@ export class Runner {
     const client = input.client?.trim() || "agent";
     const actor: Actor = { kind: "agent", id: `cli:${client}`, label: `${client} (CLI)` };
     const base = { conversationId: conv.id, runId: `cli_${ulid()}` };
-    const out = await this.runTool(base, actor, conv.id, project?.rootFolder ?? null, { id: `cli_${ulid()}`, name: toolId, args: input.args }, input.signal ?? new AbortController().signal);
+    const out = await this.runTool({ base, rootFolder: project?.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base }, actor, { id: `cli_${ulid()}`, name: toolId, args: input.args });
     return { ...out, conversationId: conv.id };
   }
 
@@ -305,6 +780,11 @@ export class Runner {
     if (byName.length === 1) return byName[0]!.id;
     if (byName.length > 1) throw new Error(`"${given}" matches ${byName.map((t) => `${t.server}.${t.name}`).join(", ")}. Use the full name.`);
     return given; // runTool reports it as an unknown tool
+  }
+
+  /** Runs in progress, so the UI can ask before an update restarts the app. */
+  activeRuns(): ActiveRun[] {
+    return [...this.runInfo].filter(([runId]) => this.active.has(runId)).map(([runId, i]) => ({ runId, conversationId: i.conversationId, agentId: i.agentId, startedAt: i.startedAt }));
   }
 
   cancel(runId: string): boolean {

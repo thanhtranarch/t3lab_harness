@@ -1,0 +1,897 @@
+/**
+ * The Hub (docs/architecture.md 5.4): how agents reach each other.
+ *
+ * - Tools: agents_list, agent_delegate, knowledge_search, ask_user (step 18), and pipeline_run,
+ *   parallel_judge, handoff, memory_search, memory_save (Hub 2). External agents get them as
+ *   an MCP server (`t3lab hub`, stdio, relayed to the Hub listener with a token of their
+ *   session); the native agent gets them from the tool host (knowledge_search is the
+ *   knowledge__search it already has: the same tool).
+ * - Tokens: one per external agent session, created when the Harness starts the session
+ *   and deleted when it ends. A token acts only for the session's run while that run is
+ *   active: between runs and after the session, every call is refused. A token can call
+ *   the Hub tools in its run's project and nothing else (it is not a UI, CLI or device token).
+ * - agent_delegate: a child run of the target agent in a child chat, linked to the parent
+ *   run. Guards: depth limit, no cycles, one delegate at a time per run, the child
+ *   inherits what is left of the parent's run guards, and stopping the parent stops the
+ *   child. The child's writes go to the parent chat's change set and its approvals are
+ *   asked in the parent chat ("via <agent>"): the Runner does that through RunInfo.home.
+ * - Pipelines and parallel runs (5.6) are child runs with the same guards. A parallel child
+ *   stages its writes in its own chat (RunInfo.isolated), so siblings never race; the judge's
+ *   choice keeps one child's change sets open and discards the others with a note.
+ * - Agents with a Google consumer sign-in are never offered or accepted (4.3 rule 9).
+ */
+import { randomBytes } from "node:crypto";
+import {
+  answerLetter,
+  budgetShare,
+  delegateSummary,
+  delegateSummaryLine,
+  HUB_DEFAULTS,
+  HUB2_DEFAULTS,
+  HUB_SERVER_NAME,
+  judgePrompt,
+  MAX_MEMORY_CHARS,
+  MEMORY_KINDS,
+  parseJudgeAnswer,
+  PipelineStepSchema,
+  pipelineStepPrompt,
+  summarizeRun,
+  type Actor,
+  type AgentDelegatedPayload,
+  type AgentDescriptor,
+  type AgentHandoffPayload,
+  type AgentReturnedPayload,
+  type BusEvent,
+  type DelegateSummary,
+  type HubAgentInfo,
+  type HubToolName,
+  type MemoryKind,
+  type MemoryProposedPayload,
+  type MessageCreatedPayload,
+  type ModelChoice,
+  type OrchestrationStatus,
+  type ParallelChildPayload,
+  type ParallelJudgedPayload,
+  type ParallelStartedPayload,
+  type PipelineFinishedPayload,
+  type PipelineStartedPayload,
+  type PipelineStep,
+  type PipelineStepPayload,
+  type QuestionAnsweredPayload,
+  type QuestionAskedPayload,
+  type RunStartedPayload,
+} from "@t3lab/protocol";
+import { ulid } from "ulid";
+import type { StdioServerSpec, ToolRunResult } from "../agents/runtime.js";
+import type { AgentStateStore } from "../agents/state.js";
+import type { EventBus } from "../bus/bus.js";
+import type { Store } from "../bus/store.js";
+import type { ChangeSets } from "../changesets/changesets.js";
+import type { ContextEngine } from "../context/engine.js";
+import type { MemoryStore } from "../context/memories.js";
+import { SendError, type HubLink, type Runner, type RunInfo } from "../orchestrator/runner.js";
+import type { ToolOutput } from "../tools/types.js";
+import type { HubSettingsStore, PipelineStore } from "./store.js";
+
+/** The Hub tools as tool host ids (what a run's tool.call events show). */
+export const HUB_TOOL_IDS: Record<HubToolName, string> = {
+  agents_list: "hub__agents_list",
+  agent_delegate: "hub__agent_delegate",
+  ask_user: "hub__ask_user",
+  // The project's knowledge search is the existing tool, with its citations.
+  knowledge_search: "knowledge__search",
+  pipeline_run: "hub__pipeline_run",
+  parallel_judge: "hub__parallel_judge",
+  handoff: "hub__handoff",
+  memory_search: "hub__memory_search",
+  memory_save: "hub__memory_save",
+};
+
+export interface HubOptions {
+  store: Store;
+  bus: EventBus;
+  runner: Runner;
+  /** The user's "Can be delegated to" switches; memory only without it (tests). */
+  state?: AgentStateStore;
+  /** The `t3lab hub` relay: program and arguments. Without it external agents get no Hub. */
+  relay?: () => { command: string; args: string[] } | undefined;
+  /** Port of the Hub listener (known once it listens). */
+  port?: () => number;
+  /** Account and model for a native delegate when the calling agent has none (the agent profile). */
+  nativeModel?: () => { accountId: string; model: string } | undefined;
+  maxDepth?: number;
+  askTimeoutMs?: number;
+  /** Hub 2: memories (memory_search, memory_save), change sets (parallel runs), the handoff summary, saved pipelines and settings. */
+  memories?: MemoryStore;
+  changes?: ChangeSets;
+  context?: ContextEngine;
+  pipelines?: PipelineStore;
+  settings?: HubSettingsStore;
+}
+
+interface Grant {
+  conversationId: string;
+  agentId: string;
+  /** The session's active run; calls are refused while there is none. */
+  runId?: string;
+}
+
+interface Question {
+  homeConversationId: string;
+  runId: string;
+  event: BusEvent<QuestionAskedPayload>;
+  resolve: (r: QuestionAnsweredPayload) => void;
+}
+
+/** A target agent that passed every check, with the model a native child uses. */
+interface Target {
+  d: AgentDescriptor;
+  model?: ModelChoice;
+}
+
+/** How one child run ended. */
+interface ChildOutcome {
+  ok: boolean;
+  runId?: string;
+  conversationId: string;
+  text: string;
+  summary: DelegateSummary;
+  error?: string;
+}
+
+interface PatternResult {
+  status: OrchestrationStatus;
+  text: string;
+  message?: string;
+}
+
+const ok = (text: string): ToolOutput => ({ text, isError: false });
+const fail = (text: string): ToolOutput => ({ text, isError: true });
+const HUB: Actor = { kind: "system", id: "hub", label: "Hub" };
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const short = (s: string, n: number) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+export class Hub implements HubLink {
+  readonly maxDepth: number;
+  readonly askTimeoutMs: number;
+  private readonly grants = new Map<string, Grant>();
+  private readonly bySession = new Map<string, string>();
+  private readonly questions = new Map<string, Question>();
+  /** One child chat per parent chat and delegate agent, so a delegate keeps its context. */
+  private readonly childChats = new Map<string, string>();
+  private readonly delegatableMem = new Map<string, boolean>();
+  /** memory_save proposals per chat run (its delegates included). */
+  private readonly proposals = new Map<string, number>();
+
+  constructor(private readonly o: HubOptions) {
+    this.maxDepth = o.maxDepth ?? HUB_DEFAULTS.maxDepth;
+    this.askTimeoutMs = o.askTimeoutMs ?? HUB_DEFAULTS.askTimeoutMs;
+    o.runner.setHub(this);
+  }
+
+  /* ── Tokens (HubLink) ── */
+
+  sessionServer(conversationId: string, agentId: string): StdioServerSpec | undefined {
+    const relay = this.o.relay?.();
+    const port = this.o.port?.() ?? 0;
+    if (!relay || !port) return undefined;
+    this.revokeSession(conversationId, agentId);
+    const token = randomBytes(24).toString("base64url");
+    this.grants.set(token, { conversationId, agentId });
+    this.bySession.set(`${conversationId}|${agentId}`, token);
+    return {
+      name: HUB_SERVER_NAME,
+      command: relay.command,
+      args: [...relay.args],
+      env: [
+        { name: "T3_HUB_PORT", value: String(port) },
+        { name: "T3_HUB_TOKEN", value: token },
+      ],
+    };
+  }
+
+  bindRun(conversationId: string, agentId: string, runId: string): void {
+    const t = this.bySession.get(`${conversationId}|${agentId}`);
+    const g = t ? this.grants.get(t) : undefined;
+    if (g) g.runId = runId;
+  }
+
+  endRun(runId: string): void {
+    for (const g of this.grants.values()) if (g.runId === runId) delete g.runId;
+    // Questions of the run end with it.
+    for (const [id, q] of this.questions) if (q.runId === runId) this.finishQuestion(id, "cancelled");
+    this.proposals.delete(runId);
+  }
+
+  revokeSession(conversationId: string, agentId: string): void {
+    const key = `${conversationId}|${agentId}`;
+    const t = this.bySession.get(key);
+    if (t) this.grants.delete(t);
+    this.bySession.delete(key);
+  }
+
+  /** The grant of a token, for the listener's upgrade check. */
+  knows(token: string): boolean {
+    return this.grants.has(token);
+  }
+
+  /** A Hub tool call from an external agent's MCP client. */
+  async callFromMcp(token: string, name: string, args: unknown, signal?: AbortSignal): Promise<ToolRunResult> {
+    const g = this.grants.get(token);
+    if (!g) return { text: "This Hub token is not valid any more: the agent session ended.", isError: true, durationMs: 0 };
+    if (!g.runId || !this.o.runner.run(g.runId)) return { text: "No run is active for this agent session. Hub tools work only while the agent answers a message.", isError: true, durationMs: 0 };
+    const toolId = HUB_TOOL_IDS[name as HubToolName];
+    if (!toolId) return { text: `Unknown Hub tool: ${name}`, isError: true, durationMs: 0 };
+    return this.o.runner.runHubTool(g.runId, toolId, args, signal);
+  }
+
+  /* ── "Can be delegated to" ── */
+
+  /** Default: on for the native agent and ACP agents; never for a Google sign-in. */
+  delegatable(d: AgentDescriptor): boolean {
+    if (d.googleLogin) return false;
+    return this.o.state ? this.o.state.delegatable(d.id, true) : (this.delegatableMem.get(d.id) ?? true);
+  }
+
+  describe(d: AgentDescriptor): AgentDescriptor {
+    return {
+      ...d,
+      delegatable: this.delegatable(d),
+      ...(d.googleLogin ? { delegationLocked: "Signs in with a Google account: Google's terms do not allow other software to give it work, so it is never offered to other agents." } : {}),
+    };
+  }
+
+  setDelegatable(id: string, on: boolean): AgentDescriptor {
+    const a = this.o.runner.agents.get(id);
+    if (!a) throw new SendError("not_found", `Unknown agent: ${id}`);
+    if (a.descriptor.googleLogin && on) throw new SendError("bad_request", `${a.descriptor.name} signs in with a Google account and cannot be delegated to.`);
+    if (this.o.state) this.o.state.setDelegatable(id, on);
+    else this.delegatableMem.set(id, on);
+    return this.describe(a.descriptor);
+  }
+
+  /** Agents a run may delegate to: ready, switched on, not the caller, never a Google sign-in. */
+  targets(run: RunInfo): AgentDescriptor[] {
+    return this.o.runner.agents.list().filter((d) => d.id !== run.agentId && d.status === "ready" && this.delegatable(d));
+  }
+
+  /* ── Tools ── */
+
+  async call(tool: string, args: unknown, run: RunInfo, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    switch (tool) {
+      case "agents_list":
+        return this.agentsList(run);
+      case "agent_delegate":
+        return this.delegate(run, args, call, signal);
+      case "ask_user":
+        return this.askUser(run, args, signal);
+      case "pipeline_run":
+        return this.pipelineTool(run, args, call, signal);
+      case "parallel_judge":
+        return this.parallelTool(run, args, call, signal);
+      case "handoff":
+        return this.handoffTool(run, args, call);
+      case "memory_search":
+        return this.memorySearch(run, args);
+      case "memory_save":
+        return this.memorySave(run, args);
+      default:
+        return fail(`Unknown Hub tool: ${tool}`);
+    }
+  }
+
+  private agentsList(run: RunInfo): ToolOutput {
+    const list: HubAgentInfo[] = this.targets(run).map((d) => ({
+      id: d.id,
+      name: d.name,
+      kind: d.kind,
+      ...(d.description ? { description: d.description } : {}),
+      caps: { tools: d.caps.tools, images: d.caps.images, reasoning: d.caps.reasoning, choosesModel: d.caps.choosesModel },
+      status: "ready",
+    }));
+    const note = run.depth >= this.maxDepth ? " You are at the delegation depth limit: agent_delegate, pipeline_run and parallel_judge will refuse." : "";
+    const pipelines = this.o.pipelines?.list() ?? [];
+    const saved = pipelines.length ? `\nSaved pipelines (pipeline_run with pipelineId):\n${JSON.stringify(pipelines.map((p) => ({ id: p.id, name: p.name, steps: p.steps.map((s) => s.agentId) })), null, 1)}` : "";
+    return ok(`${list.length ? `${list.length} agent${list.length === 1 ? "" : "s"} can take a task with agent_delegate.` : "No other agent can take a task now."}${note}\n${JSON.stringify(list, null, 1)}${saved}`);
+  }
+
+  /**
+   * Account and model of a native child: the step's own (pipelines and parallel runs may set
+   * one), else the delegate model setting, else "same as the parent": the caller's own, the
+   * chat's last, or the agent profile.
+   */
+  modelFor(run: RunInfo | undefined, override?: ModelChoice, conversationId?: string): ModelChoice | undefined {
+    if (override) return override;
+    const setting = this.o.settings?.get().delegateModel;
+    if (setting) return setting;
+    for (let r: RunInfo | undefined = run; r; r = r.parentRunId ? this.o.runner.run(r.parentRunId) : undefined) {
+      if (r.accountId && r.model) return { accountId: r.accountId, model: r.model };
+    }
+    const conv = conversationId ?? run?.home.conversationId;
+    const last = conv ? this.o.store.events(conv, 0, ["run.started"]).map((e) => e.payload as RunStartedPayload).reverse().find((p) => p.accountId && p.model) : undefined;
+    if (last?.accountId && last.model) return { accountId: last.accountId, model: last.model };
+    return this.o.nativeModel?.();
+  }
+
+  /** Checks an agent for a task of this run: known, no Google sign-in, no cycle, switched on, ready, and a model when it needs one. */
+  private target(run: RunInfo, agentId: string, override?: ModelChoice): Target | string {
+    const all = this.o.runner.agents.get(agentId)?.descriptor;
+    if (!all) return `Unknown agent "${agentId}". Call agents_list to see who can take a task.`;
+    if (all.googleLogin) return `${all.name} signs in with a Google account and is never given work by other agents.`;
+    if (run.chain.includes(agentId)) return `${[...run.chain, agentId].join(" → ")} would be a cycle. Agents cannot hand a task back up their own chain.`;
+    const d = this.targets(run).find((x) => x.id === agentId);
+    if (!d) return `${all.name} cannot take a task now${all.status !== "ready" ? ` (${all.detail ?? "unavailable"})` : " (the user turned off \"Can be delegated to\")"}.`;
+    const model = d.caps.choosesModel ? this.modelFor(run, override) : undefined;
+    if (d.caps.choosesModel && !model) return `${d.name} needs a provider and model, and none is known for this chat. Ask the user to pick one for the Assistant first.`;
+    return { d, ...(model ? { model } : {}) };
+  }
+
+  /** The common refusals before a run starts children. */
+  private canStartChildren(run: RunInfo, what: string): string | undefined {
+    if (run.depth >= this.maxDepth) return `Not ${what}: the delegation depth limit (${this.maxDepth}) is reached. Do the task yourself, or tell the user.`;
+    if (run.delegating) return `Not ${what}: this run already waits for a delegate. One delegate at a time; wait for its answer first.`;
+    const empty = run.guard.exhausted();
+    if (empty) return `Not ${what}: ${empty}.`;
+    return undefined;
+  }
+
+  private childChat(run: RunInfo, target: AgentDescriptor, task: string, fresh?: string): string {
+    const key = `${run.conversationId}|${target.id}`;
+    const known = this.childChats.get(key);
+    if (!fresh && known && this.o.store.getConversation(known)) return known;
+    const c = this.o.store.createConversation(`${fresh ?? "↳"} ${target.name}: ${short(task, 50)}`, run.projectId);
+    if (!fresh) this.childChats.set(key, c.id);
+    return c.id;
+  }
+
+  /** Runs one child of `parent` to its end: the task, the stop link, its summary and the tokens for the parent's budget. */
+  private async runChild(
+    parent: RunInfo,
+    t: Target,
+    prompt: string,
+    o: { chat: string; signal: AbortSignal; isolate?: boolean; share?: { parts: number; note: string }; orchestration?: NonNullable<RunStartedPayload["orchestration"]>; onStart?: (runId: string) => void },
+  ): Promise<ChildOutcome> {
+    let child: ReturnType<Runner["send"]>;
+    try {
+      child = this.o.runner.send({
+        conversationId: o.chat, agentId: t.d.id, text: prompt, priority: "agent", parentRunId: parent.runId, ...(t.model ?? {}),
+        ...(o.isolate ? { isolateWrites: true } : {}), ...(o.share ? { budgetShare: o.share } : {}), ...(o.orchestration ? { startedExtra: { orchestration: o.orchestration } } : {}),
+      });
+    } catch (err) {
+      return { ok: false, conversationId: o.chat, text: "", summary: delegateSummary(undefined), error: err instanceof Error ? err.message : String(err) };
+    }
+    o.onStart?.(child.runId);
+    // Stopping the tool call (an MCP cancel) stops the child too; stopping the run does already.
+    const stop = () => this.o.runner.cancel(child.runId);
+    if (o.signal.aborted) stop();
+    else o.signal.addEventListener("abort", stop, { once: true });
+    try {
+      await child.done;
+    } finally {
+      o.signal.removeEventListener("abort", stop);
+    }
+    const evs = this.o.store.runEvents(child.runId);
+    const summary = delegateSummary(summarizeRun(evs, { runId: child.runId }));
+    const answer = evs.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).filter(Boolean).at(-1) ?? "";
+    const text = answer.length > HUB_DEFAULTS.answerChars ? `${answer.slice(0, HUB_DEFAULTS.answerChars)}\n… cut at ${HUB_DEFAULTS.answerChars} of ${answer.length} characters` : answer;
+    // The child's tokens count for the parent's budget too.
+    parent.guard.spend(summary.tokensIn + summary.tokensOut);
+    return { ok: summary.status === "finished", runId: child.runId, conversationId: o.chat, text, summary };
+  }
+
+  private async delegate(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { agentId?: unknown; task?: unknown; context?: unknown; expectedOutput?: unknown };
+    if (typeof a.agentId !== "string" || !a.agentId) return fail("agentId is required. Call agents_list to see who can take a task.");
+    if (typeof a.task !== "string" || !a.task.trim()) return fail("task is required: say what the other agent should do.");
+    const agentId = a.agentId;
+    const refused = this.canStartChildren(run, "delegated");
+    if (refused) return fail(refused);
+    const t = this.target(run, agentId);
+    if (typeof t === "string") return fail(t.startsWith("Unknown") || t.includes("Google") ? t : `Not delegated: ${t}`);
+    const target = t.d;
+
+    const task = a.task.trim();
+    const prompt = [
+      `Task from ${run.label}, delegated through T3Lab Harness:`,
+      task,
+      typeof a.context === "string" && a.context.trim() ? `\nContext:\n${a.context.trim()}` : "",
+      typeof a.expectedOutput === "string" && a.expectedOutput.trim() ? `\nExpected output:\n${a.expectedOutput.trim()}` : "",
+      "\nAnswer with the result only. Your answer goes back to the agent that asked.",
+    ].filter(Boolean).join("\n");
+    const childConversationId = this.childChat(run, target, task);
+    const delegationId = `dlg_${ulid()}`;
+    const callId = call.callId ?? delegationId;
+    const toActor: Actor = { kind: "agent", id: target.id, label: target.name };
+    const base = { conversationId: run.conversationId, runId: run.runId };
+
+    run.delegating = true;
+    try {
+      let delegated: BusEvent | undefined;
+      const r = await this.runChild(run, t, prompt, {
+        chat: childConversationId, signal,
+        onStart: (childRunId) => {
+          delegated = this.o.bus.publish<AgentDelegatedPayload>({
+            ...base, type: "agent.delegated", from: run.actor, to: toActor, ...(call.callEventId ? { causedBy: call.callEventId } : {}),
+            payload: { delegationId, callId, agentId, agentLabel: target.name, task, childConversationId, childRunId, depth: run.depth + 1 },
+          });
+        },
+      });
+      if (!r.runId) return fail(`Not delegated: ${r.error}`);
+      this.o.bus.publish<AgentReturnedPayload>({
+        ...base, type: "agent.returned", from: toActor, to: run.actor, ...(delegated ? { causedBy: delegated.id } : {}),
+        payload: { delegationId, callId, agentId, agentLabel: target.name, childConversationId, childRunId: r.runId, text: r.text, summary: r.summary },
+      });
+      const line = `Run summary: ${target.name} ${delegateSummaryLine(r.summary)}.`;
+      if (r.ok) return ok(`${target.name} answered:\n\n${r.text || "(no text)"}\n\n${line}`);
+      return fail(`${target.name} did not finish the task${r.summary.endMessage ? `: ${r.summary.endMessage}` : ""}.${r.text ? `\n\nWhat it said:\n${r.text}` : ""}\n\n${line}`);
+    } finally {
+      run.delegating = false;
+    }
+  }
+
+  /* ── Pipeline (5.6, Hub 2) ── */
+
+  /** Steps of a saved pipeline or of the call, checked. */
+  private resolveSteps(raw: { pipelineId?: unknown; steps?: unknown }): { name: string; id?: string; steps: PipelineStep[] } | string {
+    if (typeof raw.pipelineId === "string" && raw.pipelineId) {
+      const p = this.o.pipelines?.get(raw.pipelineId);
+      if (!p) return `Unknown pipeline "${raw.pipelineId}". agents_list shows the saved pipelines.`;
+      return { name: p.name, id: p.id, steps: p.steps };
+    }
+    const steps = PipelineStepSchema.array().min(1).max(HUB2_DEFAULTS.pipelineMaxSteps).safeParse(raw.steps);
+    if (!steps.success) return `Give pipelineId, or steps: 1 to ${HUB2_DEFAULTS.pipelineMaxSteps} items of {agentId, instruction}.`;
+    return { name: "Pipeline", steps: steps.data };
+  }
+
+  private async pipelineTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { pipelineId?: unknown; steps?: unknown; task?: unknown };
+    if (typeof a.task !== "string" || !a.task.trim()) return fail("task is required: the task the first step starts from.");
+    const def = this.resolveSteps(a);
+    if (typeof def === "string") return fail(def);
+    const r = await this.pipeline(run, def, a.task.trim(), { by: "agent", ...call }, signal);
+    return r.status === "finished" ? ok(r.text) : fail(r.text);
+  }
+
+  /**
+   * Runs the steps in order; each gets the original task and the previous step's output. Same
+   * guards as agent_delegate, checked for every step first. A step that does not finish stops it.
+   */
+  async pipeline(run: RunInfo, def: { name: string; id?: string; steps: PipelineStep[] }, task: string, by: { by: "user" | "agent"; callId?: string; callEventId?: string }, signal: AbortSignal): Promise<PatternResult> {
+    const refused = this.canStartChildren(run, "started");
+    if (refused) return { status: "failed", text: refused };
+    const targets: Target[] = [];
+    for (const [i, s] of def.steps.entries()) {
+      const t = this.target(run, s.agentId, s.model);
+      if (typeof t === "string") return { status: "failed", text: `Not started: step ${i + 1}: ${t}` };
+      targets.push(t);
+    }
+    const orchestrationId = `orc_${ulid()}`;
+    const base = { conversationId: run.conversationId, runId: run.runId };
+    run.delegating = true;
+    let previous: { label: string; text: string } | undefined;
+    let done = 0;
+    let status: OrchestrationStatus = "finished";
+    let message: string | undefined;
+    try {
+      this.o.bus.publish<PipelineStartedPayload>({
+        ...base, type: "pipeline.started", from: run.actor, ...(by.callEventId ? { causedBy: by.callEventId } : {}),
+        payload: { orchestrationId, ...(def.id ? { pipelineId: def.id } : {}), name: def.name, task, steps: def.steps.map((s, i) => ({ agentId: s.agentId, label: targets[i]!.d.name, instruction: s.instruction })), by: by.by, ...(by.callId ? { callId: by.callId } : {}) },
+      });
+      for (const [i, s] of def.steps.entries()) {
+        const t = targets[i]!;
+        if (signal.aborted || run.signal.aborted) {
+          status = "cancelled";
+          break;
+        }
+        const empty = run.guard.exhausted();
+        if (empty) {
+          status = "failed";
+          message = `Stopped before step ${i + 1}: ${empty}.`;
+          break;
+        }
+        const prompt = pipelineStepPrompt({ name: def.name, index: i, count: def.steps.length, instruction: s.instruction, task, ...(previous ? { previous } : {}) });
+        const chat = this.childChat(run, t.d, `${def.name}: ${task}`);
+        const step = (childRunId: string, st: OrchestrationStatus, extra: Partial<PipelineStepPayload> = {}) =>
+          this.o.bus.publish<PipelineStepPayload>({ ...base, type: "pipeline.step", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.d.name }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.d.name, childConversationId: chat, childRunId, status: st, ...extra } });
+        const r = await this.runChild(run, t, prompt, { chat, signal, orchestration: { id: orchestrationId, kind: "pipeline", index: i }, onStart: (id) => step(id, "running") });
+        if (!r.runId) {
+          status = "failed";
+          message = `Step ${i + 1} (${t.d.name}) could not start: ${r.error}`;
+          break;
+        }
+        step(r.runId, r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed", { text: r.text, summary: r.summary });
+        if (!r.ok) {
+          status = r.summary.status === "cancelled" ? "cancelled" : "failed";
+          message = `Step ${i + 1} (${t.d.name}) did not finish${r.summary.endMessage ? `: ${r.summary.endMessage}` : ""}.`;
+          break;
+        }
+        done++;
+        previous = { label: t.d.name, text: r.text };
+      }
+      if (status === "cancelled" && !message) message = "The pipeline was stopped.";
+      this.o.bus.publish<PipelineFinishedPayload>({ ...base, type: "pipeline.finished", from: run.actor, payload: { orchestrationId, status, done, text: previous?.text ?? "", ...(message ? { message } : {}) } });
+    } finally {
+      run.delegating = false;
+    }
+    const n = def.steps.length;
+    if (status === "finished") return { status, text: `Pipeline "${def.name}" finished (${n} step${n === 1 ? "" : "s"}). Output of the last step (${previous?.label}):\n\n${previous?.text || "(no text)"}` };
+    return { status, text: `Pipeline "${def.name}" ${status === "cancelled" ? "was stopped" : "did not finish"} after ${done} of ${n} steps. ${message ?? ""}${previous ? `\n\nOutput of the last finished step (${previous.label}):\n${previous.text}` : ""}`.trim(), ...(message ? { message } : {}) };
+  }
+
+  /* ── Parallel + judge (5.6, Hub 2) ── */
+
+  private async parallelTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { agentIds?: unknown; judgeId?: unknown; task?: unknown; rubric?: unknown };
+    if (!Array.isArray(a.agentIds) || a.agentIds.some((x) => typeof x !== "string")) return fail(`agentIds is required: ${HUB2_DEFAULTS.parallelMin} to ${HUB2_DEFAULTS.parallelMax} agent ids from agents_list.`);
+    if (typeof a.judgeId !== "string" || !a.judgeId) return fail("judgeId is required: the agent that compares the answers.");
+    if (typeof a.task !== "string" || !a.task.trim()) return fail("task is required.");
+    const r = await this.parallel(run, { agentIds: a.agentIds as string[], judgeId: a.judgeId, task: a.task.trim(), ...(typeof a.rubric === "string" && a.rubric.trim() ? { rubric: a.rubric.trim() } : {}) }, { by: "agent", ...call }, signal);
+    return r.status === "finished" ? ok(r.text) : fail(r.text);
+  }
+
+  /**
+   * The same task to 2–4 agents at once, then a judge picks one answer or merges them. Each
+   * child stages its writes in its own chat; the chosen child's change sets stay open for the
+   * user's review and the others are discarded with a note. Nothing is applied. The children
+   * and the judge each get an equal part of what is left of the run's token budget.
+   */
+  async parallel(run: RunInfo, q: { agentIds: string[]; judgeId: string; task: string; rubric?: string; models?: Record<string, ModelChoice> }, by: { by: "user" | "agent"; callId?: string; callEventId?: string }, signal: AbortSignal): Promise<PatternResult> {
+    const n = q.agentIds.length;
+    if (n < HUB2_DEFAULTS.parallelMin || n > HUB2_DEFAULTS.parallelMax) return { status: "failed", text: `Not started: a parallel run takes ${HUB2_DEFAULTS.parallelMin} to ${HUB2_DEFAULTS.parallelMax} agents, not ${n}.` };
+    if (new Set(q.agentIds).size !== n) return { status: "failed", text: "Not started: each agent can answer once; the agent ids must be different." };
+    const refused = this.canStartChildren(run, "started");
+    if (refused) return { status: "failed", text: refused };
+    const targets: Target[] = [];
+    for (const id of q.agentIds) {
+      const t = this.target(run, id, q.models?.[id]);
+      if (typeof t === "string") return { status: "failed", text: `Not started: ${t}` };
+      targets.push(t);
+    }
+    const judge = this.target(run, q.judgeId, q.models?.[q.judgeId]);
+    if (typeof judge === "string") return { status: "failed", text: `Not started: the judge: ${judge}` };
+
+    const limit = run.guard.limits.budgetTokens;
+    const share = budgetShare(limit, run.guard.spent, n);
+    const remaining = limit ? Math.max(0, limit - run.guard.spent) : undefined;
+    const split = share !== undefined ? { parts: n + 1, note: `This parallel child had 1 of ${n + 1} equal parts (${share} tokens) of the ${remaining} tokens the run had left: ${n} agents and the judge share it.` } : undefined;
+    const orchestrationId = `orc_${ulid()}`;
+    const base = { conversationId: run.conversationId, runId: run.runId };
+    run.delegating = true;
+    try {
+      this.o.bus.publish<ParallelStartedPayload>({
+        ...base, type: "parallel.started", from: run.actor, ...(by.callEventId ? { causedBy: by.callEventId } : {}),
+        payload: { orchestrationId, task: q.task, ...(q.rubric ? { rubric: q.rubric } : {}), agents: targets.map((t) => ({ agentId: t.d.id, label: t.d.name })), judge: { agentId: judge.d.id, label: judge.d.name }, ...(share !== undefined ? { budgetShare: share } : {}), by: by.by, ...(by.callId ? { callId: by.callId } : {}) },
+      });
+      const prompt = [
+        `Task from ${run.label}, given to ${n} agents at once through T3Lab Harness; a judge (${judge.d.name}) compares the answers:`,
+        q.task,
+        q.rubric ? `\nThe judge's rubric:\n${q.rubric}` : "",
+        "\nAnswer with the result only. Your file and Revit changes are staged in your own chat for the user's review; nothing is applied.",
+      ].filter(Boolean).join("\n");
+
+      const results = await Promise.all(targets.map(async (t, i) => {
+        const chat = this.childChat(run, t.d, q.task, `‖ ${answerLetter(i)}`);
+        const child = (childRunId: string, st: OrchestrationStatus, extra: Partial<ParallelChildPayload> = {}) =>
+          this.o.bus.publish<ParallelChildPayload>({ ...base, type: "parallel.child", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.d.name }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.d.name, childConversationId: chat, childRunId, status: st, ...extra } });
+        const r = await this.runChild(run, t, prompt, { chat, signal, isolate: true, ...(split ? { share: split } : {}), orchestration: { id: orchestrationId, kind: "parallel", index: i }, onStart: (id) => child(id, "running") });
+        const changeSetIds = (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id);
+        const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
+        child(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, changeSetIds });
+        return { ...r, index: i, label: t.d.name, changeSetIds };
+      }));
+
+      const finished = results.filter((r) => r.ok);
+      let choice: number | null = null;
+      let merged = false;
+      let reason = "";
+      let mergedText: string | undefined;
+      let status: OrchestrationStatus = "finished";
+      let message: string | undefined;
+      let judgeRun: { childConversationId?: string; childRunId?: string; summary?: DelegateSummary } = {};
+      if (signal.aborted || run.signal.aborted) {
+        status = "cancelled";
+        message = "The parallel run was stopped. The change sets stay as they are for you to review.";
+      } else if (!finished.length) {
+        status = "failed";
+        message = "No agent finished, so there was nothing to judge. Their change sets stay open for you to review.";
+      } else if (finished.length === 1) {
+        choice = finished[0]!.index;
+        reason = `Only ${finished[0]!.label} finished, so the judge was not needed.`;
+      } else {
+        const empty = run.guard.exhausted();
+        if (empty) {
+          status = "failed";
+          message = `The token budget is used up (${empty}), so no judge ran. All answers and their change sets stay open for you to choose.`;
+        } else {
+          const answers = results.map((r) => ({ label: r.label, text: r.ok ? r.text : `(did not finish${r.summary.endMessage ? `: ${r.summary.endMessage}` : ""})` }));
+          const chat = this.childChat(run, judge.d, q.task, "⚖");
+          const j = await this.runChild(run, judge, judgePrompt({ task: q.task, ...(q.rubric ? { rubric: q.rubric } : {}), answers }), { chat, signal, orchestration: { id: orchestrationId, kind: "judge", index: n } });
+          judgeRun = { childConversationId: chat, ...(j.runId ? { childRunId: j.runId } : {}), summary: j.summary };
+          if (!j.ok) {
+            status = j.summary.status === "cancelled" ? "cancelled" : "failed";
+            message = `The judge (${judge.d.name}) did not finish${j.summary.endMessage ? `: ${j.summary.endMessage}` : j.error ? `: ${j.error}` : ""}. All change sets stay open for you to choose.`;
+          } else {
+            const p = parseJudgeAnswer(j.text, n);
+            reason = p.reason;
+            if (p.choice === null || !results[p.choice]!.ok) {
+              status = "failed";
+              message = `The judge did not choose a finished answer (${p.choice === null ? p.reason : `answer ${answerLetter(p.choice)} did not finish`}). All change sets stay open for you to choose.`;
+            } else {
+              choice = p.choice;
+              merged = p.merged;
+              mergedText = p.mergedText;
+            }
+          }
+        }
+      }
+
+      const kept: ParallelJudgedPayload["kept"] = [];
+      const discarded: ParallelJudgedPayload["discarded"] = [];
+      let text = "";
+      if (choice !== null) {
+        const win = results[choice]!;
+        text = merged && mergedText ? mergedText : win.text;
+        kept.push({ index: choice, changeSetIds: win.changeSetIds, childConversationId: win.conversationId });
+        for (const r of results) {
+          if (r.index === choice) continue;
+          const note = `Discarded: ${judge.d.name} chose answer ${answerLetter(choice)} (${win.label})${merged ? " as the base of a merged answer" : ""}, not ${answerLetter(r.index)} (${r.label}). ${reason}`.trim();
+          const ids: string[] = [];
+          for (const id of r.changeSetIds) {
+            try {
+              await this.o.changes?.discard(id, note, HUB);
+              ids.push(id);
+            } catch {
+              // the user applied or discarded it already
+            }
+          }
+          discarded.push({ index: r.index, changeSetIds: ids, childConversationId: r.conversationId, note });
+        }
+      } else {
+        for (const r of results) if (r.changeSetIds.length) kept.push({ index: r.index, changeSetIds: r.changeSetIds, childConversationId: r.conversationId });
+      }
+      this.o.bus.publish<ParallelJudgedPayload>({
+        ...base, type: "parallel.judged", from: run.actor,
+        payload: { orchestrationId, status, judge: { agentId: judge.d.id, label: judge.d.name, ...judgeRun }, choice, merged, reason, text, kept, discarded, ...(message ? { message } : {}) },
+      });
+      if (choice === null) return { status: status === "finished" ? "failed" : status, text: message ?? "No answer was chosen." };
+      const win = results[choice]!;
+      const sets = kept[0]!.changeSetIds.length;
+      const head = `${merged ? `${judge.d.name} merged the answers on ${answerLetter(choice)} (${win.label})` : `Chosen: answer ${answerLetter(choice)} (${win.label})`}. ${reason}`;
+      const changes = sets ? `\n\n${win.label}'s ${sets} change set${sets === 1 ? " stays" : "s stay"} open for the user's review; the other answers' changes were discarded.` : "";
+      return { status: "finished", text: `${head}\n\n${text || "(no text)"}${changes}` };
+    } finally {
+      run.delegating = false;
+    }
+  }
+
+  /* ── Started by the user: a coordinator run in the chat ── */
+
+  /** Checks an agent the user picked, before a run starts (no chain yet). */
+  private checkPicked(agentId: string, what: string): AgentDescriptor {
+    const d = this.o.runner.agents.get(agentId)?.descriptor;
+    if (!d) throw new SendError("not_found", `Unknown agent: ${agentId}`);
+    if (d.googleLogin) throw new SendError("bad_request", `${d.name} signs in with a Google account: Google's terms do not allow other software to give it work (${what}).`);
+    if (!this.delegatable(d)) throw new SendError("bad_request", `${d.name} has "Can be delegated to" turned off (Connections → Agents).`);
+    if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}.`);
+    return d;
+  }
+
+  private chatIdle(conversationId: string): void {
+    if (!this.o.store.getConversation(conversationId)) throw new SendError("not_found", `Unknown conversation: ${conversationId}`);
+    if (this.o.runner.activeRuns().some((r) => r.conversationId === conversationId)) throw new SendError("bad_request", "Something is still running in this chat. Wait for it or press Stop first.");
+  }
+
+  startPipeline(q: { conversationId: string; pipelineId?: string; steps?: PipelineStep[]; task: string; accountId?: string; model?: string }): { runId: string; messageId: string } {
+    this.chatIdle(q.conversationId);
+    const def = this.resolveSteps(q);
+    if (typeof def === "string") throw new SendError(q.pipelineId ? "not_found" : "bad_request", def);
+    for (const s of def.steps) this.checkPicked(s.agentId, "pipeline step");
+    const r = this.o.runner.coordinate({
+      conversationId: q.conversationId, kind: "pipeline", label: `Pipeline: ${def.name}`, text: `Run pipeline "${def.name}": ${q.task}`,
+      ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
+      work: async (run) => {
+        const out = await this.pipeline(run, def, q.task, { by: "user" }, run.signal);
+        return out.status === "finished" ? { text: out.text } : { text: out.status === "cancelled" ? "" : out.text, ...(out.status === "failed" ? { failed: { code: "pipeline", message: out.message ?? out.text, retryable: true } } : {}) };
+      },
+    });
+    return { runId: r.runId, messageId: r.messageId };
+  }
+
+  startParallel(q: { conversationId: string; agentIds: string[]; judgeId: string; task: string; rubric?: string; accountId?: string; model?: string; models?: Record<string, ModelChoice> }): { runId: string; messageId: string } {
+    this.chatIdle(q.conversationId);
+    for (const id of q.agentIds) this.checkPicked(id, "parallel run");
+    this.checkPicked(q.judgeId, "judge");
+    if (new Set(q.agentIds).size !== q.agentIds.length) throw new SendError("bad_request", "Each agent can answer once: pick different agents.");
+    const r = this.o.runner.coordinate({
+      conversationId: q.conversationId, kind: "parallel", label: "Parallel + judge", text: `Ask ${q.agentIds.length} agents in parallel, judged by ${this.o.runner.agents.get(q.judgeId)!.descriptor.name}: ${q.task}`,
+      ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
+      work: async (run) => {
+        const out = await this.parallel(run, { agentIds: q.agentIds, judgeId: q.judgeId, task: q.task, ...(q.rubric ? { rubric: q.rubric } : {}), ...(q.models ? { models: q.models } : {}) }, { by: "user" }, run.signal);
+        return out.status === "finished" ? { text: out.text } : { text: "", ...(out.status === "failed" ? { failed: { code: "parallel", message: out.text, retryable: true } } : {}) };
+      },
+    });
+    return { runId: r.runId, messageId: r.messageId };
+  }
+
+  /* ── Handoff inside a thread (5.6, Hub 2) ── */
+
+  /** Who worked in the chat last: the latest run of the chat itself (not a pipeline or parallel run). */
+  private lastAgent(conversationId: string): { agentId?: string; label: string } {
+    const all = this.o.store.events(conversationId, 0, ["run.started"]);
+    const last = all.filter((e) => !(e.payload as RunStartedPayload).coordinator).at(-1);
+    // Only a pipeline or parallel run worked here: it is what hands on.
+    if (!last) return { label: all.at(-1)?.to?.label ?? "the user" };
+    const id = (last.payload as RunStartedPayload).agentId ?? "native";
+    return { agentId: id, label: this.o.runner.agents.get(id)?.descriptor.name ?? last.to?.label ?? id };
+  }
+
+  /** Records agent.handoff with the budgeted summary, then starts the next agent in the same chat. */
+  private handOff(conversationId: string, to: AgentDescriptor, model: ModelChoice | undefined, o: { by: "user" | "agent"; note?: string; from: { agentId?: string; label: string }; runId?: string; causedBy?: string }): { runId: string; handoffId: string; tokens: number } {
+    const handoffId = `hnd_${ulid()}`;
+    const summary = this.o.context?.handoff(conversationId, { fromLabel: o.from.label, toLabel: to.name, ...(o.note ? { note: o.note } : {}), changeSets: this.o.changes?.openSets(conversationId) ?? [] }) ?? { text: `Handoff: ${o.from.label} handed this chat to you.${o.note ? `\nNote: ${o.note}` : ""}`, tokens: 0 };
+    this.o.bus.publish<AgentHandoffPayload>({
+      conversationId, ...(o.runId ? { runId: o.runId } : {}), type: "agent.handoff",
+      from: o.by === "user" ? { kind: "user", id: "user", label: "You" } : { kind: "agent", id: o.from.agentId ?? "agent", label: o.from.label }, to: { kind: "agent", id: to.id, label: to.name },
+      ...(o.causedBy ? { causedBy: o.causedBy } : {}),
+      payload: { handoffId, ...(o.from.agentId ? { fromAgentId: o.from.agentId } : {}), fromLabel: o.from.label, toAgentId: to.id, toLabel: to.name, ...(o.note ? { note: o.note } : {}), by: o.by, summary: summary.text, tokens: summary.tokens },
+    });
+    const start = () => this.o.runner.send({
+      conversationId, agentId: to.id, ...(model ?? {}), text: o.note?.trim() || "Continue the work in this chat.", preamble: summary.text,
+      startedExtra: { handoff: { handoffId, ...(o.from.agentId ? { fromAgentId: o.from.agentId } : {}), fromLabel: o.from.label } },
+    });
+    if (o.runId) {
+      // The agent asked: the next agent starts when its turn has ended.
+      this.o.runner.afterRun(o.runId, () => {
+        try {
+          start();
+        } catch (err) {
+          console.error(`[hub] handoff to ${to.name} did not start: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      });
+      return { runId: "", handoffId, tokens: summary.tokens };
+    }
+    return { runId: start().runId, handoffId, tokens: summary.tokens };
+  }
+
+  /** "Hand off to…" in the chat (the user's action). Same rules as for agents: switched on, never a Google sign-in. */
+  handoffByUser(q: { conversationId: string; agentId: string; accountId?: string; model?: string; note?: string }): { runId: string; handoffId: string } {
+    this.chatIdle(q.conversationId);
+    const to = this.checkPicked(q.agentId, "handoff");
+    const from = this.lastAgent(q.conversationId);
+    if (from.agentId === to.id) throw new SendError("bad_request", `${to.name} already answers in this chat.`);
+    const model = to.caps.choosesModel ? (q.accountId && q.model ? { accountId: q.accountId, model: q.model } : this.modelFor(undefined, undefined, q.conversationId)) : undefined;
+    if (to.caps.choosesModel && !model) throw new SendError("bad_request", `${to.name} needs a provider account and a model`);
+    const r = this.handOff(q.conversationId, to, model, { by: "user", ...(q.note ? { note: q.note } : {}), from });
+    return { runId: r.runId, handoffId: r.handoffId };
+  }
+
+  /** The handoff tool: checks the target, then asks the user (an approval card, every time). */
+  private async handoffTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { agentId?: unknown; note?: unknown };
+    if (typeof a.agentId !== "string" || !a.agentId) return fail("agentId is required. Call agents_list to see who can take the chat.");
+    if (run.coordinator || run.depth > 0 || run.home.runId !== run.runId) return fail("Not handed off: only the agent the user talks to can hand the chat on. A delegate or pipeline step answers its task instead.");
+    if (a.agentId === run.agentId) return fail("Not handed off: you already answer in this chat.");
+    const t = this.target(run, a.agentId);
+    if (typeof t === "string") return fail(`Not handed off: ${t}`);
+    const note = typeof a.note === "string" ? a.note.trim().slice(0, 4000) : "";
+    const decision = await this.o.runner.confirm(run, { callId: call.callId ?? `hnd_${ulid()}`, toolId: HUB_TOOL_IDS.handoff, name: "handoff", args: { agentId: t.d.id, agentLabel: t.d.name, ...(note ? { note } : {}) } }, call.callEventId);
+    if (decision === "deny") return fail(`The user did not agree to hand this chat to ${t.d.name}. Go on yourself, or ask the user what to do.`);
+    if (run.signal.aborted) return fail("The run was stopped.");
+    const r = this.handOff(run.conversationId, t.d, t.model, { by: "agent", ...(note ? { note } : {}), from: { agentId: run.agentId, label: run.label }, runId: run.runId });
+    return ok(`The user agreed. ${t.d.name} continues in this chat when your turn ends, with a summary of the chat (about ${r.tokens} tokens). End your turn now with one short line for the user.`);
+  }
+
+  /* ── Memory tools (7.5, Hub 2) ── */
+
+  private memorySearch(run: RunInfo, raw: unknown): ToolOutput {
+    const m = this.o.memories;
+    if (!m) return fail("Memories are not available.");
+    const query = typeof (raw as { query?: unknown })?.query === "string" ? (raw as { query: string }).query : "";
+    const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+    const all = m.active(run.projectId);
+    const scored = all.map((x, i) => ({ x, i, score: words.length ? words.filter((w) => fold(`${x.kind} ${x.body}`).includes(w)).length : 1 })).filter((s) => s.score > 0);
+    scored.sort((a, b) => b.score - a.score || a.i - b.i);
+    const hits = scored.slice(0, HUB2_DEFAULTS.memorySearchLimit).map(({ x }) => ({ id: x.id, kind: x.kind, scope: x.projectId ? "project" : "global", body: x.body }));
+    return ok(`${hits.length} active memor${hits.length === 1 ? "y" : "ies"}${query.trim() ? ` match "${query.trim()}"` : ""} (this project's and the global ones; proposals and archived memories are left out).\n${JSON.stringify(hits, null, 1)}`);
+  }
+
+  private memorySave(run: RunInfo, raw: unknown): ToolOutput {
+    const m = this.o.memories;
+    if (!m) return fail("Memories are not available.");
+    const a = (raw ?? {}) as { kind?: unknown; body?: unknown };
+    const kind = (typeof a.kind === "string" && (MEMORY_KINDS as readonly string[]).includes(a.kind) ? a.kind : undefined) as MemoryKind | undefined;
+    if (!kind) return fail(`kind is required: one of ${MEMORY_KINDS.join(", ")}.`);
+    const body = typeof a.body === "string" ? a.body.trim() : "";
+    if (!body) return fail("body is required: one short fact.");
+    if (body.length > MAX_MEMORY_CHARS) return fail(`body is too long (${body.length} characters, at most ${MAX_MEMORY_CHARS}). One short fact per memory.`);
+    const limit = HUB2_DEFAULTS.memoryProposalsPerRun;
+    const used = this.proposals.get(run.home.runId) ?? 0;
+    if (used >= limit) return fail(`Not proposed: this chat run already proposed ${limit} memories, the most one run may. Tell the user the rest in your answer instead.`);
+    const home = this.o.runner.run(run.home.runId);
+    const mem = m.create({ projectId: run.projectId, kind, body, status: "proposed", source: { conversationId: run.home.conversationId, messageId: home?.userMessageId ?? run.userMessageId } });
+    this.proposals.set(run.home.runId, used + 1);
+    const delegated = run.home.runId !== run.runId;
+    this.o.bus.publish<MemoryProposedPayload>({
+      conversationId: run.home.conversationId, runId: run.runId, type: "memory.proposed", from: run.actor, to: { kind: "memory", id: mem.id },
+      payload: { memory: mem, agentLabel: run.label, ...(delegated ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {}) },
+    });
+    return ok(`Proposed memory ${mem.id}. It is not used until the user accepts it (in the chat, or Memory → Waiting for you); the user may also edit or reject it. ${limit - used - 1} more proposal${limit - used - 1 === 1 ? "" : "s"} allowed in this run.`);
+  }
+
+  /* ── ask_user ── */
+
+  private async askUser(run: RunInfo, raw: unknown, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { question?: unknown; options?: unknown };
+    if (typeof a.question !== "string" || !a.question.trim()) return fail("question is required.");
+    const options = Array.isArray(a.options) ? a.options.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 200)).slice(0, 6) : [];
+    const questionId = `q_${ulid()}`;
+    const delegated = run.home.runId !== run.runId;
+    const expiresAt = new Date(Date.now() + this.askTimeoutMs).toISOString();
+    // In the chat the user looks at, as an event of the asking run.
+    const event = this.o.bus.publish<QuestionAskedPayload>({
+      conversationId: run.home.conversationId, runId: run.runId, type: "question.asked", from: run.actor, to: { kind: "user", id: "user", label: "You" },
+      payload: {
+        questionId, question: a.question.trim().slice(0, 4000), ...(options.length ? { options } : {}), agentLabel: run.label, expiresAt,
+        ...(delegated ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {}),
+      },
+    });
+    // Waiting for the user does not count for the wall clock (also of the parent runs).
+    const resume = this.o.runner.waitForUser(run);
+    let timer: NodeJS.Timeout | undefined;
+    const onAbort = () => this.settle(questionId, { status: "cancelled" });
+    try {
+      const r = await new Promise<QuestionAnsweredPayload>((resolve) => {
+        this.questions.set(questionId, { homeConversationId: run.home.conversationId, runId: run.runId, event, resolve });
+        timer = setTimeout(() => this.settle(questionId, { status: "timeout" }), this.askTimeoutMs);
+        timer.unref?.();
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      });
+      if (r.status === "answered") return ok(`The user answered: ${r.answer}`);
+      if (r.status === "timeout") return fail(`The user did not answer within ${Math.max(1, Math.round(this.askTimeoutMs / 60_000))} min. Go on without the answer, or stop and say what you need.`);
+      return fail("The question was cancelled: the run was stopped.");
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      resume();
+    }
+  }
+
+  /** Ends a question once: records question.answered and wakes the waiting tool call. */
+  private settle(questionId: string, r: { status: QuestionAnsweredPayload["status"]; answer?: string }): boolean {
+    const q = this.questions.get(questionId);
+    if (!q) return false;
+    this.questions.delete(questionId);
+    const payload: QuestionAnsweredPayload = { questionId, status: r.status, ...(r.answer !== undefined ? { answer: r.answer } : {}) };
+    const from: Actor = r.status === "answered" ? { kind: "user", id: "user", label: "You" } : HUB;
+    this.o.bus.publish<QuestionAnsweredPayload>({ conversationId: q.homeConversationId, runId: q.runId, type: "question.answered", from, payload });
+    q.resolve(payload);
+    return true;
+  }
+
+  private finishQuestion(questionId: string, status: "timeout" | "cancelled"): void {
+    this.settle(questionId, { status });
+  }
+
+  /**
+   * The user's answer (`question.respond`: the desktop app, or a phone with the approve scope).
+   * It answers this question and nothing else: it can never resolve a permission request, so an
+   * agent cannot approve itself.
+   */
+  answer(questionId: string, answer: string): boolean {
+    return this.settle(questionId, { status: "answered", answer });
+  }
+
+  /** Questions still waiting, so a UI that connects late can show them. */
+  pendingQuestions(): string[] {
+    return [...this.questions.keys()];
+  }
+
+  /** The question.asked events still waiting (approvals.subscribe, the phone's Approvals tab). */
+  pendingQuestionEvents(): BusEvent<QuestionAskedPayload>[] {
+    return [...this.questions.values()].map((q) => q.event);
+  }
+}

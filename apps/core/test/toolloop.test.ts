@@ -8,9 +8,12 @@ import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
 import { Runner, closeOpenToolCalls } from "../src/orchestrator/runner.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
+import { DrawingIndex } from "../src/drawings/index.js";
+import { DrawingsServer } from "../src/tools/drawings.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 import { PermissionEngine } from "../src/tools/permissions.js";
+import { makePdf } from "./fixtures/makePdf.js";
 
 /** An adapter that plays a script: each call to chat() takes the next turn. */
 function scripted(turns: ((req: ChatRequest) => StreamEvent[])[]) {
@@ -40,9 +43,11 @@ function setup(adapter: ProviderAdapter, maxSteps?: number) {
   reg.add({ id: "p", kind: "mock", label: "P", credential: "none" }, adapter);
   const tools = new ToolHost();
   tools.add(new FilesServer());
+  tools.add(new DrawingsServer(new DrawingIndex()));
   const permissions = new PermissionEngine();
   const root = mkdtempSync(join(tmpdir(), "t3-loop-"));
   writeFileSync(join(root, "spec.txt"), "Clear height 2.6 m");
+  writeFileSync(join(root, "set.pdf"), makePdf([{ width: 2384, height: 1684, texts: [{ x: 300, y: 800, size: 10, text: "DOOR D-104" }, { x: 2000, y: 80, size: 24, text: "A-101" }] }]));
   const project = store.createProject("Riverside", "Answer in short sentences.", root);
   const conv = store.createConversation("New chat", project.id);
   const runner = new Runner(store, bus, reg, tools, permissions, maxSteps ? { maxSteps } : {});
@@ -61,7 +66,17 @@ describe("tool loop", () => {
       { role: "assistant", parts: [{ type: "tool_call", id: "t1", name: "files__read", args: { path: "spec.txt" } }] },
       { role: "tool", parts: [{ type: "tool_result", callId: "t1", content: [{ type: "text", text: "Clear height 2.6 m" }], isError: false }] },
     ]);
-    expect(store.events(conv.id).map((e) => e.type)).toEqual(["message.created", "run.started", "message.created", "tool.call", "tool.result", "message.created", "run.finished"]);
+    expect(store.events(conv.id).map((e) => e.type)).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "tool.call", "tool.result", "model.request", "model.response", "message.created", "run.finished"]);
+  });
+
+  it("keeps the drawing refs of a tool result on the event, not in the model's text", async () => {
+    const { adapter, seen } = scripted([() => callTool("t1", "drawings__find", { text: "D-104" })]);
+    const { store, runner, conv } = setup(adapter);
+    await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "Where is D-104?" }).done;
+    const result = store.events(conv.id).find((e) => e.type === "tool.result")!.payload as { text: string; refs?: { path: string; page: number; label?: string }[] };
+    expect(result.refs).toEqual([expect.objectContaining({ path: "set.pdf", page: 1, label: "A-101" })]);
+    const sent = seen[1]!.messages.at(-1)!.parts[0] as { content: { text: string }[] };
+    expect(sent.content[0]!.text).toContain("set.pdf | 1 | A-101 | DOOR D-104");
   });
 
   it("asks before a write tool and tells the model when the user says no", async () => {
@@ -72,7 +87,7 @@ describe("tool loop", () => {
     });
     await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "Save it" }).done;
     const types = store.events(conv.id).map((e) => e.type);
-    expect(types).toEqual(["message.created", "run.started", "message.created", "tool.call", "permission.requested", "permission.resolved", "tool.error", "message.created", "run.finished"]);
+    expect(types).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "tool.call", "permission.requested", "permission.resolved", "tool.error", "model.request", "model.response", "message.created", "run.finished"]);
     const result = seen[1]!.messages.at(-1)!.parts[0] as { isError: boolean; content: { text: string }[] };
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toMatch(/did not allow/);
@@ -97,7 +112,9 @@ describe("tool loop", () => {
   });
 
   it("stops after the step limit", async () => {
-    const loop = () => callTool(`t${Math.random()}`, "files__list", {});
+    // A different folder each time, so the tool loop guard does not stop it first.
+    let n = 0;
+    const loop = () => callTool(`t${++n}`, "files__list", { path: `dir${n}` });
     const { adapter } = scripted([loop, loop, loop, loop]);
     const { store, runner, conv } = setup(adapter, 3);
     await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "go" }).done;

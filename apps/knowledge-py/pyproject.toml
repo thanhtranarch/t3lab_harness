@@ -1,0 +1,50 @@
+[project]
+name = "t3lab-knowledge"
+version = "0.1.0"
+description = "T3Lab Harness knowledge worker: OCR for scanned drawings and local embeddings (started on demand by the Core)."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "rapidocr==3.10.0",
+  "onnxruntime==1.31.1",
+  "pypdfium2==5.15.2",
+  "sentencepiece==0.2.3",
+]
+
+# Installed only when the user turns them on in Connections, Knowledge worker
+# (docs/architecture.md 2.6). The worker reports which ones it has; extras.json holds
+# the download sizes per platform (checked by tests/test_extras.py).
+[project.optional-dependencies]
+# DXF (ezdxf, MIT), IFC (ifcopenshell, LGPL-3.0-or-later, used as a separate process)
+# and tables in text-layer PDFs (pdfplumber, MIT).
+formats = [
+  "ezdxf==1.4.5",
+  "ifcopenshell==0.9.0.post1",
+  "pdfplumber==0.11.10",
+]
+# UMAP for the vector map (umap-learn, BSD-3-Clause). Pulls numba, llvmlite, scipy and
+# scikit-learn (about 100 MB), so PCA (numpy only) is the default and this is optional.
+umap = [
+  "umap-learn==0.6.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "reportlab==5.1.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/t3lab_knowledge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv]
+# Packages that only the extras bring in, held at releases at least two weeks old when
+# the extras were added (2026-11-27). Raise them on purpose, never by a plain `uv lock`.
+constraint-dependencies = [
+  "cloudpickle==3.1.2",
+  "fonttools==4.68.0",
+  "narwhals==2.28.0",
+]

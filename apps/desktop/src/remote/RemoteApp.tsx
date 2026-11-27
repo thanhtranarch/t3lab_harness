@@ -1,0 +1,293 @@
+import type { BusEvent, ConsentRequestedPayload, ConsentResolvedPayload, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CoreClient, type ConnectionState } from "../core/client";
+import { CoreContext, OpenChatContext } from "../core/useCore";
+import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
+import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall } from "./pwa";
+import { RemoteApprovals } from "./RemoteApprovals";
+import { RemoteChat } from "./RemoteChat";
+import { RemoteChats } from "./RemoteChats";
+import { RemoteBatch } from "./RemoteRuns";
+import { setLanguagePref, useLanguagePref, type LanguagePref, useT } from "../i18n";
+import { scopeLabel } from "../i18n/labels";
+
+/** The phone's own UI language, kept in this browser only (no new device method). */
+function PhoneLanguage() {
+  const t = useT();
+  const pref = useLanguagePref();
+  const options: { id: LanguagePref; label: string }[] = [
+    { id: "en", label: "English" },
+    { id: "vi", label: "Tiếng Việt" },
+    { id: "system", label: t("language.system") },
+  ];
+  return (
+    <div className="lang-options" role="radiogroup" aria-label={t("language.title")}>
+      {options.map((o) => (
+        <label key={o.id} className="lang-option">
+          <input type="radio" name="phone-language" checked={pref === o.id} onChange={() => setLanguagePref(o.id)} />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** "batch" is opened from the Chats header (the small Batch entry), not from the bottom bar. */
+type Tab = "chats" | "approvals" | "device" | "batch";
+
+function Mark() {
+  return (
+    <svg className="mark" viewBox="0 0 28 28" aria-hidden="true">
+      <path d="M14 3l10 5.8v11.4L14 26 4 20.2V8.8z" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4 8.8L14 14.6 24 8.8M14 14.6V26" fill="none" stroke="currentColor" strokeWidth="1.4" opacity=".55" />
+      <circle cx="14" cy="14.6" r="2.2" fill="var(--t3-data-1)" />
+    </svg>
+  );
+}
+
+/** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
+function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
+  const t = useT();
+  const [code, setCode] = useState(() => codeFromHash(location.hash) ?? "");
+  const [name, setName] = useState(() => guessDeviceName(navigator.userAgent));
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const pair = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const d = await pairWithCode(location.origin, code, name.trim() || guessDeviceName(navigator.userAgent));
+      saveDevice(d);
+      // The code is used up; take it out of the address bar and history.
+      history.replaceState(null, "", location.pathname);
+      onPaired(d);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="remote-pair">
+      <div className="remote-pair-head">
+        <Mark />
+        <h1 className="t3-display">{t("phone.pairTitle")}</h1>
+      </div>
+      {revoked && <p className="t3-muted">{t("phone.revoked")}</p>}
+      <p className="t3-muted">
+        {t.rich("phone.pairHow", { btn: <b>{t("dev.pair")}</b> })}
+      </p>
+      <form className="remote-pair-form" onSubmit={(e) => (e.preventDefault(), void pair())}>
+        <label className="t3-field">
+          <span className="t3-label">{t("dev.pairingCode")}</span>
+          <input className="t3-input t3-data remote-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} />
+        </label>
+        <label className="t3-field">
+          <span className="t3-label">{t("phone.nameOf")}</span>
+          <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          <span className="t3-faint hint">{t("phone.shownInList")}</span>
+        </label>
+        {error && <p className="hint err" role="alert">{error}</p>}
+        <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
+      </form>
+      <p className="t3-faint hint">{t("phone.noAccount")}</p>
+    </main>
+  );
+}
+
+/** The device tab: who this is, what it may do, how to install, and "forget". */
+function DeviceTab({ me, scopes, onForget }: { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: () => void }) {
+  const t = useT();
+  const [, tick] = useState(0);
+  useEffect(() => onInstallPrompt(() => tick((x) => x + 1)), []);
+  const route = installRoute(window);
+  const standalone = isStandalone();
+  return (
+    <main className="remote-page">
+      <h1 className="t3-title">{t("phone.thisDevice")}</h1>
+      <table className="t3-table remote-facts">
+        <tbody>
+          <tr><td>{t("common.name")}</td><td>{me.name}</td></tr>
+          <tr><td>{t("phone.pc")}</td><td className="t3-data">{location.host}</td></tr>
+          <tr><td>{t("conn.access")}</td><td>{scopes ? scopes.map((s) => scopeLabel(s)).join(", ") || t("common.none") : "…"}</td></tr>
+        </tbody>
+      </table>
+
+      <h2 className="t3-title section">{t("language.title")}</h2>
+      <PhoneLanguage />
+      <p className="t3-faint hint">{t("phone.langHint")}</p>
+
+      <h2 className="t3-title section">{t("common.install")}</h2>
+      {standalone ? (
+        <p className="t3-muted">{t("phone.installed")}</p>
+      ) : route === "secure" ? (
+        <>
+          <p className="t3-muted">
+            {isIos(navigator.userAgent) ? t("phone.ios") : t("phone.android")}
+          </p>
+          {installPrompt() && <button className="t3-btn" onClick={() => void promptInstall()}>{t("phone.installApp")}</button>}
+        </>
+      ) : (
+        <p className="t3-muted">
+          {t("phone.plainHttp")}
+        </p>
+      )}
+
+      <h2 className="t3-title section">{t("phone.forget")}</h2>
+      <p className="t3-muted">{t("phone.forgetHint")}</p>
+      <button className="t3-btn" onClick={onForget}>{t("phone.forgetBtn")}</button>
+    </main>
+  );
+}
+
+/** The web app on a phone or a browser: chats, approvals and change reviews of the PC (9.7). */
+export function RemoteApp() {
+  const t = useT();
+  const [me, setMe] = useState<SavedDevice | undefined>(() => loadDevice());
+  const [client, setClient] = useState<CoreClient | null>(null);
+  const [state, setState] = useState<ConnectionState>("connecting");
+  const [tab, setTab] = useState<Tab>("chats");
+  const [chat, setChat] = useState<string>();
+  const [scopes, setScopes] = useState<DeviceScope[]>();
+  const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
+  const [questions, setQuestions] = useState<BusEvent<QuestionAskedPayload>[]>([]);
+  const [proposals, setProposals] = useState<BusEvent<MemoryProposedPayload>[]>([]);
+  /** Cloud fallback consent cards still open (4.5): a phone with approve may answer them. */
+  const [consents, setConsents] = useState<BusEvent<ConsentRequestedPayload>[]>([]);
+  const [wasRevoked, setWasRevoked] = useState(false);
+  const openChatCtx = useMemo(() => [chat, setChat] as [string | undefined, (id: string | undefined) => void], [chat]);
+
+  useEffect(() => {
+    if (!me) return;
+    const c = new CoreClient({ device: true, origin: location.origin, token: me.token });
+    const off = c.onState((s) => {
+      setState(s);
+      if (s === "open") c.call("device.self", {}).then((d) => setScopes(d?.scopes), () => {});
+      if (s === "revoked") {
+        forgetDevice();
+        setWasRevoked(true);
+        setMe(undefined);
+      }
+    });
+    c.connect();
+    setClient(c);
+    return () => {
+      off();
+      c.close();
+      setClient(null);
+    };
+  }, [me]);
+
+  // Approvals from every chat; kept here so the tab shows a count.
+  useEffect(() => {
+    if (!client || !scopes?.includes("read")) return;
+    setWaiting([]);
+    setQuestions([]);
+    setProposals([]);
+    setConsents([]);
+    let off: (() => void) | undefined;
+    let gone = false;
+    void client
+      .watchApprovals((e) => {
+        if (e.type === "permission.requested") {
+          const req = e as BusEvent<PermissionRequestedPayload>;
+          setWaiting((w) => (w.some((x) => x.payload.requestId === req.payload.requestId) ? w : [...w, req]));
+        } else if (e.type === "permission.resolved") {
+          const id = (e.payload as PermissionResolvedPayload).requestId;
+          setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
+        } else if (e.type === "question.asked") {
+          const q = e as BusEvent<QuestionAskedPayload>;
+          setQuestions((w) => (w.some((x) => x.payload.questionId === q.payload.questionId) ? w : [...w, q]));
+        } else if (e.type === "question.answered") {
+          const id = (e.payload as QuestionAnsweredPayload).questionId;
+          setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
+        } else if (e.type === "memory.proposed") {
+          const m = e as BusEvent<MemoryProposedPayload>;
+          setProposals((w) => (w.some((x) => x.payload.memory.id === m.payload.memory.id) ? w : [...w, m]));
+        } else if (e.type === "consent.requested") {
+          const c = e as BusEvent<ConsentRequestedPayload>;
+          setConsents((w) => (w.some((x) => x.payload.consentId === c.payload.consentId) ? w : [...w, c]));
+        } else if (e.type === "consent.resolved") {
+          const id = (e.payload as ConsentResolvedPayload).consentId;
+          setConsents((w) => w.filter((x) => x.payload.consentId !== id));
+        } else if (e.type === "memory.write" || e.type === "memory.rejected") {
+          const id = e.type === "memory.write" ? (e.payload as { memory: { id: string } }).memory.id : (e.payload as { memoryId: string }).memoryId;
+          setProposals((w) => w.filter((x) => x.payload.memory.id !== id));
+        }
+      })
+      .then((o) => (gone ? o() : (off = o)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [client, scopes]);
+
+  const forget = useCallback(() => {
+    forgetDevice();
+    setWasRevoked(false);
+    setMe(undefined);
+  }, []);
+  const resolved = useCallback((id: string) => {
+    setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
+    setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
+    setProposals((w) => w.filter((x) => x.payload.memory.id !== id));
+    setConsents((w) => w.filter((x) => x.payload.consentId !== id));
+  }, []);
+
+  if (!me) return <PairView revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
+
+  const status = state === "open" ? ["t3-status--ok", t("phone.connected")] : state === "connecting" ? ["t3-status--warn", t("mcp.connecting")] : ["t3-status--err", t("phone.retrying")];
+
+  return (
+    <div className="remote">
+      <header className="remote-bar">
+        {(chat && tab === "chats") || tab === "batch" ? (
+          <button className="t3-icon-btn" title={t("phone.backChats")} onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
+            <i className="codicon codicon-arrow-left" aria-hidden="true" />
+          </button>
+        ) : (
+          <Mark />
+        )}
+        <span className="brand-name">T3Lab</span>
+        <span className="grow" />
+        <span className={`t3-status ${status[0]}`}>{status[1]}</span>
+      </header>
+
+      <CoreContext.Provider value={client}>
+        <OpenChatContext.Provider value={openChatCtx}>
+          <div className="remote-body">
+            {!client ? null : !scopes && tab !== "device" ? (
+              <main className="remote-page">
+                <p className="t3-muted">{state === "open" ? t("common.loading") : t("phone.connecting")}</p>
+              </main>
+            ) : tab === "chats" ? (
+              chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
+            ) : tab === "batch" ? (
+              <RemoteBatch scopes={scopes ?? []} />
+            ) : tab === "approvals" ? (
+              <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setChat(id))} />
+            ) : (
+              <DeviceTab me={me} scopes={scopes} onForget={forget} />
+            )}
+          </div>
+        </OpenChatContext.Provider>
+      </CoreContext.Provider>
+
+      <nav className="remote-tabs" aria-label={t("app.views")}>
+        <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? setChat(undefined) : setTab("chats"))}>
+          <i className="codicon codicon-comment-discussion" aria-hidden="true" />
+          <span>{t("chat.chats")}</span>
+        </button>
+        <button className="remote-tab" aria-current={tab === "approvals"} onClick={() => setTab("approvals")}>
+          <i className="codicon codicon-shield" aria-hidden="true" />
+          <span>{t("run.approvals")}{waiting.length + questions.length + proposals.length + consents.length ? <b className="remote-count t3-data">{waiting.length + questions.length + proposals.length + consents.length}</b> : null}</span>
+        </button>
+        <button className="remote-tab" aria-current={tab === "device"} onClick={() => setTab("device")}>
+          <i className="codicon codicon-device-mobile" aria-hidden="true" />
+          <span>{t("phone.device")}</span>
+        </button>
+      </nav>
+    </div>
+  );
+}

@@ -1,0 +1,327 @@
+/**
+ * The context engine: builds each request of the native agent (7.3), keeps a
+ * snapshot for the Context Inspector, and summarises older turns when the estimate
+ * passes the threshold (7.4). Nothing is deleted: the events stay, and a
+ * `context.compacted` event records the summary and the seq it covers.
+ */
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { z } from "zod";
+import {
+  ContextSettingsSchema,
+  DEFAULT_CONTEXT_SETTINGS,
+  UNKNOWN_WINDOW,
+  adaptiveKeepTurns,
+  attachmentLimits,
+  modelKeyOf,
+  pdfProviderLimits,
+  toolsWindowWarning,
+  withProviderDefaults,
+  type Actor,
+  type ChangeSet,
+  type ChatMessage,
+  type ContextCompactedPayload,
+  type ContextSettings,
+  type ContextSnapshot,
+  type MessageAttachment,
+  type ModelInfo,
+  type ProviderAdapter,
+  type ProviderKind,
+  type ToolSpec,
+} from "@t3lab/protocol";
+import type { EventBus } from "../bus/bus.js";
+import type { Store } from "../bus/store.js";
+import type { ProviderRegistry } from "../providers/registry.js";
+import type { NativeSettings } from "../agents/native.js";
+import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
+import { materialize } from "./native.js";
+import type { BlobStore } from "../composer/blobs.js";
+import type { ResolveLimits } from "../composer/attachments.js";
+import type { MemoryStore } from "./memories.js";
+import { handoffSummary } from "./handoff.js";
+
+/** context.json in the data folder; memory only in tests. */
+export class ContextSettingsStore {
+  private data: ContextSettings = { ...DEFAULT_CONTEXT_SETTINGS };
+
+  constructor(private readonly file?: string) {
+    if (!file) return;
+    try {
+      const saved = ContextSettingsSchema.safeParse({ ...DEFAULT_CONTEXT_SETTINGS, ...(JSON.parse(readFileSync(file, "utf8")) as object) });
+      if (saved.success) this.data = saved.data;
+    } catch {
+      // first start
+    }
+  }
+
+  get(): ContextSettings {
+    return { ...this.data };
+  }
+
+  set(s: z.input<typeof ContextSettingsSchema>): ContextSettings {
+    this.data = ContextSettingsSchema.parse(s);
+    if (this.file) {
+      mkdirSync(dirname(this.file), { recursive: true });
+      writeFileSync(this.file, JSON.stringify(this.data, null, 1));
+    }
+    return this.get();
+  }
+}
+
+export const SUMMARY_INSTRUCTION =
+  "Summarise the earlier part of this chat so the work can continue without it. Keep the goals, decisions, facts found, open tasks, " +
+  "and exact ids, names, paths and numbers. Plain text, at most 300 words. Do not add anything that is not in the chat.";
+
+const CONTEXT: Actor = { kind: "system", id: "context", label: "Context" };
+
+export interface ContextDeps {
+  store: Store;
+  bus: EventBus;
+  memories: MemoryStore;
+  providers: ProviderRegistry;
+  settings: () => ContextSettings;
+  /** Tool definitions the native agent sends. */
+  toolSpecs?: () => ToolSpec[];
+  /** The native agent's profile, so the inspector matches what a run would send. */
+  native?: () => NativeSettings | undefined;
+  /** PDF bytes for native document input. */
+  blobs?: BlobStore;
+}
+
+/** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
+export interface WindowInfo {
+  window?: number;
+  source?: "model" | "override" | "assumed";
+}
+
+/** What the model in use takes, after the user's per-model override. */
+export interface ModelLimits extends WindowInfo {
+  info?: ModelInfo;
+  nativePdf: boolean;
+  pdf?: { kind: ProviderKind; maxPages: number; maxBytes: number };
+  maxImages?: number;
+  attachmentShare: number;
+}
+
+export interface PrepareInput {
+  conversationId: string;
+  runId: string;
+  accountId: string;
+  model: string;
+  instructions?: string;
+  toolResultChars?: number;
+  tools?: ToolSpec[];
+  signal?: AbortSignal;
+}
+
+interface ConvState {
+  project?: string;
+  projectId: string | null;
+  summary?: string;
+  coversToSeq: number;
+  turns: Turn[];
+}
+
+export class ContextEngine {
+  /** Model info per account and model, from listModels (null: the provider does not list it). */
+  private readonly models = new Map<string, ModelInfo | null>();
+  private readonly snapshots = new Map<string, ContextSnapshot>();
+
+  constructor(private readonly d: ContextDeps) {}
+
+  /** Caches a model list the UI just asked for, so the meter and the limits need no call of their own. */
+  rememberModels(accountId: string, models: ModelInfo[]): void {
+    const kind = this.d.providers.get(accountId)?.kind;
+    for (const m of models) this.models.set(modelKeyOf(accountId, m.id), kind ? withProviderDefaults(kind, m) : m);
+  }
+
+  /** The model's info. Lists the models only when `fetch` (a run or a resolve the user started); never a new endpoint. */
+  async modelInfo(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelInfo | undefined> {
+    if (!accountId || !model) return undefined;
+    const key = modelKeyOf(accountId, model);
+    if (!this.models.has(key) && fetch) {
+      const models = await this.d.providers.get(accountId)?.listModels().catch(() => undefined);
+      if (models) this.rememberModels(accountId, models);
+      if (!this.models.has(key)) this.models.set(key, null);
+    }
+    return this.models.get(key) ?? undefined;
+  }
+
+  /** The window to use: the per-model override, the global override, the model's, else a conservative guess per provider. */
+  async window(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<WindowInfo> {
+    return this.limitsOf(accountId, model, fetch);
+  }
+
+  /** Window, PDF and image limits of a model, with the user's overrides (Settings). */
+  async limitsOf(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelLimits> {
+    const set = this.d.settings();
+    const per = accountId && model ? set.models[modelKeyOf(accountId, model)] : undefined;
+    const info = await this.modelInfo(accountId, model, fetch);
+    const kind = accountId ? this.d.providers.get(accountId)?.kind : undefined;
+    const w: WindowInfo = per?.window ? { window: per.window, source: "override" }
+      : set.windowOverride ? { window: set.windowOverride, source: "override" }
+      : info?.contextWindow ? { window: info.contextWindow, source: "model" }
+      : kind && model ? { window: UNKNOWN_WINDOW[kind], source: "assumed" }
+      : {};
+    const pdfKind = kind ? pdfProviderLimits(kind, w.window) : undefined;
+    const nativePdf = !!kind && !!pdfKind && (per?.nativePdf ?? !!info?.caps.pdfInput);
+    return {
+      ...w,
+      ...(info ? { info } : {}),
+      nativePdf,
+      ...(nativePdf && kind ? { pdf: { kind, maxPages: info?.pdfLimits?.maxPages ?? pdfKind!.maxPages, maxBytes: info?.pdfLimits?.maxBytes ?? pdfKind!.maxBytes } } : {}),
+      ...(info?.maxImages !== undefined ? { maxImages: info.maxImages } : {}),
+      attachmentShare: per?.attachmentShare ?? set.attachmentShare,
+    };
+  }
+
+  /**
+   * What the attachments of the next message may take for this model: about `attachmentShare`
+   * of the window left after instructions, tools and history, one file at most a quarter of the
+   * window (limits.ts). Undefined without a model.
+   */
+  async attachmentLimits(q: { conversationId?: string; projectId?: string; accountId?: string; model?: string }, fetch: boolean): Promise<ResolveLimits | undefined> {
+    const l = await this.limitsOf(q.accountId, q.model, fetch);
+    if (!l.window) return undefined;
+    const s = this.load(q.conversationId, q.projectId);
+    const n = this.d.native?.();
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: l.nativePdf });
+    const lim = attachmentLimits({ window: l.window, usedTokens: a.tokens, assumed: l.source === "assumed", share: l.attachmentShare, fileShare: l.attachmentShare / 2 });
+    return { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, window: l.window, ...(l.pdf ? { nativePdf: l.pdf } : {}) };
+  }
+
+  /** Recent turns kept whole: as many as fit in keepShare of the window, at least keepTurns. */
+  keepTurns(turns: Turn[], window: number): number {
+    const set = this.d.settings();
+    return adaptiveKeepTurns(turns.map((t) => t.messages.reduce((n, m) => n + estimateMessage(m), 0)), window, { share: set.keepShare, min: set.keepTurns });
+  }
+
+  private load(conversationId: string | undefined, projectId: string | undefined): ConvState {
+    const conv = conversationId ? this.d.store.getConversation(conversationId) : undefined;
+    const pid = conv ? conv.projectId : (projectId ?? null);
+    const project = pid ? this.d.store.getProject(pid) : undefined;
+    let summary: string | undefined;
+    let coversToSeq = 0;
+    const events = conv ? this.d.store.events(conv.id, 0, [...HISTORY_EVENT_TYPES, "context.compacted"]) : [];
+    for (const e of events) {
+      if (e.type !== "context.compacted") continue;
+      const p = e.payload as ContextCompactedPayload;
+      summary = p.summary;
+      coversToSeq = p.coversToSeq;
+    }
+    return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq) };
+  }
+
+  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
+    return assemble({
+      ...(o.instructions ? { harness: o.instructions } : {}),
+      ...(s.project ? { project: s.project } : {}),
+      memories: this.d.memories.active(s.projectId),
+      ...(s.summary ? { summary: s.summary } : {}),
+      turns: s.turns,
+      ...(o.tools ? { tools: o.tools } : {}),
+      ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
+      ...(o.pending?.length ? { pending: o.pending } : {}),
+      ...(o.nativePdf ? { nativePdf: true } : {}),
+    });
+  }
+
+  private snapshot(a: Assembled, w: ModelLimits, s: ConvState, used?: number): ContextSnapshot {
+    const set = this.d.settings();
+    const warnings: NonNullable<ContextSnapshot["warnings"]> = [];
+    const tools = a.blocks.find((b) => b.kind === "tools");
+    const tw = toolsWindowWarning(w.window, tools?.tokens ?? 0, tools?.count ?? 0);
+    if (tw) warnings.push({ code: "tools_small_window", text: tw });
+    if (w.source === "assumed")
+      warnings.push({ code: "window_assumed", text: `The provider does not report this model's context window, so ${w.window!.toLocaleString("en-US")} tokens is assumed and older turns are not summarised. Set the real window for this model below.` });
+    const lim = w.window ? attachmentLimits({ window: w.window, usedTokens: used ?? a.tokens, share: w.attachmentShare, fileShare: w.attachmentShare / 2 }) : undefined;
+    return {
+      blocks: a.blocks,
+      tokens: a.tokens,
+      ...(w.window ? { window: w.window, windowSource: w.source!, ...(w.source !== "assumed" ? { compactAt: Math.floor(w.window * set.compactAt) } : {}) } : {}),
+      ...(lim ? { limits: { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, keepTurns: this.keepTurns(s.turns, w.window!), nativePdf: w.nativePdf, ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) } } : {}),
+      ...(warnings.length ? { warnings } : {}),
+      ...(s.coversToSeq ? { summarisedToSeq: s.coversToSeq } : {}),
+      at: new Date().toISOString(),
+    };
+  }
+
+  /** The messages for the next model call; summarises older turns first when the estimate is over the threshold. */
+  async prepare(input: PrepareInput): Promise<ChatMessage[]> {
+    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}) };
+    const w = await this.limitsOf(input.accountId, input.model, true);
+    const opts = { ...base, nativePdf: w.nativePdf };
+    let s = this.load(input.conversationId, undefined);
+    let a = this.build(s, opts);
+    const set = this.d.settings();
+    // An assumed window never triggers a summary: the guess could be far too small.
+    const keep = w.window ? this.keepTurns(s.turns, w.window) : set.keepTurns;
+    if (w.window && w.source !== "assumed" && a.tokens > w.window * set.compactAt && s.turns.length > keep) {
+      const old = s.turns.slice(0, s.turns.length - keep);
+      const adapter = this.d.providers.get(input.accountId);
+      const made = await this.summarise(input.accountId, adapter, input.model, s.summary, old, w.window, input.signal);
+      const next: ConvState = { ...s, summary: made.summary, coversToSeq: old.at(-1)!.toSeq, turns: s.turns.slice(old.length) };
+      const after = this.build(next, opts);
+      // A summary longer than what it replaces is not used.
+      if (!input.signal?.aborted && after.tokens < a.tokens) {
+        this.d.bus.publish<ContextCompactedPayload>({
+          conversationId: input.conversationId, runId: input.runId, type: "context.compacted", from: CONTEXT,
+          payload: { summary: made.summary, coversToSeq: next.coversToSeq, turns: old.length, method: made.method, tokensBefore: a.tokens, tokensAfter: after.tokens, window: w.window },
+        });
+        s = next;
+        a = after;
+      }
+    }
+    this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
+    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
+  }
+
+  /** The estimate for the next request (meter, Context Inspector). Never calls a provider. */
+  async inspect(q: { projectId?: string; conversationId?: string; accountId?: string; model?: string; pending?: MessageAttachment[] }): Promise<ContextSnapshot> {
+    const s = this.load(q.conversationId, q.projectId);
+    const n = this.d.native?.();
+    const w = await this.limitsOf(q.accountId, q.model, false);
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
+    const pendingTokens = a.blocks.filter((b) => b.pending).reduce((x, b) => x + b.tokens, 0);
+    return this.snapshot(a, w, s, a.tokens - pendingTokens);
+  }
+
+  /**
+   * The budgeted summary for a handoff (Hub 2): the chat's compaction summary or the extract of
+   * older turns, the recent turns, the open change sets and the active memories.
+   */
+  handoff(conversationId: string, o: { fromLabel: string; toLabel: string; note?: string; changeSets: ChangeSet[] }): { text: string; tokens: number } {
+    const s = this.load(conversationId, undefined);
+    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.d.memories.active(s.projectId) });
+  }
+
+  /** The snapshot of the last request sent in this chat. */
+  last(conversationId: string): ContextSnapshot | undefined {
+    return this.snapshots.get(conversationId);
+  }
+
+  /**
+   * A summary by the chat's own model, with a short instruction, at background priority. The offline mock
+   * cannot summarise, and a failed call must not stop the run: both use the extract.
+   */
+  private async summarise(accountId: string, adapter: ProviderAdapter | undefined, model: string, previous: string | undefined, turns: Turn[], window: number, signal?: AbortSignal): Promise<{ summary: string; method: "model" | "extract" }> {
+    const extract = { summary: extractSummary(previous, turns), method: "extract" as const };
+    if (!adapter || adapter.kind === "mock") return extract;
+    // The text to summarise gets at most half of the window.
+    const chat = transcript(turns, Math.max(2000, Math.floor((window * CHARS_PER_TOKEN) / 2)));
+    const prompt = `${previous ? `Summary so far:\n${previous}\n\n` : ""}Chat to summarise:\n${chat}`;
+    let text = "";
+    try {
+      // Through the account's queue, behind chats and agents (4.5).
+      const req = { model, messages: [{ role: "system" as const, parts: [{ type: "text" as const, text: SUMMARY_INSTRUCTION }] }, { role: "user" as const, parts: [{ type: "text" as const, text: prompt }] }], ...(signal ? { signal } : {}) };
+      for await (const ev of this.d.providers.chat(accountId, req, "background")) {
+        if (ev.type === "text_delta") text += ev.text;
+        else if (ev.type === "error") return extract;
+        if (signal?.aborted) return extract;
+      }
+    } catch {
+      return extract;
+    }
+    return text.trim() ? { summary: text.trim(), method: "model" } : extract;
+  }
+}

@@ -7,5 +7,14 @@
       "linux-x64": { "file": "node-v22.23.5-linux-x64.tar.xz", "sha256": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8", "binary": "node-v22.23.5-linux-x64/bin/node" },
       "darwin-arm64": { "file": "node-v22.23.5-darwin-arm64.tar.gz", "sha256": "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d", "binary": "node-v22.23.5-darwin-arm64/bin/node" }
     }
+  },
+  "uv": {
+    "version": "0.13.8",
+    "note": "Pinned uv shipped inside the app; it installs the knowledge worker (Python and the locked packages: OCR, embeddings, and the optional CAD/IFC formats and UMAP parts the user turns on) only when the user asks; packages come from apps/knowledge-py/uv.lock with their hashes. Update version and every sha256 together (from the .sha256 files of https://github.com/astral-sh/uv/releases/tag/<version>).",
+    "targets": {
+      "win-x64": { "file": "uv-x86_64-pc-windows-msvc.zip", "sha256": "529e78a9cec6cd7e3e014f7ecd8bda0c113969d4ed0f2efeedb85c30943325b8", "binary": "uv.exe" },
+      "linux-x64": { "file": "uv-x86_64-unknown-linux-gnu.tar.gz", "sha256": "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91", "binary": "uv-x86_64-unknown-linux-gnu/uv" },
+      "darwin-arm64": { "file": "uv-aarch64-apple-darwin.tar.gz", "sha256": "6b71028a6b904f2ae3340ef52e595512de807d06c0a20eaef2f692581b246558", "binary": "uv-aarch64-apple-darwin/uv" }
+    }
   }
 }

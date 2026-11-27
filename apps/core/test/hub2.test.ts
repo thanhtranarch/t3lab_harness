@@ -1,0 +1,470 @@
+/**
+ * Hub 2 (docs/architecture.md 5.4, 5.6): pipelines, parallel + judge, handoff inside a thread,
+ * the memory tools, the phone's approve scope for questions, and the delegate model setting.
+ * Two fake ACP agents (the real `t3lab hub` relay over stdio) and the offline mock.
+ */
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  DEFAULT_GUARDS,
+  summarizeRun,
+  type AgentHandoffPayload,
+  type BusEvent,
+  type ChangeSet,
+  type Device,
+  type GuardSettings,
+  type Memory,
+  type MemoryProposedPayload,
+  type MessageCreatedPayload,
+  type ParallelChildPayload,
+  type ParallelJudgedPayload,
+  type ParallelStartedPayload,
+  type PermissionRequestedPayload,
+  type PipelineFinishedPayload,
+  type PipelineStepPayload,
+  type QuestionAskedPayload,
+  type RunFailedPayload,
+  type RunStartedPayload,
+  type ServerMessage,
+} from "@t3lab/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { AcpAgent } from "../src/agents/acp.js";
+import type { AcpAgentConfig } from "../src/agents/config.js";
+import { AgentRegistry } from "../src/agents/runtime.js";
+import { startCore, type Core } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { MockAdapter } from "../src/providers/mock.js";
+import { ProviderRegistry } from "../src/providers/registry.js";
+import { FilesServer } from "../src/tools/files.js";
+import { ToolHost } from "../src/tools/host.js";
+
+const fake = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.url));
+const cliMain = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
+const tsx = pathToFileURL(fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url))).href;
+const relay = { command: process.execPath, args: ["--import", tsx, cliMain, "hub"] };
+const agentCfg = (id: string, name: string): AcpAgentConfig => ({ id, name, command: process.execPath, args: [fake], env: { FAKE_NAME: id }, enabled: true });
+
+let core: Core | undefined;
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+});
+
+async function boot(o: { guards?: Partial<GuardSettings>; hub?: { maxDepth?: number; askTimeoutMs?: number } } = {}) {
+  const providers = new ProviderRegistry();
+  providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none", where: "this-pc" }, new MockAdapter());
+  providers.add({ id: "mock2", kind: "mock", label: "Mock 2", credential: "none", where: "this-pc" }, new MockAdapter());
+  const tools = new ToolHost();
+  tools.add(new FilesServer());
+  const agents = new AgentRegistry()
+    .add(new AcpAgent(agentCfg("fake", "Fake Agent"), { clientVersion: "test" }))
+    .add(new AcpAgent(agentCfg("fake2", "Second Agent"), { clientVersion: "test" }))
+    .add(new AcpAgent(agentCfg("gemini-cli", "Gemini CLI"), { clientVersion: "test" }));
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
+  const ui = connect(core.port, "ui-token");
+  await ui.open;
+  if (o.guards) await ui.call("guards.set", { settings: { ...DEFAULT_GUARDS, ...o.guards } });
+  const root = mkdtempSync(join(tmpdir(), "t3-hub2-"));
+  writeFileSync(join(root, "notes.txt"), "line one\nCorridor clear height 2.6 m\nline three\n");
+  const project = (await ui.call("project.create", { name: "Hub 2", rootFolder: root })) as { id: string };
+  const conv = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+  return { core, ui, root, project, conv };
+}
+
+function connect(port: number, token: string, path = "/ws") {
+  const ws = new WebSocket(token ? `ws://127.0.0.1:${port}${path}?token=${token}` : `ws://127.0.0.1:${port}${path}`);
+  const inbox: ServerMessage[] = [];
+  let next = 1;
+  ws.on("message", (d) => inbox.push(JSON.parse(String(d))));
+  const call = async (method: string, params: unknown = {}) => {
+    const id = next++;
+    ws.send(JSON.stringify({ id, method, params }));
+    for (let i = 0; i < 4000; i++) {
+      const m = inbox.find((x) => "id" in x && x.id === id);
+      if (m) {
+        if ("error" in m) throw new Error(`${m.error.code}: ${m.error.message}`);
+        return (m as { result: unknown }).result;
+      }
+      await sleep(5);
+    }
+    throw new Error(`no answer to ${method}`);
+  };
+  const open = new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("unexpected-response", (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+    ws.once("error", reject);
+  });
+  return { ws, call, open, inbox };
+}
+
+/** Allows every permission request (the user at the PC). */
+async function autoApprove(c: Core, decision = "allow_once") {
+  const asked: BusEvent<PermissionRequestedPayload>[] = [];
+  const s = connect(c.port, "ui-token");
+  await s.open;
+  await s.call("approvals.subscribe");
+  s.ws.on("message", (raw) => {
+    const m = JSON.parse(String(raw)) as ServerMessage;
+    if ("type" in m && m.type === "approval" && m.event.type === "permission.requested") {
+      asked.push(m.event as BusEvent<PermissionRequestedPayload>);
+      void s.call("permission.respond", { requestId: (m.event.payload as PermissionRequestedPayload).requestId, decision });
+    }
+  });
+  return asked;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(f: () => T | undefined, ms = 20_000): Promise<T> {
+  for (let t = 0; t < ms; t += 20) {
+    const v = f();
+    if (v) return v;
+    await sleep(20);
+  }
+  throw new Error("timed out waiting");
+}
+
+const evs = (c: Core, conv: string, type?: string) => c.store.events(conv).filter((e) => !type || e.type === type);
+const ended = (c: Core, runId: string) => c.store.runEvents(runId).find((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled");
+const answerOf = (c: Core, runId: string) => c.store.runEvents(runId).filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).join("\n");
+
+async function send(ui: ReturnType<typeof connect>, c: Core, conversationId: string, text: string, agentId?: string) {
+  const r = (await ui.call("chat.send", { conversationId, text, ...(agentId ? { agentId } : { accountId: "mock", model: "mock-echo" }) })) as { runId: string };
+  await until(() => ended(c, r.runId), 40_000);
+  return r.runId;
+}
+const hubCall = (tool: string, args: unknown = {}) => `hub ${JSON.stringify({ tool, args })}`;
+
+describe("pipeline (5.6)", () => {
+  it("runs the steps in order, each with the task and the previous output; the chat gets the last output", async () => {
+    const { core: c, ui, conv } = await boot();
+    const saved = (await ui.call("pipeline.save", { pipeline: { name: "Check", steps: [{ agentId: "fake", instruction: "Read the task." }, { agentId: "fake2", instruction: "Check {{previous}} against {{task}}." }, { agentId: "native", instruction: "Summarise." }] } })) as { id: string };
+    expect((await ui.call("pipeline.list")) as unknown[]).toHaveLength(1);
+    await expect(ui.call("pipeline.save", { pipeline: { name: "Bad", steps: [{ agentId: "nobody", instruction: "x" }] } })).rejects.toThrow(/Unknown agent/);
+
+    const { runId } = (await ui.call("pipeline.run", { conversationId: conv.id, pipelineId: saved.id, task: "corridor heights", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 40_000)).type).toBe("run.finished");
+    const steps = evs(c, conv.id, "pipeline.step").map((e) => e.payload as PipelineStepPayload);
+    expect(steps.map((s) => `${s.index}:${s.status}`)).toEqual(["0:running", "0:finished", "1:running", "1:finished", "2:running", "2:finished"]);
+    expect(steps[1]!.text).toBe("[fake] task=corridor heights previous=-");
+    // {{previous}} and {{task}} filled in; the step got both.
+    const prompt2 = (c.store.runEvents(steps[3]!.childRunId).find((e) => e.type === "message.created")!.payload as MessageCreatedPayload).text;
+    expect(prompt2).toContain("Check [fake] task=corridor heights previous=- against corridor heights.");
+    // The native step (mock) restates its prompt: it holds step 2's output.
+    expect(steps[5]!.text).toContain("[fake2]");
+    expect((evs(c, conv.id, "pipeline.finished")[0]!.payload as PipelineFinishedPayload)).toMatchObject({ status: "finished", done: 3 });
+    // Children are runs of the pipeline run, at depth 1, in their own chats.
+    const child = evs(c, steps[1]!.childConversationId, "run.started")[0]!.payload as RunStartedPayload;
+    expect(child.parent).toMatchObject({ runId, depth: 1 });
+    expect(child.orchestration).toMatchObject({ kind: "pipeline", index: 0 });
+    expect(answerOf(c, runId)).toMatch(/^Pipeline "Check" finished \(3 steps\)/);
+    // The summary of the pipeline run: one orchestration with three parts and nested lanes.
+    const children = steps.flatMap((s) => c.store.runEvents(s.childRunId));
+    const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
+    expect(sum.orchestrations[0]).toMatchObject({ kind: "pipeline", name: "Check", status: "finished" });
+    expect(sum.orchestrations[0]!.parts.map((p) => p.status)).toEqual(["finished", "finished", "finished"]);
+    expect(sum.timeline.filter((t) => t.lane === "pipeline")).toHaveLength(3);
+    expect(sum.timeline.some((t) => t.depth === 1 && t.via === "Second Agent")).toBe(true);
+  }, 90_000);
+
+  it("pipeline_run from an agent: refuses cycles and depth, stops at a failing step, and its writes and approvals are in the parent chat", async () => {
+    const { core: c, ui, conv } = await boot({ hub: { maxDepth: 1 } });
+    // fake → [fake2, fake] would be a cycle.
+    const cyc = await send(ui, c, conv.id, hubCall("pipeline_run", { task: "t", steps: [{ agentId: "fake2", instruction: "a" }, { agentId: "fake", instruction: "b" }] }), "fake");
+    expect(answerOf(c, cyc)).toMatch(/^HUB\(error\): Not started: step 2: fake → fake would be a cycle/);
+    // A delegate at the depth limit cannot start a pipeline.
+    await send(ui, c, conv.id, `ask fake to ${hubCall("pipeline_run", { task: "t", steps: [{ agentId: "fake2", instruction: "a" }] })}`);
+    const back = evs(c, conv.id, "agent.returned")[0]!.payload as { text: string };
+    expect(back.text).toMatch(/depth limit \(1\)/);
+    // A failing step stops the pipeline: the next step never runs.
+    const failing = await send(ui, c, conv.id, hubCall("pipeline_run", { task: "fail-fake2 please", steps: [{ agentId: "fake2", instruction: "a" }, { agentId: "native", instruction: "b" }] }), "fake");
+    expect(answerOf(c, failing)).toMatch(/did not finish after 0 of 2 steps\. Step 1 \(Second Agent\) did not finish/);
+    expect(evs(c, conv.id, "pipeline.step").filter((e) => (e.payload as PipelineStepPayload).agentId === "native")).toHaveLength(0);
+
+    const asked = await autoApprove(c);
+    const w = await send(ui, c, conv.id, hubCall("pipeline_run", { task: "pipe-write", steps: [{ agentId: "fake2", instruction: "write it" }] }), "fake");
+    expect(answerOf(c, w)).toContain("[fake2] wrote step.md");
+    expect(asked.length).toBeGreaterThanOrEqual(1);
+    expect(asked.every((a) => a.conversationId === conv.id && a.payload.via?.label === "Second Agent")).toBe(true);
+    const sets = (await ui.call("changeset.list", { conversationId: conv.id })) as ChangeSet[];
+    expect(sets.flatMap((s) => s.items.map((i) => (i.kind === "file" ? i.path : "")))).toEqual(["step.md"]);
+  }, 90_000);
+
+  it("Stop cancels the running step; the step inherits what is left of the budget", async () => {
+    const { core: c, ui, conv } = await boot({ guards: { budgetTokens: 5_000, runTimeoutMs: 60_000 } });
+    const { runId } = (await ui.call("pipeline.run", { conversationId: conv.id, steps: [{ agentId: "fake", instruction: "hold-fake" }, { agentId: "fake2", instruction: "never" }], task: "x" })) as { runId: string };
+    const step = await until(() => evs(c, conv.id, "pipeline.step")[0]?.payload as PipelineStepPayload | undefined);
+    const child = await until(() => c.runner.run(step.childRunId));
+    expect(child.guard.limits.budgetTokens).toBe(5_000);
+    expect(child.guard.limits.runTimeoutMs).toBeLessThanOrEqual(60_000);
+    await sleep(300);
+    await ui.call("run.cancel", { runId });
+    expect((await until(() => ended(c, runId))).type).toBe("run.cancelled");
+    expect((await until(() => ended(c, step.childRunId))).type).toBe("run.cancelled");
+    expect((evs(c, conv.id, "pipeline.finished")[0]!.payload as PipelineFinishedPayload).status).toBe("cancelled");
+    expect(evs(c, conv.id, "pipeline.step").some((e) => (e.payload as PipelineStepPayload).agentId === "fake2")).toBe(false);
+  }, 60_000);
+});
+
+describe("parallel + judge (5.6)", () => {
+  it("runs the children at once with their own change sets; the judge's choice keeps one and discards the others with a note", async () => {
+    const { core: c, ui, conv, root } = await boot({ guards: { budgetTokens: 90_000 } });
+    await autoApprove(c);
+    const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["fake", "fake2", "native"], judgeId: "fake", task: "par-write and write a note", rubric: "pick B", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+    const started = evs(c, conv.id, "parallel.started")[0]!.payload as ParallelStartedPayload;
+    expect(started.budgetShare).toBe(Math.floor(90_000 / 4));
+    const kids = evs(c, conv.id, "parallel.child").map((e) => e.payload as ParallelChildPayload).filter((p) => p.status !== "running").sort((a, b) => a.index - b.index);
+    expect(kids).toHaveLength(3);
+    // Concurrency: every child started before the first one ended.
+    const starts = kids.map((k) => Date.parse(c.store.runEvents(k.childRunId).find((e) => e.type === "run.started")!.ts));
+    const ends = kids.map((k) => Date.parse(ended(c, k.childRunId)!.ts));
+    expect(Math.max(...starts)).toBeLessThanOrEqual(Math.min(...ends));
+    // Each child's budget is its share; its writes are in its own chat, none in the parent chat or on disk.
+    for (const k of kids) {
+      const sets = (await ui.call("changeset.list", { conversationId: k.childConversationId })) as ChangeSet[];
+      expect(sets).toHaveLength(1);
+      expect(k.changeSetIds).toEqual([sets[0]!.id]);
+    }
+    expect(await ui.call("changeset.list", { conversationId: conv.id })).toEqual([]);
+    expect(existsSync(join(root, "shared.md"))).toBe(false);
+    const judged = evs(c, conv.id, "parallel.judged")[0]!.payload as ParallelJudgedPayload;
+    expect(judged).toMatchObject({ status: "finished", choice: 1, merged: false, reason: "The rubric asked for B." });
+    expect(judged.kept).toEqual([{ index: 1, changeSetIds: kids[1]!.changeSetIds, childConversationId: kids[1]!.childConversationId }]);
+    expect(judged.discarded.map((d) => d.index)).toEqual([0, 2]);
+    const keptSet = (await ui.call("changeset.list", { conversationId: kids[1]!.childConversationId })) as ChangeSet[];
+    expect(keptSet[0]!.state).toBe("open");
+    for (const d of judged.discarded) {
+      const [s] = (await ui.call("changeset.list", { conversationId: d.childConversationId })) as ChangeSet[];
+      expect(s!.state).toBe("discarded");
+      expect(s!.note).toMatch(/^Discarded: Fake Agent chose answer B \(Second Agent\)/);
+    }
+    expect(answerOf(c, runId)).toMatch(/^Chosen: answer B \(Second Agent\)\. The rubric asked for B\.\n\nAnswer from fake2\./);
+    // The summary: parallel lanes, one per child, and the judge.
+    const children = [...kids.map((k) => k.childRunId), judged.judge.childRunId!].flatMap((id) => c.store.runEvents(id));
+    const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
+    expect(sum.timeline.filter((t) => t.lane === "parallel").map((t) => t.parallel).sort()).toEqual([0, 1, 2]);
+    expect(sum.timeline.some((t) => t.lane === "judge")).toBe(true);
+    expect(sum.orchestrations[0]).toMatchObject({ kind: "parallel", status: "finished", kept: 1, discarded: 2, judge: { label: "Fake Agent", choice: 1 } });
+  }, 90_000);
+
+  it("one child failing: the other is chosen without a judge; a child over its budget share says so", async () => {
+    const { core: c, ui, conv } = await boot({ guards: { budgetTokens: 60 } });
+    const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["native", "fake"], judgeId: "fake2", task: "list agents please", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+    const kids = evs(c, conv.id, "parallel.child").map((e) => e.payload as ParallelChildPayload).filter((p) => p.status !== "running").sort((a, b) => a.index - b.index);
+    const native = kids.find((k) => k.agentId === "native")!;
+    expect(native.status).toBe("failed");
+    const fail = ended(c, native.childRunId)!.payload as RunFailedPayload;
+    expect(fail.code).toBe("budget");
+    expect(fail.message).toMatch(/1 of 3 equal parts \(20 tokens\) of the 60 tokens the run had left/);
+    const judged = evs(c, conv.id, "parallel.judged")[0]!.payload as ParallelJudgedPayload;
+    expect(judged).toMatchObject({ status: "finished", choice: 1, reason: "Only Fake Agent finished, so the judge was not needed." });
+    expect(judged.judge.childRunId).toBeUndefined();
+
+    // From an agent: the same rules; 2–4 different agents.
+    const bad = await send(ui, c, conv.id, hubCall("parallel_judge", { agentIds: ["fake2"], judgeId: "native", task: "x" }), "fake");
+    expect(answerOf(c, bad)).toMatch(/2 to 4 agents, not 1/);
+    const google = await send(ui, c, conv.id, hubCall("parallel_judge", { agentIds: ["fake2", "gemini-cli"], judgeId: "native", task: "x" }), "fake");
+    expect(answerOf(c, google)).toMatch(/Google/);
+    await expect(ui.call("parallel.run", { conversationId: conv.id, agentIds: ["fake", "gemini-cli"], judgeId: "fake2", task: "x" })).rejects.toThrow(/Google/);
+  }, 90_000);
+
+  it("no answer chosen: every change set stays open", async () => {
+    const { core: c, ui, conv } = await boot();
+    const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["fake", "fake2"], judgeId: "native", task: "fail-fake fail-fake2" , accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.failed");
+    const judged = evs(c, conv.id, "parallel.judged")[0]!.payload as ParallelJudgedPayload;
+    expect(judged).toMatchObject({ status: "failed", choice: null, discarded: [] });
+    expect(judged.message).toMatch(/No agent finished/);
+  }, 60_000);
+});
+
+describe("handoff inside a thread (5.6)", () => {
+  it("the user hands the chat on: the next agent continues in the same chat with a budgeted summary", async () => {
+    const { core: c, ui, conv, project } = await boot();
+    await ui.call("memory.create", { projectId: project.id, kind: "fact", body: "Corridors are 2.6 m high" });
+    await send(ui, c, conv.id, "write a note about the corridor");
+    const { runId, handoffId } = (await ui.call("chat.handoff", { conversationId: conv.id, agentId: "fake", note: "check the notes" })) as { runId: string; handoffId: string };
+    await until(() => ended(c, runId), 30_000);
+    const h = evs(c, conv.id, "agent.handoff")[0]!.payload as AgentHandoffPayload;
+    expect(h).toMatchObject({ handoffId, fromAgentId: "native", fromLabel: "Assistant", toAgentId: "fake", toLabel: "Fake Agent", by: "user", note: "check the notes" });
+    expect(h.summary).toMatch(/^Handoff in T3Lab Harness: Assistant handed this chat to you \(Fake Agent\)/);
+    expect(h.summary).toContain("Recent turns:\nUser: write a note about the corridor");
+    expect(h.summary).toContain("Open change sets");
+    expect(h.summary).toContain("notes/mock-note.txt (staged");
+    expect(h.summary).toContain("Corridors are 2.6 m high");
+    expect(h.tokens).toBeGreaterThan(20);
+    expect(h.tokens).toBeLessThanOrEqual(2000);
+    // Same chat; the run names the handoff; the agent got the summary before the note.
+    const started = c.store.runEvents(runId).find((e) => e.type === "run.started")!;
+    expect(started.conversationId).toBe(conv.id);
+    expect((started.payload as RunStartedPayload).handoff).toMatchObject({ handoffId, fromLabel: "Assistant" });
+    expect(answerOf(c, runId)).toMatch(/^fake continues after the handoff \(summary of \d+ characters\)\. Message: check the notes$/);
+    const sum = summarizeRun(c.store.events(conv.id), { runId })!;
+    expect(sum.handoff?.in).toMatchObject({ fromLabel: "Assistant" });
+
+    // Rule 9 and "Can be delegated to".
+    await expect(ui.call("chat.handoff", { conversationId: conv.id, agentId: "gemini-cli" })).rejects.toThrow(/Google/);
+    await ui.call("agents.setDelegatable", { id: "fake2", delegatable: false });
+    await expect(ui.call("chat.handoff", { conversationId: conv.id, agentId: "fake2" })).rejects.toThrow(/Can be delegated to/);
+    await expect(ui.call("chat.handoff", { conversationId: conv.id, agentId: "fake" })).rejects.toThrow(/already answers/);
+  }, 60_000);
+
+  it("an agent's handoff waits for the user's approval card, every time; denied, nothing happens", async () => {
+    const { core: c, ui, conv } = await boot();
+    const asked = await autoApprove(c, "allow_conversation");
+    const r1 = await send(ui, c, conv.id, hubCall("handoff", { agentId: "fake2", note: "take over" }), "fake");
+    expect(answerOf(c, r1)).toMatch(/^HUB: The user agreed\. Second Agent continues/);
+    expect(asked[0]!.payload).toMatchObject({ toolId: "hub__handoff", server: "hub", name: "handoff", args: { agentId: "fake2", note: "take over" } });
+    const next = await until(() => evs(c, conv.id, "run.started").find((e) => (e.payload as RunStartedPayload).handoff));
+    await until(() => ended(c, next.runId!), 30_000);
+    expect(answerOf(c, next.runId!)).toMatch(/^fake2 continues after the handoff.*Message: take over$/);
+    // "Allow for this chat" is not remembered for a handoff: asked again.
+    await send(ui, c, conv.id, hubCall("handoff", { agentId: "fake", note: "back" }), "fake2");
+    expect(asked).toHaveLength(2);
+    // Google sign-ins are refused before any card.
+    const g = await send(ui, c, conv.id, hubCall("handoff", { agentId: "gemini-cli", note: "x" }), "fake2");
+    expect(answerOf(c, g)).toMatch(/Google/);
+    expect(asked).toHaveLength(2);
+  }, 90_000);
+
+  it("denied handoff: the chat stays with the agent", async () => {
+    const { core: c, ui, conv } = await boot();
+    await autoApprove(c, "deny");
+    const r = await send(ui, c, conv.id, hubCall("handoff", { agentId: "fake2", note: "x" }), "fake");
+    expect(answerOf(c, r)).toMatch(/did not agree/);
+    await sleep(300);
+    expect(evs(c, conv.id, "agent.handoff")).toHaveLength(0);
+    expect(evs(c, conv.id, "run.started")).toHaveLength(1);
+  }, 30_000);
+});
+
+describe("memory tools (7.5)", () => {
+  it("memory_search reads the active memories of the run's project and the global ones", async () => {
+    const { core: c, ui, conv, project } = await boot();
+    const other = (await ui.call("project.create", { name: "Other" })) as { id: string };
+    await ui.call("memory.create", { projectId: project.id, kind: "fact", body: "Corridor height is 2.6 m" });
+    await ui.call("memory.create", { projectId: null, kind: "preference", body: "Use metric units" });
+    await ui.call("memory.create", { projectId: other.id, kind: "fact", body: "Corridor secret of another project" });
+    await ui.call("memory.create", { projectId: project.id, kind: "fact", body: "Corridor pending idea", status: "proposed" });
+    const r = await send(ui, c, conv.id, hubCall("memory_search", { query: "corridor metric" }), "fake");
+    const text = answerOf(c, r);
+    expect(text).toMatch(/^HUB: 2 active memories match "corridor metric"/);
+    expect(text).toContain("Corridor height is 2.6 m");
+    expect(text).toContain("Use metric units");
+    expect(text).not.toContain("another project");
+    expect(text).not.toContain("pending idea");
+  }, 30_000);
+
+  it("memory_save only proposes, at most 3 per run; the user accepts or rejects in the chat", async () => {
+    const { core: c, ui, conv, project } = await boot();
+    const r = await send(ui, c, conv.id, `hub4 ${JSON.stringify({ tool: "memory_save", args: { kind: "fact", body: "Doors are 900 mm" } })}`, "fake");
+    const text = answerOf(c, r);
+    expect(text.match(/HUB\d: Proposed memory/g)).toHaveLength(3);
+    expect(text).toMatch(/HUB\d\(error\): Not proposed: this chat run already proposed 3 memories/);
+    const mems = (await ui.call("memory.list", { projectId: project.id })) as Memory[];
+    expect(mems.map((m) => m.status)).toEqual(["proposed", "proposed", "proposed"]);
+    const user = c.store.runEvents(r).find((e) => e.type === "message.created")!.payload as MessageCreatedPayload;
+    expect(mems[0]!.source).toEqual({ conversationId: conv.id, messageId: user.messageId });
+    const proposed = evs(c, conv.id, "memory.proposed").map((e) => e.payload as MemoryProposedPayload);
+    expect(proposed).toHaveLength(3);
+    expect(proposed[0]).toMatchObject({ agentLabel: "Fake Agent", memory: { status: "proposed", body: "Doors are 900 mm" } });
+    // A proposal is not sent to the model; accepted it is, with a memory.write in the chat; rejected it is gone.
+    await ui.call("memory.update", { id: mems[0]!.id, status: "active", body: "Doors are 900 mm wide" });
+    expect(evs(c, conv.id, "memory.write")).toHaveLength(1);
+    await ui.call("memory.delete", { id: mems[1]!.id });
+    expect((evs(c, conv.id, "memory.rejected")[0]!.payload as { memoryId: string }).memoryId).toBe(mems[1]!.id);
+    // The next run has its own allowance.
+    const r2 = await send(ui, c, conv.id, hubCall("memory_save", { kind: "decision", body: "Use type W3" }), "fake");
+    expect(answerOf(c, r2)).toMatch(/^HUB: Proposed memory .* 2 more proposals allowed/);
+    await expect(ui.call("memory.update", { id: mems[2]!.id, status: "nope" })).rejects.toThrow();
+  }, 30_000);
+});
+
+function http(o: { port: number; path: string; method?: string; headers?: Record<string, string>; body?: unknown }) {
+  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const data = o.body === undefined ? undefined : JSON.stringify(o.body);
+    const req = request({ host: "127.0.0.1", port: o.port, path: o.path, method: o.method ?? "GET", headers: { ...(data ? { "content-type": "application/json" } : {}), ...o.headers } }, (res) => {
+      let body = "";
+      res.on("data", (x) => (body += String(x)));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+describe("phones and the CLI token (9.7)", () => {
+  it("the approve scope answers ask_user; pipeline editing and the Hub settings are refused for devices, everything for the CLI", async () => {
+    const { core: c, ui, conv } = await boot();
+    const { code } = (await ui.call("devices.pairStart")) as { code: string };
+    const paired = await http({ port: c.port, path: "/api/pair", method: "POST", body: { code, name: "Phone" } });
+    const { token, device } = JSON.parse(paired.body) as { token: string; device: Device };
+    const ticket = JSON.parse((await http({ port: c.port, path: "/api/ticket", method: "POST", headers: { authorization: `Bearer ${token}` } })).body) as { ticket: string };
+    const phone = connect(c.port, "", `/ws?ticket=${ticket.ticket}`);
+    await phone.open;
+    const sub = (await phone.call("approvals.subscribe")) as { questions: BusEvent<QuestionAskedPayload>[] };
+    expect(sub.questions).toEqual([]);
+
+    const { runId } = (await ui.call("chat.send", { conversationId: conv.id, agentId: "fake", text: hubCall("ask_user", { question: "Which level?", options: ["L1", "L2"] }) })) as { runId: string };
+    const q = await until(() => phone.inbox.find((m) => "type" in m && m.type === "approval" && m.event.type === "question.asked"));
+    const qid = ((q as { event: BusEvent<QuestionAskedPayload> }).event.payload).questionId;
+    // A phone connecting late sees it too.
+    const late = connect(c.port, "", `/ws?ticket=${(JSON.parse((await http({ port: c.port, path: "/api/ticket", method: "POST", headers: { authorization: `Bearer ${token}` } })).body) as { ticket: string }).ticket}`);
+    await late.open;
+    expect(((await late.call("approvals.subscribe")) as { questions: BusEvent<QuestionAskedPayload>[] }).questions.map((e) => e.payload.questionId)).toEqual([qid]);
+    expect(await phone.call("question.respond", { questionId: qid, answer: "L2" })).toEqual({ ok: true });
+    await until(() => ended(c, runId));
+    expect(answerOf(c, runId)).toBe("HUB: The user answered: L2");
+    const audit = (await ui.call("devices.audit")) as { detail?: { method?: string; chars?: number } }[];
+    expect(audit.find((a) => a.detail?.method === "question.respond")?.detail).toMatchObject({ chars: 2 });
+
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    const calls: [string, unknown][] = [
+      ["pipeline.list", {}], ["pipeline.save", { pipeline: { name: "x", steps: [{ agentId: "fake", instruction: "x" }] } }], ["pipeline.delete", { id: "x" }],
+      ["pipeline.run", { conversationId: conv.id, steps: [{ agentId: "fake", instruction: "x" }], task: "x" }],
+      ["parallel.run", { conversationId: conv.id, agentIds: ["fake", "fake2"], judgeId: "native", task: "x" }],
+      ["chat.handoff", { conversationId: conv.id, agentId: "fake2" }], ["hub.settings", {}], ["hub.setSettings", { settings: { delegateModel: null } }],
+      ["memory.list", {}], ["memory.update", { id: "x", status: "active" }], ["memory.delete", { id: "x" }],
+    ];
+    // A phone runs pipelines, parallel runs and handoffs and answers memory proposals (deviceRun.test.ts);
+    // editing pipelines, the Hub settings and the memory list stay at the PC. The CLI token gets none of them.
+    const phoneOnlyRefused = new Set(["pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings", "memory.list"]);
+    for (const [m, p] of calls) {
+      if (phoneOnlyRefused.has(m)) await expect(phone.call(m, p), m).rejects.toThrow(/forbidden/);
+      else expect(await phone.call(m, p).then(() => "ok", (e: Error) => e.message), m).not.toMatch(/^forbidden/);
+      await expect(cli.call(m, p), m).rejects.toThrow(/forbidden/);
+    }
+    await expect(cli.call("question.respond", { questionId: qid, answer: "x" })).rejects.toThrow(/forbidden/);
+    expect(device.scopes).toContain("approve");
+  }, 60_000);
+});
+
+describe("delegate model (Hub settings)", () => {
+  it("native children use the setting, a step's own model overrides it, and the default is the parent's model", async () => {
+    const { core: c, ui, conv } = await boot();
+    expect(await ui.call("hub.settings")).toEqual({ settings: { delegateModel: null }, defaults: { delegateModel: null } });
+    // Default: same as the parent (the chat's last model).
+    await send(ui, c, conv.id, "hello");
+    await send(ui, c, conv.id, hubCall("agent_delegate", { agentId: "native", task: "say hi" }), "fake");
+    const first = evs(c, conv.id, "agent.delegated").at(-1)!.payload as { childRunId: string };
+    expect(c.store.runEvents(first.childRunId).find((e) => e.type === "run.started")!.payload).toMatchObject({ accountId: "mock", model: "mock-echo" });
+
+    await expect(ui.call("hub.setSettings", { settings: { delegateModel: { accountId: "nope", model: "m" } } })).rejects.toThrow(/Unknown provider account/);
+    expect(await ui.call("hub.setSettings", { settings: { delegateModel: { accountId: "mock2", model: "mock-echo" } } })).toEqual({ delegateModel: { accountId: "mock2", model: "mock-echo" } });
+    await send(ui, c, conv.id, hubCall("agent_delegate", { agentId: "native", task: "say hi" }), "fake");
+    const second = evs(c, conv.id, "agent.delegated").at(-1)!.payload as { childRunId: string };
+    expect(c.store.runEvents(second.childRunId).find((e) => e.type === "run.started")!.payload).toMatchObject({ accountId: "mock2" });
+
+    const { runId } = (await ui.call("pipeline.run", { conversationId: conv.id, steps: [{ agentId: "native", instruction: "a", model: { accountId: "mock", model: "mock-echo" } }, { agentId: "native", instruction: "b" }], task: "t", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    await until(() => ended(c, runId), 30_000);
+    const steps = evs(c, conv.id, "pipeline.step").map((e) => e.payload as PipelineStepPayload).filter((s) => s.status !== "running");
+    const acct = (id: string) => (c.store.runEvents(id).find((e) => e.type === "run.started")!.payload as RunStartedPayload).accountId;
+    expect(steps.map((s) => acct(s.childRunId))).toEqual(["mock", "mock2"]);
+  }, 60_000);
+});

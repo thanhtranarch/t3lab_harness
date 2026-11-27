@@ -1,0 +1,672 @@
+[
+ {
+  "id": "01M8EBMEG0WNKHHHK0G25TAX2M",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.320Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEG0VX9E9Q998GS1KY2A",
+   "role": "user",
+   "text": "Run pipeline \"Pipeline\": corridor heights"
+  }
+ },
+ {
+  "id": "01M8EBMEG0G0MCY99RCRXEHYYD",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.320Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "agentId": "hub:pipeline",
+   "coordinator": "pipeline",
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBMEG4WH417JPMFV09D93W",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.324Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "name": "Pipeline",
+   "task": "corridor heights",
+   "steps": [
+    {
+     "agentId": "fake",
+     "label": "Fake Agent",
+     "instruction": "Read the task."
+    },
+    {
+     "agentId": "fake2",
+     "label": "Second Agent",
+     "instruction": "Check {{previous}}."
+    },
+    {
+     "agentId": "native",
+     "label": "Assistant",
+     "instruction": "Summarise."
+    }
+   ],
+   "by": "user"
+  }
+ },
+ {
+  "id": "01M8EBMEGB3SJE319XPJ81C1SE",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.331Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 0,
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "childConversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+   "childRunId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMEQVV23GN2RMW9MCTBC9",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.571Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 0,
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "childConversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+   "childRunId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+   "status": "finished",
+   "text": "[fake] task=corridor heights previous=-",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 244,
+    "turns": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "toolCalls": 0,
+    "approvals": 0,
+    "changes": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMER2TA9QS6A8GN2QJ8HA",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.578Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 1,
+   "agentId": "fake2",
+   "agentLabel": "Second Agent",
+   "childConversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+   "childRunId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMEXZTAQ6B7TRF6V2F4D9",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.767Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 1,
+   "agentId": "fake2",
+   "agentLabel": "Second Agent",
+   "childConversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+   "childRunId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+   "status": "finished",
+   "text": "[fake2] task=corridor heights previous=-",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 194,
+    "turns": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "toolCalls": 0,
+    "approvals": 0,
+    "changes": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEY0C8SPED54DJVBMJHN",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:16.768Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 2,
+   "agentId": "native",
+   "agentLabel": "Assistant",
+   "childConversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+   "childRunId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMEYAFYDKVT2Y0KT3D075",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:16.778Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.step",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "index": 2,
+   "agentId": "native",
+   "agentLabel": "Assistant",
+   "childConversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+   "childRunId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+   "status": "finished",
+   "text": "You said: \"Step 3 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nSummarise.\n\nOriginal task:\ncorridor heights\n\nOutput of step 2 (Second Agent):\n[fake2] task=corridor heights previous=-\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one.\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools.",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 10,
+    "turns": 1,
+    "tokensIn": 73,
+    "tokensOut": 119,
+    "toolCalls": 0,
+    "approvals": 0,
+    "changes": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEYBPKXY1Q2F8V59ZNT3",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:16.779Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "type": "pipeline.finished",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+   "status": "finished",
+   "done": 3,
+   "text": "You said: \"Step 3 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nSummarise.\n\nOriginal task:\ncorridor heights\n\nOutput of step 2 (Second Agent):\n[fake2] task=corridor heights previous=-\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one.\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools."
+  }
+ },
+ {
+  "id": "01M8EBMEYBW5GQV9BG7CSN9T0C",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:16.779Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "causedBy": "01M8EBMEG0G0MCY99RCRXEHYYD",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEYBSJGVQ1Z8H08AJDSJ",
+   "role": "assistant",
+   "text": "Pipeline \"Pipeline\" finished (3 steps). Output of the last step (Assistant):\n\nYou said: \"Step 3 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nSummarise.\n\nOriginal task:\ncorridor heights\n\nOutput of step 2 (Second Agent):\n[fake2] task=corridor heights previous=-\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one.\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools."
+  }
+ },
+ {
+  "id": "01M8EBMEYBSDY8HECSK2HZARZM",
+  "seq": 12,
+  "ts": "2026-11-27T11:18:16.779Z",
+  "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+  "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+  "causedBy": "01M8EBMEG0G0MCY99RCRXEHYYD",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 459
+  }
+ },
+ {
+  "id": "01M8EBMEG6HCV3M4YXMXZHD2FB",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.325Z",
+  "conversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+  "runId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEG5CRV778J3AXX66XZC",
+   "role": "user",
+   "text": "Step 1 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nRead the task.\n\nOriginal task:\ncorridor heights\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one."
+  }
+ },
+ {
+  "id": "01M8EBMEG6H5RVTTXYEDQRJYB3",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.326Z",
+  "conversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+  "runId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "agentId": "fake",
+   "parent": {
+    "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+    "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+    "label": "Pipeline: Pipeline",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+    "kind": "pipeline",
+    "index": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEQTQ344PX39FMVWJ76X",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.570Z",
+  "conversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+  "runId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+  "causedBy": "01M8EBMEG6H5RVTTXYEDQRJYB3",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEQNSC9K5RB8MRB96146",
+   "role": "assistant",
+   "text": "[fake] task=corridor heights previous=-"
+  }
+ },
+ {
+  "id": "01M8EBMEQT36J2J815WFJSR9MM",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.570Z",
+  "conversationId": "conv_01M8EBMEG436QZ09QV2R5PSGDT",
+  "runId": "run_01M8EBMEG5S71M11MPK72GKW9N",
+  "causedBy": "01M8EBMEG6H5RVTTXYEDQRJYB3",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 244
+  }
+ },
+ {
+  "id": "01M8EBMEQXDTQQ3WGWM92AAPJX",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.573Z",
+  "conversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+  "runId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEQXPKMZ6WCPKMPVKAK2",
+   "role": "user",
+   "text": "Step 2 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nCheck [fake] task=corridor heights previous=-.\n\nOriginal task:\ncorridor heights\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one."
+  }
+ },
+ {
+  "id": "01M8EBMEQXZD1MX5Y859YTFD91",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.573Z",
+  "conversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+  "runId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "agentId": "fake2",
+   "parent": {
+    "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+    "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+    "label": "Pipeline: Pipeline",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+    "kind": "pipeline",
+    "index": 1
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEXZYR8AXKH6SPEJSWNB",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.766Z",
+  "conversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+  "runId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+  "causedBy": "01M8EBMEQXZD1MX5Y859YTFD91",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEXW9EKF0DHAP23WHZ1W",
+   "role": "assistant",
+   "text": "[fake2] task=corridor heights previous=-"
+  }
+ },
+ {
+  "id": "01M8EBMEXZR3TTPK0SNG9X20W7",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.767Z",
+  "conversationId": "conv_01M8EBMEQWRHZAQ61TVFY9YABT",
+  "runId": "run_01M8EBMEQWSA2PFK62M0NKA1E6",
+  "causedBy": "01M8EBMEQXZD1MX5Y859YTFD91",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 194
+  }
+ },
+ {
+  "id": "01M8EBMEY0PDV6RNXNDYJ3WAR3",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.768Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEY027N1BCC6PRM5RD6D",
+   "role": "user",
+   "text": "Step 3 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nSummarise.\n\nOriginal task:\ncorridor heights\n\nOutput of step 2 (Second Agent):\n[fake2] task=corridor heights previous=-\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one."
+  }
+ },
+ {
+  "id": "01M8EBMEY0P03SKDCPW77EVN03",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.768Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:pipeline",
+   "label": "Pipeline: Pipeline"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo",
+   "parent": {
+    "runId": "run_01M8EBMEG0NBS5WBRRFSCDA6AB",
+    "conversationId": "conv_01M8EBMEFK7PKH4RX0C00BDRCK",
+    "label": "Pipeline: Pipeline",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEG41XRJ2SMX7VSKD8SE",
+    "kind": "pipeline",
+    "index": 2
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEY11863XBGWQ77WVNTP",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.769Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "causedBy": "01M8EBMEY0P03SKDCPW77EVN03",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMEY1XCZW5X30ZXYSVG4F",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMEYAHNGCW9PMQPDHYTCH",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.778Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "causedBy": "01M8EBMEY0P03SKDCPW77EVN03",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMEY1XCZW5X30ZXYSVG4F",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 9,
+   "inputTokens": 73,
+   "outputTokens": 119,
+   "tokensPerSec": 13222.2,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 73,
+   "tokensOut": 119,
+   "durationMs": 9
+  }
+ },
+ {
+  "id": "01M8EBMEYAS01P1CNFC2SHQ39G",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.778Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "causedBy": "01M8EBMEY0P03SKDCPW77EVN03",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEY05VZTAZ9F7ARYM26N",
+   "role": "assistant",
+   "text": "You said: \"Step 3 of 3 of the pipeline \"Pipeline\", run through T3Lab Harness:\nSummarise.\n\nOriginal task:\ncorridor heights\n\nOutput of step 2 (Second Agent):\n[fake2] task=corridor heights previous=-\n\nAnswer with the result of this step only. It goes to the next step, or to the user after the last one.\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools.",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 73,
+   "tokensOut": 119,
+   "durationMs": 9
+  }
+ },
+ {
+  "id": "01M8EBMEYAGFW9G2SJQ11K8VXX",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.778Z",
+  "conversationId": "conv_01M8EBMEXZEDTRQSRW9TYJ4JZN",
+  "runId": "run_01M8EBMEY0ET5NMWCV6KE8DJYS",
+  "causedBy": "01M8EBMEY0P03SKDCPW77EVN03",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 73,
+   "outputTokens": 119
+  },
+  "meta": {
+   "durationMs": 10
+  }
+ }
+]

@@ -1,0 +1,7 @@
+{
+  "format": "t3lab-offline-pack",
+  "version": "0.2.0",
+  "channel": "stable",
+  "created": "2026-11-27T10:00:00Z",
+  "installer": "installer/T3Lab-Harness-0.2.0-setup-win-x64.exe"
+}

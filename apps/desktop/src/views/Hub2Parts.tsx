@@ -1,0 +1,278 @@
+/**
+ * Hub 2 in the chat (docs/architecture.md 5.6): pipeline and parallel + judge cards, the
+ * handoff note row, memory proposal cards, and the small dialogs that start them.
+ */
+import type { AgentDescriptor, AgentHandoffPayload, BusEvent, Pipeline } from "@t3lab/protocol";
+import { useEffect, useState } from "react";
+import { fmtTokens } from "../core/context";
+import { fmtDuration } from "../core/runView";
+import type { ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
+import { useCore } from "../core/useCore";
+import { MEMORY_KIND_KEY, MemoryForm } from "./MemoryForm";
+import type { MessageKey } from "../i18n";
+import { useT } from "../i18n";
+
+const STATE: Record<ThreadPart["status"], [string, MessageKey]> = {
+  waiting: ["t3-status--ring", "common.waiting"],
+  running: ["t3-status--run", "hub.working"],
+  finished: ["t3-status--ok", "common.done"],
+  failed: ["t3-status--err", "common.failed"],
+  cancelled: ["t3-status--ring", "common.stopped"],
+};
+const letter = (i: number) => String.fromCharCode(65 + i);
+
+/** Agents a pipeline, parallel run or handoff may use: ready, "Can be delegated to" on, never a Google sign-in. */
+export function usableAgents(agents: readonly AgentDescriptor[]): AgentDescriptor[] {
+  return agents.filter((a) => a.status === "ready" && a.delegatable !== false && !a.googleLogin);
+}
+
+/**
+ * A pipeline or a parallel + judge run: one row per step or child with its state and answer,
+ * for a parallel run the judge's choice and what happened to each child's change sets.
+ * Parallel children are shown side by side as lanes.
+ */
+export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void }) {
+  const t = useT();
+  const [cls, labelKey] = STATE[o.status];
+  const label = t(labelKey);
+  const pipeline = o.kind === "pipeline";
+  const chosen = o.judge?.choice ?? null;
+  return (
+    <section className={`orch t3-card orch--${o.kind}`} aria-label={pipeline ? t("hub.pipelineNamed", { name: o.name }) : t("hub.parallelRun")}>
+      <div className="perm-head">
+        <span className="t3-label">{pipeline ? t("hub.pipelineDot", { name: o.name }) : t("run.parallelJudge")}</span>
+        <span className={`t3-status ${cls}`}>{label}</span>
+        {o.by === "agent" && <span className="t3-tag">{t("hub.startedByAgent")}</span>}
+        <span className="grow" />
+        {o.budgetShare !== undefined && <span className="t3-data t3-faint">{t("hub.tokensEach", { tokens: fmtTokens(o.budgetShare) })}</span>}
+      </div>
+      <p className="t3-muted orch-task">{o.task}</p>
+      {o.rubric && <p className="t3-faint hint">{t("hub.rubricOf", { rubric: o.rubric })}</p>}
+      <ol className={pipeline ? "orch-steps" : "orch-lanes"}>
+        {o.parts.map((p) => {
+          const [pc, plKey] = STATE[p.status];
+          const pl = t(plKey);
+          const win = !pipeline && chosen === p.index;
+          return (
+            <li key={p.index} className={`orch-part${win ? " orch-part--chosen" : ""}${p.sets === "discarded" ? " orch-part--discarded" : ""}`}>
+              <div className="orch-part-head">
+                <span className={`t3-status ${pc}`} aria-hidden="true" />
+                <span className="t3-label">{pipeline ? t("flow.step", { n: p.index + 1 }) : t("flow.answer", { letter: letter(p.index) })}</span>
+                <b>{p.label}</b>
+                <span className="grow" />
+                <span className="t3-faint tool-state">{win ? (o.judge?.merged ? t("hub.mergeBase") : t("hub.chosen")) : pl}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
+              </div>
+              {p.text && <p className="orch-text">{p.text.length > 600 ? `${p.text.slice(0, 599)}…` : p.text}</p>}
+              {p.changeSetIds && p.changeSetIds.length > 0 && (
+                <p className={`hint ${p.sets === "discarded" ? "t3-faint" : ""}`}>
+                  {p.sets === "discarded" ? <><span className="t3-tag">{t("cs.discarded")}</span> {p.note}</> : p.sets === "kept" ? <><span className="t3-tag tag-write">{t("hub.kept")}</span> {t("hub.keptText", { sets: t("run.changeSets", { count: p.changeSetIds.length }) })}</> : <>{t("hub.stagedText", { sets: t("run.changeSets", { count: p.changeSetIds.length }) })}</>}
+                </p>
+              )}
+              {p.childConversationId && (
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpenChat(p.childConversationId!)}>
+                  <i className="codicon codicon-link-external" aria-hidden="true" /> {p.sets === "kept" ? t("hub.reviewInChat") : t("hub.openItsChat")}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {!pipeline && o.judge && (o.status !== "running" || o.judge.reason) && (
+        <div className="orch-judge">
+          <span className="t3-label">{t("hub.judgeDot", { name: o.judge.label })}</span>
+          {chosen !== null ? <p><b>{o.judge.merged ? t("hub.mergedOn", { letter: letter(chosen) }) : t("hub.choseAnswer", { letter: letter(chosen) })}</b> ({o.parts[chosen]?.label}). {o.judge.reason}</p> : <p className="t3-muted">{o.message ?? t("hub.noneChosen")}</p>}
+        </div>
+      )}
+      {pipeline && o.message && o.status !== "finished" && <p className="hint err">{o.message}</p>}
+    </section>
+  );
+}
+
+/** The card, with the children's stored events for the run summary's nested lanes once the run ended. */
+export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
+  const core = useCore();
+  const chats = [...o.parts.map((p) => p.childConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
+  const key = chats.join("|");
+  useEffect(() => {
+    if (o.status === "running") return;
+    let live = true;
+    for (const id of new Set(chats)) core.call("conversation.events", { conversationId: id, afterSeq: 0 }).then((evs) => live && onChildEvents(id, evs), () => {});
+    return () => {
+      live = false;
+    };
+  }, [core, o.status, key, onChildEvents]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <OrchestrationCardView o={o} onOpenChat={onOpenChat} />;
+}
+
+/** "Handed off from A to B", with the summary the next agent got. */
+export function HandoffNote({ h }: { h: AgentHandoffPayload }) {
+  const t = useT();
+  return (
+    <div className="turn compact-note handoff-note" role="note">
+      <p className="t3-muted">
+        <i className="codicon codicon-arrow-swap" aria-hidden="true" /> {t.rich(h.by === "agent" ? "hub.handedAgreed" : "hub.handed", { from: <b>{h.fromLabel}</b>, to: <b>{h.toLabel}</b> })}
+        {h.note && <span> {t("chat.note", { note: h.note })}</span>}
+      </p>
+      <details>
+        <summary className="t3-faint">{t("hub.showGot", { agent: h.toLabel, tokens: fmtTokens(h.tokens) })}</summary>
+        <pre className="compact-summary">{h.summary}</pre>
+      </details>
+    </div>
+  );
+}
+
+/** An agent's memory proposal: Accept, Edit or Reject. It is not used until the user accepts it. */
+export function ProposalCard({ p, projectName, onAccept, onEdit, onReject }: { p: ThreadProposal; projectName?: string; onAccept: () => Promise<void>; onEdit: (body: string, kind: ThreadProposal["memory"]["kind"], inProject: boolean) => Promise<void>; onReject: () => Promise<void> }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string>();
+  const run = (f: () => Promise<void>) => void f().catch((e: Error) => setError(e.message));
+  return (
+    <section className="t3-card remember proposal" aria-label={t("hub.proposal")}>
+      <div className="perm-head">
+        <span className="t3-label">{t("hub.proposedBy", { agent: p.agentLabel })}</span>
+        {p.via && <span className="t3-tag tag-via">{t("chat.via", { name: p.via })}</span>}
+        <span className="t3-tag">{t(MEMORY_KIND_KEY[p.memory.kind])}</span>
+        <span className="grow" />
+        {p.status !== "proposed" && <span className={`t3-status ${p.status === "accepted" ? "t3-status--ok" : "t3-status--ring"}`}>{p.status === "accepted" ? t("hub.accepted") : t("hub.rejected")}</span>}
+      </div>
+      {editing ? (
+        <MemoryForm initial={{ body: p.memory.body, kind: p.memory.kind, inProject: !!p.memory.projectId }} {...(projectName ? { projectName } : {})} submitLabel={t("hub.saveAccept")}
+          onCancel={() => setEditing(false)} onSave={async (d) => {
+            await onEdit(d.body, d.kind, d.inProject);
+            setEditing(false);
+          }} />
+      ) : (
+        <p className={`mem-body${p.status === "rejected" ? " t3-faint" : ""}`}>{p.memory.body}</p>
+      )}
+      {p.status === "proposed" && !editing && (
+        <div className="perm-actions">
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => run(onAccept)}>{t("hub.accept")}</button>
+          <button className="t3-btn t3-btn--sm" onClick={() => setEditing(true)}>{t("common.edit")}</button>
+          <span className="grow" />
+          <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => run(onReject)}>{t("hub.reject")}</button>
+        </div>
+      )}
+      {p.status === "proposed" && <p className="t3-faint hint">{t("hub.notUsed")}</p>}
+      {error && <p className="hint err" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+/** "Hand off to…": pick the agent that continues this chat, and an optional note. */
+export function HandoffDialog({ agents, currentAgentId, onHandoff, onCancel }: { agents: AgentDescriptor[]; currentAgentId?: string; onHandoff: (agentId: string, note: string) => Promise<void>; onCancel: () => void }) {
+  const t = useT();
+  const choices = usableAgents(agents).filter((a) => a.id !== currentAgentId);
+  const [picked, setAgentId] = useState("");
+  const agentId = choices.some((a) => a.id === picked) ? picked : (choices[0]?.id ?? "");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string>();
+  return (
+    <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.handoffChat")}>
+      <span className="t3-label">{t("hub.handoffChat")}</span>
+      <p className="t3-faint hint">{t("hub.handoffHint")}</p>
+      {choices.length === 0 ? <p className="t3-muted">{t("hub.noOther")}</p> : (
+        <>
+          <label className="t3-field">
+            <span className="t3-label">{t("common.agent")}</span>
+            <select className="t3-select" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+              {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </label>
+          <label className="t3-field">
+            <span className="t3-label">{t("hub.noteOptional")}</span>
+            <textarea className="t3-textarea" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("hub.firstDo")} />
+          </label>
+        </>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!agentId} onClick={() => void onHandoff(agentId, note.trim()).catch((e: Error) => setError(e.message))}>{t("chat.handOff")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** "Run pipeline": a saved pipeline and the task. Pipelines are edited in Connections → Agents. */
+export function PipelineRunDialog({ pipelines, initialTask, onRun, onCancel }: { pipelines: Pipeline[]; initialTask?: string; onRun: (pipelineId: string, task: string) => Promise<void>; onCancel: () => void }) {
+  const t = useT();
+  const [picked, setId] = useState("");
+  // The list may arrive after the dialog opened: the first pipeline until the user picks one.
+  const id = pipelines.some((x) => x.id === picked) ? picked : (pipelines[0]?.id ?? "");
+  const [task, setTask] = useState(initialTask ?? "");
+  const [error, setError] = useState<string>();
+  const p = pipelines.find((x) => x.id === id);
+  return (
+    <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.runAPipeline")}>
+      <span className="t3-label">{t("hub.runPipeline")}</span>
+      {pipelines.length === 0 ? <p className="t3-muted">{t("hub.noPipeline")}</p> : (
+        <>
+          <label className="t3-field">
+            <span className="t3-label">{t("run.pipeline")}</span>
+            <select className="t3-select" value={id} onChange={(e) => setId(e.target.value)}>
+              {pipelines.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+          {p && <p className="t3-faint hint">{p.steps.map((s, i) => `${i + 1}. ${s.agentId}`).join("  →  ")}</p>}
+          <label className="t3-field">
+            <span className="t3-label">{t("hub.task")}</span>
+            <textarea className="t3-textarea" rows={2} value={task} onChange={(e) => setTask(e.target.value)} placeholder={t("hub.firstStep")} />
+          </label>
+        </>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!id || !task.trim()} onClick={() => void onRun(id, task.trim()).catch((e: Error) => setError(e.message))}>{t("hub.run")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** "Parallel + judge": 2–4 agents get the same task, a judge compares the answers. */
+export function ParallelDialog({ agents, initialTask, onRun, onCancel }: { agents: AgentDescriptor[]; initialTask?: string; onRun: (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => Promise<void>; onCancel: () => void }) {
+  const t = useT();
+  const choices = usableAgents(agents);
+  const [picked, setPicked] = useState<string[]>(choices.slice(0, 2).map((a) => a.id));
+  const [judgeId, setJudgeId] = useState(choices[0]?.id ?? "");
+  const [task, setTask] = useState(initialTask ?? "");
+  const [rubric, setRubric] = useState("");
+  const [error, setError] = useState<string>();
+  const ok = picked.length >= 2 && picked.length <= 4 && !!judgeId && !!task.trim();
+  const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length >= 4 ? x : [...x, id]));
+  return (
+    <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.parallelRun")}>
+      <span className="t3-label">{t("run.parallelJudge")}</span>
+      <p className="t3-faint hint">{t("hub.parallelHint")}</p>
+      <fieldset className="hub-agents">
+        <legend className="t3-label">{t("hub.agents24")}</legend>
+        {choices.map((a) => (
+          <label key={a.id} className="agent-check">
+            <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />
+            <span>{a.name}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="t3-field">
+        <span className="t3-label">{t("run.laneJudge")}</span>
+        <select className="t3-select" value={judgeId} onChange={(e) => setJudgeId(e.target.value)}>
+          {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("hub.task")}</span>
+        <textarea className="t3-textarea" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("hub.rubricOpt")}</span>
+        <input className="t3-input" value={rubric} onChange={(e) => setRubric(e.target.value)} placeholder={t("hub.rubricPh")} />
+      </label>
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!ok} onClick={() => void onRun({ agentIds: picked, judgeId, task: task.trim(), ...(rubric.trim() ? { rubric: rubric.trim() } : {}) }).catch((e: Error) => setError(e.message))}>{t("hub.run")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+    </section>
+  );
+}

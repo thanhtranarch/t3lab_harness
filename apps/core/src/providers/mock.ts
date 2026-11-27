@@ -1,4 +1,4 @@
-import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, JUDGE_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /**
  * Offline provider for development and tests. It answers by restating the
@@ -23,28 +23,80 @@ export class MockAdapter implements ProviderAdapter {
     // After a tool ran, report what it returned.
     if (lastMsg?.role === "tool") {
       const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
+      // Knowledge passages come numbered: answer from the first two and cite them, as a real model should.
+      const passages = [...results.map((r) => r.content.map((c) => (c.type === "text" ? c.text : "")).join("")).join("\n\n").matchAll(/^\[(\d+)\] [^\n]*\n([\s\S]*?)(?=\n\n\[\d+\] |$(?![\s\S]))/gm)].slice(0, 2);
+      if (passages.length) {
+        // The first full sentence of the passage (headings are short lines without a full stop).
+        const sentence = (t: string) => {
+          const line = t.split("\n").map((l) => l.replace(/^…|…$/g, "").trim()).find((l) => l.length >= 30 && /[.!?]$/.test(l) && !l.startsWith("|")) ?? t.replace(/\s+/g, " ").trim().slice(0, 160);
+          return (/^(.{20,240}?[.!?])(\s|$)/u.exec(line)?.[1] ?? line.slice(0, 200)).trim().replace(/[.!?]$/, "");
+        };
+        const cited = passages.map((m) => `${sentence(m[2]!)} [${m[1]}].`).join(" ");
+        yield* this.say(`From the sources: ${cited} This summary was written by the offline mock provider.`, req);
+        return;
+      }
       const summary = results.map((r) => `${r.isError ? "Error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "")).join("").slice(0, 400)}`).join("\n");
       yield* this.say(`The tool returned:\n${summary}`, req);
       return;
     }
-    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools.
-    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
+    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools,
+    // "find D-104 on the drawings" calls the Drawings search.
+    // Attachment blocks are the user's files, not their words: leave them out of what the mock reads.
+    const words = (p: ChatRequest["messages"][number]["parts"][number]) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? p.text : "");
+    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
-    const plan = /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
-      : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
+    const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
+    // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
+    const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
+    const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
+    // Hub (5.4): "ask me <question>: A or B" asks the user, "ask <agent id> to <task>" delegates, "list agents".
+    const askMe = /^ask me\s+(.+?)(?::\s*(.+))?$/i.exec(typed);
+    const askAgent = /^ask\s+([a-z0-9][a-z0-9_-]*)\s+to\s+(.+)$/i.exec(typed);
+    // Hub 2: "run pipeline <id> on <task>", "ask a, b in parallel judged by c: <task>",
+    // "hand off to <id>: <note>", "remember that <fact>", "search memories for <words>".
+    const runPipeline = /^run pipeline\s+(\S+)\s+on\s+(.+)$/i.exec(typed);
+    const askParallel = /^ask\s+([a-z0-9_,\s-]+?)\s+in parallel judged by\s+([a-z0-9_-]+):\s*(.+)$/i.exec(typed);
+    const handOff = /^hand off to\s+([a-z0-9_-]+)(?::\s*(.+))?$/i.exec(typed);
+    const rememberThat = /^remember that\s+(.+)$/i.exec(typed);
+    const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
+    const hub2 = runPipeline && tool("hub__pipeline_run") ? { name: "hub__pipeline_run", args: { pipelineId: runPipeline[1]!, task: runPipeline[2]!.trim() } }
+      : askParallel && tool("hub__parallel_judge") ? { name: "hub__parallel_judge", args: { agentIds: askParallel[1]!.split(/[\s,]+/).filter(Boolean), judgeId: askParallel[2]!, task: askParallel[3]!.trim() } }
+      : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
+      : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
+      : searchMem && tool("hub__memory_search") ? { name: "hub__memory_search", args: { query: searchMem[1]!.trim() } }
       : undefined;
+    // A parallel run's judge (Hub 2): the offline mock picks the longest answer.
+    if (typed.includes(JUDGE_FORMAT)) {
+      const answers = [...typed.matchAll(/\nAnswer ([A-D]) \(([^)]*)\):\n([\s\S]*?)(?=\nAnswer [A-D] \(|\nReply with one line)/g)].map((m) => ({ letter: m[1]!, label: m[2]!, text: m[3]!.trim() }));
+      const best = answers.filter((a) => !a.text.startsWith("(did not finish")).sort((a, b) => b.text.length - a.text.length)[0];
+      yield* this.say(best ? `CHOICE: ${best.letter}\nREASON: The offline mock picks the longest finished answer, ${best.letter} (${best.label}).` : "CHOICE: none\nREASON: No answer finished.", req);
+      return;
+    }
+    const plan = hub2 ?? (askMe && tool("hub__ask_user") ? { name: "hub__ask_user", args: { question: askMe[1]!.trim(), ...(askMe[2] ? { options: askMe[2].split(/\s+or\s+|,\s*/).map((s) => s.trim()).filter(Boolean) } : {}) } }
+      : askAgent && askAgent[1]!.toLowerCase() !== "me" && tool("hub__agent_delegate") ? { name: "hub__agent_delegate", args: { agentId: askAgent[1]!, task: askAgent[2]!.trim() } }
+      : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
+      : setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
+      : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
+      : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
+      : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
+      : undefined);
     if (plan) {
       const id = `mock_call_${Date.now()}`;
       yield { type: "start" };
       yield { type: "text_delta", text: "I'll use a tool for that." };
       yield { type: "tool_call_start", id, name: plan.name };
       yield { type: "tool_call_end", id, args: plan.args };
+      // Hub calls report usage like a real model, so run budgets see them (5.4).
+      if (plan.name.startsWith("hub__")) yield { type: "usage", inputTokens: Math.ceil(typed.length / 4), outputTokens: 12 };
       yield { type: "finish", reason: "tool_calls" };
       return;
     }
     const last = [...req.messages].reverse().find((m) => m.role === "user");
-    const said = last?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() ?? "";
-    yield* this.say(`You said: "${said}". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files" or "write a note" to see tools.`, req, said);
+    const said = last?.parts.map(words).join(" ").trim() ?? "";
+    const images = last?.parts.filter((p) => p.type === "image").length ?? 0;
+    const files = (last?.parts ?? []).flatMap((p) => (p.type === "text" && p.text.startsWith(ATTACHMENT_TAG) ? [/name="([^"]*)"/.exec(p.text)?.[1] ?? "file"] : []));
+    const att = [images ? `${images} image${images === 1 ? "" : "s"}` : "", files.length ? files.join(", ") : ""].filter(Boolean).join(" and ");
+    yield* this.say(`You said: "${said}"${att ? ` and attached ${att}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools.`, req, said);
   }
 
   private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {

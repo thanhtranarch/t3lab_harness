@@ -2,6 +2,8 @@
  * Event envelope for the agent bus (docs/architecture.md section 5.3).
  * Every thing that happens becomes one append-only event.
  */
+import type { MessageAttachment } from "./composer.js";
+import type { ImageAttachment } from "./drawings.js";
 
 export type ActorKind = "user" | "agent" | "model" | "tool" | "knowledge" | "memory" | "system";
 
@@ -20,6 +22,7 @@ export const EVENT_TYPES = [
   "message.delta",
   "reasoning.delta",
   "reasoning.summary",
+  "model.queued",
   "model.request",
   "model.response",
   "tool.call",
@@ -29,12 +32,30 @@ export const EVENT_TYPES = [
   "permission.resolved",
   "agent.handoff",
   "agent.status",
+  "agent.delegated",
+  "agent.returned",
+  "question.asked",
+  "question.answered",
+  "pipeline.started",
+  "pipeline.step",
+  "pipeline.finished",
+  "parallel.started",
+  "parallel.child",
+  "parallel.judged",
   "knowledge.query",
   "knowledge.result",
   "memory.read",
   "memory.write",
+  "memory.proposed",
+  "memory.rejected",
   "context.compacted",
   "plan.updated",
+  "changeset.updated",
+  "changeset.applied",
+  "changeset.discarded",
+  "model.fallback",
+  "consent.requested",
+  "consent.resolved",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -73,20 +94,37 @@ export interface MessageCreatedPayload {
   messageId: string;
   role: "user" | "assistant";
   text: string;
+  /** Images the user attached (user messages only). */
+  images?: ImageAttachment[];
+  /** Files, knowledge documents and text the user attached, as resolved by the Core (user messages only). */
+  attachments?: MessageAttachment[];
   model?: string;
   accountId?: string;
   /** Provider reasoning blocks kept for round trips; not shown as text. */
   reasoning?: { text: string; opaque?: unknown }[];
   /** Tool calls the assistant made in this message. Their results follow as tool.result events. */
   toolCalls?: { id: string; name: string; args: unknown }[];
+  /** User messages: "Answer only from sources" was on for this question. The chat's toggle restores from it. */
+  grounded?: boolean;
 }
 export interface MessageDeltaPayload {
   messageId: string;
   text: string;
 }
 export interface RunStartedPayload {
-  accountId: string;
-  model: string;
+  /** The agent that runs this request. Older events have none: the native agent. */
+  agentId?: string;
+  /** Provider account and model, when the agent uses the user's choice. */
+  accountId?: string;
+  model?: string;
+  /** Set for a run another agent delegated through the Hub (5.4): the run that asked, in its chat. */
+  parent?: { runId: string; conversationId: string; label: string; depth: number };
+  /** Set for the first run after a handoff (Hub 2): it continues the chat with a budgeted summary. */
+  handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
+  /** Set for a run of a pipeline step, a parallel child or a judge (Hub 2). */
+  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge"; index: number };
+  /** Set for a coordinator run: a pipeline or parallel run the user started in this chat. */
+  coordinator?: "pipeline" | "parallel";
 }
 export interface RunFinishedPayload {
   finishReason: string;

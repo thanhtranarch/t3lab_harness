@@ -1,9 +1,29 @@
-import type { BusEvent, Method, Params, Results, ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { t } from "../i18n";
 
+/** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
   port: number;
   token: string;
 }
+
+/** A paired phone or browser (9.7): the page's own origin and a device token, traded for a short ticket per connection. */
+export interface DeviceEndpoint {
+  device: true;
+  /** e.g. https://office-pc.tail1234.ts.net or http://192.168.1.20:47382 */
+  origin: string;
+  token: string;
+}
+
+/** Asks the Core for a one-use WebSocket ticket. Undefined when the device is no longer paired. */
+export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefined> {
+  const res = await fetch(`${ep.origin}${TICKET_ROUTE}`, { method: "POST", headers: { authorization: `Bearer ${ep.token}` }, cache: "no-store" });
+  if (res.status === 401) return undefined;
+  if (!res.ok) throw new Error(t("app.pcAnswered", { status: res.status }));
+  return ((await res.json()) as { ticket: string }).ticket;
+}
+
+export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
 
 /** In the desktop app the Shell tells us where the Core is; in a browser we use the fixed dev endpoint. */
 export async function resolveEndpoint(): Promise<Endpoint> {
@@ -14,7 +34,8 @@ export async function resolveEndpoint(): Promise<Endpoint> {
   return { port: Number(import.meta.env.VITE_CORE_PORT ?? 47321), token: import.meta.env.VITE_CORE_TOKEN ?? "dev" };
 }
 
-export type ConnectionState = "connecting" | "open" | "closed";
+/** "revoked": a device whose token no longer works (revoked, expired or never paired). */
+export type ConnectionState = "connecting" | "open" | "closed" | "revoked";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
@@ -30,6 +51,7 @@ export class CoreClient {
   private readonly stateListeners = new Set<(s: ConnectionState) => void>();
   private readonly approvalListeners = new Set<(e: BusEvent) => void>();
   private approvals = false;
+  private readonly batchListeners = new Set<(b: BatchRun) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -37,27 +59,78 @@ export class CoreClient {
   private openWaiters: (() => void)[] = [];
   state: ConnectionState = "connecting";
 
-  constructor(private readonly endpoint: Endpoint) {}
+  constructor(private readonly endpoint: Endpoint | DeviceEndpoint) {}
+
+  /** A paired phone or browser: some desktop-only actions (rules, Apply to a copy) are hidden. */
+  get isDevice(): boolean {
+    return "device" in this.endpoint;
+  }
 
   connect(): void {
     this.closedByUser = false;
     this.setState("connecting");
-    const ws = new WebSocket(`ws://127.0.0.1:${this.endpoint.port}/ws?token=${encodeURIComponent(this.endpoint.token)}`);
+    const ep = this.endpoint;
+    if ("device" in ep) {
+      // A device never puts its long-lived token in a URL: it gets a short ticket first.
+      fetchTicket(ep).then(
+        (ticket) => {
+          if (this.closedByUser) return;
+          if (!ticket) return this.setState("revoked");
+          this.open(`${wsOrigin(ep.origin)}/ws?ticket=${encodeURIComponent(ticket)}`);
+        },
+        () => this.retryLater(),
+      );
+      return;
+    }
+    this.open(`ws://127.0.0.1:${ep.port}/ws?token=${encodeURIComponent(ep.token)}`);
+  }
+
+  private retryLater(): void {
+    this.setState("closed");
+    if (!this.closedByUser) setTimeout(() => this.connect(), Math.min(5000, 250 * 2 ** this.retry++));
+  }
+
+  private open(url: string): void {
+    const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
       this.setState("open");
       this.openWaiters.splice(0).forEach((w) => w());
       for (const id of this.subscribed) void this.call("events.subscribe", { conversationId: id, afterSeq: this.lastSeq.get(id) ?? 0 });
-      if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => r.pending.forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
+      if (this.batchListeners.size) void this.call("batch.subscribe", {});
+      if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => [...r.pending, ...(r.questions ?? []), ...(r.proposals ?? [])].forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
-    ws.onclose = () => {
-      for (const p of this.pending.values()) p.reject(new Error("Connection to the Core closed"));
+    ws.onclose = (ev) => {
+      for (const p of this.pending.values()) p.reject(new Error(t("app.connClosed")));
       this.pending.clear();
-      this.setState("closed");
-      if (!this.closedByUser) setTimeout(() => this.connect(), Math.min(5000, 250 * 2 ** this.retry++));
+      // A revoked or changed device: reconnect at once; the ticket request tells which.
+      if (ev.code === DEVICE_CLOSED_CODE) this.retry = 0;
+      this.retryLater();
     };
+  }
+
+  /** URL of a project PDF for the viewer; send authHeaders() with it. */
+  drawingUrl(projectId: string, path: string): string {
+    // A paired device asks its own origin; the Core checks the device token and its send scope.
+    if ("device" in this.endpoint) return `${this.endpoint.origin}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+    return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+  }
+
+  /** The Core's own origin on this PC (the APS Viewer frame is served from it). Undefined for a paired device. */
+  coreOrigin(): string | undefined {
+    return "device" in this.endpoint ? undefined : `http://127.0.0.1:${this.endpoint.port}`;
+  }
+
+  /** URL of a project IFC model for the model viewer (desktop only); send authHeaders() with it. */
+  modelUrl(projectId: string, path: string): string | undefined {
+    const origin = this.coreOrigin();
+    return origin && `${origin}${MODEL_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+  }
+
+  authHeaders(): Record<string, string> {
+    return { Authorization: `Bearer ${this.endpoint.token}` };
   }
 
   close(): void {
@@ -69,9 +142,9 @@ export class CoreClient {
   private whenOpen(timeoutMs = 10_000): Promise<void> {
     if (this.ws?.readyState === WebSocket.OPEN) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("Could not reach the Core")), timeoutMs);
+      const timer = setTimeout(() => reject(new Error(t("app.unreachable"))), timeoutMs);
       this.openWaiters.push(() => {
-        clearTimeout(t);
+        clearTimeout(timer);
         resolve();
       });
     });
@@ -95,6 +168,8 @@ export class CoreClient {
 
   async unsubscribe(conversationId: string): Promise<void> {
     this.subscribed.delete(conversationId);
+    // The next subscriber starts from an empty view, so it needs the whole replay.
+    this.lastSeq.delete(conversationId);
     if (this.state === "open") await this.call("events.unsubscribe", { conversationId });
   }
 
@@ -107,7 +182,20 @@ export class CoreClient {
     this.approvals = true;
     const r = await this.call("approvals.subscribe", {});
     r.pending.forEach(cb);
+    // ask_user questions still open (Hub 2: phones may answer them).
+    (r.questions ?? []).forEach(cb);
+    // Memory proposals still waiting (a phone with approve accepts or rejects them).
+    (r.proposals ?? []).forEach(cb);
+    // Cloud fallback consent cards still open (4.5: a phone with approve may answer them).
+    (r.consents ?? []).forEach(cb);
     return () => this.approvalListeners.delete(cb);
+  }
+
+  /** Every change of a batch run (progress, review, apply), pushed by the Core. */
+  async watchBatches(cb: (b: BatchRun) => void): Promise<() => void> {
+    this.batchListeners.add(cb);
+    await this.call("batch.subscribe", {});
+    return () => this.batchListeners.delete(cb);
   }
 
   onEvent(cb: (e: BusEvent) => void): () => void {
@@ -129,6 +217,10 @@ export class CoreClient {
     if ("type" in m) {
       if (m.type === "approval") {
         for (const cb of this.approvalListeners) cb(m.event);
+        return;
+      }
+      if (m.type === "batch") {
+        for (const cb of this.batchListeners) cb(m.batch);
         return;
       }
       if (m.type !== "event") return;

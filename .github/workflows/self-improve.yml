@@ -1,0 +1,140 @@
+name: Self-improve
+
+# Measures the code every week (tests, benchmarks against budgets, OCR timing) and,
+# when an Anthropic key is set, lets Claude Code make ONE focused improvement and open
+# a draft pull request with before/after numbers. Nothing is merged without a person.
+# Secrets (repo settings): ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. Without one, only "measure" runs.
+
+on:
+  schedule:
+    - cron: "17 2 * * 1" # Mondays 02:17 UTC
+  workflow_dispatch:
+    inputs:
+      focus:
+        description: "What to improve (optional), for example: OCR speed, eval accuracy, UI bundle size"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-improve
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Measure (tests and benchmarks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.8"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @t3lab/protocol build
+      - run: pnpm test
+      - run: pnpm build
+      - name: OCR worker for the OCR benchmark
+        run: uv sync --frozen
+        working-directory: apps/knowledge-py
+      - name: Benchmarks (fails when one is over budget; the report is kept either way)
+        id: bench
+        continue-on-error: true
+        run: pnpm --filter @t3lab/core bench
+        env:
+          T3_BENCH_OCR: "1"
+      - name: Report
+        if: always()
+        run: |
+          echo "## Benchmarks" >> "$GITHUB_STEP_SUMMARY"
+          cat bench-results/latest.md >> "$GITHUB_STEP_SUMMARY" || echo "No report." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: bench-results/
+          if-no-files-found: warn
+
+  propose:
+    name: Propose one improvement (draft PR)
+    needs: measure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Is an Anthropic key set?
+        id: key
+        env:
+          A: ${{ secrets.ANTHROPIC_API_KEY }}
+          B: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$A$B" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "No ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN secret: measured only, no proposal." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        if: steps.key.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+        if: steps.key.outputs.ok == 'true'
+        with:
+          version: "0.13.8"
+      - if: steps.key.outputs.ok == 'true'
+        run: pnpm install --frozen-lockfile && pnpm --filter @t3lab/protocol build
+      - uses: actions/download-artifact@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          name: bench-results
+          path: bench-results/
+      - name: Claude Code makes one improvement
+        if: steps.key.outputs.ok == 'true'
+        # v1.0.276, pinned to its commit
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: --max-turns 80
+          prompt: |
+            You improve the T3Lab Harness repository (a desktop app for BIM engineers).
+            First read CLAUDE.md, the roadmap in docs/architecture.md section 12.2, and
+            bench-results/latest.md (benchmarks of this commit against their budgets).
+            The person who started this run asked to focus on: "${{ inputs.focus }}" (empty means: you choose).
+
+            Pick ONE focused improvement with a measurable effect, in this order:
+            1. a benchmark over its budget;
+            2. a failing or flaky test;
+            3. a clear saving of time, memory or model tokens in a hot path the benchmarks or the code show;
+            4. a roadmap item, only if the focus above names it.
+            If nothing is worth changing, stop: make no branch and no PR, and say why.
+
+            Rules:
+            - Keep the change small (about 400 changed lines at most) and in one area.
+            - Do not edit anything under .github/, runtime.json pins, secrets, or the expected
+              answers of the eval set (apps/core/src/improve/cases.ts). Never lower a budget, a
+              test expectation or a check to make something pass. Never skip or disable a test.
+            - No new dependency unless it is needed; pin it exactly, and it must be at least two weeks old.
+            - Never hard-code model ids. Follow DESIGN.md for any UI change.
+            - Measure before and after: pnpm typecheck, pnpm test, pnpm build, and
+              T3_BENCH_OCR=1 pnpm --filter @t3lab/core bench (the OCR worker is in apps/knowledge-py: uv sync --frozen).
+              Every check must pass after your change.
+
+            Deliver: a branch named self-improve/<yyyy-mm-dd>-<short-topic>, commits whose messages
+            describe the change only (CLAUDE.md: no "Generated with" lines, no Co-Authored-By, no session links),
+            push it, and open a DRAFT pull request with `gh pr create --draft` that states what changed,
+            why, a before/after table of the numbers, and the risks. Never merge, never push to main.

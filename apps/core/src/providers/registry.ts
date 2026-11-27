@@ -1,8 +1,10 @@
-import type { ProviderAccount, ProviderAdapter } from "@t3lab/protocol";
+import { classifyHost, isLocalWhere, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import type { CoreConfig } from "../config.js";
 import { AnthropicAdapter } from "./anthropic.js";
+import { GeminiAdapter } from "./gemini.js";
 import { MockAdapter } from "./mock.js";
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
+import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
 export interface SecretSource {
@@ -18,6 +20,11 @@ interface Entry {
 
 export class ProviderRegistry {
   private readonly entries = new Map<string, Entry>();
+  /** One queue per local model server (4.5). The offline mock is not a server and is not queued. */
+  readonly queue = new InferenceQueue((id) => {
+    const a = this.entries.get(id)?.account;
+    return !!a && a.kind !== "mock" && isLocalWhere(a.where);
+  });
 
   add(account: ProviderAccount, adapter: ProviderAdapter): void {
     this.entries.set(account.id, { account, adapter });
@@ -27,20 +34,52 @@ export class ProviderRegistry {
     return [...this.entries.values()].map((e) => e.account);
   }
 
+  remove(accountId: string): boolean {
+    return this.entries.delete(accountId);
+  }
+
+  account(accountId: string): ProviderAccount | undefined {
+    return this.entries.get(accountId)?.account;
+  }
+
   get(accountId: string): ProviderAdapter | undefined {
     return this.entries.get(accountId)?.adapter;
+  }
+
+  /**
+   * adapter.chat() through the account's queue. Every caller that sends a model
+   * request goes through here, with its priority: chat, agent or background.
+   */
+  chat(accountId: string, req: ChatRequest, hooks: InferencePriority | QueuedChatHooks): AsyncIterable<StreamEvent> {
+    const adapter = this.get(accountId);
+    if (!adapter) throw new Error(`Unknown provider account: ${accountId}`);
+    return queuedChat(this.queue, accountId, adapter, req, typeof hooks === "string" ? { priority: hooks } : hooks);
   }
 
   /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */
   static fromConfig(cfg: CoreConfig, secrets: SecretSource): ProviderRegistry {
     const r = new ProviderRegistry();
     const anthropicKey = secrets.get("ANTHROPIC_API_KEY");
-    if (anthropicKey) r.add({ id: "anthropic", kind: "anthropic", label: "Anthropic Claude", credential: "env" }, new AnthropicAdapter({ apiKey: anthropicKey }));
+    if (anthropicKey)
+      r.add({ id: "anthropic", kind: "anthropic", label: "Anthropic Claude", credential: "env", baseUrl: "https://api.anthropic.com", where: "cloud" }, new AnthropicAdapter({ apiKey: anthropicKey }));
     const openaiKey = secrets.get("OPENAI_API_KEY");
     if (openaiKey)
-      r.add({ id: "openai", kind: "openai", label: "OpenAI", credential: "env" }, new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey: openaiKey }));
-    r.add({ id: "ollama", kind: "ollama", label: "Ollama (this PC)", credential: "local" }, new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: cfg.ollamaUrl }));
-    if (cfg.enableMock) r.add({ id: "mock", kind: "mock", label: "Offline mock", credential: "none" }, new MockAdapter({ chunkDelayMs: 25 }));
+      r.add({ id: "openai", kind: "openai", label: "OpenAI", credential: "env", baseUrl: "https://api.openai.com/v1", where: "cloud" }, new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey: openaiKey }));
+    // Gemini API with an API key only. Google consumer sign-in (Gemini CLI OAuth) is not allowed (section 4.3 B).
+    const geminiKey = secrets.get("GEMINI_API_KEY");
+    if (geminiKey) r.add({ id: "gemini", kind: "gemini", label: "Gemini API", credential: "env", baseUrl: "https://generativelanguage.googleapis.com/v1beta", where: "cloud" }, new GeminiAdapter({ apiKey: geminiKey }));
+    const ollamaWhere = (() => {
+      try {
+        return classifyHost(new URL(cfg.ollamaUrl).hostname);
+      } catch {
+        return "cloud" as const;
+      }
+    })();
+    r.add(
+      { id: "ollama", kind: "ollama", label: ollamaWhere === "this-pc" ? "Ollama (this PC)" : "Ollama", credential: "local", baseUrl: cfg.ollamaUrl, where: ollamaWhere },
+      new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: cfg.ollamaUrl }),
+    );
+    if (cfg.enableMock) r.add({ id: "mock", kind: "mock", label: "Offline mock", credential: "none", where: "this-pc" }, new MockAdapter({ chunkDelayMs: 25 }));
     return r;
   }
 }

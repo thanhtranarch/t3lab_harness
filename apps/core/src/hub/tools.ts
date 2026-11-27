@@ -1,0 +1,173 @@
+/**
+ * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
+ * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, handoff, memory_search and
+ * memory_save. knowledge_search is the knowledge__search tool it already has. External
+ * agents reach the same code through the Hub's MCP server.
+ */
+import { HUB2_DEFAULTS, MEMORY_KINDS, type ToolServerInfo } from "@t3lab/protocol";
+import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
+import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
+import type { Hub } from "./hub.js";
+
+const STEP = {
+  type: "object",
+  properties: {
+    agentId: { type: "string", description: "Agent id from agents_list" },
+    instruction: { type: "string", description: "What this step does. {{task}} and {{previous}} are replaced by the task and the previous step's output; without them both are added." },
+  },
+  required: ["agentId", "instruction"],
+  additionalProperties: false,
+};
+
+export const HUB_TOOL_DEFS: ToolDef[] = [
+  {
+    name: "agents_list",
+    title: "List agents",
+    description: "List the other agents you can give a task to with agent_delegate: id, name, kind, what they can do, and the user's saved pipelines. Agents that are off, not installed, or signed in with a Google account are never listed.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    risk: "read",
+  },
+  {
+    name: "agent_delegate",
+    title: "Ask another agent",
+    description:
+      "Give a task to another agent (id from agents_list) and wait for its answer. It works in its own chat linked to this one; its file and Revit changes go to this chat's change set for the user to review, and its approvals are asked here. " +
+      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentId: { type: "string", description: "Agent id from agents_list" },
+        task: { type: "string", description: "What the agent should do, in full sentences" },
+        context: { type: "string", description: "Facts it needs: file names, element ids, what you found so far" },
+        expectedOutput: { type: "string", description: "The form of the answer you want back, e.g. a table or a yes/no with reasons" },
+      },
+      required: ["agentId", "task"],
+      additionalProperties: false,
+    },
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
+    name: "ask_user",
+    title: "Ask the user",
+    description: "Ask the user a question in the chat and wait for the answer. Use it only when you cannot go on without the user's choice. It cannot approve anything: approvals are always the user's own action.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "One short, clear question" },
+        options: { type: "array", items: { type: "string" }, maxItems: 6, description: "Suggested answers (optional); the user may type another" },
+      },
+      required: ["question"],
+      additionalProperties: false,
+    },
+    risk: "read",
+  },
+  {
+    name: "pipeline_run",
+    title: "Run a pipeline",
+    description:
+      "Run agents one after another on a task: each step gets the task and the previous step's output. Give a saved pipeline's id (agents_list shows them) or the steps. " +
+      "Same rules as agent_delegate: the steps' changes go to this chat's change set and their approvals are asked here. Returns the last step's output.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pipelineId: { type: "string", description: "A saved pipeline's id" },
+        steps: { type: "array", items: STEP, minItems: 1, maxItems: HUB2_DEFAULTS.pipelineMaxSteps, description: "The steps, when there is no saved pipeline" },
+        task: { type: "string", description: "The task the first step starts from" },
+      },
+      required: ["task"],
+      additionalProperties: false,
+    },
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
+    name: "parallel_judge",
+    title: "Ask several agents, then judge",
+    description:
+      `Give the same task to ${HUB2_DEFAULTS.parallelMin} to ${HUB2_DEFAULTS.parallelMax} agents at once; then a judge agent compares the answers against the rubric and picks one or merges them, with its reason. ` +
+      "Each agent's changes are staged apart; only the chosen answer's changes stay for the user's review. The run's token budget is split between the agents and the judge.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentIds: { type: "array", items: { type: "string" }, minItems: HUB2_DEFAULTS.parallelMin, maxItems: HUB2_DEFAULTS.parallelMax, description: "Different agent ids from agents_list" },
+        judgeId: { type: "string", description: "The agent that compares the answers" },
+        task: { type: "string", description: "The task every agent gets" },
+        rubric: { type: "string", description: "How the judge compares the answers (optional)" },
+      },
+      required: ["agentIds", "judgeId", "task"],
+      additionalProperties: false,
+    },
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
+    name: "handoff",
+    title: "Hand the chat to another agent",
+    description:
+      "Hand this chat to another agent (id from agents_list): it continues in the same chat after your turn, with a summary of the chat, its open change sets and the memories. " +
+      "The user is asked every time and may say no. Use it when the other agent should do the rest of the work, not for one task (use agent_delegate for that).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentId: { type: "string", description: "Agent id from agents_list" },
+        note: { type: "string", description: "What the next agent should do first, and why you hand over" },
+      },
+      required: ["agentId", "note"],
+      additionalProperties: false,
+    },
+    // The Hub asks the user itself, after it checked the target (an approval card every time).
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
+    name: "memory_search",
+    title: "Search memories",
+    description: "Search the memories the user saved for this project and for all projects (active ones only). Returns id, kind, scope and text.",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Words to look for" } }, required: ["query"], additionalProperties: false },
+    risk: "read",
+  },
+  {
+    name: "memory_save",
+    title: "Propose a memory",
+    description:
+      `Propose one short fact for the user to remember in this project. It is only a proposal: it is not used until the user accepts it, and the user may edit or reject it. At most ${HUB2_DEFAULTS.memoryProposalsPerRun} per run.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: [...MEMORY_KINDS], description: "fact, preference, decision or glossary" },
+        body: { type: "string", description: "One short fact, in full words" },
+      },
+      required: ["kind", "body"],
+      additionalProperties: false,
+    },
+    risk: "write",
+    selfApproval: true,
+  },
+];
+
+export class HubToolServer implements ToolServer {
+  readonly id = HUB_TOOL_SERVER;
+  readonly label = "Hub";
+  readonly kind = "builtin" as const;
+
+  constructor(private readonly hub: () => Hub | undefined, private readonly runner: () => Runner | undefined) {}
+
+  async start(): Promise<void> {}
+  async stop(): Promise<void> {}
+
+  info(): ToolServerInfo {
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, handoff, ask the user, memories (5.4)", toolCount: HUB_TOOL_DEFS.length };
+  }
+
+  listTools(): ToolDef[] {
+    return HUB_TOOL_DEFS;
+  }
+
+  async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    const hub = this.hub();
+    const run = ctx.runId ? this.runner()?.run(ctx.runId) : undefined;
+    if (!hub || !run) return { text: "Hub tools work only inside a chat run.", isError: true };
+    return hub.call(name, args, run, { ...(ctx.callId ? { callId: ctx.callId } : {}), ...(ctx.callEventId ? { callEventId: ctx.callEventId } : {}) }, ctx.signal ?? run.signal);
+  }
+}

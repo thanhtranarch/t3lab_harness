@@ -1,0 +1,214 @@
+/**
+ * Context assembly (docs/architecture.md 7.3) in one place: which blocks go to the
+ * model, in which order, and about how many tokens each takes.
+ *
+ * Order: harness instructions, project instructions, memories, summary of older
+ * turns, then the conversation (messages, tool calls and tool results).
+ *
+ * Token counts are an estimate: about 4 characters per token and 1000 tokens per
+ * image. Real counts differ per provider and language; the estimate is only used
+ * for the meter and to decide when to summarise.
+ */
+import { ATTACHMENT_TAG, attachmentModelText, type BusEvent, type ChatMessage, type ContextBlock, type Memory, type MessageAttachment, type MessageCreatedPayload, type ToolResultPayload, type ToolSpec } from "@t3lab/protocol";
+import { limitToolResults } from "../agents/native.js";
+import { closeOpenToolCalls } from "../orchestrator/runner.js";
+
+export const CHARS_PER_TOKEN = 4;
+export const IMAGE_TOKENS = 1000;
+
+export function estimateText(text: string): number {
+  return Math.ceil(text.length / CHARS_PER_TOKEN);
+}
+
+export function estimateMessage(m: ChatMessage): number {
+  let n = 0;
+  for (const p of m.parts) {
+    if (p.type === "text" || p.type === "reasoning") n += estimateText(p.text);
+    else if (p.type === "image") n += IMAGE_TOKENS;
+    else if (p.type === "document") n += p.tokens ?? estimateText(p.fallbackText);
+    else if (p.type === "tool_call") n += estimateText(p.name + JSON.stringify(p.args ?? {}));
+    else if (p.type === "tool_result") n += estimateMessage({ role: "tool", parts: p.content });
+  }
+  return n;
+}
+
+export function estimateTools(tools: ToolSpec[]): number {
+  return tools.length ? estimateText(JSON.stringify(tools)) : 0;
+}
+
+/** One stored event as a model message, or nothing for other event types. */
+export function eventToMessage(e: BusEvent): ChatMessage | undefined {
+  if (e.type === "message.created") {
+    const p = e.payload as MessageCreatedPayload;
+    const parts: ChatMessage["parts"] = [];
+    for (const r of p.reasoning ?? []) parts.push({ type: "reasoning", text: r.text, opaque: r.opaque });
+    // Images first, each followed by its label, then the question (what Claude and GPT read best).
+    (p.images ?? []).forEach((img, i) => {
+      parts.push({ type: "image", mediaType: img.mediaType, data: img.data });
+      if (img.label) parts.push({ type: "text", text: `[Image ${i + 1}: ${img.label}]` });
+    });
+    // Attached files and documents come before the question too, each as one tagged text block (step 17).
+    // A PDF kept for native input is a document part; its text block is the fallback.
+    for (const a of p.attachments ?? []) {
+      const text = attachmentModelText(a);
+      if (a.native) parts.push({ type: "document", mediaType: "application/pdf", data: "", name: a.name, pages: a.native.pages, blob: a.native.blob, fallbackText: text, tokens: a.native.tokens });
+      else parts.push({ type: "text", text });
+    }
+    if (p.text) parts.push({ type: "text", text: p.text });
+    for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
+    return { role: p.role, parts };
+  }
+  if (e.type === "tool.result" || e.type === "tool.error") {
+    const p = e.payload as ToolResultPayload;
+    return { role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }], isError: p.isError }] };
+  }
+  return undefined;
+}
+
+/** A user message and everything that followed it, until the next user message. */
+export interface Turn {
+  fromSeq: number;
+  toSeq: number;
+  messages: ChatMessage[];
+  /** What the user attached to the turn's message (files, documents, text), as stored in message.created. */
+  attachments?: MessageAttachment[];
+}
+
+export const HISTORY_EVENT_TYPES = ["message.created", "tool.result", "tool.error"] as const;
+
+/** Groups the conversation events after `afterSeq` into turns. Summaries cut only between turns, so tool calls keep their results. */
+export function turnsFromEvents(events: BusEvent[], afterSeq = 0): Turn[] {
+  const turns: Turn[] = [];
+  for (const e of events) {
+    if (e.seq <= afterSeq) continue;
+    const m = eventToMessage(e);
+    if (!m) continue;
+    const last = turns.at(-1);
+    const att = e.type === "message.created" ? (e.payload as MessageCreatedPayload).attachments : undefined;
+    if (!last || m.role === "user") turns.push({ fromSeq: e.seq, toSeq: e.seq, messages: [m], ...(att?.length ? { attachments: att } : {}) });
+    else {
+      last.toSeq = e.seq;
+      last.messages.push(m);
+    }
+  }
+  return turns;
+}
+
+export const memoriesText = (memories: Memory[]): string =>
+  `Memories the user saved. Use them when they apply:\n${memories.map((m) => `- (${m.projectId ? m.kind : `global ${m.kind}`}) ${m.body}`).join("\n")}`;
+
+export const summaryText = (summary: string): string =>
+  `Summary of earlier messages in this chat (they were summarised to fit the model's context):\n${summary}`;
+
+export interface AssemblyInput {
+  harness?: string;
+  project?: string;
+  memories: Memory[];
+  summary?: string;
+  turns: Turn[];
+  /** Tool definitions sent with the request; counted, not part of the messages. */
+  tools?: ToolSpec[];
+  /** Tool results longer than this are cut (agent profile). */
+  toolResultChars?: number;
+  /** Attachments in the composer, not sent yet: counted in their own block, not in the messages. */
+  pending?: MessageAttachment[];
+  /** The model reads PDFs natively. false: PDF parts become their text layer. */
+  nativePdf?: boolean;
+}
+
+/** PDF parts as their text layer, for a model that does not read PDFs. */
+export function documentsAsText(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => (m.parts.some((p) => p.type === "document") ? { ...m, parts: m.parts.map((p) => (p.type === "document" ? { type: "text" as const, text: p.fallbackText } : p)) } : m));
+}
+
+export interface Assembled {
+  messages: ChatMessage[];
+  blocks: ContextBlock[];
+  tokens: number;
+}
+
+const sys = (text: string): ChatMessage => ({ role: "system", parts: [{ type: "text", text }] });
+
+export function assemble(input: AssemblyInput): Assembled {
+  const messages: ChatMessage[] = [];
+  const blocks: ContextBlock[] = [];
+  const fixed = (kind: ContextBlock["kind"], label: string, text: string | undefined) => {
+    if (!text?.trim()) return;
+    const m = sys(text);
+    messages.push(m);
+    blocks.push({ kind, label, tokens: estimateMessage(m) });
+  };
+  fixed("harness", "Harness instructions", input.harness);
+  fixed("project", "Project instructions", input.project);
+  if (input.memories.length) {
+    const m = sys(memoriesText(input.memories));
+    messages.push(m);
+    blocks.push({
+      kind: "memories", label: "Memories", tokens: estimateMessage(m), count: input.memories.length,
+      items: input.memories.map((x) => ({ id: x.id, text: x.body, tokens: estimateText(x.body) })),
+    });
+  }
+  fixed("summary", "Summary of earlier messages", input.summary && summaryText(input.summary));
+
+  let history = closeOpenToolCalls(input.turns.flatMap((t) => t.messages));
+  if (!input.nativePdf) history = documentsAsText(history);
+  if (input.toolResultChars) history = limitToolResults(history, input.toolResultChars);
+  const chat = history.filter((m) => m.role !== "tool");
+  const results = history.filter((m) => m.role === "tool");
+  messages.push(...history);
+  const tools = input.tools ?? [];
+  if (tools.length) blocks.push({ kind: "tools", label: "Tool definitions", tokens: estimateTools(tools), count: tools.length });
+  // Attachments are part of their user message; the inspector shows them as their own block.
+  const sent = input.turns.flatMap((t) => t.attachments ?? []);
+  const one = (a: MessageAttachment) => (a.native && input.nativePdf ? a.native.tokens : estimateText(attachmentModelText(a)));
+  const attTokens = (list: MessageAttachment[]) => list.reduce((n, a) => n + one(a), 0);
+  const items = (list: MessageAttachment[], prefix: string) => list.map((a, i) => ({ id: `${prefix}${i}`, text: a.native && input.nativePdf ? `${a.name} (PDF)` : a.name, tokens: one(a) }));
+  const sentTokens = attTokens(sent);
+  blocks.push({ kind: "history", label: "Conversation", tokens: chat.reduce((n, m) => n + estimateMessage(m), 0) - sentTokens, count: chat.length });
+  if (sent.length) blocks.push({ kind: "attachments", label: "Attachments", tokens: sentTokens, count: sent.length, items: items(sent, "sent") });
+  const pending = input.pending ?? [];
+  if (pending.length) blocks.push({ kind: "attachments", label: "Attachments, not sent yet", tokens: attTokens(pending), count: pending.length, items: items(pending, "draft"), pending: true });
+  if (results.length) blocks.push({ kind: "toolResults", label: "Tool results", tokens: results.reduce((n, m) => n + estimateMessage(m), 0), count: results.length });
+  return { messages, blocks, tokens: blocks.reduce((n, b) => n + b.tokens, 0) };
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** The plain text of a message, without attachment blocks (summaries keep the question, not the file). */
+const textOf = (m: ChatMessage) => m.parts.flatMap((p) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? [p.text] : [])).join(" ").replace(/\s+/g, " ").trim();
+
+/** Longest summary kept; the oldest lines go first. */
+export const MAX_SUMMARY_CHARS = 6000;
+
+/** A summary made without a model: the start of each question and answer, and the tools used. Same input, same output. */
+export function extractSummary(previous: string | undefined, turns: Turn[]): string {
+  const lines: string[] = previous ? [previous] : [];
+  for (const t of turns) {
+    const user = t.messages.find((m) => m.role === "user");
+    const answer = [...t.messages].reverse().find((m) => m.role === "assistant" && textOf(m));
+    const tools = [...new Set(t.messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_call" ? [p.name] : []))))];
+    lines.push(`- User: ${clip(user ? textOf(user) : "", 160)}`);
+    if (answer) lines.push(`  Assistant: ${clip(textOf(answer), 160)}`);
+    if (tools.length) lines.push(`  Tools used: ${tools.join(", ")}`);
+  }
+  const out = lines.join("\n");
+  return out.length > MAX_SUMMARY_CHARS ? `…${out.slice(out.length - MAX_SUMMARY_CHARS + 1)}` : out;
+}
+
+/** The turns as plain text for the model that writes the summary. Long tool results are cut. */
+export function transcript(turns: Turn[], maxChars: number): string {
+  const lines: string[] = [];
+  for (const t of turns) {
+    for (const m of t.messages) {
+      if (m.role === "tool") {
+        for (const p of m.parts) if (p.type === "tool_result") lines.push(`Tool result${p.isError ? " (error)" : ""}: ${clip(textOf({ role: "tool", parts: p.content }), 1000)}`);
+      } else {
+        const text = textOf(m);
+        const calls = m.parts.flatMap((p) => (p.type === "tool_call" ? [`${p.name} ${clip(JSON.stringify(p.args ?? {}), 200)}`] : []));
+        if (text) lines.push(`${m.role === "user" ? "User" : "Assistant"}: ${text}`);
+        for (const c of calls) lines.push(`Assistant called ${c}`);
+      }
+    }
+  }
+  const out = lines.join("\n");
+  return out.length > maxChars ? `…${out.slice(out.length - maxChars + 1)}` : out;
+}

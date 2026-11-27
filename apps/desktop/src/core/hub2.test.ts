@@ -1,0 +1,92 @@
+import type { BusEvent, Memory, RunSummary, TimelineSpan } from "@t3lab/protocol";
+import { describe, expect, it } from "vitest";
+import { COMMANDS, parseCommand } from "./composer";
+import { orchestrationLine, spanRowLabel, summaryRows, timelineRows } from "./runView";
+import { continueRequest, emptyThread, handoffTarget, orchestrationOfCall, pendingProposals, reduceThread } from "./thread";
+
+let seq = 0;
+const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
+  id: String(++seq), seq, ts: "", conversationId: "c", runId: "r1", type, payload, from: { kind: "system", id: "t" }, ...extra,
+});
+const sum = { status: "finished", wallMs: 1200, turns: 1, tokensIn: 0, tokensOut: 0, toolCalls: 0, approvals: 0, changes: 1 } as const;
+const mem: Memory = { id: "mem1", projectId: "p1", kind: "fact", body: "Doors are 900 mm", status: "proposed", createdAt: "", updatedAt: "" };
+
+describe("Hub 2 in the chat reducer", () => {
+  it("a parallel run: a card row, children with their change sets, the judge's choice and the discarded sets", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("run.started", { agentId: "hub:parallel", coordinator: "parallel", accountId: "mock", model: "m" }));
+    s = reduceThread(s, ev("parallel.started", { orchestrationId: "o1", task: "check walls", rubric: "pick B", agents: [{ agentId: "a", label: "A1" }, { agentId: "b", label: "B1" }], judge: { agentId: "j", label: "Judge" }, budgetShare: 3000, by: "user" }));
+    expect(s.messages.map((m) => m.orchestrationId)).toEqual(["o1"]);
+    expect(s.orchestrations.o1!.parts.map((p) => p.status)).toEqual(["waiting", "waiting"]);
+    s = reduceThread(s, ev("parallel.child", { orchestrationId: "o1", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running" }));
+    s = reduceThread(s, ev("parallel.child", { orchestrationId: "o1", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "finished", text: "A says", summary: sum, changeSetIds: ["csa"] }));
+    s = reduceThread(s, ev("parallel.child", { orchestrationId: "o1", index: 1, agentId: "b", agentLabel: "B1", childConversationId: "cb", childRunId: "rb", status: "finished", text: "B says", summary: sum, changeSetIds: ["csb"] }));
+    s = reduceThread(s, ev("parallel.judged", { orchestrationId: "o1", status: "finished", judge: { agentId: "j", label: "Judge", childConversationId: "cj" }, choice: 1, merged: false, reason: "Better", text: "B says", kept: [{ index: 1, changeSetIds: ["csb"], childConversationId: "cb" }], discarded: [{ index: 0, changeSetIds: ["csa"], childConversationId: "ca", note: "Discarded: Judge chose B" }] }));
+    const o = s.orchestrations.o1!;
+    expect(o).toMatchObject({ status: "finished", budgetShare: 3000, rubric: "pick B", judge: { choice: 1, reason: "Better", childConversationId: "cj" } });
+    expect(o.parts.map((p) => [p.status, p.sets, p.note])).toEqual([["finished", "discarded", "Discarded: Judge chose B"], ["finished", "kept", undefined]]);
+    // Continue after a stopped pipeline or parallel run goes to the chat's model, not to "hub:parallel".
+    s = reduceThread(s, ev("run.failed", { code: "budget", message: "x", retryable: true }));
+    expect(continueRequest(s)).toEqual({ text: "Continue.", accountId: "mock", model: "m" });
+  });
+
+  it("a pipeline started by an agent's tool call goes under that tool row; a stopped one marks the steps", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "hub__pipeline_run", args: {} }] }));
+    s = reduceThread(s, ev("pipeline.started", { orchestrationId: "o2", name: "Review", task: "t", steps: [{ agentId: "a", label: "A1", instruction: "x" }, { agentId: "b", label: "B1", instruction: "y" }], by: "agent", callId: "t1" }));
+    expect(s.messages.some((m) => m.orchestrationId)).toBe(false);
+    expect(orchestrationOfCall(s, "t1")?.name).toBe("Review");
+    s = reduceThread(s, ev("pipeline.step", { orchestrationId: "o2", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running" }));
+    s = reduceThread(s, ev("pipeline.finished", { orchestrationId: "o2", status: "cancelled", done: 0, text: "", message: "The pipeline was stopped." }));
+    expect(s.orchestrations.o2!.parts.map((p) => p.status)).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("a handoff is a note row; a memory proposal is a card that follows the user's accept or reject", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("agent.handoff", { handoffId: "h1", fromAgentId: "native", fromLabel: "Assistant", toAgentId: "fake", toLabel: "Fake", by: "user", summary: "Handoff in T3Lab Harness…", tokens: 120 }));
+    s = reduceThread(s, ev("agent.handoff", { handoffId: "h1", fromLabel: "Assistant", toAgentId: "fake", toLabel: "Fake", by: "user", summary: "", tokens: 0 }));
+    expect(s.messages.filter((m) => m.handoff)).toHaveLength(1);
+    expect(s.messages[0]!.handoff).toMatchObject({ fromLabel: "Assistant", toLabel: "Fake" });
+    s = reduceThread(s, ev("memory.proposed", { memory: mem, agentLabel: "Fake", via: { agentId: "fake", label: "Fake", conversationId: "c2", runId: "r2" } }));
+    s = reduceThread(s, ev("memory.proposed", { memory: { ...mem, id: "mem2", body: "Walls W3" }, agentLabel: "Fake" }));
+    expect(pendingProposals(s).map((p) => p.memory.id)).toEqual(["mem1", "mem2"]);
+    expect(s.proposals.mem1!.via).toBe("Fake");
+    s = reduceThread(s, ev("memory.write", { memory: { ...mem, status: "active", body: "Doors are 900 mm wide" } }));
+    s = reduceThread(s, ev("memory.rejected", { memoryId: "mem2" }));
+    expect(s.proposals.mem1).toMatchObject({ status: "accepted", memory: { body: "Doors are 900 mm wide" } });
+    expect(s.proposals.mem2!.status).toBe("rejected");
+    expect(pendingProposals(s)).toEqual([]);
+  });
+
+  it("the handoff approval names the agent; the composer has the Hub 2 commands", () => {
+    expect(handoffTarget({ server: "hub", name: "handoff", args: { agentId: "fake2", agentLabel: "Second", note: "take over" } })).toEqual({ label: "Second", note: "take over" });
+    expect(handoffTarget({ server: "files", name: "write", args: {} })).toBeUndefined();
+    expect(COMMANDS.map((c) => c.name)).toEqual(expect.arrayContaining(["pipeline", "parallel", "handoff"]));
+    expect(parseCommand("/parallel check the walls")).toMatchObject({ command: { name: "parallel" }, arg: "check the walls" });
+  });
+});
+
+describe("Hub 2 in the run summary card", () => {
+  const span = (p: Partial<TimelineSpan>): TimelineSpan => ({ lane: "parallel", label: "x", startMs: 0, endMs: 10, status: "ok", ...p });
+  it("parallel lanes: one row per child, nested spans in their child's lane, then the judge", () => {
+    const rows = timelineRows([
+      span({ label: "A: A1", parallel: 0 }), span({ label: "B: B1", parallel: 1 }),
+      span({ lane: "model", depth: 1, via: "A1", parallel: 0 }), span({ lane: "model", depth: 1, via: "B1", parallel: 1 }),
+      span({ lane: "judge", label: "Judge: J", startMs: 10, endMs: 20 }),
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(["Parallel A", "Parallel B", "Judge", "A1 (A)", "B1 (B)"]);
+    expect(spanRowLabel(span({ parallel: 1 }))).toBe("Parallel B");
+  });
+
+  it("rows for orchestrations and handoffs", () => {
+    const o: RunSummary["orchestrations"][number] = {
+      id: "o1", kind: "parallel", name: "t", status: "finished",
+      parts: [{ index: 0, agentId: "a", label: "A1", status: "finished" }, { index: 1, agentId: "b", label: "B1", status: "failed" }],
+      judge: { label: "Judge", choice: 0, merged: false, reason: "B failed" }, kept: 1, discarded: 1,
+    };
+    expect(orchestrationLine(o)).toBe("2 agents (A A1, B B1), 1 finished; Judge chose A: B failed; 1 change set kept, 1 discarded");
+    expect(orchestrationLine({ ...o, kind: "pipeline", name: "Review", judge: undefined, kept: undefined, discarded: undefined, status: "cancelled" } as RunSummary["orchestrations"][number])).toBe("Review: 1 of 2 steps finished, stopped");
+    const s = { actor: { kind: "agent", id: "x", label: "Fake" }, wallMs: 0, turns: { count: 0, tokensIn: 0, tokensOut: 0, timeMs: 0 }, tools: { calls: 0, failed: 0, denied: 0, stopped: 0, timeMs: 0, byTool: [] }, approvals: { asked: 0, allowed: 0, denied: 0, open: 0, waitMs: 0 }, delegations: [], questions: { asked: 0, answered: 0, waitMs: 0 }, checks: [], status: "finished", orchestrations: [o], handoff: { in: { fromLabel: "Assistant", handoffId: "h" } } } as unknown as RunSummary;
+    expect(summaryRows(s).map((r) => r.label)).toEqual(["Agent", "Time", "Model turns", "Parallel", "Continued from"]);
+  });
+});

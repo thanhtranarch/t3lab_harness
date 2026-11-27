@@ -9,6 +9,12 @@ export type JsonSchema = Record<string, unknown>;
 export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; mediaType: string; data: string /* base64 */ }
+  /**
+   * A PDF sent natively (Anthropic document block, Gemini inline_data, OpenAI file input).
+   * `data` is filled by the context engine from the blob store only for a model that takes
+   * PDFs; an adapter that gets it empty, or cannot send documents, sends `fallbackText`.
+   */
+  | { type: "document"; mediaType: "application/pdf"; data: string /* base64, may be empty */; name: string; pages?: number; blob?: string; fallbackText: string; /** Estimated tokens of the native PDF. */ tokens?: number }
   | { type: "tool_call"; id: string; name: string; args: unknown }
   | { type: "tool_result"; callId: string; content: ContentPart[]; isError?: boolean }
   /** `opaque` keeps provider data that must be sent back unchanged (for example thinking blocks). */
@@ -38,12 +44,24 @@ export interface ModelCaps {
   promptCaching: boolean;
 }
 
+/** What a model reads besides text, when the provider says (see limits.ts for the sources). */
+export type InputModality = "text" | "image" | "pdf" | "audio" | "video";
+
 export interface ModelInfo {
   id: string;
   displayName: string;
+  /** Input tokens the model takes, from the provider's model list. */
   contextWindow?: number;
   maxOutput?: number;
   caps: ModelCaps;
+  /** Input modalities as the provider reported them (OpenRouter, llama.cpp `architecture.input_modalities`). */
+  inputModalities?: InputModality[];
+  /** Images in one request (the provider's documented limit when the API does not report it). */
+  maxImages?: number;
+  /** Native PDF input limits for this model (pages and bytes per request). */
+  pdfLimits?: { maxPages: number; maxBytes: number };
+  /** Where `contextWindow` came from: the API, or the model's training length (llama.cpp `n_ctx_train`). */
+  windowFrom?: "api" | "train";
   source: "api" | "probe" | "user";
 }
 
@@ -87,6 +105,12 @@ export interface ProviderAdapter {
   listModels(): Promise<ModelInfo[]>;
   chat(req: ChatRequest): AsyncIterable<StreamEvent>;
   healthCheck(): Promise<HealthResult>;
+  /** One vector per text, in the same order. Only for providers with an embeddings endpoint. */
+  embed?(model: string, texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  /** Models that can embed, when the provider says which (Gemini). Otherwise use listModels. */
+  listEmbeddingModels?(): Promise<ModelInfo[]>;
+  /** Relevance 0..1 of each document to the query, in input order. Only for servers with a `/rerank` endpoint. */
+  rerank?(model: string, query: string, documents: string[], signal?: AbortSignal): Promise<number[]>;
 }
 
 export const NO_CAPS: ModelCaps = {

@@ -1,0 +1,82 @@
+/**
+ * Issue report export (docs/architecture.md 5.8): from a change set, a batch report or a set's
+ * check results, as CSV, PDF or BCF 2.1. Files are saved under data/reports/ and sent back to the UI
+ * for the browser download. Nothing goes over the network.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { batchIssues, changeSetIssues, projectIssueRows, checkIssues, issuesCsv, REPORT_EXT, REPORT_MIME, revitDocumentName, type IssueReport, type ReportFile, type ReportFormat, type ReportSource } from "@t3lab/protocol";
+import type { BatchService } from "../batch/batch.js";
+import type { IssueStore } from "../issues/store.js";
+import type { ChangeSets } from "../changesets/changesets.js";
+import { issuesBcf } from "./bcf.js";
+import { issuesPdf } from "./pdf.js";
+
+export class ReportError extends Error {
+  constructor(readonly code: "not_found" | "bad_request", message: string) {
+    super(message);
+  }
+}
+
+export interface ReportServiceOptions {
+  /** data/reports; null keeps nothing on disk (tests). */
+  dir: string | null;
+  changes?: ChangeSets;
+  batches?: BatchService;
+  /** A project's stored issues (clash import), for source kind "issues". */
+  issues?: IssueStore;
+  /** The author name in BCF topics and the PDF. */
+  author?: string;
+}
+
+const safeName = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "report";
+
+export class ReportService {
+  constructor(private readonly o: ReportServiceOptions) {}
+
+  /** The issue list of a source. */
+  build(source: ReportSource): IssueReport {
+    const createdAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const author = this.o.author ?? "T3Lab Harness";
+    if (source.kind === "issues") {
+      if (!this.o.issues) throw new ReportError("bad_request", "Issues are not available.");
+      return { id: `issues-${source.id}`, title: "Project issues", source, createdAt, author, issues: projectIssueRows(this.o.issues.list(source.id)) };
+    }
+    if (source.kind === "batch") {
+      if (!this.o.batches) throw new ReportError("bad_request", "Batch runs are not available.");
+      let b;
+      try {
+        b = this.o.batches.get(source.id);
+      } catch {
+        throw new ReportError("not_found", "Batch not found");
+      }
+      return { id: b.id, title: `Batch report: ${b.title}`, source, createdAt, author, issues: batchIssues(b) };
+    }
+    if (!this.o.changes) throw new ReportError("bad_request", "Change sets are not available.");
+    let cs;
+    try {
+      cs = this.o.changes.get(source.id);
+    } catch {
+      throw new ReportError("not_found", "Change set not found");
+    }
+    const where = cs.document ? revitDocumentName(cs.document) : "Project files";
+    if (source.kind === "checks") {
+      if (!cs.checks?.length) throw new ReportError("bad_request", "No checks have run on this change set yet. They run after Apply.");
+      return { id: `${cs.id}-checks`, title: `Check results: ${where}`, source, createdAt, author, issues: checkIssues(cs.checks, cs.document ? where : undefined) };
+    }
+    return { id: cs.id, title: `Change set: ${where}`, source, createdAt, author, issues: changeSetIssues(cs) };
+  }
+
+  export(source: ReportSource, format: ReportFormat): ReportFile {
+    const r = this.build(source);
+    const data = format === "csv" ? Buffer.from(issuesCsv(r), "utf8") : format === "pdf" ? issuesPdf(r) : issuesBcf(r);
+    const name = `${safeName(r.title)}-${r.createdAt.slice(0, 10)}.${REPORT_EXT[format]}`;
+    let file: string | undefined;
+    if (this.o.dir) {
+      mkdirSync(this.o.dir, { recursive: true });
+      file = join(this.o.dir, `${r.createdAt.replace(/[:]/g, "")}-${name}`);
+      writeFileSync(file, data);
+    }
+    return { name, mime: REPORT_MIME[format], size: data.length, base64: data.toString("base64"), ...(file ? { file } : {}), issues: r.issues.length };
+  }
+}

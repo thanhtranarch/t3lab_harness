@@ -1,0 +1,207 @@
+/**
+ * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
+ * applies or discards. A conversation has at most one open file set, and at most one
+ * open Revit set per Revit document (see changeSetKey).
+ */
+import type { CheckResult } from "./checks.js";
+import type { Actor } from "./events.js";
+
+export type ChangeSetTarget = "files" | "revit" | "autocad";
+/** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
+export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
+
+/** Default folder for "Apply to a copy" of project files, under the project folder. */
+export const COPY_FOLDER = "_t3lab-copies";
+
+/**
+ * One file in a change set.
+ * - staged: our Files tools wrote to the overlay; nothing reached the project folder yet.
+ * - written: an external agent already wrote the file; we kept a snapshot for Undo.
+ *
+ * Status: pending (waiting for Apply), applied, conflict (the file changed on disk
+ * since it was staged, so it was not written), failed, discarded, undone.
+ */
+export interface FileChangeItem {
+  id: string;
+  kind: "file";
+  /** Path relative to the project folder, with forward slashes. */
+  path: string;
+  /** create: the file did not exist before; replace: it did. */
+  op: "create" | "replace";
+  mode: "staged" | "written";
+  /** copied: written to the copy folder by "Apply to a copy"; the project file is unchanged. */
+  status: "pending" | "applied" | "copied" | "conflict" | "failed" | "discarded" | "undone";
+  /** Left out of Apply by the user (staged items only). */
+  excluded: boolean;
+  /** Who proposed or made the change. */
+  from: Actor;
+  beforeSize: number | null;
+  afterSize: number;
+  /** Lines added and removed, for the change bar and the list. */
+  added: number;
+  removed: number;
+  /** Why an item was refused or failed. */
+  message?: string;
+  updatedAt: string;
+}
+
+/**
+ * One proposed write to the Revit model, as the add-in runs it. Element ids are Revit
+ * element ids. A parameter value is a string, a number in the project's display units
+ * (the add-in converts it to Revit's internal units), true / false for Yes/No, an
+ * element id for an id parameter, or null to clear a text value.
+ */
+export type RevitOperation =
+  | { kind: "setParameter"; elementId: number; parameter: string; value: string | number | boolean | null }
+  /** Sheet number or name, or view name. */
+  | { kind: "rename"; elementId: number; field: "number" | "name"; value: string };
+
+/** A raw parameter value as Revit stores it (text, internal-unit number, integer or element id). */
+export type RevitRawValue = string | number | null;
+
+/**
+ * One row of a Revit change set: one parameter of one element, from the add-in's dry run
+ * (the operation ran in a transaction that was rolled back).
+ *
+ * Status: pending (waiting for Apply), applied, conflict (the value in the model is no
+ * longer the "before" value, so the row was skipped), failed, discarded.
+ */
+export interface RevitChangeItem {
+  id: string;
+  kind: "revit";
+  mode: "staged";
+  /** copied: applied in the saved copy of the model; the open document is unchanged. */
+  status: "pending" | "applied" | "copied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  op: RevitOperation;
+  elementId: number;
+  category: string | null;
+  elementName: string | null;
+  /** Revit's UniqueId and the model's IfcGUID value, when the add-in sent them (BCF export). */
+  uniqueId?: string;
+  ifcGuid?: string;
+  /** Parameter name as Revit shows it, e.g. "Comments" or "Sheet Number". */
+  parameter: string;
+  /** Values as Revit shows them, with units. */
+  before: string | null;
+  after: string | null;
+  /** Raw "before" value; Apply checks that the model still has it. */
+  beforeRaw: RevitRawValue;
+  /** Revit warnings the dry run (or the apply) raised for this row. */
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+/**
+ * One proposed write to an AutoCAD drawing (docs/architecture.md 6.7, AutoCAD). Handles are
+ * AutoCAD object handles (hex text). setAttribute sets the text of one attribute of a block
+ * reference (a title block field); renameLayer renames a layer.
+ */
+export type AutocadOperation =
+  | { kind: "setAttribute"; handle: string; tag: string; value: string }
+  | { kind: "renameLayer"; name: string; newName: string };
+
+/**
+ * One row of an AutoCAD change set, from the plug-in's dry run (the change ran inside a
+ * transaction that was aborted). Apply runs the rows in one transaction with one undo mark,
+ * so one U in AutoCAD takes them all back, and skips a row whose value is no longer "before".
+ */
+export interface AutocadChangeItem {
+  id: string;
+  kind: "autocad";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  op: AutocadOperation;
+  /** The block reference's handle, or the layer's old name for a layer rename. */
+  target: string;
+  /** "Block reference" or "Layer". */
+  objectType: string;
+  /** Block name, or the layer name. */
+  objectName: string | null;
+  /** Attribute tag, or "Name" for a layer. */
+  field: string;
+  before: string | null;
+  after: string | null;
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem;
+
+/** The Revit document a "revit" change set is for. */
+export interface RevitDocumentRef {
+  title: string;
+  path?: string;
+  /** Revit version of the window it was staged in, e.g. "2025". */
+  version?: string;
+  /**
+   * The bridge session (Revit window) it was staged in. Part of the key only for a document
+   * that was never saved, since two windows can each have a "Project1".
+   */
+  session?: string;
+}
+
+/**
+ * What identifies a Revit document across tool calls: its path (Windows paths compare
+ * without case and with either slash), or for an unsaved document its title in one window.
+ */
+export function revitDocumentKey(doc: Pick<RevitDocumentRef, "title" | "path" | "session">): string {
+  if (doc.path) return `path:${doc.path.replace(/\//g, "\\").toLowerCase()}`;
+  return `title:${doc.session ?? ""}:${doc.title}`;
+}
+
+/** Key of the one open set a chat may have per target and document: "files", "revit:<document key>" or "autocad:<drawing key>". */
+export function changeSetKey(cs: Pick<ChangeSet, "target" | "document">): string {
+  return cs.target === "files" ? "files" : `${cs.target}:${revitDocumentKey(cs.document ?? { title: "" })}`;
+}
+
+/** The short name the change bar shows for a document: "B.rvt" from its path, else its title. */
+export function revitDocumentName(doc: Pick<RevitDocumentRef, "title" | "path">): string {
+  const file = doc.path?.split(/[\\/]/).pop();
+  return file || doc.title;
+}
+
+export interface ChangeSet {
+  id: string;
+  conversationId: string;
+  target: ChangeSetTarget;
+  state: ChangeSetState;
+  items: ChangeItem[];
+  /** Set for target "revit". */
+  document?: RevitDocumentRef;
+  /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
+  undoName?: string;
+  /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */
+  note?: string;
+  /** Set by "Apply to a copy": the copy folder (files) or the saved model copy (Revit). */
+  copy?: { path: string; at: string };
+  /** Checks that ran after Apply or Apply to a copy (checks.json of the project). */
+  checks?: CheckResult[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Payload of changeset.updated, changeset.applied and changeset.discarded: the whole set, without file text. */
+export interface ChangeSetEventPayload {
+  changeSet: ChangeSet;
+}
+
+/** Both sides of one change, for the review panel's diff. null means "did not exist" (files) or "no value" (Revit). */
+export interface ChangeItemContent {
+  before: string | null;
+  after: string | null;
+  /** Set when a side is too large or not text, so only a note is shown. */
+  note?: string;
+}
+
+export interface ChangeSetSettings {
+  /** The native agent's file writes go to the change set first (on by default). */
+  stageWrites: boolean;
+}
+
+export const DEFAULT_CHANGESET_SETTINGS: ChangeSetSettings = { stageWrites: true };
