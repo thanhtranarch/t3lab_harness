@@ -1,0 +1,48 @@
+import type { BusEvent, PermissionDecision, PermissionRequestedPayload, PermissionResolvedPayload } from "@t3lab/protocol";
+import { useEffect, useState } from "react";
+import { useCore, useOpenChat } from "../core/useCore";
+import { PermissionCard } from "./ChatView";
+
+/**
+ * Approvals from chats that are not on screen, and from agents using the `t3` CLI.
+ * They float bottom-right so a waiting agent is never stuck unseen.
+ */
+export function ApprovalsDock() {
+  const core = useCore();
+  const [openChat] = useOpenChat();
+  const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
+
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void core.watchApprovals((e) => {
+      if (e.type === "permission.requested") {
+        const req = e as BusEvent<PermissionRequestedPayload>;
+        setWaiting((w) => (w.some((x) => x.payload.requestId === req.payload.requestId) ? w : [...w, req]));
+      } else if (e.type === "permission.resolved") {
+        const id = (e.payload as PermissionResolvedPayload).requestId;
+        setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
+      }
+    }).then((o) => (gone ? o() : (off = o))).catch(() => {});
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [core]);
+
+  const shown = waiting.filter((e) => e.conversationId !== openChat);
+  if (!shown.length) return null;
+
+  const decide = (requestId: string, decision: PermissionDecision) => {
+    setWaiting((w) => w.filter((x) => x.payload.requestId !== requestId));
+    void core.call("permission.respond", { requestId, decision }).catch(() => {});
+  };
+
+  return (
+    <div className="dock" aria-label="Waiting for your approval">
+      {shown.map((e) => (
+        <PermissionCard key={e.payload.requestId} tool={e.payload} where={e.runId?.startsWith("cli_") ? "An agent using the CLI" : "An assistant in another chat"} onDecide={(d) => decide(e.payload.requestId, d)} />
+      ))}
+    </div>
+  );
+}

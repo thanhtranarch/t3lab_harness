@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1 (greenfield, nothing is built yet) |
+| Status | Draft v0.2 (the first MVP code exists; see 12.2 for what is done) |
 | Date | 2026-11-26 |
 | Audience | Owner, developers, UI designer |
 | Scope | Desktop app for Windows first; macOS/Linux later if cheap |
@@ -14,6 +14,10 @@ subsystem. Section 11 is for the UI designer. Sections 12–13 are the plan and 
 system (skills, commands, agents, hooks, MCP servers, sharing, signing, marketplace) and for the
 add-in builder that creates, tests, approves and rolls out tools inside Revit and other hosts.
 It extends sections 5.4, 6.7, 9.3, 11 (screens 14–15) and the v1/v2 roadmap in 12.2.
+
+[review-t3code.md](review-t3code.md) — review of T3 Code (an open-source control room for
+coding agents) and the vendor policy check of 2026-11-26. It also covers M3 Code, a local-model fork of T3 Code. It is the reason
+for the changes in 4.1, 4.3, 4.5, 4.6, 5.5, 5.6, 5.8, 9.6, 9.7, 11, 12.2 and 13.
 
 Labels used in the text:
 
@@ -51,7 +55,7 @@ tool connections (MCP) for Revit, AutoCAD, APS, PDF and CAD files.
 - Not a team/multi-user product in v1 (no shared workspaces, no SSO).
 - Not a new agent framework. We connect existing agents with open protocols (MCP, ACP, A2A).
 - Not a model trainer or fine-tuning tool.
-- No mobile app.
+- No native mobile app. (v1 may show the same web UI on a paired phone for approvals, see 9.7.)
 - We do not try to give "free" model access by reusing subscription tokens (see 4.3).
 
 ### 1.4 Key constraints
@@ -344,9 +348,15 @@ Manager of the current Windows user.
 
 ## 4. Provider layer
 
-### 4.1 Two kinds of connection
+### 4.1 Two ways to reach a model
 
-This distinction is the most important idea in this section.
+This distinction is the most important idea in this section. There are exactly **two ways**
+for the Harness to reach a model:
+
+1. **Provider API adapter.** The Harness calls a model API itself (API key, or a local server).
+   Our own agent loop runs the tools.
+2. **External agent runtime.** The Harness starts a vendor's own agent program that the user
+   installed and logged in to. That program calls the model with **the user's own login**.
 
 | Kind | What it is | Auth | In the UI |
 |---|---|---|---|
@@ -356,6 +366,20 @@ This distinction is the most important idea in this section.
 A subscription (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro/Ultra) is an agreement
 between the user and the vendor for the vendor's **own apps**. So in this design a subscription
 is only ever used through the **agent runtime** kind, never as a model provider.
+
+| | Provider API adapter | External agent runtime |
+|---|---|---|
+| Who pays | API usage on the user's key (or nothing for local models) | The user's existing plan (or the key set inside that CLI) |
+| Who runs the loop and the tools | Harness Orchestrator | The vendor program. It also has its **own** file and shell tools |
+| What we can see | Every model call, token and tool call | Messages, plans, tool calls, permission requests. Not the vendor's internal calls |
+| How it gets our BIM tools | Directly from the tool host | Through the Hub MCP server or the opt-in CLI (5.5) |
+| Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
+| Works offline | Yes, with local models | No |
+| Policy risk | Low | Medium to high, different per vendor (4.3) |
+| State in the code (2026-11-26) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, mock) | Designed, steps 4–6 in 12.2 |
+
+A third way does **not** exist in this design: the Harness never logs in to a vendor's
+consumer service itself and never sends a plan token to a model API.
 
 ### 4.2 Unified adapter interface
 
@@ -475,16 +499,26 @@ General rules, valid for every vendor **[DECISION]**:
    <vendor CLI>. Your plan's limits and terms apply."
 6. No unattended bulk automation by default on subscription paths (no scheduled runs, a human
    starts each run).
+7. The Harness never **pays for, resells or shares** model usage. Each user uses their own key
+   or plan.
+8. We name vendor products only in plain text ("runs your installed Claude Code"). No vendor
+   name or logo in our product, feature or agent names.
+9. Agents that use a **Google** consumer login are never a target of agent-to-agent delegation,
+   pipelines or parallel runs (5.4, 5.6). A person types each prompt.
 
-Status per vendor on the date of this document (from public news and forum posts, **not** legal
-advice):
+Status per vendor, read on the vendors' own pages on **2026-11-26** (**not** legal advice; full
+quotes and links are in [review-t3code.md](review-t3code.md) section 3 and Appendix B):
 
-| Vendor | Realistic path | Status |
-|---|---|---|
-| **Claude (Anthropic)** | Drive the user's own installed **Claude Code** as an agent runtime, through its ACP adapter or its documented non-interactive mode. API key remains the default and recommended path. | **[VERIFY] Unstable in 2026.** In Feb 2026 Anthropic's docs said consumer-plan OAuth tokens must not be used in third-party tools or the Agent SDK; enforcement against third-party harnesses followed in April. In May–June 2026 press reports say Anthropic introduced a separate monthly credit pool that covers programmatic use (Agent SDK, `claude -p`, third-party apps built on the Agent SDK). We could not confirm the current text on Anthropic's own pages. **Action:** read Anthropic's current "Legal and compliance" page for Claude Code and the Agent SDK docs, and ideally ask Anthropic in writing, before shipping this path. Until then it ships **off by default** behind the kill switch. |
-| **OpenAI (ChatGPT plans)** | Drive the user's own **Codex CLI**, signed in with ChatGPT by the user, through its ACP adapter or the documented Codex app server. | **[VERIFY]** OpenAI documents "Sign in with ChatGPT" for Codex and an app-server interface for rich clients, and publishes separate "Sign in with ChatGPT" terms for developers. A community question about third-party tools driving Codex locally had no clear official answer when we looked. Read those terms before shipping. |
-| **Google (Gemini plans)** | Drive the user's own **Gemini CLI** (it has an ACP mode) signed in by the user. Default path is a Gemini API key. | **[VERIFY]** In 2026 Google suspended accounts that used Antigravity / Gemini CLI logins through third-party tools (their terms forbid third-party software accessing the service). Forum replies from staff are mixed about wrapping the official CLI. Treat as **higher risk**: off by default, strong warning, recommend API key. |
-| **Google Antigravity** | **No supported integration.** | Antigravity is Google's agent IDE. **We know of no public API** for third-party apps to use Antigravity models or quota. Forum posts mention an official Antigravity CLI and an ACP binary limited to personal interactive use in supported clients; staff answers about third-party wrappers conflict. **[DECISION]** Do not build on Antigravity. Offer "Gemini API key" and "Gemini CLI agent" instead and explain this in the UI. Revisit if Google publishes clear terms. |
+| Vendor | Path we use | What the vendor's text says | Our default |
+|---|---|---|---|
+| **Claude (Anthropic)** | Start the user's own installed, **unmodified Claude Code**, logged in by the user, through its ACP adapter or its documented non-interactive JSON mode. The API key stays the recommended path. | **Allowed with conditions.** The "Legal and compliance" page says third-party developers may not offer Claude.ai login in their own apps, may not route requests through plan credentials for their users, and may not collect or store those credentials. It also says this does not prevent an end user from signing in to the unmodified Claude Code binary with their own subscription, also where a platform hosts Claude Code. Conditions for running Claude Code in a product: agree to the **Commercial Terms**, do not modify the binary or remove a sign-in method, do not pay for or resell usage. Plan limits "assume ordinary, individual usage". | **Off by default** until (a) the owner accepts the Commercial Terms and (b) Anthropic answers one question **[VERIFY]**: the common ACP adapter for Claude Code is built on the Agent SDK, and the Agent SDK page says SDK-based products must use API keys unless approved. If the answer is no, we use only the non-interactive JSON mode of the binary. |
+| **OpenAI (ChatGPT plans)** | Start the user's own **Codex CLI** through its ACP adapter or `codex app-server`. Codex runs its own ChatGPT sign-in. | **Documented use.** OpenAI describes app-server as the interface for "a deep integration inside your own product", with a mode where Codex owns the ChatGPT OAuth flow and the tokens. "Sign in with ChatGPT" terms (effective 2026-11-04): requests come from the user's own runtime, no account rotation, no pooling or resale, and users must be able to use their plan in the app without paying the app's developer. **[VERIFY]** whether these terms need a registration when we only start the user's Codex; the developer docs for it were not readable. | On after one test release. Lowest risk of the three. |
+| **Google (Gemini CLI)** | A user-added ACP command for the user's own **Gemini CLI**. Default path is a Gemini API key. | **Forbidden in the written terms.** The Gemini CLI terms page calls use of third-party software with Gemini CLI OAuth a violation that can end in suspension. | **Off**, strong warning, rule 9. Recommend the API key. |
+| **Google Antigravity** | A user-added ACP command for Google's official Antigravity ACP agent. | **Written terms say no; one staff forum reply says yes for a narrow case.** Terms section 6: using third-party software to access the service is a breach. A Google forum reply of 2026-10-26 says an ACP client that runs the official ACP binary with Google's own sign-in is permitted for single-user, interactive development, and that Google suspends accounts that proxy tokens or **wrap the CLI in third-party agent loops**. Other staff replies conflict. | **Off**, strongest warning, rule 9. We do not download or manage this binary for the user. Our earlier statement "no supported integration" is replaced by this row. |
+
+What changed since draft v0.1: the Anthropic row was "unstable, could not confirm"; it is now
+confirmed from Anthropic's own page. A separate plan credit for programmatic use was announced
+in 2026 and then **paused**; with a plan login, such use still counts against the plan's limits.
 
 Why this is still a good product even with these limits: API keys and local models cover the
 "chat with any model" need. Agent runtimes cover the "use my Claude Code / Codex / Gemini CLI
@@ -495,6 +529,57 @@ together" need, which is the special value of the Harness.
 One provider can have several accounts (for example "Anthropic – personal key" and "Anthropic –
 office key"). An account row stores only non-secret data (name, kind, base URL, a
 `secret_ref`). The secret itself is in the Credential Manager (section 9.1).
+
+### 4.5 Local model servers: queue, remote server, fallback
+
+Ideas taken from M3 Code's "inference gateway" (review-t3code.md section 8). They matter for us
+because a BIM workstation has **one** GPU, and Revit already uses much of the machine.
+
+**[DECISION]**
+
+| Topic | Design | When |
+|---|---|---|
+| **Custom server accounts** | The user can add any OpenAI-compatible server by base URL (+ optional key): Ollama, LM Studio, llama.cpp server, vLLM, a company gateway. This includes an **office GPU workstation on the LAN**. Each account has a label that says where it runs ("this PC" / host name) and a flag `local` (on this PC or the office network) or `cloud`. | MVP |
+| **Queue per server** | Each local account has "max concurrent requests" (default 1). The Core queues requests per server so several agents, chats and the embedding job take turns instead of overloading the GPU. **Priority:** interactive chat first, then agent sub-tasks, then background jobs (embeddings, titles, summaries). A waiting run shows "Waiting for <server> · N ahead". A queued request is cancelled when its run stops. | MVP |
+| **Per-request numbers** | Queue wait, time to first token, tokens per second, prompt and output tokens — stored in the `model.response` event. Never the text. Shown in the run summary and in Providers. | MVP, with the queue |
+| **Remote server over SSH** | Not built in. A user who needs it starts their own SSH tunnel and adds `http://127.0.0.1:<port>` as a custom account. LAN and VPN cover the office case. | Not planned |
+| **Fallback server** | An account can name one fallback account for when it is **down** (not for overflow). A request that already started is never moved. | v1 |
+| **Consent for cloud** | A fallback from a `local` account to a `cloud` account **never happens silently**. The user must turn it on per project, and each time it happens the chat shows "Local server is down — answered by <cloud account>". A project in privacy mode "local only" refuses it. Cloud → local needs no consent, but the user is told, because quality may drop. | v1 |
+
+The Harness does not load-balance across several GPUs and does not start or manage model
+servers. That stays the job of Ollama, LM Studio or the office server.
+
+### 4.6 Picking a local model: BIM eval set and hardware guidance
+
+Users ask "which local model is good enough, and can it run on my PC without a GPU?" We answer
+with measurements, not opinions. Idea from M3 Code's offline evals.
+
+- **[DECISION]** A small **offline BIM eval set** in the repo (`evals/bim/`), run with a
+  command against any account. It needs no internet when the account is local.
+
+  | Task group | Example question | How it is scored |
+  |---|---|---|
+  | Spec and code lookup | "Which fire rating does the spec require for wall type W3?" with 3 given chunks from a spec section | Exact value + cites the right chunk |
+  | Sheet and view naming | Build a sheet number and name from a naming rule (for example the ISO 19650 fields project – originator – volume – level – type – role – number) and a title block text; find the 3 wrong names in a list of 20 | Exact string match; exact list |
+  | Schedules | Questions on a small door, wall or room schedule given as a table: "how many doors on Level 2 are fire rated?", "which rooms have no finish?" | Exact number or list of marks |
+  | Model data | Given element rows (category, family, type, level, parameters, IFC GUID): "list the IFC GUIDs of walls on Level 2 with an empty Fire Rating" | Exact set of ids |
+  | Clash results | Given 15 rows of a clash report (two element ids, disciplines, grid location, distance): group by grid and discipline pair, name the 3 worst | Exact groups and ids |
+  | RFI and submittal drafts | Write a short RFI from a spec clause that conflicts with a drawing note; must name the sheet, the clause and the question | Checklist of required facts (rule-based, no model as judge) |
+  | Tool use | "List levels and grids", "set Comments on these 4 walls" with our real tool schemas | Valid tool call, right tool, right arguments |
+  | Vietnamese | The same kinds of question in Vietnamese, with Vietnamese code and spec text | As above |
+
+- The result per model: score per task group, time to first token, tokens per second, memory
+  use if the server reports it. The Providers screen can show a badge per task group, so a user
+  can choose "small model for sheet naming, larger model for spec questions and clash grouping".
+- Size: about 10 items per task group to start, plain JSON files, answers checked by code.
+  Scan-to-BIM and drawing-image tasks are **not** in the first set, because they need vision
+  models and image data; add them when the viewer can send regions to a model.
+- Test data must be T3Lab's own or synthetic. No client documents in the repo.
+- **CPU-only guidance [ASSUMPTION — to be measured with the eval set, not promised before]:**
+  a PC without a suitable GPU can run small local models for short tasks (naming, simple
+  extraction, embeddings), slowly. Long agent runs with many tool calls need a GPU, an office
+  server, or a cloud model. The onboarding screen should say this in one sentence and point to
+  the measured table once it exists.
 
 ---
 
@@ -584,6 +669,7 @@ Event types (v1):
 | `memory.read` / `memory.write` | Memory use |
 | `context.compacted` | Compaction happened |
 | `plan.updated` | Agent's task list changed (ACP agents report plans) |
+| `changeset.updated` / `changeset.applied` / `changeset.discarded` | Planned, see 5.8. A proposed change to files or to the Revit model was added, applied or dropped |
 
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
@@ -613,6 +699,10 @@ forever.
 Result: Claude Code can ask Gemini CLI to review a file, or a local Ollama agent can ask Codex to
 write a script, without any vendor knowing about the other. They only see MCP tools.
 
+Limit from 4.3 rule 9: `agents_list` and `agent_delegate` never offer an agent that uses a
+Google consumer login. In the example above, "Gemini CLI" then means Gemini CLI with an **API
+key**, or a native agent on the Gemini API.
+
 ### 5.5 Wrapping an external CLI agent
 
 1. **Detect.** Look for the CLI in `PATH` and in known per-user locations. Show version and
@@ -634,6 +724,73 @@ write a script, without any vendor knowing about the other. They only see MCP to
    mode and parse the stream. Less detail (no permission round trip), so mark such agents as
    "limited".
 
+Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3code.md 2.3)
+**[DECISION]**:
+
+- **One generic client, strict to the ACP specification.** No special case per agent. An agent
+  is data: a program, arguments, environment and a display name ("Local ACP command"). Known
+  agents (Codex, Claude Code) are only pre-filled entries.
+- **Capabilities are data here too.** If an agent cannot do something (resume, images,
+  permission requests), the UI hides it. We never fake a permission mode by answering the
+  agent's requests automatically without telling the user.
+- **Health checks are passive.** A status check may run `--version`. It must never open a
+  session, start MCP servers or start a login.
+- **Every end path closes open work.** Finish, Stop, error and process exit all close open
+  tool calls and pending permission requests in the event log.
+- **Quota errors have their own class** (`usage_limit`, with the reset time if the agent
+  reports it), so the UI can say "your plan limit is reached" instead of "failed".
+- **Tests use replay fixtures** recorded from the real agent, plus a small fake ACP agent in CI.
+
+#### CLI vs MCP for external agents: token cost and when to use each
+
+An external agent can reach Harness tools (project files, PDF, later Revit and knowledge) in
+two ways. Both go through the same Core and the same Permission Engine.
+
+| | **MCP** (Hub or tool servers passed in the ACP session) | **CLI** (opt-in, `apps/cli`) |
+|---|---|---|
+| How the agent learns the tools | The agent loads **every** tool's name, description and JSON schema at session start | A note of about 15 lines (`guide`) in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md`. Details only when needed: `tools` (one line per tool), `help <tool>` (short argument list) |
+| Token cost | Grows with the number of tools, in every session, even when no tool is used **[ASSUMPTION: a few hundred tokens per tool; measure with our real tool list]** | Small and fixed. The agent pays only for the tools it asks about |
+| How a tool runs | MCP tool call with typed arguments | `call <tool> key=value …` through the agent's own shell tool; `--json` for nested input |
+| Results | Structured content, images possible | Text, cut at a default length (`--max-chars`, continue with an offset); `--json` when needed |
+| Approvals | Our approval card, in the agent's conversation | Our approval card too. It can appear for any conversation, because a CLI call may come from an agent we did not start |
+| What the agent needs | MCP support (all three big CLIs have it) | **Shell access.** The agent's own shell approval may ask first, then ours |
+| We know who calls | Yes, each session has its own Hub token | Yes when the Harness started the agent and set `T3_CORE_PORT` / `T3_CORE_TOKEN`. Not when the CLI found the Core through the discovery file |
+| Works from a plain terminal agent the user started | Only if the user edits that agent's MCP config | Yes, when CLI access is turned on |
+
+When to use which **[DECISION]**:
+
+| Situation | Use |
+|---|---|
+| Default for agents the Harness starts | **MCP.** Typed, visible in the event log with the right actor, no shell needed |
+| Many tools (large Revit tool set, many MCP servers) and long sessions on a plan with limits | **CLI**, to save context |
+| The agent has no shell tool, or the company forbids shell for agents | **MCP** |
+| The tool returns images or large structured data | **MCP** |
+| The user runs an agent in their own terminal and wants our tools there | **CLI** |
+| Native agents (our own loop) | Neither. They get tools directly; reduce tokens there with the skill loading levels in plugins-and-addins.md 5.2 |
+
+How the CLI finds the Core:
+
+1. `T3_CORE_PORT` and `T3_CORE_TOKEN` in the environment. The Harness sets them when it starts
+   an agent.
+2. Else the discovery file `core.json` (`{ port, token, pid }`) in the data folder. The Core
+   writes it **only when CLI access is turned on** (an option, off by default).
+
+Security rules for the CLI path **[DECISION — check against the code in `apps/cli`]**:
+
+- CLI access is **off by default**. Turning it on shows what it means: any program running as
+  this Windows user can call Harness tools; write tools still ask.
+- The token in `core.json` should be a **separate token with a small scope** (list tools, get
+  help, call a tool), not the UI token. It must never be able to answer a permission request,
+  change settings or read secrets.
+- The file is readable by the current user only, is written new at each Core start and is
+  deleted when the Core stops. The CLI checks that `pid` is alive.
+- A call from the CLI can never approve itself. Approval happens only in the Harness UI.
+- **Name:** another product (T3 Code) ships a command called `t3`. Decided: our command is
+  `t3lab` (see risk R15 and question 14 in section 13).
+- **Token scope (done):** `core.json` and the injected `T3_CORE_TOKEN` hold a separate CLI token.
+  It may call `core.info`, `project.list`, `tools.list`, `tools.servers` and `tools.call` only;
+  anything else returns `forbidden`. The UI token never leaves the Shell and the UI.
+
 Limit to be honest about: an external agent's **internal** model calls are not visible. We see
 its messages, plans and tool calls, not every token it sends to its vendor.
 
@@ -647,9 +804,34 @@ its messages, plans and tool calls, not every token it sends to its vendor.
 | **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as a command. | v1 |
 | **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". | v1 |
 | **Group chat** | Agents share one conversation; a moderator decides who speaks next. | v2 |
+| **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | native: done; across runtimes: v1 |
 
 Each run has guards: max steps, max delegation depth, token/cost budget, wall-clock timeout,
 and a visible **Stop** button that cancels the whole run tree.
+
+**Run guards in detail (the "watchdog").** Today the code has only the step limit (16 model
+turns per run). A local model that loops, or a server that hangs, can still hold the GPU or
+spend money for a long time. **[DECISION]** add these guards; each stop is a `run.failed` event
+with its own code, a plain message and the buttons **Continue** and **Choose another model**:
+
+| Guard | Rule (defaults are settings **[ASSUMPTION — tune with real runs]**) | Code |
+|---|---|---|
+| Step limit | Max model turns per run (16 today) | `max_steps` |
+| Tool loop | The same tool with the same arguments 3 times in a row, or the same failing call twice | `tool_loop` |
+| Repeating text | The stream repeats the same block of text many times | `repeat_output` |
+| Reasoning without answer | Reasoning grows past a size limit with no text and no tool call | `no_answer` |
+| Idle stream | No bytes from the model for 5 minutes before the first token, 2 minutes after | `stream_idle` |
+| Tool timeout | A tool call runs longer than its limit (per tool; Revit tools get a longer one) | `tool_timeout` |
+| Budget | Tokens or estimated cost of the run pass the limit set for the project (off by default; local models count tokens only) | `budget` |
+| Wall clock | The whole run is longer than a limit, not counting time spent waiting for the user's approval or in a server queue (4.5) | `run_timeout` |
+
+Rules: a guard stops the model request upstream (so the GPU is free), closes open tool calls,
+and never retries by itself. For external agents (5.5) only the idle, wall-clock and tool
+guards apply, because we do not see their model calls. A guard can be turned off per account
+for unusual servers.
+
+Delegate, pipeline and parallel runs never include an agent with a Google consumer login
+(4.3 rule 9).
 
 ### 5.7 From events to live views and sequence diagrams
 
@@ -699,6 +881,48 @@ sequenceDiagram
   C-->>O: final answer + table
   O-->>U: Answer with sources
 ```
+
+### 5.8 Change sets: review before anything is applied
+
+Idea taken from T3 Code's "one Git worktree per thread → review diff → commit" and changed for
+BIM, where projects are not Git repos and models are large binary files. Reasons and options
+are in review-t3code.md section 4.
+
+**[DECISION]** Each conversation has at most one open **change set**: a list of proposed changes
+that the user reviews and then applies or discards.
+
+| Target | How a change is held back | What the user reviews | Apply |
+|---|---|---|---|
+| **Project files, written by our Files tools** | **Staging overlay**: the write goes to `data/changesets/<conversationId>/files/`, not to the project folder. Reads look in the overlay first | File diff (text), or "new / replaced" for other files | Copy into the project folder after checking that the target did not change meanwhile |
+| **Project files, written by an external agent's own tools** | Cannot be held back. Before each run we take a **snapshot**: path, size, time, hash, and a copy of small text files. Model files (`.rvt`, `.dwg`, `.nwd`, `.ifc`) are never copied | Diff of "now" against the snapshot | Already applied. The button is **Undo** (restore the copies). Large files are only listed as changed |
+| **Revit model** | A write tool adds an **operation** (tool, arguments, element ids). The add-in does a **dry run**: open a transaction group, run the operations, record what changed, **roll back** | Table: element, parameter, before → after, created / deleted, new Revit warnings. "Select in Revit" | Run the operations again in one transaction group with a clear name and assimilate it: **one item in Revit's Undo list**. If the result differs from the dry run, roll back and report |
+
+Actions on a change set (the BIM version of "commit, push and open a pull request"):
+
+| Action | Meaning | Who |
+|---|---|---|
+| **Apply** | Files: copy the overlay. Revit: apply as one undo item | User only |
+| **Apply to a copy** | Save the model as a new revision (or open a detached copy of a workshared model) and apply there | User only |
+| **Export issue report** | The change set as CSV / PDF (later BCF) to send to the team | User, or an agent with a `write` approval |
+| **Discard** | Drop the overlay or the operation list | User |
+| **Synchronize with Central** | Not a Harness action. The user does it in Revit | — |
+
+Rules:
+
+- A change set is a stored object with events (`changeset.updated`, `changeset.applied`,
+  `changeset.discarded`), so it is in the audit trail and in the run summary.
+- The permission prompt (9.3) and the change set work together: **Ask** decides whether a tool
+  may *propose* or run; the change set decides when a proposal *reaches* the folder or the model.
+  In "Auto-approve writes in project" mode small Revit writes may skip the dry run;
+  `destructive` operations never skip it.
+- Be honest in the UI: for external agents that use their own file tools, the Harness gives
+  review and undo **after** the write, not isolation.
+- **[ASSUMPTION — prove in the Revit spike]** A dry run with roll-back gives the same result
+  as the real run for our tool set, and all transactions can be closed before the
+  `ExternalEvent` handler returns. If a tool cannot be dry-run safely, it is marked
+  "no preview" and always asks with the full argument list.
+- **[ASSUMPTION]** Taking the file snapshot is fast enough on a real project folder when large
+  files are compared by size and time only.
 
 ---
 
@@ -850,6 +1074,12 @@ flowchart LR
   BR <-->|"\\.\pipe\t3lab-harness-SID<br/>JSON-RPC, length-prefixed"| PC
 ```
 
+- **Implementation note (2026-11-26):** the pipe server is hosted by the **Core**, not the Shell
+  (`apps/core/src/bridge/hostBridge.ts`). Node serves Windows named pipes directly, which removes a
+  hop and lets the protocol be tested in CI with a fake add-in. Pipe name:
+  `\\.\pipe\t3lab-harness-bridge-<windows user>`; frames are 4-byte little-endian length + UTF-8
+  JSON. The add-in (`apps/revit-addin`) has no package dependencies, to avoid DLL conflicts inside
+  Revit, and is built for Revit 2024 (.NET 4.8), 2025–2026 (.NET 8) and 2027 (.NET 10).
 - **Add-in install without admin:** copy a `.addin` manifest and the DLL folder to
   `%APPDATA%\Autodesk\Revit\Addins\<year>\`. This folder is per user. "Connect Revit" does the
   copy for every Revit year found; the user restarts Revit once.
@@ -1296,6 +1526,11 @@ Projection:
   the `Origin` and `Host` headers to stop attacks from web pages (DNS rebinding, cross-site
   WebSocket).
 - Separate tokens for: the UI, each agent's Hub connection, the Autodesk bridges.
+- The opt-in agent CLI (5.5) is the one case where a token is written to disk (`core.json`
+  in the data folder). It is off by default, uses its own small-scope token, and the file is
+  removed when the Core stops.
+- Remote clients (9.7) do not change this rule: the Core still listens on 127.0.0.1 and a
+  private tunnel forwards to it.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -1353,8 +1588,65 @@ Windows. We use layers:
 ### 9.6 Logs and telemetry
 
 - Logs are local, rotated, and pass a redaction filter (known secrets, `Authorization` headers).
-- **No telemetry by default.** Optional crash reports are opt-in and never include chat content.
 - "Export diagnostics" creates a zip that the user can read before sending it.
+
+**Telemetry: none by default [DECISION].** Company IT will ask about this first, so the rule is
+written as a promise we can test:
+
+- **Nothing leaves the PC without the user's consent.** No analytics, no usage data, no crash
+  reports, no tracing export, no install id, no device id, no account id.
+- There is no telemetry code path that is "off by a flag". If opt-in crash reports are ever
+  added, they are a separate, visible switch (default off), show the exact report before it is
+  sent, and never contain chat text, file names, model content or keys.
+- **The only network traffic is traffic the user causes:**
+
+  | Traffic | To | When |
+  |---|---|---|
+  | Prompts, files and tool results | The model provider the user chose | A cloud model or external agent is used. Never for local models |
+  | Model list and health check | The same provider | The user opens Providers or sends a message |
+  | MCP servers and tools | Whatever that server calls (shown as a "network" label, 9.4) | The user enabled the server |
+  | Update check | Our release feed | Manual in the MVP; automatic later, with a switch |
+  | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
+
+- External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
+  Harness cannot switch that off; the notice in 4.3 says so.
+- Settings has a page "Network calls" with this list, and a project can be set to "local only"
+  (no cloud provider, no cloud fallback, 4.5).
+- A CI test starts the Core with the mock provider behind a blocked network and fails if the
+  Core tries any outbound connection.
+
+### 9.7 Remote clients (phone approvals) — v1, off by default
+
+Adopted from T3 Code's "start at the desk, approve from the phone" (review-t3code.md 2.5 and
+4.5). The event store already allows many clients: each one subscribes with "events after seq
+N", and the first answer to a permission request wins. What is missing is **auth** and a
+**network route**.
+
+**[DECISION]**
+
+| Topic | Design |
+|---|---|
+| Client | The same React UI, served by the Core as a web page with a phone layout. No native app, no app store. |
+| Network route 1 | A **private tunnel to loopback**, first Tailscale Serve. The Core keeps listening on `127.0.0.1` only, so there is no Windows Firewall prompt and no admin right is needed. The tunnel gives HTTPS. |
+| Network route 2 | Direct LAN listener. Needs an inbound firewall rule (IT / admin) and a company certificate. Not offered in the UI without a policy that allows it. |
+| Cloud relay | **None.** No T3Lab server, no account. A company may put its own reverse proxy in front. |
+| Pairing | The desktop app shows a one-time code / QR (valid 10 minutes). The device exchanges it for a device token. The Core stores only a hash. Devices are listed in Settings and can be revoked; unused for 30 days → pair again. |
+| Scopes | `read` (conversations and events), `approve` (answer permission requests), `send` (write prompts, stop a run). Default for a new device: `read` + `approve`. There is **no** remote scope for settings, provider accounts, secrets, MCP configuration, CLI access or pairing. |
+| Per-call check | Every API method declares the scope it needs; the server checks it on each call. A valid connection alone gives no rights. The loopback UI token keeps all rights. |
+| Token transport | Remote clients never put a long-lived token in a WebSocket URL. They get a short-lived ticket over HTTPS first. `Origin` and `Host` checks stay. |
+| Approval limits | A remote device may approve `write`. `destructive` and `execute` must be approved at the desktop unless the user changes this per device. Applying a change set (5.8) counts as `write` for files and as `destructive` for Revit. |
+| Audit | Every remote action is an event with the device id as actor detail. |
+| Company control | Policy switch "remote clients" (default **off**), later in the IT policy file (v2). |
+
+Security effects to tell the user and IT:
+
+- A paired phone holds project text (messages, tool results, file names). That is company data
+  on what may be a personal device.
+- Whoever holds a paired, unlocked phone can approve changes to the model. Keep the scopes small.
+- The PC must stay awake with the Harness (and Revit) running. This is remote **control** of
+  one PC, not a server product.
+- Tailscale or any tunnel is third-party software that IT must allow. If it is not allowed,
+  this feature stays off; nothing else in the Harness depends on it.
 
 ---
 
@@ -1432,31 +1724,39 @@ through the WebSocket event stream.
 switcher, current agent/model, connection lights, token/cost meter, Stop button), right panel
 that can show Context / Sources / Run activity, status bar (Core state, running jobs).
 
+Sidebar detail (from the T3 Code review): conversations are grouped by project and each row
+shows a **state** — *Working*, *Needs approval*, *Changes to review*, *Done*, *Failed* — and its
+age. "Needs approval" rows come first, so the user sees at once where an agent is waiting. The
+right panel also shows the **Change set** (screen 19).
+
 | # | Screen | Purpose | Key data | Key actions |
 |---|---|---|---|---|
 | 1 | **Onboarding** | First run in 3 steps | Detected local servers (Ollama, LM Studio), detected CLIs, detected Autodesk apps | Add a key or pick a local model; optional connect Revit; create first project |
-| 2 | **Chat** | Main work area | Conversation, messages with parts (text, images, tool calls, sources, reasoning), streaming state, attached files, active agent/model, context usage %, pending permission requests | Send, stop, retry, edit and resend, branch, switch agent/model, attach, `/` command menu, `@` mention agent / document / memory, compact |
+| 2 | **Chat** | Main work area | Conversation, messages with parts (text, images, tool calls, sources, reasoning), streaming state, attached files, active agent/model, context usage %, pending permission requests, **run summary card** at the end of each run (duration, model calls and tokens, tool calls, change set size with a Review button, check results, sources), **change bar** above the composer when a change set is open | Send, stop, retry, edit and resend, branch, **switch model or agent inside the thread** (a one-line note appears when context is shortened for a handoff), attach, composer keys: `/` commands, `$` skills, `@` project file / knowledge document / sheet / Revit selection / agent or model, compact; while a run is active a new message is **queued** for the next turn |
 | 3 | **Context Inspector** (right panel) | Show what was sent to the model | Context snapshot: blocks, tokens per block, dropped items and why, cache info | Pin / unpin message, exclude a block, open source |
 | 4 | **Projects** | Project home | Name, root folder, instructions, linked knowledge bases, default agent, enabled MCP servers, memories count, privacy mode (local only) | Edit instructions, link knowledge, set defaults |
 | 5 | **Memory** | Review what the app remembers | Memories with kind, status (proposed / active / archived), scope, source link | Accept, edit, reject, pin, add, export |
-| 6 | **Agents – list and profile** | Manage agents | Agent profiles: kind (native / ACP / process), vendor, model or CLI path + version, login state, allowed tools, health | Add, test, edit prompt, choose tools, duplicate |
+| 6 | **Agents – list and profile** | Manage agents | Agent profiles: kind (native / ACP / process), vendor, model or CLI path + version, login state (only what the CLI reports itself), capabilities, how it gets our tools (MCP / CLI), allowed tools, health, the "uses your own plan" notice, kill-switch state | Add (known agent or **Local ACP command**: program + arguments), test, turn on / off, edit prompt, choose tools, duplicate |
 | 7 | **Agents – live view** | See agents work together | For a run: actor nodes with status, edges with last event, timeline rows (nested), tokens, cost, durations | Select run, pause or stop, click event → detail, replay |
 | 8 | **Sequence diagram** | Explain a run | Diagram model from events (participants, arrows, notes, par blocks), filters (hide model calls, hide tool detail) | Follow live, zoom, click arrow → event detail, export Mermaid / SVG / PNG |
 | 9 | **Knowledge – sources** | Manage knowledge bases | Knowledge bases (embedding model, dims, chunk settings, size), documents with status, pages, errors, OCR confidence, job queue progress | Create KB, add files or folder, re-index, remove, test search |
 | 10 | **Knowledge – chunks and vectors** | Inspect retrieval | Chunk table; 2D points (x, y, doc, type, cluster); query probe results with scores; page preview with highlight | Search, colour by, lasso select, find similar, exclude chunk, switch PCA / UMAP |
 | 11 | **Connections (MCP)** | One-click tools | Catalogue entries (name, publisher, trust, runtime, network), installed servers with state, health steps, tools list with risk and policy, logs | Connect, check, configure secrets, enable per project, set tool policy, view log, remove, add custom server |
 | 12 | **Autodesk** (part of 11, own page) | Bridge status | Detected Revit / AutoCAD versions, add-in installed per version, connected instances (pid, version, active document), APS login state | Install or repair add-in, test, sign in to APS |
-| 13 | **Providers and accounts** | Model access | Accounts (kind, label, base URL, key set?), health and latency, model list with capability badges, default models, data location label, subscription notices | Add key, test, refresh models, set default, remove |
+| 13 | **Providers and accounts** | Model access | Accounts (kind, label, base URL, key set?), where it runs (this PC / office server / cloud), health and latency, queue length and max concurrent requests for local servers, last-request numbers (time to first token, tokens per second), model list with capability badges and eval badges (4.6), default models, fallback account, subscription notices | Add key or custom server URL, test, refresh models, set default, set fallback (with the cloud consent switch), run the eval set, remove |
 | 14 | **Commands** | Reusable prompts | Commands (name, description, arguments, scope, body, target agent) | Create, edit, run with test input, import / export as Markdown |
 | 15 | **Builder** | Make tools and agents | Tool definitions (prompt / HTTP / script), input schema, test runs; agent wizard (model, prompt, tools, knowledge) ; pipeline editor (steps) | Create, test, publish to project, export |
 | 16 | **Permission prompt** (modal) | Safe tool use | Agent, tool, readable arguments, risk class, affected app or file | Allow once / conversation / project, deny |
 | 17 | **Activity and logs** | Trouble-shooting | Runs list with status, tokens, cost; event search; process list (agents, servers, worker) with CPU / RAM | Filter, open run, export diagnostics |
 | 18 | **Settings** | App settings | Language (EN / VI), theme, data folder, proxy and CA, update channel, privacy and telemetry, permission rules, runtimes disk use, about / licences | Change, clear cache, backup / restore |
+| 19 | **Change set review** (right panel or full page) | Review before apply (5.8) | Change set: target (files / Revit document), items — for files: path, kind, text diff; for Revit: element, category, parameter, before → after, created / deleted, warnings from the dry run; state (open / applied / discarded); who proposed each item | Apply, apply to a copy, export issue report, discard, exclude one item, select in Revit, undo (external-agent file writes) |
+| 20 | **Devices** (part of Settings, v1) | Remote clients (9.7) | Paired devices: name, scopes, last seen, route; pairing code / QR; remote switch state | Turn remote access on / off, pair, change scopes, revoke |
+| 21 | **Drawing / PDF sheet viewer** (layout in DESIGN.md "Viewer") | See the sheet an answer talks about | Drawing set: sheets (number, name, revision from page label or title block), page image, text layer, highlights from citations and tool results | Open sheet, zoom / pan, jump from a citation, mark a region and send it to the chat, next / previous revision |
 
 Shared UI objects (the designer and developers should use the same names): `Project`,
 `Conversation`, `Message`, `Run`, `Event`, `Actor`, `AgentProfile`, `ProviderAccount`, `Model`,
 `McpServer`, `Tool`, `KnowledgeBase`, `Document`, `Chunk`, `Memory`, `Command`,
-`PermissionRequest`. Their TypeScript types live in `packages/protocol` and are the contract
+`PermissionRequest`, `ChangeSet`, `ChangeItem`, `RunSummary`, `Device`. Their TypeScript types live in `packages/protocol` and are the contract
 between UI and Core.
 
 ---
@@ -1485,6 +1785,7 @@ t3lab_harness/
         permissions/         rules, prompts, redaction
         storage/             sqlite, migrations, lancedb, blobs
         builtin-servers/     revit, autocad, aps, pdf, files
+    cli/                     opt-in agent CLI: guide, tools, help, call (5.5)
   packages/
     protocol/                shared TS types + JSON Schemas (events, API, provider, catalogue)
     ui-kit/                  shared components (optional)
@@ -1515,36 +1816,107 @@ JSON Schema, which the C# and Python sides use for checks.
 
 ### 12.2 Roadmap
 
+#### Status on 2026-11-26 — what is DONE
+
+| Area | Done (in the repo, with tests) |
+|---|---|
+| Shell | Tauri 2 shell that starts the Node Core as a sidecar and passes port and token to the UI. Keys in Windows Credential Manager |
+| Install (step 1) | Per-user NSIS installer and portable zip built in CI, with a pinned Node runtime (SHA-256 checked), the Core and the `t3lab` CLI bundled as single files, and third-party notices. CI installs silently for the current user and smoke-tests the installed Core. Portable mode via `portable.flag`. Test "no outbound connection without a user action" and the Settings page "Network calls". **Not done:** code signing, a test on a locked-down company PC |
+| API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
+| Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
+| Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
+| Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. (The other risk classes and stored rules of 9.3 are not built) |
+| Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
+| Projects | Projects with instructions and a project folder |
+| UI | Chat with streaming, tool rows and approval card; project picker; Connections view (providers, tool servers, tools) |
+| Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
+
+#### Next steps, in order (each one is one small PR)
+
+| # | Step | Contents | Why here |
+|---|---|---|---|
+| 1 | **Installer packaging** (DONE, see above) | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
+| 2 | **Revit bridge, read** | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
+| 3 | **Drawing / PDF sheet viewer** | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
+| 4 | **Agent runtime seam** | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
+| 5 | **Generic ACP client** | Strict ACP over stdio (5.5). "Local ACP command" agents from a config file. Session updates → events; the agent's permission requests → our Permission Engine. A fake ACP agent and replay fixtures in CI | Small, and it opens all ACP agents at once |
+| 6 | **External agents in the UI** | Agents list in Connections: detect Codex and Claude Code, passive health, "uses your own plan" notice, off by default, kill switch per agent, Google warning for user-added Gemini CLI / Antigravity. Start agents with `T3_CORE_PORT` / `T3_CORE_TOKEN` so they can use the CLI. Pass our MCP tool servers in the ACP session | **Moved up from v1**: it is the owner's first request (use existing subscriptions). The agents are only **engines**; they come after the first BIM tools so that they have Revit and drawing tools to use from day one |
+| 7 | **Run guards (watchdog)** | Tool-loop detection, repeating-output and no-answer detection, idle-stream and tool timeouts, optional token / cost budget per run, clear stop messages with Continue / Choose another model (5.6) | Small, and it protects money and the GPU before agents get more tools. External agents get the idle and wall-clock guards |
+| 8 | **File change sets** | Staging overlay for the Files write tools, change bar, review panel with text diff, apply / discard. Snapshot + undo for external agents (5.8) | The review pattern must exist **before** the first Revit write tool (risk R6). Also used for schedules, reports and naming lists written to the project folder |
+| 9 | **Revit change sets** | A few safe write tools as operations (set parameters, rename sheets and views), dry run with roll-back, review table (element id, category, parameter, before → after), highlight changed elements in Revit, apply as one undo item | The BIM review flow that makes model writes safe. Depends on steps 2 and 8 |
+| 10 | **Knowledge 1** | PDF with text layer + text files: ingest, chunk, keyword search (SQLite FTS), `knowledge_search` tool, citations | Daily value: ask the spec, the code, the BIM execution plan. Keyword search first keeps the PR small; hits open in the sheet viewer |
+| 11 | **Knowledge 2** | Embeddings (local or API), LanceDB, hybrid search, chunk table | Completes section 8 for the MVP |
+| 12 | **Custom model servers** | Add an OpenAI-compatible account by base URL (+ optional key): llama.cpp, vLLM, LM Studio on another port, an office GPU server on the LAN. Label where it runs; flag local / cloud (4.5) | Local-first users need more than the two fixed local servers; needed before the queue |
+| 13 | **Inference queue** | Queue per local server with max concurrent requests, priority chat > agents > background jobs, "waiting, N ahead" state, cancel on stop, per-request timing in events (4.5) | After Knowledge 2, because from then on embeddings and chat compete for one GPU |
+| 14 | **Run summary and timeline** | Summary card per run (duration, tokens, tools, change set, checks such as Revit warnings before / after and naming-rule results, sources) and a simple run timeline | Pure function of events; makes agent work easy to trust |
+| 15 | **Gemini API adapter** | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
+| 16 | **Memory and context** | Manual memories, basic context meter, simple compaction | After knowledge, because both feed the same context assembly (7.3) |
+| 17 | **Composer** | `/` commands, `@` project files and knowledge documents, attachments (image, PDF text) | Needs commands, knowledge and memory to point at |
+| 18 | **Hub MCP server** | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
+**Focus: AEC and BIM.** The product value is BIM tools, BIM context and BIM review flows. The
+order follows that, with one line of reason per block:
+
+| Block | Steps | Reason for its place |
+|---|---|---|
+| Install + Revit read + sheet viewer | 1–3 | The model and the drawings are the work. Nothing else matters until an engineer can ask about the open model and see the sheet. |
+| External agents as engines | 4–6 | They let users with a Claude or ChatGPT plan drive the BIM tools without an API key. They are engines, not the product, so they come after the first BIM tools. |
+| Run guards | 7 | Cheap protection before agents can write. |
+| Change sets (files, then Revit) | 8–9 | The BIM review flow: see element, parameter, before → after, then apply as one undo item. |
+| Knowledge | 10–11 | Specs, codes and BIM execution plans, with answers that open the right page. |
+| Local servers and queue | 12–13 | From here embeddings and chat share one GPU with Revit. |
+| Run summary, Gemini adapter, memory, composer | 14–17 | They improve a chat that already does BIM work. |
+
+Order of the four named blocks: **Revit bridge → knowledge → Gemini adapter → memory**.
+Steps 7, 12 and 13 come from the M3 Code review (run guards, custom servers, queue).
+
+**Model viewer:** in the MVP, Revit itself is the model viewer: the bridge selects, isolates
+and highlights elements (steps 2 and 9). An in-app 3D view (IFC or APS Viewer) is v1, together
+with APS, and is not needed for the review flow.
+
 #### MVP — "one useful chat with Revit" (target: smallest thing a BIM engineer would keep open)
+
+The MVP is complete after step 17. Scope:
 
 | Area | In MVP |
 |---|---|
 | Install | Per-user installer + portable zip, signed if possible, manual update check |
-| Providers | Anthropic key, OpenAI key, Gemini key, Ollama, LM Studio / OpenAI-compatible. Streaming, tools, images |
-| Chat | Projects, project instructions, conversations, attachments (image, PDF text), manual memories, basic context meter, simple compaction |
-| Agents | **Native agents only** (model + prompt + tools) |
+| Providers | Anthropic key, OpenAI key, Gemini key, Ollama, LM Studio / any OpenAI-compatible server by URL (also an office GPU server). Queue per local server. Streaming, tools, images |
+| Chat | Projects, project instructions, conversations, attachments (image, PDF text), manual memories, basic context meter, simple compaction, run summary card, run guards |
+| Agents | Native agents (model + prompt + tools) **and external agents through the generic ACP client** (Codex and Claude Code tested; off by default; see 4.3) |
 | Events | Event store from day one + simple run timeline |
 | MCP | Manager with built-in servers only: **Revit (read tools + a few safe write tools)**, PDF, Files. Health check. Permission prompts |
+| Change sets | Review before apply for project files and for Revit (5.8) |
 | Knowledge | One knowledge base type: PDF with text layer + text files, local or API embeddings, hybrid search, citations, chunk browser (table) |
-| Security | Credential Manager, localhost + token, permission rules |
-| UI | Onboarding, Chat, Projects, Providers, Connections, Knowledge sources, Settings |
+| Security | Credential Manager, localhost + token, permission rules, no telemetry (9.6) |
+| UI | Onboarding, Chat, Projects, Providers, Connections (with Agents), Drawing / PDF sheet viewer, Change set review, Knowledge sources, Settings |
 
-Not in MVP: external CLI agents, sequence diagrams, OCR, vector map, builder, AutoCAD, APS,
-auto-update.
+Not in MVP: agent-to-agent delegation (Hub), remote clients, sequence diagrams, OCR, vector
+map, builder, AutoCAD, APS, auto-update.
 
 Why this cut: it proves the hard and special parts early (no-admin install, Revit bridge,
-provider layer, event store) and gives daily value ("ask about my model and my spec PDF").
+provider layer, event store) and gives daily value ("ask about my model and my spec PDF"). The
+one change from draft v0.1 is that external agents are inside the MVP, in a narrow form: one
+generic ACP client, no vendor-specific code, off by default. They serve as engines for the BIM
+tools; they are not a goal of their own.
 
 #### v1 — "many agents, visible"
 
-- External agents through ACP: Gemini CLI, Codex CLI, Claude Code (each behind its kill switch,
-  after the terms check in 4.3).
-- Hub MCP server, delegate / pipeline / parallel patterns.
+- Hub MCP server, delegate / pipeline / parallel patterns (not for Google-login agents).
+- Handoff across runtimes inside a thread (budgeted summary, 5.6).
+- **Remote clients**: phone web UI over a private tunnel, pairing, scopes, device list (9.7).
+- **Fallback server** for model accounts, with the consent rule for local → cloud (4.5). One PR.
+- **Offline BIM eval set** (`evals/bim/`, runner command, results table) — one PR; then eval
+  badges in Providers and the measured CPU-only / GPU hardware guide (4.6) — one PR.
+- More ACP agents as pre-filled entries; the limited "non-interactive JSON" fallback (5.5).
 - Live agent graph and sequence diagram with Mermaid export, replay.
 - Python worker on demand: OCR, DXF, IFC, table extraction.
 - Vector map (PCA + UMAP), query probe.
-- MCP catalogue with `uvx` / `npx` servers, AutoCAD plug-in, APS with OAuth PKCE.
-- Commands (slash commands), Context Inspector, proposed memories.
+- MCP catalogue with `uvx` / `npx` servers, AutoCAD plug-in, APS / ACC with OAuth PKCE, in-app
+  model view (IFC or APS Viewer), clash result import (for example from a Navisworks report).
+- Commands and skills in the composer (`/`, `$`), Context Inspector, proposed memories.
+- Full risk classes and stored permission rules (9.3); checks that run after each change set.
+- Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF).
 - Auto-update, beta channel, offline pack.
 - Vietnamese UI.
 
@@ -1555,7 +1927,8 @@ provider layer, event store) and gives daily value ("ask about my model and my s
 - A2A for remote agents; share an agent on the LAN.
 - Reranker, vision OCR, title-block extractor, Revit model export to knowledge.
 - Bedrock / Vertex / Azure adapters.
-- Stronger sandbox for script tools, IT deployment (MSI, policy file), optional team sync.
+- Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
+  modes and turn off remote clients, external agents and CLI access), optional team sync.
 - macOS/Linux builds (without Autodesk desktop bridges).
 
 ---
@@ -1566,10 +1939,10 @@ provider layer, event store) and gives daily value ("ask about my model and my s
 
 | # | Risk | Impact | What we do |
 |---|---|---|---|
-| R1 | **Subscription terms change or forbid our use** (Anthropic, Google, OpenAI). Users could even get their accounts suspended. | High | API key first. Subscription only through official CLIs, off by default, kill switch, clear notice, re-check terms each release, ask vendors in writing. |
+| R1 | **Subscription terms change or forbid our use** (Anthropic, Google, OpenAI). Users could even get their accounts suspended. Status on 2026-11-26 (4.3): Anthropic allows the "user's own unmodified Claude Code" shape with conditions; OpenAI documents it; Google's written terms forbid it. | High | API key first. Subscription only through the vendor's own unmodified program, off by default, kill switch, clear notice, re-check terms each release, ask vendors in writing. Google-login agents: user-added only, never in delegation. |
 | R2 | **Company PCs block our runtimes** (AppLocker, WDAC, antivirus, proxy). "One click" fails. | High | Built-in servers need no download; clear errors; IT guide; offline pack; signing; test on locked-down VMs early. |
 | R3 | **Code signing for a Vietnam-based publisher** may be slow or costly; SmartScreen warnings reduce trust. | Medium–High | Start the certificate process now; consider SignPath or a partner entity; publish hashes; help page. |
-| R4 | **ACP adapters and CLI flags change quickly.** Adapters for Claude Code and Codex are separate projects. | Medium | One thin ACP client; adapter versions pinned in the catalogue; "limited" fallback mode; contract tests per agent in CI. |
+| R4 | **ACP adapters and CLI flags change quickly.** Adapters for Claude Code and Codex are separate projects. | Medium | One thin, strict ACP client with no per-agent code; adapter versions pinned in the catalogue; "limited" fallback mode; replay fixtures recorded from real agents and a fake ACP agent in CI; the trap list from the T3 Code review (review-t3code.md 2.3) as a test checklist. |
 | R5 | **Revit bridge stability:** UI-thread blocking, modal dialogs, many Revit versions, two .NET targets. | Medium–High | Small tool set first, timeouts, one transaction per call, test matrix for 2023–2026, thin loader. |
 | R6 | **Tool safety:** an agent changes or deletes model elements wrongly. | High | Risk classes, ask by default, undoable transactions, read-only mode, audit events. |
 | R7 | **MCP supply chain:** a community server is malicious or gets hijacked. | High | Reviewed catalogue, pins + hashes, trust labels, no auto-update of servers, Job Objects. |
@@ -1578,11 +1951,21 @@ provider layer, event store) and gives daily value ("ask about my model and my s
 | R10 | **Performance next to Revit** (RAM, CPU during embedding/OCR). | Medium | Lazy start, idle stop, low-priority worker processes, small default models, pause indexing when on battery or when Revit is busy. |
 | R11 | **WebView2 differences / missing runtime** on old Windows 10. | Low–Medium | Embedded bootstrapper, tested minimum version, Electron fallback possible because UI is shell-independent. |
 | R12 | **Licences:** AGPL (PyMuPDF), ODA converter terms, model licences, vendor CLI redistribution. | Medium | Licence check in CI; do not bundle vendor CLIs; listed alternatives in this document. |
+| R13 | **Anthropic conditions are easy to break by accident.** Running Claude Code in a product needs the Commercial Terms; the binary must stay unmodified with all its sign-in methods; no "Sign in with Claude" in our UI; no vendor name in our feature names; the usual ACP adapter is built on the Agent SDK, for which Anthropic asks for API keys unless approved. | High | Owner accepts the Commercial Terms before the Claude Code agent is turned on. Written question to Anthropic about the ACP adapter. Fallback: the binary's own non-interactive JSON mode. Review UI texts for vendor names before each release. |
+| R14 | **Agent CLI opens a new door.** With CLI access on, a token is in a file on disk, and any program running as the user can call Harness tools. The agent needs shell access, which is itself a strong permission. Calls found through the discovery file have no known caller. | Medium–High | Off by default. Separate small-scope token, file for the current user only, removed on exit. Write tools still ask in the UI; a CLI call can never approve itself. Show CLI calls in the event log with actor "CLI". Prefer MCP when the agent has no need for a shell. |
+| R15 | **Name collision with T3 Code.** T3 Tools, Inc. claims the "T3" wordmark and ships a CLI named `t3` (npm package `t3`). Our CLI is also called `t3`. On a PC with both, the wrong program runs. Users may think the products are related. | Medium–High | Do not install a `t3` command on `PATH`; use another name (proposal: `t3lab`) and the injected environment variables. State clearly that T3Lab Harness is not related to T3 Code. Owner decides if legal advice on the product name is needed. |
+| R16 | **Remote clients widen the attack surface** and put project data on phones. | Medium | v1 only, off by default, loopback + private tunnel, scoped device tokens, per-call scope checks, no remote access to settings or secrets, policy switch for IT (9.7). |
+| R17 | **Change set preview is wrong**: the Revit dry run and the real run differ, or project files change between review and apply. | Medium | Compare the real result with the dry run and roll back on a difference; hash check before copying files; tools that cannot be previewed are marked and always ask (5.8). |
+| R18 | **External agents write files with their own tools**, outside our Permission Engine and staging overlay. | Medium | Say it in the UI. Snapshot + undo for small text files. Start the agent in the project folder only. Recommend the vendor's own "ask before edit" mode. Model files are changed only through the Revit bridge. |
+| R19 | **Local model runs away or hangs**: loops on one tool, repeats text, or the server stops answering while holding the GPU that Revit also needs. | Medium | Run guards in 5.6 (step 7 of the roadmap), queue with max concurrent requests (4.5), cancel upstream on Stop. |
+| R20 | **Silent move of project data to a cloud model** through a fallback. | High | No fallback from local to cloud without a per-project switch and a visible line in the chat; "local only" projects refuse it (4.5, 9.6). |
+| R21 | **Users expect local models to work well on CPU-only office PCs.** | Medium | Measure with the BIM eval set, publish the table, say the limit in onboarding, offer the office-server path (4.6). |
 
 ### 13.2 Open questions for the owner
 
-1. **Subscription paths:** do we accept shipping v1 with subscription agents **off by default**
-   until each vendor's terms are confirmed? Who contacts Anthropic, OpenAI and Google?
+1. **Subscription paths:** external agents are now inside the MVP, **off by default**. Do you
+   agree? Who contacts Anthropic (ACP adapter question, 4.3) and OpenAI (is a "Sign in with
+   ChatGPT" registration needed)?
 2. **Business model and licence:** open source or closed? Free or paid? This decides code
    signing options, a possible T3Lab account/licence server (not in this design), and which
    third-party licences are acceptable.
@@ -1602,6 +1985,28 @@ provider layer, event store) and gives daily value ("ask about my model and my s
    project folder on a network drive hold it (for sharing with colleagues later)? Lance and
    SQLite on network shares are risky.
 10. **Telemetry:** is opt-in anonymous usage data acceptable, or strictly none?
+11. **Anthropic Commercial Terms:** which legal entity accepts them, so that the Harness may run
+    the user's Claude Code? Until then the Claude Code agent stays off.
+12. **Google login agents:** do we show Gemini CLI / Antigravity at all (as a user-added ACP
+    command with a strong warning), or hide them completely until Google's written terms allow
+    ACP clients?
+13. **Free or paid, again:** OpenAI's terms say users must be able to use their ChatGPT plan in
+    the app without paying the developer. If the Harness is paid, external agents must stay in
+    the free part. Is that acceptable?
+14. **CLI name:** decided on 2026-11-26: the command is `t3lab` (T3 Code already ships `t3`).
+    Open: do we also need legal advice on the product name "T3Lab"?
+15. **Remote clients:** is Tailscale (or another private tunnel) allowed in T3Lab's office and at
+    your clients? If not, phone approvals are not worth building.
+16. **Revit change sets:** is "preview table → apply as one undo item" the right default for
+    every write, or should small writes apply at once after an approval?
+17. **Work sharing:** may the Harness ever start "Synchronize with Central"? This document
+    says no.
+18. **Office GPU server:** does T3Lab have (or plan) one shared workstation with a GPU that
+    engineers' PCs can reach on the LAN? It decides how much the queue and fallback matter.
+19. **Eval data:** can T3Lab give 20–30 real but non-confidential questions (spec lookup, sheet
+    naming, schedules, in Vietnamese and English) with correct answers for the eval set?
+20. **Telemetry, final:** question 10 asked about opt-in data. This document now says **none**,
+    with a possible opt-in crash report later. Please confirm.
 
 ### 13.3 Things to prove with a spike before coding the MVP (about 1–2 weeks)
 
@@ -1611,7 +2016,8 @@ provider layer, event store) and gives daily value ("ask about my model and my s
 | Revit add-in ↔ named pipe ↔ Core, one read tool and one write tool on Revit 2024 and 2025 | R5 |
 | One provider adapter with streaming + tool loop + event recording, shown in a minimal chat | Sections 4, 5.3 |
 | LanceDB hybrid search over 3 real PDFs (one Vietnamese code, one spec, one drawing set) | Section 8, R8 |
-| ACP session with Gemini CLI: prompt, streamed updates, one permission request | Section 5.5, R4 |
+| ACP session with Codex (and Claude Code if the terms question is answered): prompt, streamed updates, one permission request, one tool call back into the Harness through MCP and through the CLI, with the token cost of both measured | Section 5.5, R4, R14 |
+| Revit dry run: run two write tools in a transaction group, record the changes, roll back, then apply as one undo item | Section 5.8, R17 |
 
 ---
 
@@ -1632,10 +2038,56 @@ provider layer, event store) and gives daily value ("ask about my model and my s
 | **PKCE** | A safe OAuth method for apps that cannot keep a client secret. |
 | **APS** | Autodesk Platform Services (cloud APIs, formerly Forge). |
 
-## Appendix B. Sources checked for section 4.3 (2026-11-26)
+## Appendix B. Sources checked (2026-11-26)
 
-These are news and forum pages, not the vendors' legal texts. They show that the rules moved
-several times in 2026. Always read the vendor's current terms.
+### B.1 Vendor pages read for section 4.3 (primary sources)
+
+Read on 2026-11-26. Not legal advice. Always read the vendor's current text again.
+
+- Anthropic, Claude Code "Legal and compliance" (authentication and credential use; offering
+  Claude Code in products): <https://code.claude.com/docs/en/legal-and-compliance>
+- Anthropic, Agent SDK overview (note on claude.ai login for third-party products; branding):
+  <https://code.claude.com/docs/en/agent-sdk/overview>
+- Anthropic support, "Use the Claude Agent SDK with your Claude plan" (planned credit paused;
+  usage counts against plan limits): <https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan>
+- OpenAI, Codex authentication: <https://learn.chatgpt.com/docs/auth>
+  (`developers.openai.com/codex/auth` redirects here)
+- OpenAI, Codex app-server (intended use, auth modes, approval answers):
+  <https://learn.chatgpt.com/docs/app-server>
+- OpenAI, Sign in with ChatGPT terms (effective 2026-11-04):
+  <https://openai.com/policies/sign-in-with-chatgpt-terms/>
+- OpenAI, Sign in with ChatGPT developer docs: **not readable (404)** at
+  `https://learn.chatgpt.com/docs/siwc`
+- Google, Antigravity terms (section 6): <https://antigravity.google/terms>
+- Google, Gemini CLI terms and privacy:
+  <https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md>
+- Google AI forum, staff reply of 2026-10-26 on ACP clients and Antigravity (a forum post, not
+  a legal text): <https://discuss.ai.google.dev/t/tos-clarification-is-t3-code-official-antigravity-acp-agent-permitted-under-the-antigravity-terms-of-service/192027>
+
+### B.2 T3 Code (for review-t3code.md and sections 5.5, 5.8, 9.7)
+
+Repo `pingdotgg/t3code`, branch `main`, read as raw files on 2026-11-26. The full file list is
+in review-t3code.md section 10.
+
+- Repo and README: <https://github.com/pingdotgg/t3code>
+- Website: <https://t3.codes>
+- Internal docs: `docs/internals/01_architecture.md`, `03_providers.md`,
+  `04_environment-auth.md`, `05_remote.md`, `06_t3-connect.md`
+- User docs: `docs/user/remote-access.md`, `permission-modes.md`, `providers-claude.md`,
+  `providers-codex.md`, `providers-antigravity.md`, `providers-acp.md`, `subagents.md`,
+  `portable-handoffs.md`, `diffs.md`, `composer.md`, `faq.md`, `managed-policy.md`
+- `LICENSE`, `TRADEMARK.md`, `SECURITY.md`, package manifests of `apps/server`, `apps/desktop`,
+  `apps/mobile`
+
+Not verified: the adapter source code itself, and the T3 Code release dates.
+
+M3 Code (fork of T3 Code by MiaAI-Lab, branch `main`, read as raw files on 2026-11-26), for
+sections 4.5, 4.6, 5.6 and 9.6: <https://github.com/MiaAI-Lab/m3code> — `README.md`,
+`MIA_CHANGELOG.md`, `docs/user/network-calls.md`, `docs/user/local-models.md` (searched only).
+
+### B.3 News and forum pages from draft v0.1 (background only)
+
+These show that the rules moved several times in 2026. The vendor pages in B.1 replace them.
 
 - Anthropic, Feb 2026 restriction: <https://www.theregister.com/2026/02/20/anthropic_clarifies_ban_third_party_claude_access>
 - Anthropic, Agent SDK confusion: <https://thenewstack.io/anthropic-agent-sdk-confusion/>

@@ -1,0 +1,65 @@
+import type { BusEvent } from "@t3lab/protocol";
+import { describe, expect, it } from "vitest";
+import { emptyThread, pendingPermission, reduceThread } from "./thread";
+
+let seq = 0;
+const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
+  id: String(++seq), seq, ts: "", conversationId: "c", type, payload, from: { kind: "system", id: "t" }, ...extra,
+});
+
+describe("reduceThread", () => {
+  it("builds a streamed reply and finalises it", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("message.created", { messageId: "u1", role: "user", text: "hi" }));
+    s = reduceThread(s, ev("run.started", { accountId: "mock", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("reasoning.delta", { messageId: "a1", text: "think" }));
+    s = reduceThread(s, ev("message.delta", { messageId: "a1", text: "Hel" }));
+    s = reduceThread(s, ev("message.delta", { messageId: "a1", text: "lo" }));
+    expect(s.activeRun).toEqual({ runId: "r1", model: "m", messageId: "a1" });
+    expect(s.messages[1]).toMatchObject({ text: "Hello", reasoning: "think", streaming: true });
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "Hello", model: "m" }, { meta: { tokensOut: 3 } }));
+    s = reduceThread(s, ev("run.finished", { finishReason: "stop", inputTokens: 2, outputTokens: 3 }));
+    expect(s.activeRun).toBeUndefined();
+    expect(s.messages).toHaveLength(2);
+    expect(s.messages[1]).toMatchObject({ text: "Hello", reasoning: "think", streaming: false, tokensOut: 3 });
+    expect(s.lastUsage).toEqual({ inputTokens: 2, outputTokens: 3 });
+  });
+
+  it("keeps the error of a failed run until the next run starts", () => {
+    let s = reduceThread(emptyThread, ev("run.failed", { code: "auth", message: "bad key", retryable: false }));
+    expect(s.lastError?.code).toBe("auth");
+    s = reduceThread(s, ev("run.started", { accountId: "a", model: "m" }, { runId: "r2" }));
+    expect(s.lastError).toBeUndefined();
+  });
+
+  it("tracks a tool call through permission to its result", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "files__write", args: { path: "x" } }] }));
+    expect(s.messages[0]!.toolCallIds).toEqual(["t1"]);
+    expect(s.tools.t1!.status).toBe("queued");
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "files__write", server: "files", name: "write", args: { path: "x" }, risk: "write" }));
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "t1", toolId: "files__write", server: "files", name: "write", args: {}, risk: "write" }));
+    expect(pendingPermission(s)).toMatchObject({ callId: "t1", requestId: "p1", name: "write" });
+    s = reduceThread(s, ev("permission.resolved", { requestId: "p1", callId: "t1", decision: "allow_once" }));
+    expect(pendingPermission(s)).toBeUndefined();
+    s = reduceThread(s, ev("tool.result", { callId: "t1", toolId: "files__write", text: "Wrote 3 characters", isError: false, durationMs: 4 }));
+    expect(s.tools.t1).toMatchObject({ status: "done", result: "Wrote 3 characters", durationMs: 4 });
+  });
+
+  it("marks denied calls and calls cut off by the end of the run", () => {
+    let s = reduceThread(emptyThread, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "w", args: {} }, { id: "t2", name: "w", args: {} }] }));
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "w", server: "s", name: "w", args: {}, risk: "write" }));
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "t1", toolId: "w", server: "s", name: "w", args: {}, risk: "write" }));
+    s = reduceThread(s, ev("permission.resolved", { requestId: "p1", callId: "t1", decision: "deny" }));
+    s = reduceThread(s, ev("tool.error", { callId: "t1", toolId: "w", text: "The user did not allow this tool call.", isError: true, durationMs: 0 }));
+    s = reduceThread(s, ev("run.cancelled", {}));
+    expect(s.tools.t1!.status).toBe("denied");
+    expect(s.tools.t2!.status).toBe("stopped");
+  });
+
+  it("shows a tool call from the CLI as its own row", () => {
+    const s = reduceThread(emptyThread, ev("tool.call", { callId: "c1", toolId: "files__read", server: "files", name: "read", args: { path: "a" }, risk: "read" }, { from: { kind: "agent", id: "cli:codex", label: "codex (CLI)" } }));
+    expect(s.messages).toEqual([{ id: "call:c1", role: "assistant", text: "", reasoning: "", streaming: false, who: "codex (CLI)", toolCallIds: ["c1"] }]);
+    expect(s.tools.c1!.status).toBe("running");
+  });
+});

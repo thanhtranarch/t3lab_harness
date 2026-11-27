@@ -1,0 +1,175 @@
+import { NO_CAPS, type ChatMessage, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type ProviderKind, type StreamEvent } from "@t3lab/protocol";
+import { errorEvent, isAbort } from "./errors.js";
+import { parseSse } from "./sse.js";
+
+export interface OpenAICompatibleOptions {
+  kind: Extract<ProviderKind, "openai" | "openai-compatible" | "ollama">;
+  /** For example https://api.openai.com/v1 or http://127.0.0.1:11434/v1 */
+  baseUrl: string;
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+}
+
+type OAIMessage =
+  | { role: "system" | "user"; content: string | { type: string; [k: string]: unknown }[] }
+  | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+const textOf = (m: ChatMessage) => m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+
+export function toOpenAIMessages(messages: ChatMessage[]): OAIMessage[] {
+  const out: OAIMessage[] = [];
+  for (const m of messages) {
+    if (m.role === "system") out.push({ role: "system", content: textOf(m) });
+    else if (m.role === "user") {
+      const images = m.parts.filter((p) => p.type === "image");
+      if (images.length === 0) out.push({ role: "user", content: textOf(m) });
+      else
+        out.push({
+          role: "user",
+          content: m.parts.flatMap((p): { type: string; [k: string]: unknown }[] =>
+            p.type === "text" ? [{ type: "text", text: p.text }] : p.type === "image" ? [{ type: "image_url", image_url: { url: `data:${p.mediaType};base64,${p.data}` } }] : [],
+          ),
+        });
+    } else if (m.role === "assistant") {
+      const calls = m.parts.filter((p) => p.type === "tool_call");
+      out.push({
+        role: "assistant",
+        content: textOf(m) || null,
+        ...(calls.length ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })) } : {}),
+      });
+    } else {
+      for (const p of m.parts) {
+        if (p.type === "tool_result") out.push({ role: "tool", tool_call_id: p.callId, content: p.content.map((c) => (c.type === "text" ? c.text : "")).join("") });
+      }
+    }
+  }
+  return out;
+}
+
+/** OpenAI Chat Completions streaming. Also covers Ollama and LM Studio, which speak the same API. */
+export class OpenAICompatibleAdapter implements ProviderAdapter {
+  readonly kind: OpenAICompatibleOptions["kind"];
+  private readonly base: string;
+  private readonly fetch: typeof fetch;
+
+  constructor(private readonly opts: OpenAICompatibleOptions) {
+    this.kind = opts.kind;
+    this.base = opts.baseUrl.replace(/\/+$/, "");
+    this.fetch = opts.fetchImpl ?? globalThis.fetch;
+  }
+
+  private headers(): Record<string, string> {
+    return { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) };
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    const res = await this.fetch(`${this.base}/models`, { headers: this.headers() });
+    if (!res.ok) throw new Error(`GET /models failed: ${res.status} ${res.statusText}`);
+    const body = (await res.json()) as { data?: { id: string }[] };
+    // Capabilities are unknown for most OpenAI-compatible servers; the UI lets the user override (section 4.2).
+    return (body.data ?? []).map((m) => ({ id: m.id, displayName: m.id, caps: { ...NO_CAPS, tools: true }, source: "probe" as const }));
+  }
+
+  async healthCheck(): Promise<HealthResult> {
+    const t0 = Date.now();
+    try {
+      const n = (await this.listModels()).length;
+      return { ok: true, detail: `${n} model${n === 1 ? "" : "s"} available`, latencyMs: Date.now() - t0 };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
+    let res: Response;
+    try {
+      res = await this.fetch(`${this.base}/chat/completions`, {
+        method: "POST",
+        headers: this.headers(),
+        signal: req.signal ?? null,
+        body: JSON.stringify({
+          model: req.model,
+          messages: toOpenAIMessages(req.messages),
+          stream: true,
+          stream_options: { include_usage: true },
+          ...(req.maxOutputTokens ? { max_tokens: req.maxOutputTokens } : {}),
+          ...(req.tools?.length
+            ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })), tool_choice: req.toolChoice ?? "auto" }
+            : {}),
+        }),
+      });
+    } catch (err) {
+      if (isAbort(err)) {
+        yield { type: "finish", reason: "error" };
+        return;
+      }
+      yield errorEvent("network", err instanceof Error ? err.message : String(err), true);
+      return;
+    }
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      yield errorEvent(`http_${res.status}`, text.slice(0, 500) || res.statusText, res.status === 429 || res.status >= 500);
+      return;
+    }
+
+    yield { type: "start" };
+    const calls = new Map<number, { id: string; name: string; args: string }>();
+    let finish: StreamEvent | undefined;
+    try {
+      for await (const data of parseSse(res.body, req.signal)) {
+        if (data === "[DONE]") break;
+        const chunk = JSON.parse(data) as {
+          choices?: { delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
+        };
+        const choice = chunk.choices?.[0];
+        const d = choice?.delta;
+        if (d?.reasoning_content) yield { type: "reasoning_delta", text: d.reasoning_content };
+        if (d?.content) yield { type: "text_delta", text: d.content };
+        for (const tc of d?.tool_calls ?? []) {
+          let call = calls.get(tc.index);
+          if (!call) {
+            call = { id: tc.id ?? `call_${tc.index}`, name: tc.function?.name ?? "", args: "" };
+            calls.set(tc.index, call);
+            yield { type: "tool_call_start", id: call.id, name: call.name };
+          }
+          if (tc.function?.arguments) {
+            call.args += tc.function.arguments;
+            yield { type: "tool_call_delta", id: call.id, argsJsonDelta: tc.function.arguments };
+          }
+        }
+        if (choice?.finish_reason) {
+          const r = choice.finish_reason;
+          finish = { type: "finish", reason: r === "tool_calls" ? "tool_calls" : r === "length" ? "length" : r === "content_filter" ? "content_filter" : "stop" };
+        }
+        if (chunk.usage) {
+          yield {
+            type: "usage",
+            inputTokens: chunk.usage.prompt_tokens ?? 0,
+            outputTokens: chunk.usage.completion_tokens ?? 0,
+            ...(chunk.usage.prompt_tokens_details?.cached_tokens ? { cachedTokens: chunk.usage.prompt_tokens_details.cached_tokens } : {}),
+          };
+        }
+      }
+    } catch (err) {
+      if (isAbort(err)) {
+        yield { type: "finish", reason: "error" };
+        return;
+      }
+      yield errorEvent("stream", err instanceof Error ? err.message : String(err), true);
+      return;
+    }
+    for (const call of calls.values()) {
+      let args: unknown = {};
+      try {
+        args = call.args ? JSON.parse(call.args) : {};
+      } catch {
+        yield errorEvent("invalid_tool_json", `Tool call ${call.name} returned arguments that are not valid JSON`, false);
+        return;
+      }
+      yield { type: "tool_call_end", id: call.id, args };
+    }
+    yield finish ?? { type: "finish", reason: req.signal?.aborted ? "error" : "stop" };
+  }
+}

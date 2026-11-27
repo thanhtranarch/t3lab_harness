@@ -1,0 +1,151 @@
+import type {
+  BusEvent,
+  MessageCreatedPayload,
+  PermissionRequestedPayload,
+  PermissionResolvedPayload,
+  RunFailedPayload,
+  RunFinishedPayload,
+  RunStartedPayload,
+  ToolCallPayload,
+  ToolResultPayload,
+  ToolRisk,
+} from "@t3lab/protocol";
+
+/**
+ * One tool call as the chat shows it.
+ * queued: the model asked for it. asking: waiting for the user. running: started.
+ * done / error: has a result. denied: the user said no. stopped: the run ended first.
+ */
+export interface ThreadTool {
+  callId: string;
+  toolId: string;
+  name: string;
+  server?: string;
+  args: unknown;
+  risk?: ToolRisk;
+  status: "queued" | "asking" | "running" | "done" | "error" | "denied" | "stopped";
+  requestId?: string;
+  result?: string;
+  durationMs?: number;
+}
+
+export interface ThreadMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  reasoning: string;
+  model?: string;
+  streaming: boolean;
+  tokensIn?: number;
+  tokensOut?: number;
+  durationMs?: number;
+  /** Who acted, when it is not the chat's assistant (an agent using the CLI). */
+  who?: string;
+  /** Tool calls this message made, in order. Details are in ThreadState.tools. */
+  toolCallIds?: string[];
+}
+
+export interface ThreadState {
+  messages: ThreadMessage[];
+  tools: Record<string, ThreadTool>;
+  /** Run in progress, if any. */
+  activeRun?: { runId: string; model: string; messageId?: string };
+  lastError?: RunFailedPayload;
+  lastUsage?: { inputTokens: number; outputTokens: number };
+}
+
+export const emptyThread: ThreadState = { messages: [], tools: {} };
+
+/** The permission card to show: the first call still waiting for the user. */
+export function pendingPermission(state: ThreadState): ThreadTool | undefined {
+  return Object.values(state.tools).find((t) => t.status === "asking");
+}
+
+const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>, base?: ThreadTool): ThreadState => {
+  const cur = state.tools[callId] ?? base;
+  if (!cur) return state;
+  return { ...state, tools: { ...state.tools, [callId]: { ...cur, ...patch } } };
+};
+
+/** Folds bus events into what the chat view shows. Pure, so it is easy to test. */
+export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+  switch (e.type) {
+    case "message.created": {
+      const p = e.payload as MessageCreatedPayload;
+      const msg: ThreadMessage = {
+        id: p.messageId, role: p.role, text: p.text, reasoning: (p.reasoning ?? []).map((r) => r.text).join("\n\n"), streaming: false,
+        ...(p.model ? { model: p.model } : {}),
+        ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
+        ...(e.meta?.tokensOut !== undefined ? { tokensOut: e.meta.tokensOut } : {}),
+        ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
+        ...(p.toolCalls?.length ? { toolCallIds: p.toolCalls.map((c) => c.id) } : {}),
+      };
+      let tools = state.tools;
+      for (const c of p.toolCalls ?? []) {
+        if (!tools[c.id]) tools = { ...tools, [c.id]: { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" } };
+      }
+      const i = state.messages.findIndex((m) => m.id === p.messageId);
+      const messages = i === -1 ? [...state.messages, msg] : state.messages.map((m, j) => (j === i ? { ...msg, reasoning: msg.reasoning || m.reasoning } : m));
+      return { ...state, messages, tools };
+    }
+    case "tool.call": {
+      const p = e.payload as ToolCallPayload;
+      const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
+      // A call no model message asked for came from an agent through the CLI: give it its own row.
+      if (state.tools[p.callId]) return next;
+      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId] };
+      return { ...next, messages: [...next.messages, row] };
+    }
+    case "permission.requested": {
+      const p = e.payload as PermissionRequestedPayload;
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId });
+    }
+    case "permission.resolved": {
+      const p = e.payload as PermissionResolvedPayload;
+      return setTool(state, p.callId, { status: p.decision === "deny" ? "denied" : "running" });
+    }
+    case "tool.result":
+    case "tool.error": {
+      const p = e.payload as ToolResultPayload;
+      const cur = state.tools[p.callId];
+      const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs });
+    }
+    case "message.delta":
+    case "reasoning.delta": {
+      const { messageId, text } = e.payload as { messageId: string; text: string };
+      const field = e.type === "message.delta" ? "text" : "reasoning";
+      const i = state.messages.findIndex((m) => m.id === messageId);
+      if (i === -1) {
+        const fresh: ThreadMessage = { id: messageId, role: "assistant", text: "", reasoning: "", streaming: true, ...(state.activeRun ? { model: state.activeRun.model } : {}) };
+        fresh[field] = text;
+        return { ...state, messages: [...state.messages, fresh], ...(state.activeRun ? { activeRun: { ...state.activeRun, messageId } } : {}) };
+      }
+      return { ...state, messages: state.messages.map((m, j) => (j === i ? { ...m, [field]: m[field] + text } : m)) };
+    }
+    case "run.started": {
+      const p = e.payload as RunStartedPayload;
+      const { lastError: _drop, ...rest } = state;
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model } };
+    }
+    case "run.finished":
+    case "run.failed":
+    case "run.cancelled": {
+      const { activeRun: _a, ...rest } = state;
+      // A call still waiting when the run ends will never run.
+      const tools = Object.fromEntries(
+        Object.entries(state.tools).map(([id, t]) => [id, t.status === "queued" || t.status === "asking" || t.status === "running" ? { ...t, status: "stopped" as const } : t]),
+      );
+      const next: ThreadState = { ...rest, tools, messages: state.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m)) };
+      if (e.type === "run.failed") next.lastError = e.payload as RunFailedPayload;
+      if (e.type === "run.finished") {
+        const p = e.payload as RunFinishedPayload;
+        next.lastUsage = { inputTokens: p.inputTokens ?? 0, outputTokens: p.outputTokens ?? 0 };
+      }
+      return next;
+    }
+    default:
+      return state;
+  }
+}

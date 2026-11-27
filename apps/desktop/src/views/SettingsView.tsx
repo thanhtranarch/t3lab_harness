@@ -1,0 +1,101 @@
+import type { ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import { useEffect, useState } from "react";
+import { useCore } from "../core/useCore";
+
+/**
+ * Settings, starting with "Network calls" (docs/architecture.md 9.6): what can leave this PC,
+ * to where and when. The rule: nothing leaves without a user action. No telemetry.
+ */
+export function SettingsView() {
+  const core = useCore();
+  const [info, setInfo] = useState<Results["core.info"]>();
+  const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
+  const [servers, setServers] = useState<ToolServerInfo[]>([]);
+
+  useEffect(() => {
+    core.call("core.info", {}).then(setInfo).catch(() => {});
+    core.call("providers.list", {}).then(setAccounts).catch(() => {});
+    core.call("tools.servers", {}).then(setServers).catch(() => {});
+  }, [core]);
+
+  const cloud = accounts.filter((a) => a.credential === "env" || a.credential === "keychain");
+  const local = accounts.filter((a) => a.credential === "local" || a.credential === "none");
+  const mcp = servers.filter((s) => s.kind === "mcp-stdio");
+
+  return (
+    <main className="main-span t3-tile scroll-view">
+      <h1 className="t3-display">Settings</h1>
+
+      <h2 className="t3-title section">Network calls</h2>
+      <p className="t3-muted lead">
+        T3Lab Harness sends no telemetry: no analytics, usage data, crash reports, install id or device id. Data leaves this PC only
+        when you do something that needs it. This list shows every kind of traffic and where it goes.
+      </p>
+      <table className="t3-table">
+        <thead>
+          <tr>
+            <th>Traffic</th>
+            <th>Goes to</th>
+            <th>When</th>
+            <th>Set up now</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Prompts, files and tool results</td>
+            <td className="t3-muted">The model provider you pick in the chat</td>
+            <td className="t3-muted">You send a message to a cloud model. Local models stay on this PC</td>
+            <td>{cloud.length ? cloud.map((a) => a.label).join(", ") : <span className="t3-faint">No cloud provider</span>}</td>
+          </tr>
+          <tr>
+            <td>Model list and connection check</td>
+            <td className="t3-muted">The same provider</td>
+            <td className="t3-muted">You open the model list or press Check connection</td>
+            <td>{local.length ? <span className="t3-muted">Local: {local.map((a) => a.label).join(", ")}</span> : null}</td>
+          </tr>
+          <tr>
+            <td>MCP servers and their tools</td>
+            <td className="t3-muted">Whatever each server calls</td>
+            <td className="t3-muted">You add the server in mcp.json. It starts with the app</td>
+            <td>{mcp.length ? mcp.map((s) => s.label).join(", ") : <span className="t3-faint">None</span>}</td>
+          </tr>
+          <tr>
+            <td>Update check</td>
+            <td className="t3-muted">The T3Lab release feed</td>
+            <td className="t3-muted">Manual only</td>
+            <td><span className="t3-faint">Not built yet</span></td>
+          </tr>
+          <tr>
+            <td>External agents (Claude Code, Codex…)</td>
+            <td className="t3-muted">Their own vendors, under their own terms and telemetry</td>
+            <td className="t3-muted">You turn an agent on</td>
+            <td><span className="t3-faint">Not built yet</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="t3-faint hint note">A test in the build checks this: the Core, started with no keys and used with the offline mock, opens no connection outside this PC.</p>
+
+      <h2 className="t3-title section">Data on this PC</h2>
+      <table className="t3-table">
+        <tbody>
+          <tr>
+            <td>Data folder</td>
+            <td className="t3-data">{info?.dataDir ?? "…"}</td>
+          </tr>
+          <tr>
+            <td>MCP config</td>
+            <td className="t3-data">{info?.mcpConfigPath ?? "…"}</td>
+          </tr>
+          <tr>
+            <td>Agent CLI access</td>
+            <td>{info?.cli.enabled ? <span className="t3-status t3-status--ok">On</span> : <span className="t3-status t3-status--ring">Off</span>}</td>
+          </tr>
+          <tr>
+            <td>Core version</td>
+            <td className="t3-data">{info?.version ?? "…"}</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  );
+}

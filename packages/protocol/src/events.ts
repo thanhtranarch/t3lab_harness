@@ -1,0 +1,100 @@
+/**
+ * Event envelope for the agent bus (docs/architecture.md section 5.3).
+ * Every thing that happens becomes one append-only event.
+ */
+
+export type ActorKind = "user" | "agent" | "model" | "tool" | "knowledge" | "memory" | "system";
+
+export interface Actor {
+  kind: ActorKind;
+  id: string;
+  label?: string;
+}
+
+export const EVENT_TYPES = [
+  "run.started",
+  "run.finished",
+  "run.failed",
+  "run.cancelled",
+  "message.created",
+  "message.delta",
+  "reasoning.delta",
+  "reasoning.summary",
+  "model.request",
+  "model.response",
+  "tool.call",
+  "tool.result",
+  "tool.error",
+  "permission.requested",
+  "permission.resolved",
+  "agent.handoff",
+  "agent.status",
+  "knowledge.query",
+  "knowledge.result",
+  "memory.read",
+  "memory.write",
+  "context.compacted",
+  "plan.updated",
+] as const;
+
+export type EventType = (typeof EVENT_TYPES)[number];
+
+/** Streaming events are sent to the UI but never stored. */
+export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta"]);
+
+export interface EventMeta {
+  tokensIn?: number;
+  tokensOut?: number;
+  durationMs?: number | null;
+  redacted?: boolean;
+}
+
+export interface BusEvent<P = unknown> {
+  /** ULID, sortable by time. */
+  id: string;
+  /** Strictly increasing per conversation. Ephemeral events carry the seq of the last stored event. */
+  seq: number;
+  ts: string;
+  conversationId: string;
+  runId?: string;
+  parentId?: string;
+  causedBy?: string;
+  from: Actor;
+  to?: Actor;
+  type: EventType;
+  payload: P;
+  meta?: EventMeta;
+}
+
+export type NewEvent<P = unknown> = Omit<BusEvent<P>, "id" | "seq" | "ts">;
+
+/* Payloads for the events the MVP emits */
+export interface MessageCreatedPayload {
+  messageId: string;
+  role: "user" | "assistant";
+  text: string;
+  model?: string;
+  accountId?: string;
+  /** Provider reasoning blocks kept for round trips; not shown as text. */
+  reasoning?: { text: string; opaque?: unknown }[];
+  /** Tool calls the assistant made in this message. Their results follow as tool.result events. */
+  toolCalls?: { id: string; name: string; args: unknown }[];
+}
+export interface MessageDeltaPayload {
+  messageId: string;
+  text: string;
+}
+export interface RunStartedPayload {
+  accountId: string;
+  model: string;
+}
+export interface RunFinishedPayload {
+  finishReason: string;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+export interface RunFailedPayload {
+  code: string;
+  message: string;
+  retryable: boolean;
+}

@@ -1,1 +1,122 @@
-# t3lab_harness
+# T3Lab Harness
+
+A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawings, search project knowledge and work on live Revit models. Design docs:
+
+- [docs/architecture.md](docs/architecture.md): stack, processes, protocols, roadmap
+- [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
+- [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
+
+## What works now (MVP)
+
+| Part | Path | State |
+|---|---|---|
+| Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), offline mock |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows and an approval card; project picker with instructions and folder; Connections view with providers, tool servers and tools; other views are placeholders |
+| Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
+
+Not built yet: the Revit bridge, one-click MCP install, the drawing viewer, knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+
+## Run it
+
+Needs Node 22.13+, pnpm 10 and, for the desktop shell, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+pnpm install
+pnpm --filter @t3lab/protocol build
+pnpm --filter @t3lab/core build
+
+# Desktop app (starts the Core itself)
+pnpm dev:app
+
+# Or in a browser: Core on a fixed dev port, then the UI
+cp .env.example .env          # add keys if you have them
+pnpm dev:core                 # ws://127.0.0.1:47321, token "dev"
+pnpm dev:web                  # http://127.0.0.1:5173
+```
+
+Without any key, choose **Offline mock** in the chat. With Ollama running on this PC, its models appear under **Ollama (this PC)**.
+
+To try tools without a key: open the project settings (gear icon), set a project folder, then ask the mock to "list the files" (a read tool, runs at once) or "write a note" (a write tool, asks you first).
+
+> `pnpm dev:core` stops when its stdin closes, because the desktop shell closes stdin to stop the Core. Run it in a terminal, not detached.
+
+## Agent CLI (optional, saves tokens)
+
+Agents that work in a shell (Claude Code, Codex, Gemini CLI) can use the harness tools through the `t3lab` command instead of loading every tool schema into their context. The agent reads a short note once and asks for details only when it needs them:
+
+```bash
+t3lab guide                          # the note to paste into CLAUDE.md / AGENTS.md (Connections has a Copy button)
+t3lab tools                          # one line per tool: name, read / ASKS, summary
+t3lab help files.write               # arguments of one tool (* = required)
+t3lab call files.read path=Sheets/notes.txt --max-chars 2000
+echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
+```
+
+- **Same rules as the app:** write tools ask in the app (the approval card appears wherever you are), and every call is recorded in the project's **Agent CLI** chat.
+- **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
+- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can only list and call tools: it cannot send chats or answer approvals, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
+- **Name:** the command is `t3lab`, not `t3`, because T3 Code (an unrelated product) ships a `t3` command.
+- **Token cost, measured:** the guide is 740 characters (about 185 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
+- **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
+
+## Revit (read tools, first version)
+
+The T3Lab add-in runs inside Revit and connects to the harness over a named pipe for your Windows user. Ask the chat things like "list the levels", "how many doors per type", "read the door schedule" or "show me the walls without a fire rating"; the assistant uses the `revit.*` read tools and can select and zoom to elements to show you.
+
+| Tool | What it returns |
+|---|---|
+| `revit.status`, `revit.document` | Connected Revit windows; active document facts |
+| `revit.levels`, `revit.grids`, `revit.categories` | Levels (mm), grids, categories with element counts |
+| `revit.elements`, `revit.parameters`, `revit.types` | Elements of a category (paged, with the parameters you ask for), all parameters of one element, types and instance counts |
+| `revit.sheets`, `revit.views`, `revit.schedule` | Sheets with revision and title block data, views with sheet placement, schedule contents |
+| `revit.selection`, `revit.select` | The current selection; select and zoom to elements (never changes the model) |
+
+All tools only read. Results are compact tables, paged at 100 rows. If Revit is busy (a dialog or command is open), the tool answers "Revit is busy" after 30 s instead of hanging.
+
+**Try it (until the app installs the add-in for you):** CI builds `T3Lab.Revit.dll` for Revit 2024, 2025, 2026 and 2027 (artifacts `t3lab-revit-addin-<year>`). For your Revit year, per user and without admin:
+
+1. Copy `T3Lab.Revit.addin` to `%APPDATA%\Autodesk\Revit\Addins\<year>\`.
+2. Copy `T3Lab.Revit.dll` to `%APPDATA%\Autodesk\Revit\Addins\<year>\T3Lab.Revit\`.
+3. Start T3Lab Harness, then Revit (allow the add-in once). Connections shows "Revit: Connected".
+
+Build it yourself: `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=2025` (.NET 8 SDK; .NET 10 SDK for 2027).
+
+## MCP servers
+
+Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\data` on Windows; `T3_MCP_CONFIG` sets another path). The Connections view shows the path, each server's status and every tool with its access.
+
+```json
+{
+  "servers": [
+    { "id": "pdf", "label": "PDF tools", "command": "uvx", "args": ["some-pdf-mcp"], "trustedReadTools": ["search"] },
+    { "id": "old", "command": "node", "args": ["server.js"], "disabled": true }
+  ]
+}
+```
+
+A tool runs without asking only if the server marks it `readOnlyHint` or you list it in `trustedReadTools`. Every other tool asks first: allow once, allow for this chat, or deny.
+
+## Build the installer (Windows)
+
+```bash
+pnpm install && pnpm build
+pnpm package:resources --target win-x64      # bundles Core + t3lab CLI, downloads the pinned Node (SHA-256 checked)
+node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
+pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.json
+```
+
+- **Per-user install, no admin:** the NSIS installer (`installMode: currentUser`) installs to `%LOCALAPPDATA%`, with no UAC prompt and no PATH change.
+- **Self-contained:** the app ships its own Node runtime (version and checksums pinned in `apps/desktop/src-tauri/runtime.json`), the Core as one file, the `t3lab` CLI, and `THIRD_PARTY_NOTICES.txt`. Nothing is downloaded at run time.
+- **Portable:** CI also builds `T3Lab-Harness-portable-win-x64.zip`. Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
+- **Needs** Microsoft Edge WebView2, which Windows 10/11 normally have.
+- **CI** builds both on every push, installs the app silently for the current user and smoke-tests the installed Core and CLI. Get them from the run's artifacts.
+- **Not yet:** code signing (SmartScreen will warn), auto-update, and a test on a locked-down company PC.
+
+## Check it
+
+```bash
+pnpm typecheck
+pnpm test                                     # protocol, Core, CLI and UI tests (includes the no-outbound-network test)
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
