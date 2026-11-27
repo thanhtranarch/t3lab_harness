@@ -10,8 +10,10 @@ namespace T3Lab.Revit
     /// <summary>
     /// Requests from the Harness, run on Revit's UI thread. Every method only reads,
     /// except selection.set, which changes the selection, and changes.apply, which changes
-    /// the model only when the user pressed Apply on a change set (see Changes.cs).
-    /// Result shapes match apps/core/src/tools/revit.ts. Lengths are in millimetres.
+    /// the model only when the user pressed Apply on a change set (see Changes.cs), and
+    /// batch.*, which opens and closes files in the background (see Batch.cs).
+    /// Every document method takes an optional "document" (see Docs.Resolve); without it,
+    /// the active document. Result shapes match apps/core/src/tools/revit.ts. Lengths are in millimetres.
     /// </summary>
     public static class Methods
     {
@@ -32,14 +34,30 @@ namespace T3Lab.Revit
             ["schedule.read"] = ScheduleRead,
             ["selection.get"] = SelectionGet,
             ["selection.set"] = SelectionSet,
+            ["warnings.list"] = Warnings,
             ["changes.preview"] = Changes.Preview,
             ["changes.apply"] = Changes.Apply,
         };
 
+        /// <summary>Requests that change a model: only to a writable project document.</summary>
+        static readonly HashSet<string> Writes = new HashSet<string> { "changes.preview", "changes.apply" };
+
+        /// <summary>Requests about files, not about an open document.</summary>
+        static readonly Dictionary<string, Func<UIApplication, Dictionary<string, object?>, object>> FileTable = new Dictionary<string, Func<UIApplication, Dictionary<string, object?>, object>>
+        {
+            ["documents.list"] = (app, p) => new Dictionary<string, object?> { ["items"] = App.DocumentList(app.Application, app.ActiveUIDocument?.Document) },
+            ["batch.inspect"] = Batch.Inspect,
+            ["batch.open"] = Batch.OpenFile,
+            ["batch.close"] = Batch.Close,
+            ["batch.closeAll"] = Batch.CloseAll,
+        };
+
         public static object Dispatch(UIApplication app, string method, Dictionary<string, object?> p)
         {
+            if (FileTable.TryGetValue(method, out var fileHandler)) return fileHandler(app, p);
             if (!Table.TryGetValue(method, out Handler? handler)) throw new InvalidOperationException("Unknown request: " + method + ". Update the T3Lab add-in.");
-            Document doc = app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("No document is open in Revit.");
+            Document doc = Docs.Resolve(app, p);
+            if (Writes.Contains(method)) Docs.CheckWritable(doc, p);
             return handler(app, doc, p);
         }
 
@@ -119,7 +137,7 @@ namespace T3Lab.Revit
 
         static object DocumentInfo(UIApplication app, Document doc, Dictionary<string, object?> p)
         {
-            View? av = app.ActiveUIDocument?.ActiveView;
+            View? av = Docs.IsActive(app, doc) ? app.ActiveUIDocument?.ActiveView : null;
             var o = Obj();
             o["title"] = doc.Title;
             o["path"] = doc.PathName;
@@ -328,8 +346,15 @@ namespace T3Lab.Revit
             return o;
         }
 
+        /// <summary>Revit has a selection only in the active document.</summary>
+        static void MustBeActive(UIApplication app, Document doc)
+        {
+            if (!Docs.IsActive(app, doc)) throw new InvalidOperationException("\"" + doc.Title + "\" is open but not the active document. Open " + doc.Title + " in Revit to see the selection.");
+        }
+
         static object SelectionGet(UIApplication app, Document doc, Dictionary<string, object?> p)
         {
+            MustBeActive(app, doc);
             ICollection<ElementId> ids = app.ActiveUIDocument.Selection.GetElementIds();
             return Page(ids.Select(id => doc.GetElement(id)).Where(e => e != null).Select(e =>
             {
@@ -338,8 +363,24 @@ namespace T3Lab.Revit
             }));
         }
 
+        /// <summary>Revit warnings (Review Warnings), grouped by text, with a few element ids each.</summary>
+        static object Warnings(UIApplication app, Document doc, Dictionary<string, object?> p)
+        {
+            IList<FailureMessage> all = doc.GetWarnings();
+            var items = all.GroupBy(w => w.GetDescriptionText())
+                .Select(g => new Dictionary<string, object?>
+                {
+                    ["text"] = g.Key,
+                    ["count"] = (long)g.Count(),
+                    ["elements"] = string.Join(", ", g.SelectMany(w => w.GetFailingElements()).Take(5).Select(id => Id(id).ToString(CultureInfo.InvariantCulture))),
+                })
+                .OrderByDescending(i => (long)i["count"]!);
+            return Page(items, all.Count);
+        }
+
         static object SelectionSet(UIApplication app, Document doc, Dictionary<string, object?> p)
         {
+            MustBeActive(app, doc);
             var wanted = p.TryGetValue("ids", out object? v) && v is List<object?> list ? list.OfType<long>().ToList() : new List<long>();
             var found = new List<ElementId>();
             var missing = new List<object?>();

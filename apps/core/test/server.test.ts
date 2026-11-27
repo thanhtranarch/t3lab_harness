@@ -189,13 +189,59 @@ describe("Core API", () => {
     expect(revit.seen.map((x) => x.method)).toEqual(["changes.preview"]);
 
     expect(await client.call("changeset.select", { changeSetId: set!.id, itemIds: [set!.items[1]!.id] })).toEqual({ selected: 1, missing: [] });
-    expect(revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1002], zoom: true } });
+    expect(revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1002], zoom: true, document: "C:\\Projects\\Riverside-ARC.rvt" } });
     const applied = (await client.call("changeset.apply", { changeSetId: set!.id })) as { state: string; undoName: string };
     expect(applied).toMatchObject({ state: "applied", undoName: "T3Lab: 2 changes" });
     expect(model.elements[1001]!.params.Comments!.value).toBe("Checked");
     await client.until(() => events().some((e) => e.type === "changeset.applied"));
     client.ws.close();
     cli.ws.close();
+  });
+
+  it("lets an agent propose a batch through the CLI, but only the desktop app starts or applies one", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { fakeRevitApp } = await import("./fakeRevit.js");
+    const dir = mkdtempSync(join(tmpdir(), "t3-srv-batch-"));
+    const folder = join(dir, "models");
+    mkdirSync(folder);
+    for (const n of ["A.rvt", "B.rvt"]) writeFileSync(join(folder, n), "");
+    const bridge = new HostBridge(join(dir, "b.sock"));
+    await bridge.start();
+    const elements = { 1: { category: "Doors", name: "D", params: { Comments: { value: null } } } };
+    const revit = await fakeRevitApp(bridge.path, { docs: [], files: { [join(folder, "A.rvt")]: { format: "2025", elements }, [join(folder, "B.rvt")]: { format: "2025", elements } } });
+    await until(() => bridge.sessions().length === 1);
+    const c = await boot({ bridge });
+    const cli = connect(c.port, "cli-token");
+    const client = connect(c.port, "secret-token");
+    await Promise.all([cli.open, client.open]);
+
+    const tools = (await cli.call("tools.list")) as { id: string; risk: string }[];
+    expect(tools.find((t) => t.id === "revit__propose_batch")).toMatchObject({ risk: "read" });
+    const out = (await cli.call("tools.call", { toolId: "revit.propose_batch", args: { folder, task: { kind: "check", checks: ["counts"] } }, client: "codex" })) as { text: string; isError: boolean };
+    expect(out).toMatchObject({ isError: false, text: expect.stringMatching(/^Proposed batch .*2 files, read-only check\)\. Nothing runs until the user presses Start/) });
+    const [proposed] = (await client.call("batch.list")) as { id: string; state: string; proposedBy: string }[];
+    expect(proposed).toMatchObject({ state: "proposed", proposedBy: "codex (CLI)" });
+
+    // The CLI token can neither start, apply, cancel nor read batches.
+    for (const m of ["batch.start", "batch.apply", "batch.cancel", "batch.list", "batch.scan", "batch.discard", "batch.subscribe"]) {
+      await expect(cli.call(m, { id: proposed!.id, save: { mode: "inPlace" }, folder })).rejects.toThrow(/CLI token cannot/);
+    }
+    expect(revit.methods()).toEqual([]);
+
+    // The user starts it from the app; progress is pushed.
+    await client.call("batch.subscribe");
+    await client.call("batch.start", { id: proposed!.id });
+    const pushed = () => client.inbox.flatMap((m) => ("type" in m && m.type === "batch" ? [m.batch] : []));
+    await client.until(() => pushed().some((b) => b.state === "done"));
+    expect(pushed().at(-1)!.files.map((f) => f.status)).toEqual(["done", "done"]);
+    expect(revit.methods().filter((m) => m === "batch.open")).toHaveLength(2);
+    const { csv } = (await client.call("batch.csv", { id: proposed!.id })) as { csv: string };
+    expect(csv).toContain("counts,elements,1");
+    cli.ws.close();
+    client.ws.close();
+    await bridge.stop();
   });
 
   it("validates params and names unknown methods", async () => {

@@ -100,7 +100,8 @@ describe("summarizeRun", () => {
     add(200, "changeset.updated", { changeSet: set([old, item("a", 120), item("b", 200, { op: "replace", added: 3, removed: 1 })]) });
     add(300, "run.finished", { finishReason: "stop" });
 
-    expect(summarizeRun(out)!.changes).toEqual({ changeSetId: "cs1", open: true, files: 2, staged: 2, written: 0, pending: 2, applied: 0, dropped: 0, added: 5, removed: 1, elements: 0 });
+    const stats = { files: 2, staged: 2, written: 0, pending: 2, applied: 0, dropped: 0, added: 5, removed: 1, elements: 0 };
+    expect(summarizeRun(out)!.changes).toEqual({ changeSetId: "cs1", open: true, ...stats, sets: [{ changeSetId: "cs1", target: "files", open: true, ...stats }] });
     // Later the user applies one item and drops the other.
     const latest = set([{ ...old, status: "applied" }, { ...item("a", 120), status: "applied" }, { ...item("b", 200), status: "discarded" }], "applied");
     expect(summarizeRun(out, { latest })!.changes).toMatchObject({ open: false, pending: 0, applied: 1, dropped: 1, added: 2, removed: 0 });
@@ -122,8 +123,29 @@ describe("summarizeRun", () => {
     add(130, "tool.result", { callId: "t1", toolId: "revit__set_parameters", text: JSON.stringify({ message: "Staged 2 changes", warnings: ["Duplicate Mark"] }), isError: false, durationMs: 30 });
     add(200, "run.finished", { finishReason: "stop" });
     const s = summarizeRun(out, { latest: [files, revit] })!;
-    expect(s.changes).toMatchObject({ changeSetId: "cs2", files: 0, staged: 2, pending: 2, elements: 2 });
+    expect(s.changes).toMatchObject({ changeSetId: "cs1", files: 1, staged: 3, pending: 3, elements: 2 });
+    expect(s.changes!.sets.map((x) => [x.changeSetId, x.target, x.name, x.staged, x.elements])).toEqual([["cs1", "files", undefined, 1, 0], ["cs2", "revit", "ARC", 2, 2]]);
     expect(s.checks).toEqual([{ kind: "revit_warnings", before: 1, after: 1 }]);
+  });
+
+  it("gives one entry per Revit document, with its element count", () => {
+    const { out, add } = recorder();
+    const row = (id: string, elementId: number, t = 120) => ({
+      id, kind: "revit" as const, mode: "staged" as const, status: "pending" as const, excluded: false, from: MODEL,
+      op: { kind: "setParameter" as const, elementId, parameter: "Mark", value: "W1" }, elementId, category: "Walls", elementName: "W",
+      parameter: "Mark", before: null, after: "W1", beforeRaw: null, warnings: [], updatedAt: new Date(T0 + t).toISOString(),
+    });
+    const a: ChangeSet = { id: "csA", conversationId: "c1", target: "revit", state: "open", document: { title: "A", path: "C:\\P\\A.rvt" }, items: [row("a1", 1), row("a2", 1), row("a3", 2)], createdAt: "", updatedAt: "" };
+    const b: ChangeSet = { id: "csB", conversationId: "c1", target: "revit", state: "open", document: { title: "B", path: "C:\\P\\B.rvt" }, items: [row("b1", 7, 150)], createdAt: "", updatedAt: "" };
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(120, "changeset.updated", { changeSet: a });
+    add(150, "changeset.updated", { changeSet: b });
+    add(200, "run.finished", { finishReason: "stop" });
+    // B is applied later; A is still open.
+    const bDone: ChangeSet = { ...b, state: "applied", items: [{ ...row("b1", 7, 150), status: "applied" }] };
+    const s = summarizeRun(out, { latest: [a, bDone] })!;
+    expect(s.changes!.sets.map((x) => [x.name, x.open, x.pending, x.applied, x.elements])).toEqual([["A.rvt", true, 3, 0, 2], ["B.rvt", false, 0, 1, 1]]);
+    expect(s.changes).toMatchObject({ changeSetId: "csA", open: true, pending: 3, applied: 1, elements: 3 });
   });
 
   it("reports a guard stop, stops open calls and reads Revit warning counts", () => {

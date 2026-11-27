@@ -206,6 +206,8 @@ describe("device scopes (allow-list per method)", () => {
     "guards.get", "guards.set", "context.setSettings", "changeset.setSettings", "mcpCatalog.list", "mcpCatalog.connect", "tools.servers", "tools.list", "tools.call",
     "agents.setEnabled", "improve.apply", "improve.setProfile", "memory.create", "memory.update", "memory.delete", "knowledge.files", "drawings.list",
     "project.create", "project.update", "devices.list", "devices.pairStart", "devices.update", "devices.revoke", "remote.setLan", "remote.tailscaleServe", "ocr.install",
+    // Batch runs over closed Revit files: only the person at the desktop starts or applies one.
+    "batch.start", "batch.apply", "batch.cancel", "batch.discard", "batch.exclude", "batch.list", "batch.subscribe",
   ];
 
   it("denies settings, providers, keys, accounts, tool servers, the catalogue, guards, improve and memory to every scope", () => {
@@ -232,7 +234,7 @@ describe("device scopes (allow-list per method)", () => {
     const phone = await deviceSocket(token, "127.0.0.1", c.port);
     expect(await phone.call("device.self")).toEqual({ id: device.id, name: "Test phone", scopes: ["read", "approve", "send"] });
     expect(Array.isArray(await phone.call("conversation.list"))).toBe(true);
-    for (const m of ["providers.list", "provider.models", "core.info", "guards.set", "devices.list", "remote.setLan", "tools.call"]) {
+    for (const m of ["providers.list", "provider.models", "core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "batch.start", "batch.apply"]) {
       await expect(phone.call(m, m === "provider.models" ? { accountId: "mock" } : {}), m).rejects.toMatchObject({ code: "forbidden" });
     }
     // Taking away "send" closes the socket; the next connection may not send.

@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, reduceThread, runCards } from "./thread";
+import { changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, reduceThread, runCards } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -162,6 +162,28 @@ describe("reduceThread", () => {
     expect(changeSummary(openChangeSet(s, "revit")!)).toEqual({ files: 0, added: 0, removed: 0, pending: 2, written: 0, elements: 2 });
     s = reduceThread(s, ev("changeset.applied", { changeSet: { id: "cs2", conversationId: "c", target: "revit", state: "applied", items: [], createdAt: "", updatedAt: "" } }));
     expect(openChangeSets(s).map((c) => c.id)).toEqual(["cs1"]);
+  });
+
+  it("keeps one Revit change set per document, each with its own counts, until it is applied", () => {
+    const row = (id: string, elementId: number) => ({ id, kind: "revit", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" }, op: { kind: "setParameter", elementId, parameter: "Comments", value: "x" }, elementId, category: "Walls", elementName: "W", parameter: "Comments", before: null, after: "x", beforeRaw: null, warnings: [], updatedAt: "" });
+    const set = (id: string, path: string, state: string, items: unknown[]) => ({ changeSet: { id, conversationId: "c", target: "revit", state, document: { title: path.replace(/^.*\\|\.rvt$/g, ""), path }, items, createdAt: id, updatedAt: "" } });
+    let s = reduceThread(emptyThread, ev("changeset.updated", set("csB", "C:\\P\\B.rvt", "open", [row("b1", 7), row("b2", 8), row("b3", 9), row("b4", 9), row("b5", 9)])));
+    s = reduceThread(s, ev("changeset.updated", set("csA", "C:\\P\\A.rvt", "open", [row("a1", 1), row("a2", 2), row("a3", 2)])));
+    // A later event for B (the same document, path written differently) replaces B, not A.
+    s = reduceThread(s, ev("changeset.updated", set("csB", "c:/p/b.rvt", "open", [row("b1", 7), row("b2", 8), row("b3", 9), row("b4", 9), row("b5", 9)])));
+    const open = openChangeSets(s);
+    expect(open.map((c) => c.id)).toEqual(["csA", "csB"]);
+    expect(open.map((c) => changeSummary(c).pending)).toEqual([3, 5]);
+    expect(open.map((c) => changeSummary(c).elements)).toEqual([2, 3]);
+    expect(Object.keys(s.changeSets!)).toHaveLength(2);
+    // Apply A: only B stays open; A keeps its applied state for the run summary.
+    s = reduceThread(s, ev("changeset.applied", set("csA", "C:\\P\\A.rvt", "applied", [{ ...row("a1", 1), status: "applied" }])));
+    expect(openChangeSets(s).map((c) => c.id)).toEqual(["csB"]);
+    expect(changeSetById(s, "csA")!.state).toBe("applied");
+    // A new set for A later takes the place of the applied one.
+    s = reduceThread(s, ev("changeset.updated", set("csA2", "C:\\P\\A.rvt", "open", [row("n1", 1)])));
+    expect(openChangeSets(s).map((c) => c.id)).toEqual(["csA2", "csB"]);
+    expect(changeSetById(s, "csA")).toBeUndefined();
   });
 
   it("keeps run events and places a summary card after the last message of each ended run", () => {

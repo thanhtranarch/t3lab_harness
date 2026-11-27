@@ -1,11 +1,12 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, type AgentDescriptor, type AttachmentRef, type ChangeSet, type ChangeSetTarget, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, type MenuItem } from "./ComposerParts";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
+import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
@@ -162,9 +163,8 @@ export function ChatView() {
   const modelPicker = useRef<HTMLSelectElement>(null);
   const agentPicker = useRef<HTMLSelectElement>(null);
   const [, setOpenChat] = useOpenChat();
-  /** The change set review panel is open (screen 19). */
-  /** Which change set the review panel shows, if open. */
-  const [reviewing, setReviewing] = useState<ChangeSetTarget | null>(null);
+  /** Which change set the review panel shows (screen 19), by id: the file set or one Revit document's. */
+  const [reviewing, setReviewing] = useState<string | null>(null);
   /** The Context Inspector is open (screen 3). */
   const [inspecting, setInspecting] = useState(false);
   const [snap, setSnap] = useState<ContextSnapshot>();
@@ -551,10 +551,7 @@ export function ChatView() {
   const asking = pendingPermission(thread);
   const stopped = guardStop(thread);
   const changes = openChangeSets(thread);
-  const reviewed = reviewing ? thread.changeSets?.[reviewing] : undefined;
-  /** Elements with a row still waiting for Apply. */
-  const elementsOf = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "revit" && i.status === "pending" && !i.excluded ? [i.elementId] : []))).size;
-  const targetOf = (changeSetId?: string): ChangeSetTarget => (Object.values(thread.changeSets ?? {}).find((c) => c.id === changeSetId)?.target ?? "files");
+  const reviewed = changeSetById(thread, reviewing ?? undefined);
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread).map((c) => [c.afterMessageId, c.summary])), [thread]);
   const meter = contextMeter(snap, selectedModel?.contextWindow);
@@ -679,7 +676,7 @@ export function ChatView() {
             </div>
             {cards.get(m.id) && (
               <div className="turn">
-                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={() => setReviewing(targetOf(cards.get(m.id)!.changes?.changeSetId))} />
+                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))} />
               </div>
             )}
             </Fragment>
@@ -716,36 +713,7 @@ export function ChatView() {
         </div>
 
         <div className="composer">
-          {changes.map((cs) => {
-            const sum = changeSummary(cs);
-            const on = reviewing === cs.target;
-            return (
-              <div key={cs.id} className="change-bar" role="status">
-                <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
-                {cs.target === "revit" ? (
-                  <>
-                    <span>
-                      <b>{sum.pending} {sum.pending === 1 ? "change" : "changes"} to {elementsOf(cs)} {elementsOf(cs) === 1 ? "element" : "elements"}</b>{" "}
-                      <span className="t3-data t3-faint">in {cs.document?.title ?? "Revit"}{cs.document?.version ? ` (Revit ${cs.document.version})` : ""}</span>
-                    </span>
-                    <span className="t3-faint hint">Staged, not in the model yet</span>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      <b>{sum.files} {sum.files === 1 ? "file" : "files"} changed</b>{" "}
-                      <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>
-                    </span>
-                    <span className="t3-faint hint">
-                      {sum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}
-                    </span>
-                  </>
-                )}
-                <span className="grow" />
-                <button className="t3-btn t3-btn--sm" aria-pressed={on} onClick={() => (setInspecting(false), setReviewing(on ? null : cs.target))}>{on ? "Hide review" : "Review"}</button>
-              </div>
-            );
-          })}
+          <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">

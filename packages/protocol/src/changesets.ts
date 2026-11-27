@@ -1,8 +1,7 @@
 /**
  * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
- * applies or discards. Each conversation has at most one open change set.
- * There is at most one open set per target: "files" (project folder) and "revit"
- * (one Revit document).
+ * applies or discards. A conversation has at most one open file set, and at most one
+ * open Revit set per Revit document (see changeSetKey).
  */
 import type { Actor } from "./events.js";
 
@@ -93,6 +92,31 @@ export interface RevitDocumentRef {
   path?: string;
   /** Revit version of the window it was staged in, e.g. "2025". */
   version?: string;
+  /**
+   * The bridge session (Revit window) it was staged in. Part of the key only for a document
+   * that was never saved, since two windows can each have a "Project1".
+   */
+  session?: string;
+}
+
+/**
+ * What identifies a Revit document across tool calls: its path (Windows paths compare
+ * without case and with either slash), or for an unsaved document its title in one window.
+ */
+export function revitDocumentKey(doc: Pick<RevitDocumentRef, "title" | "path" | "session">): string {
+  if (doc.path) return `path:${doc.path.replace(/\//g, "\\").toLowerCase()}`;
+  return `title:${doc.session ?? ""}:${doc.title}`;
+}
+
+/** Key of the one open set a chat may have per target and document: "files", or "revit:<document key>". */
+export function changeSetKey(cs: Pick<ChangeSet, "target" | "document">): string {
+  return cs.target === "files" ? "files" : `revit:${revitDocumentKey(cs.document ?? { title: "" })}`;
+}
+
+/** The short name the change bar shows for a document: "B.rvt" from its path, else its title. */
+export function revitDocumentName(doc: Pick<RevitDocumentRef, "title" | "path">): string {
+  const file = doc.path?.split(/[\\/]/).pop();
+  return file || doc.title;
 }
 
 export interface ChangeSet {
@@ -105,6 +129,8 @@ export interface ChangeSet {
   document?: RevitDocumentRef;
   /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
   undoName?: string;
+  /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */
+  note?: string;
   createdAt: string;
   updatedAt: string;
 }

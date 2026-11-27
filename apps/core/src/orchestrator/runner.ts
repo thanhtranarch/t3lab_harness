@@ -340,7 +340,7 @@ export class Runner {
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(conversationId, model, base.runId) } : {};
       const changes = this.changes;
       const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(conversationId, doc, rows, model, base.runId) } } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal, ...staging, ...revit }), late]);
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal, actorLabel: model.label ?? model.id, ...staging, ...revit }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs);
       if (timedOut) this.guards.get(base.runId)?.stop("tool_timeout", out.text);
       return r;

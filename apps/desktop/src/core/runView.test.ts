@@ -39,4 +39,22 @@ describe("run view helpers", () => {
       { label: "Approvals", value: "1 asked, 1 denied" },
     ]);
   });
+
+  it("gives one Changes row per Revit document, with Review only for open sets", () => {
+    const row = (id: string, elementId: number, status = "pending") => ({
+      id, kind: "revit", mode: "staged", status, excluded: false, from: { kind: "model", id: "m" }, op: { kind: "setParameter", elementId, parameter: "Mark", value: "x" },
+      elementId, category: "Walls", elementName: "W", parameter: "Mark", before: null, after: "x", beforeRaw: null, warnings: [], updatedAt: new Date(T0 + 50).toISOString(),
+    });
+    const set = (id: string, path: string, state: string, items: unknown[]) => ({ changeSet: { id, conversationId: "c", target: "revit", state, document: { title: id, path }, items, createdAt: "", updatedAt: "" } });
+    const s = summarizeRun([
+      ev(0, "run.started", { accountId: "mock", model: "m1" }, { to: { kind: "model", id: "mock:m1", label: "m1" } }),
+      ev(60, "changeset.updated", set("csA", "C:\\P\\A.rvt", "open", [row("a1", 1), row("a2", 2), row("a3", 2)])),
+      ev(70, "changeset.updated", set("csB", "C:\\P\\B.rvt", "open", [row("b1", 5), row("b2", 6), row("b3", 7), row("b4", 7), row("b5", 8)])),
+      ev(80, "run.finished", { finishReason: "stop" }),
+    ], { latest: [set("csA", "C:\\P\\A.rvt", "applied", [row("a1", 1, "applied"), row("a2", 2, "applied"), row("a3", 2, "applied")]).changeSet as never] })!;
+    expect(summaryRows(s).filter((r) => r.label === "Changes")).toEqual([
+      { label: "Changes", value: "3 changes to 2 elements in A.rvt, 3 applied", changeSetId: "csA", open: false },
+      { label: "Changes", value: "5 changes to 4 elements in B.rvt, 5 waiting for review", changeSetId: "csB", open: true },
+    ]);
+  });
 });

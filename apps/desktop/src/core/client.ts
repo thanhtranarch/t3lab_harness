@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, TICKET_ROUTE, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 
 /** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
@@ -50,6 +50,7 @@ export class CoreClient {
   private readonly stateListeners = new Set<(s: ConnectionState) => void>();
   private readonly approvalListeners = new Set<(e: BusEvent) => void>();
   private approvals = false;
+  private readonly batchListeners = new Set<(b: BatchRun) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -91,6 +92,7 @@ export class CoreClient {
       this.setState("open");
       this.openWaiters.splice(0).forEach((w) => w());
       for (const id of this.subscribed) void this.call("events.subscribe", { conversationId: id, afterSeq: this.lastSeq.get(id) ?? 0 });
+      if (this.batchListeners.size) void this.call("batch.subscribe", {});
       if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => r.pending.forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
@@ -165,6 +167,13 @@ export class CoreClient {
     return () => this.approvalListeners.delete(cb);
   }
 
+  /** Every change of a batch run (progress, review, apply), pushed by the Core. */
+  async watchBatches(cb: (b: BatchRun) => void): Promise<() => void> {
+    this.batchListeners.add(cb);
+    await this.call("batch.subscribe", {});
+    return () => this.batchListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -184,6 +193,10 @@ export class CoreClient {
     if ("type" in m) {
       if (m.type === "approval") {
         for (const cb of this.approvalListeners) cb(m.event);
+        return;
+      }
+      if (m.type === "batch") {
+        for (const cb of this.batchListeners) cb(m.batch);
         return;
       }
       if (m.type !== "event") return;

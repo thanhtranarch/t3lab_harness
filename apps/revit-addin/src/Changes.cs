@@ -15,6 +15,8 @@ namespace T3Lab.Revit
     /// so all of them are one item in Revit's Undo list. A row whose value is no longer the
     /// dry run's "before" is skipped as a conflict. Revit warnings are recorded and dismissed,
     /// so no dialog stops the request; an error rolls back that row only.
+    /// Both work on the document the request names (Docs.Resolve), which need not be the
+    /// active one: the undo item is then in that document's Undo list.
     /// </summary>
     public static class Changes
     {
@@ -98,7 +100,6 @@ namespace T3Lab.Revit
             {
                 throw new InvalidOperationException("Revit was busy for too long, so these changes were not applied. Nothing was changed. Apply again.");
             }
-            CheckDocument(doc, p);
             CheckReady(doc);
             List<Op> ops = ReadOps(p);
             string label = p.TryGetValue("label", out object? lv) && lv is string l && l.Length > 0 ? l : "T3Lab changes";
@@ -244,15 +245,6 @@ namespace T3Lab.Revit
         {
             if (doc.IsReadOnly) throw new InvalidOperationException("The document \"" + doc.Title + "\" is read-only in Revit. Nothing was changed.");
             if (doc.IsModifiable) throw new InvalidOperationException("Revit is in the middle of another edit. Finish it, then try again. Nothing was changed.");
-        }
-
-        static void CheckDocument(Document doc, Dictionary<string, object?> p)
-        {
-            if (!(p.TryGetValue("document", out object? dv) && dv is Dictionary<string, object?> d)) return;
-            string title = d.TryGetValue("title", out object? tv) && tv is string ts ? ts : "";
-            string path = d.TryGetValue("path", out object? pv) && pv is string ps ? ps : "";
-            bool same = path.Length > 0 && doc.PathName.Length > 0 ? string.Equals(doc.PathName, path, StringComparison.OrdinalIgnoreCase) : doc.Title == title;
-            if (!same) throw new InvalidOperationException("The active document in Revit is \"" + doc.Title + "\", but these changes are for \"" + title + "\". Make it the active document, then apply again. Nothing was changed.");
         }
 
         // ---------- operations ----------

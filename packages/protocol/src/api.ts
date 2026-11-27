@@ -19,6 +19,7 @@ import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
+import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
 export const MAX_IMAGE_BASE64 = 5_000_000;
@@ -174,6 +175,37 @@ export const RequestSchemas = {
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
   "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
   "changeset.settings": z.object({}),
+  /** Batch runs over closed .rvt files, newest first (stored in data/batches). UI only. */
+  "batch.list": z.object({}),
+  "batch.get": z.object({ id: z.string() }),
+  /** .rvt files in a folder the user picked (backups such as A.0001.rvt left out). Reads the folder only. UI only. */
+  "batch.scan": z.object({ folder: z.string().min(1).max(1000), recursive: z.boolean().default(false) }),
+  /**
+   * Starts a batch: a proposed one (id), or a new one from files and a task. The user's click only:
+   * never for the CLI token or a device token (USER_ONLY_METHODS).
+   */
+  "batch.start": z.object({
+    id: z.string().optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    folder: z.string().max(1000).optional(),
+    files: z.array(z.string().min(1).max(1000)).max(2000).optional(),
+    task: BatchTaskSchema.optional(),
+    options: BatchOptionsSchema.partial().optional(),
+    /** Bridge session of the Revit window that opens the files, when more than one is connected. */
+    session: z.string().optional(),
+  }),
+  /** Stops after the file being worked on (which is closed without saving). UI only. */
+  "batch.cancel": z.object({ id: z.string() }),
+  /** Leaves one file of a write batch out of Apply, or puts it back. UI only. */
+  "batch.exclude": z.object({ id: z.string(), path: z.string(), excluded: z.boolean() }),
+  /** Applies a reviewed write batch: opens each file again, applies its rows, saves a copy (default) or in place. User only. */
+  "batch.apply": z.object({ id: z.string(), save: BatchSaveSchema }),
+  /** Drops a proposed batch, or the staged rows of a write batch in review. UI only. */
+  "batch.discard": z.object({ id: z.string() }),
+  /** The report as CSV, also written next to the batch in the data folder. UI only. */
+  "batch.csv": z.object({ id: z.string() }),
+  /** Pushes { type: "batch" } messages with the whole batch on every change. UI only. */
+  "batch.subscribe": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
   /** Memories of a project and the global ones (screen 5). UI only. */
   "memory.list": z.object({ projectId: z.string().optional() }),
@@ -357,6 +389,17 @@ export interface Results {
   "changeset.undo": ChangeSet;
   "changeset.select": { selected: number; missing: number[] };
   "changeset.settings": ChangeSetSettings;
+  "batch.list": BatchRun[];
+  "batch.get": BatchRun;
+  /** windows: the connected Revit windows that can run the batch. */
+  "batch.scan": { folder: string; files: { path: string; name: string; size: number }[]; windows: { id: string; version: string; document?: string }[] };
+  "batch.start": BatchRun;
+  "batch.cancel": BatchRun;
+  "batch.exclude": BatchRun;
+  "batch.apply": BatchRun;
+  "batch.discard": BatchRun;
+  "batch.csv": { csv: string; file?: string };
+  "batch.subscribe": { ok: true };
   "changeset.setSettings": ChangeSetSettings;
   "memory.list": Memory[];
   "memory.create": Memory;
@@ -405,4 +448,6 @@ export type ServerMessage =
   | { type: "event"; event: BusEvent }
   /** Permission events of any conversation, after approvals.subscribe. Separate from "event" so per-chat replay is not affected. */
   | { type: "approval"; event: BusEvent }
+  /** A batch run changed (after batch.subscribe). */
+  | { type: "batch"; batch: BatchRun }
   | { type: "hello"; version: string };

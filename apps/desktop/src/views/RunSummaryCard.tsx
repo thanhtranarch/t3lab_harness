@@ -65,7 +65,7 @@ function RunTimeline({ s }: { s: RunSummary }) {
 }
 
 /** The summary card at the end of a run (screen 2): quiet label / value rows, sources, timeline on request. */
-export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: () => void }) {
+export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [cls, label] = RUN_STATUS[s.status];
   const rows = summaryRows(s);
@@ -84,13 +84,13 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: R
         )}
       </div>
       <dl className="run-kv">
-        {rows.map((r) => (
-          <div key={r.label} className="run-kv-row">
-            <dt className="t3-label">{r.label}</dt>
+        {rows.map((r, i) => (
+          <div key={`${r.label}:${r.changeSetId ?? i}`} className="run-kv-row">
+            <dt className="t3-label">{rows[i - 1]?.label === r.label && r.changeSetId ? "" : r.label}</dt>
             <dd>
               <span className={r.label === "Run guard" || r.label === "Error" ? "" : "t3-data"}>{r.value}</span>
-              {r.label === "Changes" && s.changes?.open && onReview && (
-                <button className="t3-btn t3-btn--sm run-kv-action" onClick={onReview}>Review</button>
+              {r.changeSetId && r.open && onReview && (
+                <button className="t3-btn t3-btn--sm run-kv-action" onClick={() => onReview(r.changeSetId!)}>Review</button>
               )}
             </dd>
           </div>

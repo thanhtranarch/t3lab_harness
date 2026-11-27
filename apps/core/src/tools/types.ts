@@ -25,6 +25,8 @@ export interface CallContext {
   signal?: AbortSignal;
   /** Set when writes must go to the conversation's change set instead of the folder (5.8). */
   staging?: Staging;
+  /** Who calls, as the UI names them ("Claude Sonnet", "codex (CLI)"). */
+  actorLabel?: string;
   /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
   revitStaging?: RevitStaging;
 }

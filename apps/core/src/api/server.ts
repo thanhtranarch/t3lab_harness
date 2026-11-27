@@ -3,7 +3,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
-  type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
@@ -14,6 +14,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { GuardStore } from "../orchestrator/guards.js";
 import { ChangeSetError, type ChangeSets } from "../changesets/changesets.js";
+import { BatchError, type BatchService } from "../batch/batch.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
@@ -58,6 +59,8 @@ export interface ServerDeps {
   guards: GuardStore;
   /** Change sets. Apply, discard, exclude, undo and select are the user's actions: never in CLI_METHODS. */
   changes?: ChangeSets;
+  /** Batch runs over closed Revit files. Start and apply are USER_ONLY_METHODS. */
+  batches?: BatchService;
   /** Memories. Every change is the user's action: never in CLI_METHODS (7.5). */
   memories?: MemoryStore;
   context?: ContextEngine;
@@ -78,6 +81,13 @@ type Scope = "ui" | "cli" | "device";
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
+
+/**
+ * Methods only the person at the desktop may call, with the UI token: they open, change
+ * or save Revit files. Never for the CLI token, and never for any other token scope.
+ * Agents may propose a batch (revit.propose_batch); only the user starts it.
+ */
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -252,6 +262,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     }
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
+    let batchesOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
     const send = (m: ServerMessage) => {
@@ -300,6 +311,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
       if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
+      if (USER_ONLY_METHODS.has(method) && scope !== "ui") throw new RpcFailure("forbidden", `Only the desktop app can call ${method}`);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
@@ -608,6 +620,58 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "batch.list":
+        case "batch.get":
+        case "batch.scan":
+        case "batch.start":
+        case "batch.cancel":
+        case "batch.exclude":
+        case "batch.apply":
+        case "batch.discard":
+        case "batch.csv":
+        case "batch.subscribe": {
+          const b = d.batches;
+          if (!b) throw new RpcFailure("internal", "Batch runs are not available");
+          try {
+            switch (method) {
+              case "batch.list":
+                return b.list();
+              case "batch.get":
+                return b.get((p as unknown as { id: string }).id);
+              case "batch.scan": {
+                const q = p as unknown as { folder: string; recursive: boolean };
+                return b.scan(q.folder, q.recursive);
+              }
+              case "batch.start":
+                return b.start(RequestSchemas["batch.start"].parse(raw));
+              case "batch.cancel":
+                return b.cancel((p as unknown as { id: string }).id);
+              case "batch.exclude": {
+                const q = p as unknown as { id: string; path: string; excluded: boolean };
+                return b.exclude(q.id, q.path, q.excluded);
+              }
+              case "batch.apply": {
+                const q = RequestSchemas["batch.apply"].parse(raw);
+                return b.apply(q.id, q.save);
+              }
+              case "batch.discard":
+                return b.discard((p as unknown as { id: string }).id);
+              case "batch.csv":
+                return b.csv((p as unknown as { id: string }).id);
+              default: {
+                if (!batchesOff) {
+                  const l = (batch: BatchRun) => send({ type: "batch", batch });
+                  b.listeners.add(l);
+                  batchesOff = () => b.listeners.delete(l);
+                }
+                return { ok: true };
+              }
+            }
+          } catch (err) {
+            if (err instanceof BatchError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "memory.list":
         case "memory.create":
         case "memory.update":
@@ -783,6 +847,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
+      batchesOff?.();
       life.abort();
     });
   });

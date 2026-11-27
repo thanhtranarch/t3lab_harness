@@ -137,7 +137,7 @@ describe("Revit change sets (step 9)", () => {
 
     const done = await s.changes.apply(set.id);
     const apply = s.revit.seen.find((x) => x.method === "changes.apply")!;
-    expect(apply.params).toMatchObject({ label: "T3Lab: 3 changes", document: { title: "Riverside-ARC" } });
+    expect(apply.params).toMatchObject({ label: "T3Lab: 3 changes", document: "C:\\Projects\\Riverside-ARC.rvt" });
     expect(apply.params.notAfter).toBeGreaterThan(Date.now());
     expect((apply.params.ops as unknown[]).map((o) => (o as { expected: unknown }).expected)).toEqual([null, "old", "A101"]);
     expect(s.revit.seen.filter((x) => x.method === "changes.apply")).toHaveLength(1); // one request, one undo item
@@ -149,7 +149,7 @@ describe("Revit change sets (step 9)", () => {
     expect(s.model.elements[1002]!.params.Comments!.value).toBe("edited by hand");
     expect(s.model.elements[2001]!.params["Sheet Name"]!.value).toBe("Plan");
     // The changed elements are selected in Revit after the apply.
-    expect(s.revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1001, 2001], zoom: true } });
+    expect(s.revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1001, 2001], zoom: true, document: "C:\\Projects\\Riverside-ARC.rvt" } });
     expect(s.csEvents().at(-1)!.type).toBe("changeset.applied");
     await expect(s.changes.apply(set.id)).rejects.toThrow(/already applied/);
     // Revit undo happens in Revit.
@@ -174,11 +174,13 @@ describe("Revit change sets (step 9)", () => {
     const set = s.changes.open(s.conv.id, "revit")!;
     // Select in Revit only changes the selection.
     expect(await s.changes.select(set.id)).toEqual({ selected: 1, missing: [] });
-    // Another document is active now: staging for it is refused while this set is open.
+    // An older add-in reports only the active document: Riverside-ARC is no longer open as far as we know.
     s.revit.setDocument("Riverside-STR");
     await until(() => bridge.sessions()[0]?.document?.title === "Riverside-STR");
     await expect(s.changes.apply(set.id)).rejects.toThrow('No connected Revit window has "Riverside-ARC" open. Open it in Revit with the T3Lab add-in, then try again. Nothing was changed in the model.');
-    expect(() => s.changes.stageRevit(s.conv.id, { title: "Riverside-STR" }, [], { kind: "model", id: "m" })).toThrow(/already has Revit changes for "Riverside-ARC"/);
+    // Staging for the other document gets its own set; this one stays as it was.
+    s.changes.stageRevit(s.conv.id, { title: "Riverside-STR" }, [], { kind: "model", id: "m" });
+    expect(s.changes.openSets(s.conv.id).map((x) => x.document?.title).sort()).toEqual(["Riverside-ARC", "Riverside-STR"]);
     await s.changes.discard(set.id);
     expect(s.methods()).not.toContain("changes.apply");
     expect(s.model.elements[1001]!.params.Comments!.value).toBeNull();

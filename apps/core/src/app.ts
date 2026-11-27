@@ -30,6 +30,7 @@ import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChangeSets } from "./changesets/changesets.js";
+import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
 import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
 import { Composer } from "./composer/attachments.js";
@@ -96,6 +97,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
   let bridge: HostBridge | undefined = opts.bridge;
+  let revitServer: RevitServer | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   tools ??= new ToolHost();
@@ -116,7 +118,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
-    tools.add(new RevitServer(bridge));
+    revitServer = new RevitServer(bridge);
+    tools.add(revitServer);
     const mcp = loadMcpConfig(cfg.mcpConfigPath);
     mcpForAgents = mcp.servers;
     if (mcp.error) {
@@ -171,6 +174,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     ...(bridge ? { revit: bridge } : {}),
   });
+  // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
+  const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches"), ...(bridge ? { revit: bridge } : {}) });
+  revitServer ??= tools.get("revit") instanceof RevitServer ? (tools.get("revit") as RevitServer) : undefined;
+  if (revitServer) revitServer.batches = batches;
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
@@ -185,7 +192,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, memories, context, contextSettings, composer });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

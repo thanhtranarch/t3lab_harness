@@ -2,7 +2,7 @@
  * Run summary and timeline (docs/architecture.md 12.2 step 14): a pure function of the
  * events of one run, so the Core and the UI compute the same card from the store.
  */
-import type { ChangeItem, ChangeSet, ChangeSetEventPayload } from "./changesets.js";
+import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
 import type { DrawingRef } from "./drawings.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
@@ -68,24 +68,39 @@ export interface RunSummary {
   turns: { count: number; tokensIn: number; tokensOut: number; timeMs: number };
   tools: { calls: number; failed: number; denied: number; stopped: number; timeMs: number; byTool: RunToolStat[] };
   approvals: { asked: number; allowed: number; denied: number; open: number; waitMs: number };
-  /** Change set items this run staged or wrote, with their latest state. */
-  changes?: {
-    changeSetId: string;
-    open: boolean;
-    files: number;
-    staged: number;
-    written: number;
-    pending: number;
-    applied: number;
-    dropped: number;
-    added: number;
-    removed: number;
-    /** Revit elements of the rows (Revit change sets). */
-    elements: number;
-  };
+  /**
+   * Change set items this run staged or wrote, with their latest state: the totals over all
+   * sets, and `sets` with the same numbers per set (the file set, and one per Revit document).
+   * changeSetId and open are those of the first set.
+   */
+  changes?: RunChangeStats & { changeSetId: string; open: boolean; sets: RunChangeSet[] };
   sources: RunSource[];
   checks: RunCheck[];
   timeline: TimelineSpan[];
+}
+
+/** Numbers of the items a run staged or wrote in one change set (or over all of them). */
+export interface RunChangeStats {
+  files: number;
+  staged: number;
+  written: number;
+  pending: number;
+  applied: number;
+  dropped: number;
+  added: number;
+  removed: number;
+  /** Revit elements of the rows (Revit change sets). */
+  elements: number;
+}
+
+/** One change set a run touched. */
+export interface RunChangeSet extends RunChangeStats {
+  changeSetId: string;
+  target: ChangeSetTarget;
+  open: boolean;
+  /** Revit sets: the document, and its short name for the card ("B.rvt"). */
+  document?: RevitDocumentRef;
+  name?: string;
 }
 
 const ms = (ts: string) => {
@@ -159,9 +174,10 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const sources = new Map<string, RunSource>();
   const warnings: number[] = [];
   const touched = new Set<string>();
-  let set: ChangeSet | undefined;
-  // The last state of each set seen, since a chat has one open set per target.
+  // The last state of each set seen (a chat has one open set per target and document),
+  // and the sets this run touched, in the order it first touched them.
   const seen = new Map<string, ChangeSet>();
+  const mineSets = new Map<string, ChangeSet>();
 
   const addSources = (kind: RunSource["kind"], refs: DrawingRef[] | undefined) => {
     for (const r of refs ?? []) {
@@ -283,7 +299,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
           }
         }
         seen.set(cs.id, cs);
-        if (mine || set?.id === cs.id) set = cs;
+        if (mine || mineSets.has(cs.id)) mineSets.set(cs.id, cs);
         break;
       }
     }
@@ -315,26 +331,31 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   }
 
   let changes: RunSummary["changes"];
-  if (set && touched.size) {
+  if (mineSets.size && touched.size) {
     const latest: readonly ChangeSet[] = !opts.latest ? [] : "id" in opts.latest ? [opts.latest as ChangeSet] : (opts.latest as readonly ChangeSet[]);
-    const cur = latest.find((l) => l.id === set!.id) ?? set;
-    const items: ChangeItem[] = cur.items.filter((i) => touched.has(i.id));
-    const live = items.filter((i) => i.status !== "discarded" && i.status !== "undone");
-    const files = items.flatMap((i) => (i.kind === "file" ? [i] : []));
-    const liveFiles = live.flatMap((i) => (i.kind === "file" ? [i] : []));
-    changes = {
-      changeSetId: set.id,
-      open: cur.state === "open",
-      files: new Set(files.map((i) => i.path)).size,
-      staged: items.filter((i) => i.mode === "staged").length,
-      written: items.filter((i) => i.mode === "written").length,
-      pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
-      applied: items.filter((i) => i.status === "applied").length,
-      dropped: items.length - live.length,
-      added: liveFiles.reduce((n, i) => n + i.added, 0),
-      removed: liveFiles.reduce((n, i) => n + i.removed, 0),
-      elements: new Set(items.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
-    };
+    const sets: RunChangeSet[] = [];
+    for (const s of mineSets.values()) {
+      const cur = latest.find((l) => l.id === s.id) ?? s;
+      const items = cur.items.filter((i) => touched.has(i.id));
+      if (!items.length) continue;
+      sets.push({
+        changeSetId: cur.id,
+        target: cur.target,
+        open: cur.state === "open",
+        ...(cur.document ? { document: cur.document, name: revitDocumentName(cur.document) } : {}),
+        ...changeStats(items),
+      });
+    }
+    if (sets.length) {
+      const sum = (k: keyof RunChangeStats) => sets.reduce((n, x) => n + x[k], 0);
+      changes = {
+        changeSetId: sets[0]!.changeSetId,
+        open: sets[0]!.open,
+        files: sum("files"), staged: sum("staged"), written: sum("written"), pending: sum("pending"), applied: sum("applied"),
+        dropped: sum("dropped"), added: sum("added"), removed: sum("removed"), elements: sum("elements"),
+        sets,
+      };
+    }
   }
 
   // Tokens come from the turns; a run without turn meta may still report them at the end.
@@ -367,6 +388,24 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     sources: [...sources.values()],
     checks,
     timeline,
+  };
+}
+
+/** Numbers of some items of one change set. */
+function changeStats(items: readonly ChangeItem[]): RunChangeStats {
+  const live = items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+  const files = items.flatMap((i) => (i.kind === "file" ? [i] : []));
+  const liveFiles = live.flatMap((i) => (i.kind === "file" ? [i] : []));
+  return {
+    files: new Set(files.map((i) => i.path)).size,
+    staged: items.filter((i) => i.mode === "staged").length,
+    written: items.filter((i) => i.mode === "written").length,
+    pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
+    applied: items.filter((i) => i.status === "applied").length,
+    dropped: items.length - live.length,
+    added: liveFiles.reduce((n, i) => n + i.added, 0),
+    removed: liveFiles.reduce((n, i) => n + i.removed, 0),
+    elements: new Set(items.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
   };
 }
 

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, rmSync } from "node:fs";
 import net from "node:net";
 import { userInfo, tmpdir } from "node:os";
 import { join } from "node:path";
+import { revitDocumentKey, type RevitDocumentRef, type RevitOpenDocument } from "@t3lab/protocol";
 import { encodeFrame, FrameDecoder } from "./framing.js";
 
 /** What an add-in tells us when it connects. */
@@ -10,7 +11,13 @@ export interface HostSessionInfo {
   version: string; // "2025"
   pid: number;
   addinVersion?: string;
+  /** The active document. */
   document?: { title: string; path?: string } | null;
+  /**
+   * Every document open in the window (linked models left out), with the active one marked.
+   * An older add-in sends only `document`; the list is then that one document.
+   */
+  documents?: RevitOpenDocument[];
 }
 
 export interface HostSession extends HostSessionInfo {
@@ -19,7 +26,7 @@ export interface HostSession extends HostSessionInfo {
 }
 
 export class HostError extends Error {
-  constructor(readonly code: "not_connected" | "busy" | "target" | "host_error" | "closed", message: string) {
+  constructor(readonly code: "not_connected" | "busy" | "target" | "document" | "host_error" | "closed", message: string) {
     super(message);
   }
 }
@@ -118,13 +125,21 @@ export class HostBridge {
   private onMessage(conn: Conn, m: Record<string, unknown>) {
     if (m.type === "hello") {
       const h = m as unknown as HostSessionInfo;
-      conn.session = { id: `${h.app.toLowerCase()}-${this.nextSession++}`, app: h.app, version: String(h.version), pid: Number(h.pid), document: h.document ?? null, connectedAt: new Date().toISOString(), ...(h.addinVersion ? { addinVersion: h.addinVersion } : {}) };
+      conn.session = { id: `${h.app.toLowerCase()}-${this.nextSession++}`, app: h.app, version: String(h.version), pid: Number(h.pid), document: h.document ?? null, documents: [], connectedAt: new Date().toISOString(), ...(h.addinVersion ? { addinVersion: h.addinVersion } : {}) };
+      setDocuments(conn.session, h.documents, h.document ?? null);
       conn.socket.write(encodeFrame({ type: "welcome", sessionId: conn.session.id }));
       this.changed();
       return;
     }
     if (m.type === "document" && conn.session) {
-      conn.session.document = (m.document as HostSession["document"]) ?? null;
+      // An older add-in: only the active document.
+      setDocuments(conn.session, undefined, (m.document as HostSession["document"]) ?? null);
+      this.changed();
+      return;
+    }
+    if (m.type === "documents" && conn.session) {
+      // Sent on open, close and activation: the whole list.
+      setDocuments(conn.session, Array.isArray(m.documents) ? (m.documents as RevitOpenDocument[]) : [], undefined);
       this.changed();
       return;
     }
@@ -148,17 +163,49 @@ export class HostBridge {
     return this.conn(app, target).session!;
   }
 
-  /** A connected session that has this document open, if any (by path, else by title). */
-  findDocument(app: string, doc: { title: string; path?: string }): HostSession | undefined {
-    const all = this.sessions().filter((s) => s.app === app && s.document);
-    return all.find((s) => !!doc.path && s.document!.path === doc.path) ?? all.find((s) => s.document!.title === doc.title);
+  /**
+   * The connected window that has this document open, and the document as it reports it.
+   * Saved documents match by path; an unsaved one by title, in its own window.
+   */
+  findDocument(app: string, doc: RevitDocumentRef): { session: HostSession; document: RevitOpenDocument } | undefined {
+    const key = revitDocumentKey(doc);
+    for (const s of this.sessions()) {
+      if (s.app !== app) continue;
+      if (!doc.path && doc.session && s.id !== doc.session) continue;
+      const d = (s.documents ?? []).find((x) => revitDocumentKey({ title: x.title, ...(x.path ? { path: x.path } : {}), session: doc.session ?? "" }) === key || (!doc.path && !doc.session && !x.path && x.title === doc.title));
+      if (d) return { session: s, document: d };
+    }
+    return undefined;
+  }
+
+  /**
+   * The window and document a tool call works on. `document` is a path, a file name
+   * ("B.rvt") or a title; without it, the window's active document.
+   */
+  locate(app: string, target?: string, document?: string): { session: HostSession; document?: RevitOpenDocument } {
+    if (!document) {
+      const session = this.pick(app, target);
+      const active = (session.documents ?? []).find((d) => d.active);
+      return active ? { session, document: active } : { session };
+    }
+    const all = [...this.conns].flatMap((c) => (c.session?.app === app ? [c.session] : []));
+    if (!all.length) throw new HostError("not_connected", `${app} is not connected. Open ${app} with the T3Lab add-in loaded.`);
+    const pool = target ? [this.pick(app, target)] : all;
+    const hits = pool.flatMap((s) => {
+      const d = matchDocument(s.documents ?? [], document);
+      return d ? [{ session: s, document: d }] : [];
+    });
+    if (hits.length === 1) return hits[0]!;
+    if (hits.length > 1) throw new HostError("target", `"${document}" is open in ${hits.length} Revit windows. Pass target: ${hits.map((h) => h.session.id).join(", ")}`);
+    const open = pool.flatMap((s) => (s.documents ?? []).map((d) => `${d.title}${d.active ? " (active)" : ""} in ${s.id}`));
+    throw new HostError("document", `No connected ${app} window has "${document}" open.${open.length ? ` Open documents: ${open.join(", ")}.` : ""} Open it in ${app}, then try again. A linked model is not listed: open it on its own to work on it.`);
   }
 
   private conn(app: string, target?: string): Conn {
     const all = [...this.conns].filter((c) => c.session?.app === app);
     if (!all.length) throw new HostError("not_connected", `${app} is not connected. Open ${app} with the T3Lab add-in loaded.`);
     if (target) {
-      const t = all.find((c) => c.session!.id === target || c.session!.document?.title === target);
+      const t = all.find((c) => c.session!.id === target || c.session!.document?.title === target) ?? all.find((c) => !!matchDocument(c.session!.documents ?? [], target));
       if (!t) throw new HostError("target", `No ${app} session "${target}". Connected: ${all.map((c) => `${c.session!.id} (${c.session!.document?.title ?? "no document"})`).join(", ")}`);
       return t;
     }
@@ -166,8 +213,8 @@ export class HostBridge {
     return all[0]!;
   }
 
-  /** Sends one request to a host session and waits for its answer. */
-  request<T = unknown>(app: string, method: string, params: unknown, target?: string): Promise<T> {
+  /** Sends one request to a host session and waits for its answer (`timeoutMs` for a slow request such as opening a file). */
+  request<T = unknown>(app: string, method: string, params: unknown, target?: string, opts: { timeoutMs?: number } = {}): Promise<T> {
     let conn: Conn;
     try {
       conn = this.conn(app, target);
@@ -175,7 +222,7 @@ export class HostBridge {
       return Promise.reject(err);
     }
     const id = this.nextId++;
-    const timeoutMs = this.timeoutMs;
+    const timeoutMs = opts.timeoutMs ?? this.timeoutMs;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
@@ -185,4 +232,28 @@ export class HostBridge {
       conn.socket.write(encodeFrame({ id, method, params }));
     });
   }
+}
+
+/** The document of a list that `name` names: its path, its file name or its title (case ignored for paths and file names). */
+export function matchDocument(docs: readonly RevitOpenDocument[], name: string): RevitOpenDocument | undefined {
+  const norm = (p: string) => p.replace(/\//g, "\\").toLowerCase();
+  const n = norm(name);
+  return (
+    docs.find((d) => !!d.path && norm(d.path) === n) ??
+    docs.find((d) => d.title === name) ??
+    docs.find((d) => !!d.path && norm(d.path).split("\\").pop() === n) ??
+    docs.find((d) => d.title.toLowerCase() === name.toLowerCase())
+  );
+}
+
+/** Puts the document list on a session; `active` alone (older add-ins) becomes a list of one. */
+function setDocuments(s: HostSession, documents: RevitOpenDocument[] | undefined, active: HostSession["document"] | undefined): void {
+  if (documents) {
+    s.documents = documents.map((d) => ({ title: String(d.title), ...(d.path ? { path: String(d.path) } : {}), workshared: !!d.workshared, readOnly: !!d.readOnly, ...(d.family ? { family: true } : {}), active: !!d.active }));
+    const a = s.documents.find((d) => d.active);
+    s.document = a ? { title: a.title, ...(a.path ? { path: a.path } : {}) } : null;
+    return;
+  }
+  s.document = active ?? null;
+  s.documents = active ? [{ title: active.title, ...(active.path ? { path: active.path } : {}), workshared: false, readOnly: false, active: true }] : [];
 }

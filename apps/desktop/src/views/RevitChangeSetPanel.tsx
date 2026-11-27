@@ -1,4 +1,4 @@
-import type { ChangeSet, RevitChangeItem } from "@t3lab/protocol";
+import { revitDocumentName, type ChangeSet, type RevitChangeItem } from "@t3lab/protocol";
 import { useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
@@ -33,7 +33,7 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
   const sum = changeSummary(changeSet);
   const open = changeSet.state === "open";
   const doc = changeSet.document;
-  const where = doc ? `${doc.title}${doc.version ? ` (Revit ${doc.version})` : ""}` : "Revit";
+  const where = doc ? `${revitDocumentName(doc)}${doc.version ? ` (Revit ${doc.version})` : ""}` : "Revit";
   const pendingElements = new Set(rows.filter((i) => i.status === "pending" && !i.excluded).map((i) => i.elementId)).size;
   const applied = rows.filter((i) => i.status === "applied").length;
 
@@ -59,9 +59,10 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
     });
 
   return (
-    <section className="review review--revit" aria-label="Revit change set review">
+    <section className="review review--revit" aria-label={`Revit change set review${doc ? ` for ${revitDocumentName(doc)}` : ""}`}>
       <div className="review-head">
         <span className="t3-label">Revit changes</span>
+        {doc && <span className="t3-data" title={doc.path || doc.title}>{revitDocumentName(doc)}</span>}
         <span className="t3-tag">{open ? "Open" : changeSet.state === "applied" ? "Applied" : "Discarded"}</span>
         <span className="t3-faint t3-data">{rows.length} {rows.length === 1 ? "change" : "changes"} · {sum.elements} {sum.elements === 1 ? "element" : "elements"}</span>
         <span className="grow" />
@@ -74,8 +75,9 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
         <span className="t3-data">{where}</span>
         {open && " · Nothing below is in the model yet. A dry run checked each row and was rolled back. Apply makes one item in Revit's Undo list."}
         {changeSet.state === "applied" && (applied
-          ? ` · Applied ${applied} ${applied === 1 ? "change" : "changes"} as one undo item${changeSet.undoName ? ` "${changeSet.undoName}"` : ""}. You can undo it in Revit.`
+          ? ` · Applied ${applied} ${applied === 1 ? "change" : "changes"} as one undo item${changeSet.undoName ? ` "${changeSet.undoName}"` : ""} in this document. You can undo it in Revit.`
           : " · Nothing was applied.")}
+        {changeSet.note && ` ${changeSet.note}`}
       </p>
 
       <div className="review-diff rv-wrap">

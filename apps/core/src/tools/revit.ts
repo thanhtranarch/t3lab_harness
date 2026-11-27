@@ -1,4 +1,4 @@
-import type { RevitOperation, RevitRawValue, ToolServerInfo } from "@t3lab/protocol";
+import { BatchTaskSchema, revitDocumentName, type BatchRun, type RevitOperation, type RevitRawValue, type ToolServerInfo } from "@t3lab/protocol";
 import { HostBridge, HostError } from "../bridge/hostBridge.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
@@ -9,13 +9,18 @@ import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
  *
  * The write tools (set_parameters, rename) never change the model. They ask the add-in
  * for a dry run (run in a transaction, read before and after, roll back) and put the rows
- * in the chat's Revit change set. The user applies them from the review panel (5.8).
+ * in the chat's Revit change set for that document. The user applies them from the review
+ * panel (5.8). A chat has one open Revit set per document.
+ *
+ * Every tool takes an optional `document` (path, file name or title of a document open in
+ * Revit), so the assistant can read and stage changes in a document that is not active.
  */
 
 type Row = Record<string, unknown>;
 type Page<T = Row> = { total?: number; items: T[] };
 
 const target = { type: "string", description: "Session id or document title, only when more than one Revit window is connected (see revit.status)." };
+const document = { type: "string", description: "Path, file name or title of an open document (see revit.status). Default: the active document." };
 const paging = {
   offset: { type: "integer", minimum: 0, description: "Skip this many rows (default 0)." },
   limit: { type: "integer", minimum: 1, maximum: 500, description: "Rows to return (default 100, max 500)." },
@@ -64,15 +69,20 @@ async function stageOps(ops: RevitOperation[], args: Record<string, unknown>, br
   if (!ops.length) return { text: "Nothing to change: give at least one element.", isError: true };
   if (ops.length > MAX_OPS) return { text: `Too many changes in one call (${ops.length}). Stage at most ${MAX_OPS} at a time.`, isError: true };
   if (!ctx.revitStaging) return { text: "Revit changes must be reviewed in a change set, and none is available here. Nothing was changed.", isError: true };
-  const session = bridge.pick("Revit", typeof args.target === "string" ? args.target : undefined);
-  const r = await bridge.request<{ document: { title: string; path?: string }; rows: PreviewRow[] }>("Revit", "changes.preview", { ops }, session.id);
+  const docArg = documentArg(args);
+  const { session, document: open } = bridge.locate("Revit", targetArg(args), docArg);
+  // The add-in refuses these too; saying it here saves a round trip and reads the same.
+  if (open?.readOnly) return { text: `"${open.title}" is read-only in Revit, so changes cannot be staged for it. Nothing was changed.`, isError: true };
+  if (open?.family) return { text: `"${open.title}" is a family document. These tools change project documents only. Nothing was changed.`, isError: true };
+  const r = await bridge.request<{ document: { title: string; path?: string }; rows: PreviewRow[] }>("Revit", "changes.preview", { ops, ...(docArg && open ? { document: open.path || open.title } : {}) }, session.id);
   const good = r.rows.filter((x) => x.ok && ops[x.index]);
   const bad = r.rows.filter((x) => !x.ok);
   const refused = bad.length
     ? `\nNot staged (${bad.length}):\n${table(bad.map((x) => ({ id: x.elementId, parameter: x.parameter ?? opParameter(ops[x.index]), reason: x.error ?? "refused" })), ["id", "parameter", "reason"])}`
     : "";
   if (!good.length) return { text: `Nothing was staged. The model is not changed.${refused}`, isError: true };
-  const doc = { title: r.document.title, ...(r.document.path ? { path: r.document.path } : {}), version: session.version };
+  // An unsaved document is known by its title in this window only.
+  const doc = { title: r.document.title, ...(r.document.path ? { path: r.document.path } : { session: session.id }), version: session.version };
   const items = ctx.revitStaging.stage(
     doc,
     good.map((x) => ({
@@ -111,27 +121,47 @@ function paramValue(v: unknown): string | number | boolean | null {
   return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v === null ? v : v === undefined ? null : String(v);
 }
 
-const req = <T>(bridge: HostBridge, method: string, args: Record<string, unknown>, params: Record<string, unknown> = {}) =>
-  bridge.request<T>("Revit", method, params, typeof args.target === "string" ? args.target : undefined);
+const targetArg = (args: Record<string, unknown>) => (typeof args.target === "string" && args.target ? args.target : undefined);
+const documentArg = (args: Record<string, unknown>) => (typeof args.document === "string" && args.document.trim() ? args.document.trim() : undefined);
+
+/** One request to the add-in, to the window and document the arguments name. */
+const req = <T>(bridge: HostBridge, method: string, args: Record<string, unknown>, params: Record<string, unknown> = {}) => {
+  const d = documentArg(args);
+  if (!d) return bridge.request<T>("Revit", method, params, targetArg(args));
+  const where = bridge.locate("Revit", targetArg(args), d);
+  return bridge.request<T>("Revit", method, { ...params, document: where.document!.path || where.document!.title }, where.session.id);
+};
+
+/** What the Core needs from the batch runner to keep an agent's proposal (the user starts it). */
+export interface BatchProposals {
+  propose(input: { title?: string; folder?: string; files?: string[]; task: unknown; conversationId?: string; proposedBy: string }): BatchRun;
+}
 
 const pageOf = (args: Record<string, unknown>) => ({ offset: Number(args.offset ?? 0), limit: Math.min(Number(args.limit ?? 100), 500) });
 
 const TOOLS: RevitTool[] = [
   {
     name: "status",
-    description: "Which Revit windows are connected to T3Lab Harness, their Revit version and open document. Call this first if a Revit tool says Revit is not connected.",
+    description:
+      "Which Revit windows are connected to T3Lab Harness, their Revit version and every document open in each (linked models left out): active or not, workshared, read-only, path. " +
+      "Pass a document's path or title as `document` to other Revit tools to work on it without making it active. Call this first if a Revit tool says Revit is not connected.",
     inputSchema: { type: "object", properties: {} },
     risk: "read",
     run: async (_a, bridge) => {
       const s = bridge.sessions();
       if (!s.length) return "No Revit window is connected. Open Revit with the T3Lab add-in loaded.";
-      return table(s.map((x) => ({ session: x.id, revit: x.version, document: x.document?.title ?? "(none)", path: x.document?.path ?? "" })), ["session", "revit", "document", "path"]);
+      const rows = s.flatMap((x) =>
+        (x.documents ?? []).length
+          ? x.documents!.map((d) => ({ session: x.id, revit: x.version, document: d.title, active: d.active ? "yes" : "", workshared: d.workshared ? "yes" : "", readOnly: d.readOnly ? "yes" : d.family ? "family" : "", path: d.path ?? "" }))
+          : [{ session: x.id, revit: x.version, document: "(none)", active: "", workshared: "", readOnly: "", path: "" }],
+      );
+      return table(rows, ["session", "revit", "document", "active", "workshared", "readOnly", "path"]);
     },
   },
   {
     name: "document",
-    description: "Facts about the active Revit document: title, path, Revit version, workshared or not, active view, and counts of levels, sheets and views.",
-    inputSchema: { type: "object", properties: { target } },
+    description: "Facts about a Revit document (default: the active one): title, path, Revit version, workshared or not, active view, and counts of levels, sheets and views.",
+    inputSchema: { type: "object", properties: { target, document } },
     risk: "read",
     run: async (a, bridge) => {
       const d = await req<Row>(bridge, "document.info", a);
@@ -141,21 +171,21 @@ const TOOLS: RevitTool[] = [
   {
     name: "levels",
     description: "Levels of the active document with elevations in millimetres, lowest first.",
-    inputSchema: { type: "object", properties: { target } },
+    inputSchema: { type: "object", properties: { target, document } },
     risk: "read",
     run: async (a, bridge) => table((await req<Page>(bridge, "levels.list", a)).items, ["id", "name", "elevationMm"]),
   },
   {
     name: "grids",
     description: "Grid lines of the active document.",
-    inputSchema: { type: "object", properties: { target } },
+    inputSchema: { type: "object", properties: { target, document } },
     risk: "read",
     run: async (a, bridge) => table((await req<Page>(bridge, "grids.list", a)).items, ["id", "name", "kind"]),
   },
   {
     name: "categories",
     description: "Model categories that have elements in the active document, with element counts. Use the names with revit.elements.",
-    inputSchema: { type: "object", properties: { target } },
+    inputSchema: { type: "object", properties: { target, document } },
     risk: "read",
     run: async (a, bridge) => table((await req<Page>(bridge, "categories.list", a)).items, ["name", "builtIn", "count"]),
   },
@@ -171,6 +201,7 @@ const TOOLS: RevitTool[] = [
         parameters: { type: "array", items: { type: "string" }, description: "Parameter names to include as columns, e.g. [\"Mark\", \"Fire Rating\"]." },
         ...paging,
         target,
+        document,
       },
       required: ["category"],
     },
@@ -186,7 +217,7 @@ const TOOLS: RevitTool[] = [
   {
     name: "parameters",
     description: "All parameters of one element (instance and type) with their values as shown in Revit, storage type and whether they are read only.",
-    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Element id." }, target }, required: ["id"] },
+    inputSchema: { type: "object", properties: { id: { type: "integer", description: "Element id." }, target, document }, required: ["id"] },
     risk: "read",
     run: async (a, bridge) => {
       const r = await req<Page & { name?: string; category?: string }>(bridge, "element.parameters", a, { id: a.id });
@@ -196,14 +227,14 @@ const TOOLS: RevitTool[] = [
   {
     name: "types",
     description: "Families and types used in one category, with how many instances each type has.",
-    inputSchema: { type: "object", properties: { category: { type: "string" }, target }, required: ["category"] },
+    inputSchema: { type: "object", properties: { category: { type: "string" }, target, document }, required: ["category"] },
     risk: "read",
     run: async (a, bridge) => table((await req<Page>(bridge, "types.list", a, { category: a.category })).items, ["id", "family", "type", "count"]),
   },
   {
     name: "sheets",
     description: "Sheets with number, name, current revision, issue date, drawn / checked by, and how many views are placed. Paged.",
-    inputSchema: { type: "object", properties: { ...paging, target } },
+    inputSchema: { type: "object", properties: { ...paging, target, document } },
     risk: "read",
     run: async (a, bridge) => {
       const { offset, limit } = pageOf(a);
@@ -214,7 +245,7 @@ const TOOLS: RevitTool[] = [
   {
     name: "views",
     description: "Views (not templates) with type, level, scale and the sheet they are placed on. Filter by view type, e.g. FloorPlan, Section, ThreeD, Schedule. Paged.",
-    inputSchema: { type: "object", properties: { viewType: { type: "string" }, ...paging, target } },
+    inputSchema: { type: "object", properties: { viewType: { type: "string" }, ...paging, target, document } },
     risk: "read",
     run: async (a, bridge) => {
       const { offset, limit } = pageOf(a);
@@ -225,7 +256,7 @@ const TOOLS: RevitTool[] = [
   {
     name: "schedule",
     description: "Read a schedule as a table: give its id or exact name. Without id or name, lists the schedules in the document.",
-    inputSchema: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" }, ...paging, target } },
+    inputSchema: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" }, ...paging, target, document } },
     risk: "read",
     run: async (a, bridge) => {
       if (a.id === undefined && a.name === undefined) return table((await req<Page>(bridge, "schedules.list", a)).items, ["id", "name"]);
@@ -236,9 +267,19 @@ const TOOLS: RevitTool[] = [
     },
   },
   {
+    name: "warnings",
+    description: "Revit warnings of a document (Review Warnings in Revit), grouped by text with how many there are and a few element ids each.",
+    inputSchema: { type: "object", properties: { target, document } },
+    risk: "read",
+    run: async (a, bridge) => {
+      const r = await req<Page & { total?: number }>(bridge, "warnings.list", a);
+      return `${r.total ?? r.items.length} warnings\n${table(r.items, ["count", "text", "elements"])}`;
+    },
+  },
+  {
     name: "selection",
     description: "Elements the user has selected in Revit right now.",
-    inputSchema: { type: "object", properties: { target } },
+    inputSchema: { type: "object", properties: { target, document } },
     risk: "read",
     run: async (a, bridge) => table((await req<Page>(bridge, "selection.get", a)).items, ["id", "category", "family", "type"]),
   },
@@ -246,9 +287,14 @@ const TOOLS: RevitTool[] = [
     name: "select",
     title: "Select and show elements in Revit",
     description: "Select these elements in Revit and zoom to them, so the user can see what you mean. Changes only the selection, never the model.",
-    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" } }, zoom: { type: "boolean", description: "Zoom to them (default true)." }, target }, required: ["ids"] },
+    inputSchema: { type: "object", properties: { ids: { type: "array", items: { type: "integer" } }, zoom: { type: "boolean", description: "Zoom to them (default true)." }, target, document }, required: ["ids"] },
     risk: "read",
     run: async (a, bridge) => {
+      const d = documentArg(a);
+      if (d) {
+        const where = bridge.locate("Revit", targetArg(a), d);
+        if (where.document && !where.document.active) return { text: `"${where.document.title}" is open but not the active document, so Revit cannot show a selection in it. Open ${revitDocumentName(where.document)} in Revit to see the selection.`, isError: true };
+      }
       const r = await req<{ selected: number; missing?: number[] }>(bridge, "selection.set", a, { ids: a.ids, zoom: a.zoom !== false });
       return `Selected ${r.selected} element(s) in Revit.${r.missing?.length ? ` Not found: ${r.missing.join(", ")}` : ""}`;
     },
@@ -273,6 +319,7 @@ const TOOLS: RevitTool[] = [
           items: { type: "object", properties: { id: { type: "integer" }, parameter: { type: "string" }, value: { type: ["string", "number", "boolean", "null"] } }, required: ["id", "parameter", "value"] },
         },
         target,
+        document,
       },
     },
     risk: "write",
@@ -304,6 +351,7 @@ const TOOLS: RevitTool[] = [
           items: { type: "object", properties: { id: { type: "integer" }, number: { type: "string" }, name: { type: "string" } }, required: ["id"] },
         },
         target,
+        document,
       },
       required: ["items"],
     },
@@ -322,10 +370,36 @@ const TOOLS: RevitTool[] = [
   },
 ];
 
+/** The batch proposal tool: an agent suggests a batch; only the user's click in the Batch view starts it. */
+const PROPOSE_BATCH: ToolDef = {
+  name: "propose_batch",
+  title: "Propose a batch run over closed Revit files",
+  description:
+    "Propose a batch run over closed .rvt files (a folder or a list of paths): a read-only check (checks: counts, warnings, sheets, views, levels, naming with regex patterns) " +
+    "or staged writes (rules: setParameter by category, or rename sheets / views with a regex). Nothing runs now: the proposal appears in the Batch view and the user starts it. " +
+    "Each file is opened in the background, one at a time; writes become a dry run the user reviews and applies to a copy or in place.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      folder: { type: "string", description: "Folder with the .rvt files." },
+      files: { type: "array", items: { type: "string" }, description: "Paths of .rvt files, instead of a folder." },
+      task: {
+        type: "object",
+        description: 'Either {"kind":"check","checks":["counts","warnings"],"naming":{"sheetNumber":"^[A-Z]-\\d{3}$"}} or {"kind":"write","rules":[{"kind":"setParameter","category":"Doors","parameter":"Comments","value":"Checked"}]}.',
+      },
+    },
+    required: ["task"],
+  },
+  risk: "read",
+};
+
 export class RevitServer implements ToolServer {
   readonly id = "revit";
   readonly label = "Revit";
   readonly kind = "builtin" as const;
+  /** Set once the batch runner exists; without it there is no propose_batch tool. */
+  batches?: BatchProposals;
 
   constructor(private readonly bridge: HostBridge) {}
 
@@ -340,10 +414,11 @@ export class RevitServer implements ToolServer {
   }
 
   listTools(): ToolDef[] {
-    return TOOLS.map(({ run: _run, ...def }) => def);
+    return [...TOOLS.map(({ run: _run, ...def }) => def), ...(this.batches ? [PROPOSE_BATCH] : [])];
   }
 
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    if (name === PROPOSE_BATCH.name && this.batches) return this.propose((args ?? {}) as Record<string, unknown>, ctx);
     const t = TOOLS.find((x) => x.name === name);
     if (!t) return { text: `Unknown Revit tool: ${name}`, isError: true };
     try {
@@ -351,6 +426,20 @@ export class RevitServer implements ToolServer {
       return typeof out === "string" ? { text: out, isError: false } : out;
     } catch (err) {
       return { text: err instanceof HostError || err instanceof Error ? err.message : String(err), isError: true };
+    }
+  }
+
+  private propose(a: Record<string, unknown>, ctx: CallContext): ToolOutput {
+    const task = BatchTaskSchema.safeParse(a.task);
+    if (!task.success) return { text: `task is not valid: ${task.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`, isError: true };
+    const files = Array.isArray(a.files) ? a.files.map(String) : undefined;
+    const folder = typeof a.folder === "string" && a.folder ? a.folder : undefined;
+    if (!folder && !files?.length) return { text: "Give a folder or a list of files.", isError: true };
+    try {
+      const b = this.batches!.propose({ ...(typeof a.title === "string" ? { title: a.title } : {}), ...(folder ? { folder } : {}), ...(files ? { files } : {}), task: task.data, conversationId: ctx.conversationId, proposedBy: ctx.actorLabel ?? "An agent" });
+      return { text: `Proposed batch "${b.title}" (${b.files.length} ${b.files.length === 1 ? "file" : "files"}, ${b.task.kind === "check" ? "read-only check" : "staged writes"}). Nothing runs until the user presses Start in the Batch view.`, isError: false };
+    } catch (err) {
+      return { text: err instanceof Error ? err.message : String(err), isError: true };
     }
   }
 }

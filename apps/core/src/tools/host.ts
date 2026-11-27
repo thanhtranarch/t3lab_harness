@@ -19,6 +19,10 @@ export class ToolHost {
     return this.servers.has(id);
   }
 
+  get(id: string): ToolServer | undefined {
+    return this.servers.get(id);
+  }
+
   /** Stops a server and takes its tools away. */
   async remove(id: string): Promise<boolean> {
     const s = this.servers.get(id);

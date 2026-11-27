@@ -517,3 +517,29 @@ body:has(.remote-pair) { overflow: auto; }
   .app .review { position: fixed; inset: 44px 0 52px; z-index: 5; background: var(--t3-surface-1); border-left: 0; }
   .app .t3-table { display: block; overflow-x: auto; }
 }
+
+/* Batch runs over closed Revit files (6.7) */
+.batch-main { grid-row: 2; }
+.batch-new, .batch-detail { max-width: 130ch; }
+.batch-step { display: flex; flex-direction: column; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
+.batch-row { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.batch-wrap { flex-wrap: wrap; }
+.batch-row .t3-input { min-width: 16ch; }
+.batch-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.batch-files { max-height: 260px; overflow: auto; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); padding: 4px 8px; }
+.batch-num { width: 9ch; }
+.batch-head { display: flex; align-items: center; gap: var(--t3-sp-5); }
+.batch-progress { display: flex; align-items: center; gap: var(--t3-sp-4); margin: var(--t3-sp-5) 0; }
+.batch-progress .t3-meter { width: 200px; --c: var(--t3-info, var(--t3-text)); }
+.batch-table-wrap { margin-top: var(--t3-sp-6); overflow: auto; }
+.batch-table th, .batch-table td { padding: 6px 8px; vertical-align: top; }
+.batch-table th, .batch-table td.n { white-space: nowrap; }
+.batch-file { white-space: nowrap; }
+.batch-tag { margin-left: 6px; }
+.batch-note { color: var(--t3-text-2); max-width: 60ch; overflow-wrap: anywhere; }
+.batch-note.err { color: var(--t3-error); }
+.batch-expand > td { background: var(--t3-surface-1); }
+.batch-sub { margin: 4px 0; }
+.batch-item { display: flex; flex-direction: column; gap: 2px; }
+.batch-item-sub { display: flex; align-items: center; gap: 8px; font-size: var(--t3-fs-sm); }
+.batch-detail > .perm-actions, .batch-new > .perm-actions { margin-top: var(--t3-sp-5); }

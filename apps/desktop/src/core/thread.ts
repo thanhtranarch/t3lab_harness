@@ -1,4 +1,4 @@
-import { EPHEMERAL_EVENT_TYPES, isGuardStop, summarizeRun } from "@t3lab/protocol";
+import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
   BusEvent,
   ChangeSet,
@@ -91,8 +91,12 @@ export interface ThreadState {
   lastUsage?: { inputTokens: number; outputTokens: number };
   /** Agent, account and model of the latest run, so Continue goes to the same one. */
   lastRun?: RunStartedPayload;
-  /** The latest change set of the chat per target (5.8), from the last changeset.* events. */
-  changeSets?: Partial<Record<ChangeSetTarget, ChangeSet>>;
+  /**
+   * The latest change set of the chat per target and document (5.8), from the last
+   * changeset.* events, keyed by changeSetKey: "files", and "revit:<document>" for each
+   * Revit document. A set that is applied stays until a new set for the same key opens.
+   */
+  changeSets?: Record<string, ChangeSet>;
   /** Stored events of each run, for the run summary card (step 14). */
   runEvents: Record<string, BusEvent[]>;
 }
@@ -138,15 +142,26 @@ export function continueRequest(state: ThreadState): { text: string; agentId?: s
   };
 }
 
-/** The change set of one target that the change bar shows: the open one, if it has anything to review. */
+const reviewable = (cs: ChangeSet | undefined): cs is ChangeSet => cs?.state === "open" && cs.items.length > 0;
+
+/**
+ * The change set of one target that the change bar shows: the open one, if it has anything
+ * to review. For "revit", the first Revit document's (see openChangeSets for all of them).
+ */
 export function openChangeSet(state: ThreadState, target: ChangeSetTarget = "files"): ChangeSet | undefined {
-  const cs = state.changeSets?.[target];
-  return cs?.state === "open" && cs.items.length > 0 ? cs : undefined;
+  return openChangeSets(state).find((cs) => cs.target === target);
 }
 
-/** All open change sets with something to review: files first, then Revit. */
+/** All open change sets with something to review: files first, then one per Revit document, by name. */
 export function openChangeSets(state: ThreadState): ChangeSet[] {
-  return (["files", "revit"] as const).flatMap((t) => openChangeSet(state, t) ?? []);
+  const all = Object.values(state.changeSets ?? {}).filter(reviewable);
+  const name = (cs: ChangeSet) => (cs.document ? revitDocumentName(cs.document).toLowerCase() : "");
+  return all.sort((a, b) => (a.target === b.target ? name(a).localeCompare(name(b)) || a.createdAt.localeCompare(b.createdAt) : a.target === "files" ? -1 : 1));
+}
+
+/** A change set of the chat by id (the open one or an earlier state). */
+export function changeSetById(state: ThreadState, id: string | undefined): ChangeSet | undefined {
+  return id ? Object.values(state.changeSets ?? {}).find((cs) => cs.id === id) : undefined;
 }
 
 /**
@@ -304,7 +319,9 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "changeset.discarded":
     {
       const cs = (e.payload as ChangeSetEventPayload).changeSet;
-      return { ...state, changeSets: { ...state.changeSets, [cs.target]: cs } };
+      // One entry per key; the same set under an old key (its document named differently) is dropped.
+      const rest = Object.fromEntries(Object.entries(state.changeSets ?? {}).filter(([, v]) => v.id !== cs.id));
+      return { ...state, changeSets: { ...rest, [changeSetKey(cs)]: cs } };
     }
     default:
       return state;
