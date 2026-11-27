@@ -46,17 +46,62 @@ const app = acp
     const say = (t) => update(client, params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
 
     if (text.includes("crash")) process.exit(2);
+    // Hub 2 test behaviours. FAKE_NAME tells two copies of this agent apart.
+    const me = process.env.FAKE_NAME ?? "fake";
+    if (text.startsWith("Handoff in T3Lab Harness")) {
+      const note = text.split("\n---\n").at(-1).trim();
+      await say(`${me} continues after the handoff (summary of ${text.split("\n---\n")[0].length} characters). Message: ${note}`);
+      return { stopReason: "end_turn" };
+    }
+    if (text.includes("Reply with one line: CHOICE:")) {
+      // The judge: "pick X" in the rubric names the answer; "merge X" merges on X.
+      const pick = /\bpick ([A-D])\b/.exec(text)?.[1];
+      const merge = /\bmerge ([A-D])\b/.exec(text)?.[1];
+      if (merge) await say(`CHOICE: MERGE BASE ${merge}\nREASON: Both are useful; ${merge} is the better base.\nMerged answer from ${me}.`);
+      else if (pick) await say(`CHOICE: ${pick}\nREASON: The rubric asked for ${pick}.`);
+      else await say("I cannot decide.");
+      return { stopReason: "end_turn" };
+    }
+    if (text.includes("of the pipeline") && text.includes("pipe-write")) {
+      await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "pw1", title: "Write step.md", kind: "edit", status: "pending", rawInput: { path: "step.md" } });
+      const answer = await client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId: "pw1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
+      if (answer.outcome.outcome === "selected" && answer.outcome.optionId === "yes") await client.request(acp.methods.client.fs.writeTextFile, { sessionId: params.sessionId, path: join(s.cwd, "step.md"), content: `# Step by ${me}\n` });
+      await say(`[${me}] wrote step.md`);
+      return { stopReason: "end_turn" };
+    }
+    if (text.includes("of the pipeline")) {
+      const task = /Original task:\n(.*)/.exec(text)?.[1] ?? "";
+      const prev = /Output of step \d+ \([^)]*\):\n(.*)/.exec(text)?.[1] ?? "";
+      if (text.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
+      if (text.includes(`hold-${me}`)) {
+        await say("Working");
+        await new Promise((r) => (cancelled = r));
+        return { stopReason: "cancelled" };
+      }
+      await say(`[${me}] task=${task} previous=${prev || "-"}`);
+      return { stopReason: "end_turn" };
+    }
+    if (text.includes("agents at once through T3Lab Harness")) {
+      if (text.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
+      if (text.includes("par-write")) {
+        await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "pw", title: `Write ${me}.md`, kind: "edit", status: "pending", rawInput: { path: `${me}.md` } });
+        await client.request(acp.methods.client.fs.writeTextFile, { sessionId: params.sessionId, path: join(s.cwd, "shared.md"), content: `# From ${me}\n` });
+        await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "pw", status: "completed" });
+      }
+      await say(`Answer from ${me}.`);
+      return { stopReason: "end_turn" };
+    }
     if (/(?:^|\n)hub env\s*$/m.test(text)) {
       const cfg = s.servers.find((m) => m.name === "t3lab-hub");
       await say(JSON.stringify(cfg ?? null));
       return { stopReason: "end_turn" };
     }
-    const twice = /(?:^|\n)hub2 (\{.*\})\s*$/m.exec(text);
+    const twice = /(?:^|\n)hub([2-9]) (\{.*\})\s*$/m.exec(text);
     if (twice) {
       // Two calls at once (one delegate at a time is allowed).
       const c = await hubClient(s);
-      const { tool, args } = JSON.parse(twice[1]);
-      const rs = await Promise.all([0, 1].map(() => c.callTool({ name: tool, arguments: args ?? {} }, undefined, { timeout: 120_000 })));
+      const { tool, args } = JSON.parse(twice[2]);
+      const rs = await Promise.all(Array.from({ length: Number(twice[1]) }, (_, i) => i).map(() => c.callTool({ name: tool, arguments: args ?? {} }, undefined, { timeout: 120_000 })));
       await say(rs.map((r, i) => `HUB${i}${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`).join("\n"));
       return { stopReason: "end_turn" };
     }

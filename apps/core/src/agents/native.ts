@@ -272,7 +272,7 @@ export class NativeAgent implements AgentRuntime {
       if (failed || ctx.signal.aborted || calls.length === 0) break;
 
       if (lim.budgetTokens && g.spent > lim.budgetTokens) {
-        g.stop("budget", `Stopped: the run used ${g.spent} tokens, more than the budget of ${lim.budgetTokens}.`);
+        g.stop("budget", `Stopped: the run used ${g.spent} tokens, more than the budget of ${lim.budgetTokens}.${lim.budgetNote ? ` ${lim.budgetNote}` : ""}`);
         break;
       }
 

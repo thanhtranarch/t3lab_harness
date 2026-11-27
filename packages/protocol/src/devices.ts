@@ -19,7 +19,7 @@ export const DEVICE_SCOPE_LABEL: Record<DeviceScope, string> = {
 
 export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
   read: "See conversations, their events and waiting approvals",
-  approve: "Answer permission requests and review change sets",
+  approve: "Answer permission requests and agents' questions, and review change sets",
   send: "Write prompts, start a chat and stop a run",
 };
 
@@ -30,7 +30,7 @@ export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content"],
-  approve: ["device.self", "permission.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo"],
+  approve: ["device.self", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo"],
   send: ["device.self", "conversation.create", "chat.send", "run.cancel"],
 };
 

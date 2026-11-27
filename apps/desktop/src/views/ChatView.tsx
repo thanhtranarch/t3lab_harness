@@ -3,8 +3,10 @@ import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, type MenuItem } from "./ComposerParts";
-import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, continueRequest, emptyThread, guardStop, handoffTarget, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
+import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
+import type { Pipeline } from "@t3lab/protocol";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { ChangeBars } from "./ChangeBars";
@@ -93,6 +95,25 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
 }
 
 export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string } }; onDecide: (d: PermissionDecision) => void; where?: string }) {
+  const handoff = handoffTarget(tool);
+  if (handoff) {
+    // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
+    return (
+      <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
+        <div className="perm-head">
+          <span className="t3-label">Hand off this chat?</span>
+          <span className="t3-tag">Handoff</span>
+        </div>
+        <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to hand this chat to <b>{handoff.label}</b>. It continues here with a summary of the chat.</p>
+        {handoff.note && <p className="t3-muted">Note: {handoff.note}</p>}
+        <div className="perm-actions">
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Hand off</button>
+          <span className="grow" />
+          <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Keep it here</button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
@@ -181,6 +202,9 @@ export function ChatView() {
   /** The message whose "Remember this" form is open; COMPOSER_MEMORY for /remember. */
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
+  /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Hand off to… */
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "handoff"; task?: string }>();
+  const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
   const [source, setSource] = useState<KnowledgeCitation>();
   /** "Answer only from sources": the user's choice per chat ("" = a chat not created yet). */
@@ -319,6 +343,12 @@ export function ChatView() {
       case "help":
         clear();
         return setShowHelp(true);
+      case "pipeline":
+      case "parallel":
+      case "handoff":
+        clear();
+        if (command.name === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
+        return setHubDialog({ kind: command.name, ...(arg ? { task: arg } : {}) });
       case "search": {
         if (!arg) {
           setText("/search ");
@@ -536,6 +566,32 @@ export function ChatView() {
     }
   };
 
+  /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
+  const chatForRun = async () => {
+    if (current) return current;
+    const c = await core.call("conversation.create", projectId ? { projectId } : {});
+    setConvs((x) => [c, ...x]);
+    setCurrent(c.id);
+    await core.subscribe(c.id);
+    return c.id;
+  };
+  const chatModel = () => (accountId && model ? { accountId, model } : {});
+  const runPipeline = async (pipelineId: string, task: string) => {
+    await core.call("pipeline.run", { conversationId: await chatForRun(), pipelineId, task, ...chatModel() });
+    setHubDialog(undefined);
+  };
+  const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
+    await core.call("parallel.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
+    setHubDialog(undefined);
+  };
+  const handOff = async (to: string, note: string) => {
+    if (!current) throw new Error("Start the chat first: there is nothing to hand off yet.");
+    const target = agents.find((a) => a.id === to);
+    await core.call("chat.handoff", { conversationId: current, agentId: to, ...(note ? { note } : {}), ...(target?.caps.choosesModel ? chatModel() : {}) });
+    setAgentId(to);
+    setHubDialog(undefined);
+  };
+
   /** After a guard stop: "Continue." to the same agent and model, in the same chat. */
   const continueRun = async () => {
     const req = continueRequest(thread);
@@ -654,7 +710,17 @@ export function ChatView() {
               </div>
             </div>
           )}
-          {thread.messages.map((m) => m.compaction ? (
+          {thread.messages.map((m) => m.handoff ? <HandoffNote key={m.id} h={m.handoff} />
+            : m.orchestrationId && thread.orchestrations[m.orchestrationId] ? (
+              <div key={m.id} className="turn"><OrchestrationCard o={thread.orchestrations[m.orchestrationId]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></div>
+            ) : m.proposalId && thread.proposals[m.proposalId] ? (
+              <div key={m.id} className="turn">
+                <ProposalCard p={thread.proposals[m.proposalId]!} {...(project ? { projectName: project.name } : {})}
+                  onAccept={() => core.call("memory.update", { id: m.proposalId!, status: "active" }).then(() => {})}
+                  onEdit={(body, kind, inProject) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? projectId || null : null, status: "active" }).then(() => {})}
+                  onReject={() => core.call("memory.delete", { id: m.proposalId! }).then(() => {})} />
+              </div>
+            ) : m.compaction ? (
             <div key={m.id} className="turn compact-note" role="note">
               <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> Earlier messages were summarised to fit the model's context.</p>
               <details>
@@ -698,7 +764,9 @@ export function ChatView() {
               </div>
               {m.toolCallIds?.map((id) => thread.tools[id] && (thread.delegations[id]
                 ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
-                : <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />))}
+                : orchestrationOfCall(thread, id)
+                  ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
+                  : <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
                   {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
@@ -773,6 +841,9 @@ export function ChatView() {
         <div className="composer">
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
+          {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
               <p className="t3-faint hint">Saved only when you press Save. Keep it to one short fact; the assistant gets it in every chat of {project ? "this project" : "every project"}.</p>
@@ -837,6 +908,12 @@ export function ChatView() {
                     ))}
                   </select>
                 </>
+              )}
+              {current && thread.messages.length > 0 && (
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" title="Another agent continues this chat, with a summary" aria-pressed={hubDialog?.kind === "handoff"} disabled={!!thread.activeRun}
+                  onClick={() => setHubDialog((d) => (d?.kind === "handoff" ? undefined : { kind: "handoff" }))}>
+                  <i className="codicon codicon-arrow-swap" aria-hidden="true" /> Hand off to…
+                </button>
               )}
               {!usesModel && agent && <span className="t3-faint hint agent-note">Uses {agent.name}'s own sign-in and model</span>}
               {usesModel && selectedModel?.caps.reasoning && (

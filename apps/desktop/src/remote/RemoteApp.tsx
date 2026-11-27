@@ -1,4 +1,4 @@
-import type { BusEvent, DeviceScope, PermissionRequestedPayload, PermissionResolvedPayload } from "@t3lab/protocol";
+import type { BusEvent, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
 import { DEVICE_SCOPE_LABEL } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
@@ -120,6 +120,8 @@ export function RemoteApp() {
   const [chat, setChat] = useState<string>();
   const [scopes, setScopes] = useState<DeviceScope[]>();
   const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
+  const [questions, setQuestions] = useState<BusEvent<QuestionAskedPayload>[]>([]);
+  const [proposals, setProposals] = useState<BusEvent<MemoryProposedPayload>[]>([]);
   const [wasRevoked, setWasRevoked] = useState(false);
   const openChatCtx = useMemo(() => [chat, setChat] as [string | undefined, (id: string | undefined) => void], [chat]);
 
@@ -148,6 +150,8 @@ export function RemoteApp() {
   useEffect(() => {
     if (!client || !scopes?.includes("read")) return;
     setWaiting([]);
+    setQuestions([]);
+    setProposals([]);
     let off: (() => void) | undefined;
     let gone = false;
     void client
@@ -158,6 +162,18 @@ export function RemoteApp() {
         } else if (e.type === "permission.resolved") {
           const id = (e.payload as PermissionResolvedPayload).requestId;
           setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
+        } else if (e.type === "question.asked") {
+          const q = e as BusEvent<QuestionAskedPayload>;
+          setQuestions((w) => (w.some((x) => x.payload.questionId === q.payload.questionId) ? w : [...w, q]));
+        } else if (e.type === "question.answered") {
+          const id = (e.payload as QuestionAnsweredPayload).questionId;
+          setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
+        } else if (e.type === "memory.proposed") {
+          const m = e as BusEvent<MemoryProposedPayload>;
+          setProposals((w) => (w.some((x) => x.payload.memory.id === m.payload.memory.id) ? w : [...w, m]));
+        } else if (e.type === "memory.write" || e.type === "memory.rejected") {
+          const id = e.type === "memory.write" ? (e.payload as { memory: { id: string } }).memory.id : (e.payload as { memoryId: string }).memoryId;
+          setProposals((w) => w.filter((x) => x.payload.memory.id !== id));
         }
       })
       .then((o) => (gone ? o() : (off = o)))
@@ -173,7 +189,10 @@ export function RemoteApp() {
     setWasRevoked(false);
     setMe(undefined);
   }, []);
-  const resolved = useCallback((requestId: string) => setWaiting((w) => w.filter((x) => x.payload.requestId !== requestId)), []);
+  const resolved = useCallback((id: string) => {
+    setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
+    setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
+  }, []);
 
   if (!me) return <PairView revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
 
@@ -204,7 +223,7 @@ export function RemoteApp() {
             ) : tab === "chats" ? (
               chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} />
             ) : tab === "approvals" ? (
-              <RemoteApprovals waiting={waiting} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setChat(id))} />
+              <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setChat(id))} />
             ) : (
               <DeviceTab me={me} scopes={scopes} onForget={forget} />
             )}
@@ -219,7 +238,7 @@ export function RemoteApp() {
         </button>
         <button className="remote-tab" aria-current={tab === "approvals"} onClick={() => setTab("approvals")}>
           <i className="codicon codicon-shield" aria-hidden="true" />
-          <span>Approvals{waiting.length ? <b className="remote-count t3-data">{waiting.length}</b> : null}</span>
+          <span>Approvals{waiting.length + questions.length ? <b className="remote-count t3-data">{waiting.length + questions.length}</b> : null}</span>
         </button>
         <button className="remote-tab" aria-current={tab === "device"} onClick={() => setTab("device")}>
           <i className="codicon codicon-device-mobile" aria-hidden="true" />

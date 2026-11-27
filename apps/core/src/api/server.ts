@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
   type BatchRun, type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -31,6 +31,7 @@ import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import type { AddinInstaller } from "../addin/install.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
+import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 
 export interface ServerDeps {
   host: string;
@@ -79,8 +80,11 @@ export interface ServerDeps {
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
   ports?: number[];
-  /** The Hub (5.4). Its switches and question answers are for the UI token only, never in CLI_METHODS. */
+  /** The Hub (5.4). Its switches are for the UI token only; question answers also for a device with the approve scope. Never in CLI_METHODS. */
   hub?: Hub;
+  /** Hub 2: saved pipelines and the delegate model. UI token only. */
+  pipelines?: PipelineStore;
+  hubSettings?: HubSettingsStore;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -94,6 +98,12 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  * Agents may propose a batch (revit.propose_batch); only the user starts it.
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply", "revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
+
+/**
+ * Events pushed to every client after approvals.subscribe: permission requests, ask_user
+ * questions, and memory proposals (shown read-only on a phone; accepted at the PC).
+ */
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -165,7 +175,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 }
 
 /** Device calls that are written to the audit trail. */
-const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
+const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
 
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
@@ -301,7 +311,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      */
     const fillFromLastRun = async (q: { conversationId: string; agentId?: string; accountId?: string; model?: string }) => {
       if (q.agentId || (q.accountId && q.model)) return;
-      const last = d.store.events(q.conversationId, 0, ["run.started"]).at(-1)?.payload as RunStartedPayload | undefined;
+      const last = d.store.events(q.conversationId, 0, ["run.started"]).map((e) => e.payload as RunStartedPayload).filter((x) => !x.coordinator).at(-1);
       if (last?.agentId && last.agentId !== "native") return void (q.agentId = last.agentId);
       if (last?.accountId && last.model && d.providers.get(last.accountId)) return void Object.assign(q, { accountId: last.accountId, model: last.model });
       const prof = d.improve.profile().current?.profile;
@@ -433,6 +443,43 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const q = p as unknown as { questionId: string; answer: string };
           return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
         }
+        case "pipeline.list":
+          return d.pipelines?.list() ?? [];
+        case "pipeline.save": {
+          if (!d.pipelines) throw new RpcFailure("internal", "Pipelines are not available");
+          const q = RequestSchemas["pipeline.save"].parse(raw).pipeline;
+          for (const s of q.steps) {
+            if (!d.runner.agents.get(s.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${s.agentId}`);
+            if (s.model && !d.providers.get(s.model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.model.accountId}`);
+          }
+          if (q.id && !d.pipelines.get(q.id)) throw new RpcFailure("not_found", "Pipeline not found");
+          return d.pipelines.save(q);
+        }
+        case "pipeline.delete":
+          return { ok: d.pipelines?.delete((p as unknown as { id: string }).id) ?? false };
+        case "pipeline.run":
+        case "parallel.run":
+        case "chat.handoff": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          const q = RequestSchemas[method].parse(raw) as { accountId?: string; models?: Record<string, { accountId: string }> };
+          for (const id of [q.accountId, ...Object.values(q.models ?? {}).map((m) => m.accountId)]) if (id && !d.providers.get(id)) throw new RpcFailure("not_found", `Unknown provider account: ${id}`);
+          try {
+            if (method === "pipeline.run") return d.hub.startPipeline(RequestSchemas["pipeline.run"].parse(raw));
+            if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
+            return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "hub.settings":
+          return { settings: d.hubSettings?.get() ?? DEFAULT_HUB_SETTINGS, defaults: DEFAULT_HUB_SETTINGS };
+        case "hub.setSettings": {
+          if (!d.hubSettings) throw new RpcFailure("internal", "Hub settings are not available");
+          const s = RequestSchemas["hub.setSettings"].parse(raw).settings;
+          if (s.delegateModel && !d.providers.get(s.delegateModel.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.delegateModel.accountId}`);
+          return d.hubSettings.set(s);
+        }
         case "agents.setEnabled":
         case "agents.check": {
           const q = p as unknown as { id: string; enabled: boolean; acceptNotice?: boolean };
@@ -470,9 +517,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
-            if (event.type === "permission.requested" || event.type === "permission.resolved" || event.type === "question.asked" || event.type === "question.answered") send({ type: "approval", event });
+            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
           });
-          return { pending: d.runner.pendingApprovals() };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [] };
         }
         case "tools.servers":
           return d.tools.serverInfo();
@@ -752,11 +799,21 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (method === "memory.update") {
             const { id, ...patch } = RequestSchemas["memory.update"].parse(raw);
             projectOk(patch.projectId);
+            const before = m.get(id);
             const mem = m.update(id, patch);
             if (!mem) throw new RpcFailure("not_found", "Memory not found");
+            // An agent's proposal (Hub 2) the user accepted: the chat it came from shows it.
+            if (before?.status === "proposed" && mem.status === "active" && mem.source && d.store.getConversation(mem.source.conversationId)) {
+              d.bus.publish({ conversationId: mem.source.conversationId, type: "memory.write", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: mem.id }, payload: { memory: mem } });
+            }
             return mem;
           }
-          return { ok: m.delete((p as unknown as { id: string }).id) };
+          const gone = m.get((p as unknown as { id: string }).id);
+          const deleted = m.delete((p as unknown as { id: string }).id);
+          if (deleted && gone?.status === "proposed" && gone.source && d.store.getConversation(gone.source.conversationId)) {
+            d.bus.publish({ conversationId: gone.source.conversationId, type: "memory.rejected", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: gone.id }, payload: { memoryId: gone.id } });
+          }
+          return { ok: deleted };
         }
         case "context.inspect": {
           if (!d.context) throw new RpcFailure("internal", "Context is not available");
@@ -991,6 +1048,8 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("conversationId", "agentId", "accountId", "model"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "permission.respond":
       return { method, ...pick("requestId", "decision") };
+    case "question.respond":
+      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "run.cancel":
       return { method, ...pick("runId") };
     case "conversation.create":

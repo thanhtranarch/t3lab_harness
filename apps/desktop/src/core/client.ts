@@ -164,6 +164,8 @@ export class CoreClient {
     this.approvals = true;
     const r = await this.call("approvals.subscribe", {});
     r.pending.forEach(cb);
+    // ask_user questions still open (Hub 2: phones may answer them).
+    (r.questions ?? []).forEach(cb);
     return () => this.approvalListeners.delete(cb);
   }
 

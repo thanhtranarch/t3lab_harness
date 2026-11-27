@@ -613,3 +613,36 @@ body:has(.remote-pair) { overflow: auto; }
 .addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
 .addin-result { margin-top: var(--t3-sp-4); }
 .addin-restart { margin-top: var(--t3-sp-4); padding: var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border-left: 2px solid var(--t3-warn); }
+
+/* Hub 2: pipeline and parallel + judge cards, handoff note, memory proposals (5.6) */
+.orch { margin-top: 8px; padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); width: 100%; max-width: 100ch; }
+.orch-task { margin: 0; }
+.orch-steps, .orch-lanes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.orch-lanes { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.orch-part { padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); display: grid; gap: 6px; align-content: start; }
+.orch-steps .orch-part { border-left: 2px solid var(--t3-agent-external); }
+.orch-part--chosen { box-shadow: inset 0 0 0 1px var(--t3-focus); }
+.orch-part--discarded { opacity: .7; }
+.orch-part-head { display: flex; align-items: center; gap: 8px; }
+.orch-text { margin: 0; white-space: pre-wrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.orch-judge { padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); display: grid; gap: 4px; }
+.orch-judge p { margin: 0; }
+.tl-bar--parallel { --c: var(--t3-agent-external); }
+.tl-bar--judge { --c: var(--t3-focus); }
+.handoff-note .codicon-arrow-swap { color: var(--t3-agent-external); }
+.proposal { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-proposal) 45%, transparent); }
+.hub-dialog { max-width: 80ch; margin: 0 auto 8px; }
+.hub-agents { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.hub-model { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.hub-setting { display: grid; gap: 6px; margin: var(--t3-sp-4) 0; }
+.hub2-panel { margin-top: var(--t3-sp-8); display: grid; gap: var(--t3-sp-4); }
+.pipeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.pipeline-item { padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); display: grid; gap: 6px; }
+.pipeline-head, .pipeline-run { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pipeline-run .t3-input { flex: 1; min-width: 200px; }
+.pipeline-edit { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
+.pipeline-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.pipeline-step { display: grid; grid-template-columns: 70px 180px 1fr auto; gap: 8px; align-items: start; }
+.pipeline-step .hub-model { grid-column: 2 / 4; }
+.pipeline-step-actions { display: flex; gap: 2px; }
+.hub-model .t3-select { width: auto; min-width: 220px; }

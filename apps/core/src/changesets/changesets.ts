@@ -323,11 +323,15 @@ export class ChangeSets {
     return set;
   }
 
-  /** Drops the staged items. Files an external agent already wrote stay as they are. */
-  async discard(changeSetId: string): Promise<ChangeSet> {
+  /**
+   * Drops the staged items. Files an external agent already wrote stay as they are.
+   * `note` says why (a parallel run's judge chose another answer, Hub 2); `by` who did it.
+   */
+  async discard(changeSetId: string, note?: string, by: Actor = USER): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
+    if (note) set.note = note;
     for (const item of set.items) {
       if (item.mode !== "staged" || item.status !== "pending") continue;
       item.status = "discarded";
@@ -335,7 +339,7 @@ export class ChangeSets {
       if (item.kind === "file") this.drop(set, item.id, "after");
     }
     set.state = "discarded";
-    this.changed(saved, "changeset.discarded", USER);
+    this.changed(saved, "changeset.discarded", by);
     return set;
   }
 

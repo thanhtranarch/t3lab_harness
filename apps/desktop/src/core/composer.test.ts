@@ -30,7 +30,7 @@ describe("commands", () => {
   it("filters by prefix first, then by contained text", () => {
     expect(filterCommands("").map((c) => c.name)).toEqual(COMMANDS.map((c) => c.name));
     expect(filterCommands("s").map((c) => c.name)).toEqual(["search", "stop"]);
-    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "help"]);
+    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "pipeline", "parallel", "help"]);
     expect(filterCommands("zzz")).toEqual([]);
   });
 

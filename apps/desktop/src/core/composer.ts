@@ -31,6 +31,9 @@ export const COMMANDS: readonly SlashCommand[] = [
   { name: "attach", summary: "Attach an image, PDF or text file from this PC" },
   { name: "remember", arg: "<text>", summary: "Save a memory; opens the form so you can check it first" },
   { name: "context", summary: "Open the Context Inspector: what the next request holds" },
+  { name: "pipeline", arg: "<task>", summary: "Run pipeline: a saved chain of agents, each gets the previous output" },
+  { name: "parallel", arg: "<task>", summary: "Parallel + judge: 2 to 4 agents answer, a judge picks one" },
+  { name: "handoff", summary: "Hand off to…: another agent continues this chat with a summary" },
   { name: "stop", summary: "Stop the running answer" },
   { name: "help", summary: "Show the commands and composer keys" },
 ];

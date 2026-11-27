@@ -10,6 +10,7 @@ import {
   ContextSettingsSchema,
   DEFAULT_CONTEXT_SETTINGS,
   type Actor,
+  type ChangeSet,
   type ChatMessage,
   type ContextCompactedPayload,
   type ContextSettings,
@@ -25,6 +26,7 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { NativeSettings } from "../agents/native.js";
 import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
 import type { MemoryStore } from "./memories.js";
+import { handoffSummary } from "./handoff.js";
 
 /** context.json in the data folder; memory only in tests. */
 export class ContextSettingsStore {
@@ -191,6 +193,15 @@ export class ContextEngine {
     const n = this.d.native?.();
     const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}) });
     return this.snapshot(a, await this.window(q.accountId, q.model, false), s);
+  }
+
+  /**
+   * The budgeted summary for a handoff (Hub 2): the chat's compaction summary or the extract of
+   * older turns, the recent turns, the open change sets and the active memories.
+   */
+  handoff(conversationId: string, o: { fromLabel: string; toLabel: string; note?: string; changeSets: ChangeSet[] }): { text: string; tokens: number } {
+    const s = this.load(conversationId, undefined);
+    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.d.memories.active(s.projectId) });
   }
 
   /** The snapshot of the last request sent in this chat. */

@@ -9,8 +9,8 @@ import type { RunSummary } from "./runSummary.js";
 /** Name of the Hub's MCP server in an ACP session/new. */
 export const HUB_SERVER_NAME = "t3lab-hub";
 
-/** The Hub tools as an MCP client sees them. */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user"] as const;
+/** The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: the rest). */
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "handoff", "memory_search", "memory_save"] as const;
 export type HubToolName = (typeof HUB_TOOLS)[number];
 
 /** Defaults [ASSUMPTION — tune with real use]. */

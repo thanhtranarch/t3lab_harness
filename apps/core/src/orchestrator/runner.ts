@@ -55,6 +55,31 @@ export interface SendInput {
   parentRunId?: string;
   /** "Answer only from sources" (Knowledge 3). */
   grounded?: boolean;
+  /**
+   * Internal (Hub 2, parallel children): the run's writes are always staged, in the change sets
+   * of its own chat, apart from its siblings'; an external agent's file writes are staged too.
+   */
+  isolateWrites?: boolean;
+  /** Internal (Hub 2, parallel children): this run gets one part of what is left of the parent's token budget. */
+  budgetShare?: { parts: number; note: string };
+  /** Internal (Hub 2, handoff): text an external agent gets before the message; the chat shows only the message. */
+  preamble?: string;
+  /** Internal (Hub 2): extra run.started fields. */
+  startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+}
+
+/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+export interface CoordinateInput {
+  conversationId: string;
+  /** The user's message: what is run, on which task. */
+  text: string;
+  kind: "pipeline" | "parallel";
+  /** Shown as the run's agent, e.g. "Pipeline: Review". */
+  label: string;
+  /** The chat's model: what "same as the parent" means for native children. */
+  accountId?: string;
+  model?: string;
+  work: (run: RunInfo) => Promise<{ text: string; failed?: RunFailedPayload }>;
 }
 
 /** The tool server id of the Hub tools in the tool host (src/hub). */
@@ -172,6 +197,14 @@ export interface RunInfo {
   model?: string;
   /** A delegate of this run is running (one at a time). */
   delegating?: boolean;
+  /** The chat whose change sets get this run's writes: home, or its own chat for a parallel child (Hub 2). */
+  writeHome: string;
+  /** Writes always staged, apart from sibling runs (a parallel child). */
+  isolated: boolean;
+  /** The user message (or task) this run answers. */
+  userMessageId: string;
+  /** Set for a pipeline or parallel run the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
@@ -205,6 +238,8 @@ export class Runner {
   private readonly priority: InferencePriority;
   private readonly context: ContextEngine | undefined;
   private hub: HubLink | undefined;
+  /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
+  private readonly after = new Map<string, (() => void)[]>();
 
   constructor(
     private readonly store: Store,
@@ -280,6 +315,7 @@ export class Runner {
       payload: {
         ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
+        ...(input.startedExtra ?? {}),
       },
     });
 
@@ -292,7 +328,7 @@ export class Runner {
       else parent.signal.addEventListener("abort", onParentAbort, { once: true });
     }
     const own = limitsFor(this.guardSettings(), input.accountId, agentId);
-    const guard = new RunGuard(parent ? parent.guard.childLimits(own) : own, ac);
+    const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
     const rootFolder = project?.rootFolder ?? null;
     const info: RunInfo = {
       runId, conversationId: input.conversationId, agentId, actor: target, label: d.name, projectId: conv.projectId, rootFolder,
@@ -300,6 +336,10 @@ export class Runner {
       ...(parent ? { parentRunId: parent.runId } : {}),
       home: parent ? parent.home : base, signal: ac.signal, guard,
       ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
+      // A parallel child writes to its own chat; other delegates to the chat the user looks at.
+      writeHome: input.isolateWrites ? input.conversationId : (parent ? parent.home : base).conversationId,
+      isolated: !!input.isolateWrites,
+      userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
     };
@@ -331,7 +371,7 @@ export class Runner {
         const s = await session;
         this.hub?.bindRun(input.conversationId, agentId, runId);
         outcome = await s.prompt(
-          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
+          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
           {
             runId,
             conversationId: input.conversationId,
@@ -340,12 +380,13 @@ export class Runner {
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
-            runTool: (call, from) => this.runTool(tc, from, call, this.changes?.settings().stageWrites ?? false),
+            runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
             guards: guard,
             priority: input.priority ?? this.priority,
             // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
-            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => this.changes!.writeWithUndo(info.home.conversationId, path, text, from, runId).then(() => {}) } : {}),
+            // A parallel child's writes are staged in its own chat, so siblings never race (Hub 2).
+            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => (info.isolated ? this.changes!.stage(info.writeHome, path, text, from, runId) : this.changes!.writeWithUndo(info.writeHome, path, text, from, runId)).then(() => {}) } : {}),
           },
         );
       } catch (err) {
@@ -369,8 +410,82 @@ export class Runner {
       } else {
         this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: target, causedBy: started.id, payload: { finishReason: outcome.finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
       }
+      this.runAfter(runId);
     })();
 
+    return { runId, messageId: userMessageId, done };
+  }
+
+  /** Runs `fn` once the run ended (its end event is stored); at once if it already ended. */
+  afterRun(runId: string, fn: () => void): void {
+    if (!this.runInfo.has(runId)) return void queueMicrotask(fn);
+    this.after.set(runId, [...(this.after.get(runId) ?? []), fn]);
+  }
+
+  private runAfter(runId: string): void {
+    const fns = this.after.get(runId) ?? [];
+    this.after.delete(runId);
+    for (const fn of fns) {
+      try {
+        fn();
+      } catch (err) {
+        console.error(`[runner] after run ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  /**
+   * A pipeline or parallel run the user started (Hub 2): a run of its own in the chat, with
+   * guards and Stop like any run, whose steps or children are child runs (parentRunId). It has
+   * no agent session; its answer is what the work returns.
+   */
+  coordinate(input: CoordinateInput): { runId: string; messageId: string; done: Promise<void> } {
+    const conv = this.store.getConversation(input.conversationId);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
+    const runId = `run_${ulid()}`;
+    const userMessageId = `msg_${ulid()}`;
+    const base = { conversationId: input.conversationId, runId };
+    const agentId = `hub:${input.kind}`;
+    const me: Actor = { kind: "agent", id: agentId, label: input.label };
+    if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text } });
+    const started = this.bus.publish<RunStartedPayload>({
+      ...base, type: "run.started", from: USER, to: me,
+      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}) },
+    });
+    const ac = new AbortController();
+    this.active.set(runId, ac);
+    const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId), ac);
+    const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
+    const info: RunInfo = {
+      runId, conversationId: input.conversationId, agentId, actor: me, label: input.label, projectId: conv.projectId, rootFolder: project?.rootFolder ?? null,
+      depth: 0, chain: [], home: base, signal: ac.signal, guard,
+      ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
+      writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
+      startedId: started.id, startedAt: new Date().toISOString(),
+    };
+    this.runInfo.set(runId, info);
+    guard.start();
+    const t0 = Date.now();
+    const done = (async () => {
+      let out: { text: string; failed?: RunFailedPayload };
+      try {
+        out = await input.work(info);
+      } catch (err) {
+        out = { text: "", failed: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false } };
+      } finally {
+        this.active.delete(runId);
+        this.runInfo.delete(runId);
+        guard.dispose();
+        this.hub?.endRun(runId);
+      }
+      if (out.text) this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: me, causedBy: started.id, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: out.text } });
+      if (guard.failure) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
+      else if (ac.signal.aborted) this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
+      else if (out.failed) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: out.failed, meta: { durationMs: Date.now() - t0 } });
+      else this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: me, causedBy: started.id, payload: { finishReason: "stop", inputTokens: 0, outputTokens: 0 }, meta: { durationMs: Date.now() - t0 } });
+      this.runAfter(runId);
+    })();
     return { runId, messageId: userMessageId, done };
   }
 
@@ -395,7 +510,7 @@ export class Runner {
     const run = this.runInfo.get(runId);
     if (!run) return Promise.resolve({ text: "The run this call belongs to has ended.", isError: true, durationMs: 0 });
     const sig = signal ? AbortSignal.any([run.signal, signal]) : run.signal;
-    return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args });
+    return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args }, run.isolated || (this.changes?.settings().stageWrites ?? false));
   }
 
   private async runTool(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false): Promise<ToolRunResult> {
@@ -459,9 +574,11 @@ export class Runner {
     try {
       // Reads see the overlay whenever staging is on; writes of staged tools go to it.
       // A delegated agent stages into the change set of the chat the user looks at (5.4).
-      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(home.conversationId, model, base.runId) } : {};
+      // A parallel child stages into its own chat's change set instead (Hub 2).
+      const writeTo = tc.run?.writeHome ?? home.conversationId;
+      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const changes = this.changes;
-      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(home.conversationId, doc, rows, model, base.runId) } } : {};
+      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
@@ -527,6 +644,17 @@ export class Runner {
     if (!this.permissions) return "deny";
     if (!this.permissions.needsAsk(tc.home.conversationId, { id: req.toolId, server: req.server, name: req.name, description: "", inputSchema: {}, risk: "write" })) return "allow_conversation";
     return this.askUser(tc, { ...req, risk: "write" }, causedBy);
+  }
+
+  /**
+   * Asks the user to confirm something a Hub tool does (a handoff, Hub 2): an approval card in
+   * the chat the user looks at, every time ("Allow for this chat" is not remembered for it).
+   * Without a Permission Engine nobody can answer, so it is denied.
+   */
+  async confirm(run: RunInfo, req: { callId: string; toolId: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision> {
+    if (!this.permissions) return "deny";
+    const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
+    return this.askUser(tc, { ...req, server: HUB_TOOL_SERVER, risk: "write" }, causedBy);
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {

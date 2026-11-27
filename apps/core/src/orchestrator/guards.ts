@@ -13,7 +13,11 @@ import { DEFAULT_GUARDS, GuardSettingsSchema, type GuardCode, type GuardSettings
  * The limits of one run, after the per-account switch. `maxSteps` is set only for a run
  * delegated through the Hub (5.4): the model turns its parent had left.
  */
-export type GuardLimits = Omit<GuardSettings, "disabledAccounts"> & { maxSteps?: number };
+export type GuardLimits = Omit<GuardSettings, "disabledAccounts"> & {
+  maxSteps?: number;
+  /** Said after a budget stop: where the budget came from (a parallel child's share, Hub 2). */
+  budgetNote?: string;
+};
 
 /** Limits for a run with this provider account or external agent. */
 export function limitsFor(s: GuardSettings, ...ids: (string | undefined)[]): GuardLimits {
@@ -134,15 +138,18 @@ export class RunGuard implements RunGuards {
    * The limits of a run this run delegates to (Hub, 5.4): what is left of the time, the
    * token budget and the model turns. The child's own settings apply where this run has none.
    */
-  childLimits(base: GuardLimits): GuardLimits {
+  childLimits(base: GuardLimits, share?: { parts: number; note: string }): GuardLimits {
     const left = this.remainingMs();
-    const tokens = this.limits.budgetTokens ? Math.max(1, this.limits.budgetTokens - this.spent) : base.budgetTokens;
+    const remaining = this.limits.budgetTokens ? Math.max(1, this.limits.budgetTokens - this.spent) : undefined;
+    // Parallel children (Hub 2) split what is left: each gets one part (the judge gets one too).
+    const tokens = remaining !== undefined ? (share ? Math.max(1, Math.floor(remaining / share.parts)) : remaining) : base.budgetTokens;
     const steps = this.stepLimit !== undefined ? Math.max(0, this.stepLimit - this.steps) : this.limits.maxSteps;
     return {
       ...base,
       ...(left !== undefined ? { runTimeoutMs: Math.max(1, base.runTimeoutMs ? Math.min(base.runTimeoutMs, left) : left) } : {}),
       budgetTokens: tokens,
       ...(steps !== undefined ? { maxSteps: steps } : {}),
+      ...(share && remaining !== undefined ? { budgetNote: share.note } : {}),
     };
   }
 

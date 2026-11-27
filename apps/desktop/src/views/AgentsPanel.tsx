@@ -1,6 +1,7 @@
 import type { AgentCheck, AgentDescriptor } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { PipelinesPanel } from "./PipelinesPanel";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, string> = { builtin: "Built in", known: "Known program", config: "agents.json" };
 
@@ -119,6 +120,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           onCancel={() => setAsking(undefined)}
         />
       )}
+      <PipelinesPanel agents={agents} />
     </>
   );
 }

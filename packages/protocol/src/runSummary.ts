@@ -8,6 +8,7 @@ import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import type { AgentHandoffPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
@@ -45,12 +46,17 @@ export type RunCheck =
 
 /** One bar of the timeline. Times are ms from the run start. */
 export interface TimelineSpan {
-  /** delegate: an agent_delegate call, from agent.delegated to agent.returned. question: an ask_user question. */
-  lane: "model" | "tool" | "approval" | "delegate" | "question";
+  /**
+   * delegate: an agent_delegate call, from agent.delegated to agent.returned. question: an ask_user question.
+   * pipeline: one step of a pipeline. parallel: one child of a parallel run (its own lane, see `parallel`). judge: the judge.
+   */
+  lane: "model" | "tool" | "approval" | "delegate" | "question" | "pipeline" | "parallel" | "judge";
   /** Spans of a delegated (child) run: 1 below the run, 2 below that. Missing for the run's own spans. */
   depth?: number;
   /** For child spans: the delegate agent's name, so each child gets its own nested lane. */
   via?: string;
+  /** Parallel runs: the child's lane (0 = answer A), on its own span and on its nested spans. */
+  parallel?: number;
   label: string;
   startMs: number;
   endMs: number;
@@ -62,6 +68,10 @@ export interface TimelineSpan {
 
 /** One agent_delegate of the run: the child run in its own chat, with its summary when its events were given. */
 export interface RunDelegation {
+  /** delegate: agent_delegate. pipeline: a pipeline step. parallel: a parallel child. judge: a parallel run's judge. */
+  kind: "delegate" | "pipeline" | "parallel" | "judge";
+  /** Step or child number (pipeline, parallel). */
+  index?: number;
   delegationId: string;
   agentId: string;
   label: string;
@@ -109,6 +119,27 @@ export interface RunSummary {
   questions: { asked: number; answered: number; waitMs: number };
   /** Set for a delegated run: who delegated it. */
   parent?: { runId: string; conversationId: string; label: string; depth: number };
+  /** Pipelines and parallel runs this run started (Hub 2), in order. */
+  orchestrations: RunOrchestration[];
+  /** Handoffs (Hub 2): in, this run continued a chat handed to it; out, this run handed the chat on. */
+  handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
+}
+
+/** A pipeline or a parallel + judge run of a run. */
+export interface RunOrchestration {
+  id: string;
+  kind: "pipeline" | "parallel";
+  /** The pipeline's name; for a parallel run, the task (cut). */
+  name: string;
+  status: OrchestrationStatus;
+  /** Steps (pipeline) or children (parallel), in order. */
+  parts: { index: number; agentId: string; label: string; status: OrchestrationStatus; childRunId?: string; childConversationId?: string }[];
+  /** Parallel runs: the judge and its choice. */
+  judge?: { label: string; choice: number | null; merged: boolean; reason: string };
+  /** Parallel runs: change sets kept open (the chosen child's) and discarded with a note. */
+  kept?: number;
+  discarded?: number;
+  message?: string;
 }
 
 /** Numbers of the items a run staged or wrote in one change set (or over all of them). */
@@ -209,6 +240,11 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const delegations = new Map<string, RunDelegation & { span: TimelineSpan }>();
   const questions = new Map<string, { start: number; span: TimelineSpan }>();
   const qs = { asked: 0, answered: 0, waitMs: 0 };
+  const orchestrations = new Map<string, RunOrchestration>();
+  /** Spans of pipeline steps and parallel children, by orchestration and index. */
+  const partSpans = new Map<string, TimelineSpan>();
+  let handoff: RunSummary["handoff"];
+  if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
   // and the sets this run touched, in the order it first touched them.
   const seen = new Map<string, ChangeSet>();
@@ -229,7 +265,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const p = e.payload as MessageCreatedPayload;
         // Attachments of the user message are sources too: a PDF opens its sheet, search hits their pages.
         for (const a of p.attachments ?? []) addSources(a.kind === "file" && a.format === "pdf" ? "sheet" : "knowledge", a.refs);
-        if (p.role !== "assistant") break;
+        // A pipeline or parallel run (Hub 2) has no model: its answer is not a model turn.
+        if (p.role !== "assistant" || sp.coordinator) break;
         const tIn = e.meta?.tokensIn ?? 0;
         const tOut = e.meta?.tokensOut ?? 0;
         const dur = typeof e.meta?.durationMs === "number" ? e.meta.durationMs : 0;
@@ -333,7 +370,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const start = rel(e.ts);
         const span: TimelineSpan = { lane: "delegate", label: `Asked ${p.agentLabel}`, startMs: start, endMs: start, status: "open" };
         timeline.push(span);
-        delegations.set(p.delegationId, { delegationId: p.delegationId, agentId: p.agentId, label: p.agentLabel, task: p.task, childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: start, endMs: start, status: "running", span });
+        delegations.set(p.delegationId, { kind: "delegate", delegationId: p.delegationId, agentId: p.agentId, label: p.agentLabel, task: p.task, childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: start, endMs: start, status: "running", span });
         break;
       }
       case "agent.returned": {
@@ -364,6 +401,80 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         qs.waitMs += at - q.start;
         if (p.status === "answered") qs.answered++;
         questions.delete(p.questionId);
+        break;
+      }
+      case "pipeline.started":
+      case "parallel.started": {
+        const p = e.payload as PipelineStartedPayload | ParallelStartedPayload;
+        const pipeline = e.type === "pipeline.started";
+        const parts = pipeline ? (p as PipelineStartedPayload).steps : (p as ParallelStartedPayload).agents;
+        const task = (p as ParallelStartedPayload).task;
+        orchestrations.set(p.orchestrationId, {
+          id: p.orchestrationId, kind: pipeline ? "pipeline" : "parallel",
+          name: pipeline ? (p as PipelineStartedPayload).name : task.length > 60 ? `${task.slice(0, 59)}…` : task,
+          status: "running",
+          parts: parts.map((s, i) => ({ index: i, agentId: s.agentId, label: s.label, status: "running" as OrchestrationStatus })),
+        });
+        break;
+      }
+      case "pipeline.step":
+      case "parallel.child": {
+        const p = e.payload as PipelineStepPayload | ParallelChildPayload;
+        const kind = e.type === "pipeline.step" ? "pipeline" : "parallel";
+        const o = orchestrations.get(p.orchestrationId);
+        const part = o?.parts[p.index];
+        if (part) Object.assign(part, { status: p.status, childRunId: p.childRunId, childConversationId: p.childConversationId });
+        const key = `${p.orchestrationId}|${p.index}`;
+        const at = rel(e.ts);
+        const span = partSpans.get(key);
+        if (!span) {
+          const s: TimelineSpan = { lane: kind, label: kind === "pipeline" ? `Step ${p.index + 1}: ${p.agentLabel}` : `${String.fromCharCode(65 + p.index)}: ${p.agentLabel}`, startMs: at, endMs: at, status: "open", ...(kind === "parallel" ? { parallel: p.index } : {}) };
+          timeline.push(s);
+          partSpans.set(key, s);
+          delegations.set(`${p.orchestrationId}:${p.index}`, { kind, index: p.index, delegationId: `${p.orchestrationId}:${p.index}`, agentId: p.agentId, label: p.agentLabel, task: o?.name ?? "", childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: at, endMs: at, status: "running", span: s });
+        }
+        if (p.status !== "running") {
+          const s = partSpans.get(key)!;
+          s.endMs = at;
+          s.status = p.status === "finished" ? "ok" : p.status === "cancelled" ? "stopped" : "error";
+          const d = delegations.get(`${p.orchestrationId}:${p.index}`);
+          if (d) Object.assign(d, { endMs: at, status: p.status });
+        }
+        break;
+      }
+      case "pipeline.finished": {
+        const p = e.payload as PipelineFinishedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        if (o) {
+          o.status = p.status;
+          if (p.message) o.message = p.message;
+          // Steps that never started did not run.
+          for (const part of o.parts) if (part.status === "running" && !part.childRunId) part.status = p.status === "cancelled" ? "cancelled" : "failed";
+        }
+        break;
+      }
+      case "parallel.judged": {
+        const p = e.payload as ParallelJudgedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        const at = rel(e.ts);
+        if (o) {
+          o.status = p.status;
+          o.judge = { label: p.judge.label, choice: p.choice, merged: p.merged, reason: p.reason };
+          o.kept = p.kept.reduce((n, k) => n + k.changeSetIds.length, 0);
+          o.discarded = p.discarded.reduce((n, k) => n + k.changeSetIds.length, 0);
+          if (p.message) o.message = p.message;
+        }
+        if (p.judge.childRunId) {
+          const first = Math.max(0, ...[...partSpans.entries()].filter(([k]) => k.startsWith(`${p.orchestrationId}|`)).map(([, s]) => s.endMs));
+          const s: TimelineSpan = { lane: "judge", label: `Judge: ${p.judge.label}`, startMs: Math.min(first, at), endMs: at, status: p.status === "finished" ? "ok" : p.status === "cancelled" ? "stopped" : "error" };
+          timeline.push(s);
+          delegations.set(`${p.orchestrationId}:judge`, { kind: "judge", delegationId: `${p.orchestrationId}:judge`, agentId: p.judge.agentId, label: p.judge.label, task: o?.name ?? "", childConversationId: p.judge.childConversationId ?? "", childRunId: p.judge.childRunId, startMs: s.startMs, endMs: at, status: p.judge.summary?.status ?? (p.status === "running" ? "running" : p.status), span: s });
+        }
+        break;
+      }
+      case "agent.handoff": {
+        const p = e.payload as AgentHandoffPayload;
+        handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
         break;
       }
       case "knowledge.result": {
@@ -405,6 +516,18 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     q.span.endMs = endAt;
     qs.waitMs += endAt - q.start;
     if (status !== "running") q.span.status = "stopped";
+  }
+  for (const s of partSpans.values()) {
+    if (s.status !== "open") continue;
+    s.endMs = endAt;
+    if (status !== "running") s.status = "stopped";
+  }
+  if (status !== "running") {
+    for (const o of orchestrations.values()) {
+      if (o.status !== "running") continue;
+      o.status = "cancelled";
+      for (const part of o.parts) if (part.status === "running") part.status = "cancelled";
+    }
   }
   for (const d of delegations.values()) {
     if (d.status !== "running") continue;
@@ -471,7 +594,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
       if (!child) continue;
       d.summary = child;
       const shift = Math.max(0, ms(child.startedAt) - t0);
-      for (const t of child.timeline) timeline.push({ ...t, startMs: t.startMs + shift, endMs: t.endMs + shift, depth: (t.depth ?? 0) + 1, via: t.via ?? d.label });
+      const lane = d.kind === "parallel" && d.index !== undefined ? { parallel: d.index } : {};
+      for (const t of child.timeline) timeline.push({ ...t, startMs: t.startMs + shift, endMs: t.endMs + shift, depth: (t.depth ?? 0) + 1, via: t.via ?? d.label, ...lane });
     }
   }
 
@@ -501,6 +625,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     delegations: [...delegations.values()].map(({ span: _s, ...d }) => d),
     questions: qs,
     ...(sp.parent ? { parent: sp.parent } : {}),
+    orchestrations: [...orchestrations.values()],
+    ...(handoff ? { handoff } : {}),
   };
 }
 

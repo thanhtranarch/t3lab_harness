@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
 
-const BAR: Record<TimelineSpan["lane"], string> = { model: "", tool: "tl-bar--tool", approval: "tl-bar--approval", delegate: "tl-bar--delegate", question: "tl-bar--question" };
+const BAR: Record<TimelineSpan["lane"], string> = { model: "", tool: "tl-bar--tool", approval: "tl-bar--approval", delegate: "tl-bar--delegate", question: "tl-bar--question", pipeline: "tl-bar--delegate", parallel: "tl-bar--parallel", judge: "tl-bar--judge" };
 
 /** The run timeline: one row per actor with bars by duration, and a table with the same data. */
 function RunTimeline({ s }: { s: RunSummary }) {

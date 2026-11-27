@@ -1,5 +1,17 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  AgentHandoffPayload,
+  Memory,
+  MemoryProposedPayload,
+  MemoryRejectedPayload,
+  MemoryWritePayload,
+  OrchestrationStatus,
+  ParallelChildPayload,
+  ParallelJudgedPayload,
+  ParallelStartedPayload,
+  PipelineFinishedPayload,
+  PipelineStartedPayload,
+  PipelineStepPayload,
   AgentDelegatedPayload,
   AgentReturnedPayload,
   DelegateSummary,
@@ -80,6 +92,48 @@ export interface ThreadQuestion {
   answer?: string;
 }
 
+/** One step of a pipeline or one child of a parallel run (Hub 2). */
+export interface ThreadPart {
+  index: number;
+  agentId: string;
+  label: string;
+  status: OrchestrationStatus | "waiting";
+  childConversationId?: string;
+  childRunId?: string;
+  text?: string;
+  summary?: DelegateSummary;
+  /** Parallel children: the change sets it staged in its own chat. */
+  changeSetIds?: string[];
+  /** Parallel children: kept open for review, or discarded with a note, after the judge. */
+  sets?: "kept" | "discarded";
+  note?: string;
+}
+
+/** A pipeline or a parallel + judge run, as the chat shows it (Hub 2). */
+export interface ThreadOrchestration {
+  id: string;
+  kind: "pipeline" | "parallel";
+  name: string;
+  task: string;
+  rubric?: string;
+  by: "user" | "agent";
+  runId?: string;
+  status: OrchestrationStatus;
+  parts: ThreadPart[];
+  judge?: { label: string; choice: number | null; merged: boolean; reason: string; childConversationId?: string };
+  budgetShare?: number;
+  text?: string;
+  message?: string;
+}
+
+/** An agent's memory proposal (memory_save) and what the user did with it. */
+export interface ThreadProposal {
+  memory: Memory;
+  agentLabel: string;
+  via?: string;
+  status: "proposed" | "accepted" | "rejected";
+}
+
 export interface ThreadMessage {
   id: string;
   role: "user" | "assistant";
@@ -110,6 +164,12 @@ export interface ThreadMessage {
   compacted?: boolean;
   /** A note row: earlier messages were summarised, with the summary. */
   compaction?: ContextCompactedPayload;
+  /** A note row: the chat was handed to another agent (Hub 2). */
+  handoff?: AgentHandoffPayload;
+  /** A card row: a pipeline or parallel run (id in ThreadState.orchestrations). */
+  orchestrationId?: string;
+  /** A card row: an agent's memory proposal (id in ThreadState.proposals). */
+  proposalId?: string;
 }
 
 export interface ThreadState {
@@ -143,13 +203,44 @@ export interface ThreadState {
   questions: ThreadQuestion[];
   /** Set when this chat is a delegate's chat: the run that asked, in its chat. */
   parent?: NonNullable<RunStartedPayload["parent"]>;
+  /** Pipelines and parallel runs (Hub 2), by orchestration id. */
+  orchestrations: Record<string, ThreadOrchestration>;
+  /** Memory proposals of agents (Hub 2), by memory id. */
+  proposals: Record<string, ThreadProposal>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [] };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {} };
+
+/** A note or card row in the chat (not a message). */
+const row = (id: string, e: BusEvent, patch: Partial<ThreadMessage>): ThreadMessage => ({ id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, ...(e.runId ? { runId: e.runId } : {}), ...patch });
+
+const setOrch = (state: ThreadState, id: string, f: (o: ThreadOrchestration) => ThreadOrchestration): ThreadState => {
+  const cur = state.orchestrations[id];
+  return cur ? { ...state, orchestrations: { ...state.orchestrations, [id]: f(cur) } } : state;
+};
+
+/** The pending memory proposals of the chat, oldest first. */
+export function pendingProposals(state: ThreadState): ThreadProposal[] {
+  return Object.values(state.proposals).filter((p) => p.status === "proposed");
+}
+
+/** The agent a handoff permission request names (Hub 2), for the approval card's text. */
+export function handoffTarget(tool: { server?: string; name: string; args: unknown }): { label: string; note?: string } | undefined {
+  if (tool.server !== "hub" || tool.name !== "handoff") return undefined;
+  const a = (tool.args ?? {}) as { agentId?: string; agentLabel?: string; note?: string };
+  return { label: a.agentLabel ?? a.agentId ?? "another agent", ...(a.note ? { note: a.note } : {}) };
+}
 
 /** The question card to show: the first ask_user question still open. */
 export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined {
   return state.questions.find((q) => q.status === "open");
+}
+
+/** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
+export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
+  const evs = Object.values(state.runEvents).flat();
+  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started") && (e.payload as { callId?: string }).callId === callId);
+  return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
 }
 
 /** The delegation behind a tool row, if the row is an agent_delegate call. */
@@ -191,6 +282,8 @@ export function guardStop(state: ThreadState): RunFailedPayload | undefined {
 export function continueRequest(state: ThreadState): { text: string; agentId?: string; accountId?: string; model?: string } | undefined {
   if (!guardStop(state) || state.activeRun) return undefined;
   const r = state.lastRun ?? {};
+  // A pipeline or parallel run is not an agent: Continue goes to the chat's model.
+  if (r.coordinator) return { text: "Continue.", ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}) };
   return {
     text: "Continue.",
     ...(r.agentId && r.agentId !== "native" ? { agentId: r.agentId } : {}),
@@ -396,6 +489,73 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       // The note goes after the last summarised message, before the turns that were kept.
       const at = messages.findIndex((m) => m.seq !== undefined && m.seq > p.coversToSeq && !m.compaction);
       return { ...state, messages: at === -1 ? [...messages, note] : [...messages.slice(0, at), note, ...messages.slice(at)] };
+    }
+    case "pipeline.started":
+    case "parallel.started": {
+      const p = e.payload as PipelineStartedPayload | ParallelStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      const pipeline = e.type === "pipeline.started";
+      const agents = pipeline ? (p as PipelineStartedPayload).steps : (p as ParallelStartedPayload).agents;
+      const par = p as ParallelStartedPayload;
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: pipeline ? "pipeline" : "parallel", name: pipeline ? (p as PipelineStartedPayload).name : "Parallel + judge", task: p.task, by: p.by,
+        ...(e.runId ? { runId: e.runId } : {}), status: "running",
+        parts: agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "waiting" })),
+        ...(!pipeline ? { judge: { label: par.judge.label, choice: null, merged: false, reason: "" }, ...(par.rubric ? { rubric: par.rubric } : {}), ...(par.budgetShare !== undefined ? { budgetShare: par.budgetShare } : {}) } : {}),
+      };
+      // Started by an agent's tool call: the card goes under that tool row; else it is a row of its own.
+      const messages = p.callId ? state.messages : [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })];
+      return { ...state, messages, orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "pipeline.step":
+    case "parallel.child": {
+      const p = e.payload as PipelineStepPayload | ParallelChildPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o,
+        parts: o.parts.map((x) => (x.index === p.index ? {
+          ...x, status: p.status, childConversationId: p.childConversationId, childRunId: p.childRunId,
+          ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}),
+          ...("changeSetIds" in p && p.changeSetIds ? { changeSetIds: p.changeSetIds } : {}),
+        } : x)),
+      }));
+    }
+    case "pipeline.finished": {
+      const p = e.payload as PipelineFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({ ...o, status: p.status, text: p.text, ...(p.message ? { message: p.message } : {}), parts: o.parts.map((x) => (x.status === "waiting" || x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : x.status } : x)) }));
+    }
+    case "parallel.judged": {
+      const p = e.payload as ParallelJudgedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o, status: p.status, text: p.text, ...(p.message ? { message: p.message } : {}),
+        judge: { label: p.judge.label, choice: p.choice, merged: p.merged, reason: p.reason, ...(p.judge.childConversationId ? { childConversationId: p.judge.childConversationId } : {}) },
+        parts: o.parts.map((x) => {
+          const d = p.discarded.find((k) => k.index === x.index);
+          if (d) return { ...x, sets: "discarded" as const, note: d.note };
+          return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
+        }),
+      }));
+    }
+    case "agent.handoff": {
+      const p = e.payload as AgentHandoffPayload;
+      const id = `handoff:${p.handoffId}`;
+      if (state.messages.some((m) => m.id === id)) return state;
+      return { ...state, messages: [...state.messages, row(id, e, { handoff: p })] };
+    }
+    case "memory.proposed": {
+      const p = e.payload as MemoryProposedPayload;
+      if (state.proposals[p.memory.id]) return state;
+      const pr: ThreadProposal = { memory: p.memory, agentLabel: p.agentLabel, ...(p.via ? { via: p.via.label } : {}), status: "proposed" };
+      return { ...state, proposals: { ...state.proposals, [p.memory.id]: pr }, messages: [...state.messages, row(`mem:${p.memory.id}`, e, { proposalId: p.memory.id })] };
+    }
+    case "memory.write": {
+      const m = (e.payload as MemoryWritePayload).memory;
+      const cur = state.proposals[m.id];
+      return cur ? { ...state, proposals: { ...state.proposals, [m.id]: { ...cur, memory: m, status: "accepted" } } } : state;
+    }
+    case "memory.rejected": {
+      const id = (e.payload as MemoryRejectedPayload).memoryId;
+      const cur = state.proposals[id];
+      return cur ? { ...state, proposals: { ...state.proposals, [id]: { ...cur, status: "rejected" } } } : state;
     }
     case "changeset.updated":
     case "changeset.applied":

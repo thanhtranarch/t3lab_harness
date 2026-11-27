@@ -186,22 +186,32 @@ T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://
 
 ## Hub (agents calling each other)
 
-The Hub lets one agent give a task to another, ask you a question, or search the project's knowledge (docs/architecture.md 5.4). It has four tools:
+The Hub lets one agent give a task to another, run several agents in a pipeline or in parallel with a judge, hand the chat to another agent, ask you a question, search the project's knowledge, or propose a memory (docs/architecture.md 5.4, 5.6). Its tools:
 
 | Tool | What it does |
 |---|---|
 | `agents_list` | The agents that can take a task now: id, name, kind, what they can do. Never the caller, never an agent that is off or missing, never one that signs in with a Google account. |
 | `agent_delegate {agentId, task, context?, expectedOutput?}` | Starts the other agent in its own chat (titled `↳ <agent>: <task>`, linked to the run that asked), waits, and returns its final answer with a short run summary. |
 | `knowledge_search {query}` | The project's knowledge search, with the same citations as `knowledge.search`. |
-| `ask_user {question, options?}` | A question card in the chat; the agent waits for your answer (10 minutes, then it gives up; Stop ends it at once). |
+| `ask_user {question, options?}` | A question card in the chat; the agent waits for your answer (10 minutes, then it gives up; Stop ends it at once). A paired phone with the Approve access can answer it too. |
+| `pipeline_run {pipelineId \| steps, task}` | Runs agents one after another: each step gets the task and the previous step's output. Same rules as `agent_delegate`. |
+| `parallel_judge {agentIds, judgeId, task, rubric?}` | The same task to 2 to 4 agents at once; a judge agent picks one answer (or merges them) and says why. |
+| `handoff {agentId, note}` | Hands this chat to another agent, after you agree on an approval card (asked every time). |
+| `memory_search {query}` | The active memories of the project and the global ones. |
+| `memory_save {kind, body}` | Proposes a memory. It is not used until you accept it; at most 3 per run. |
 
 - **External agents** get the Hub as an MCP server in their ACP `session/new`: `t3lab hub`, a stdio relay to the Core with a token of that session. The built-in Assistant has the tools directly (`hub.agents_list`, `hub.agent_delegate`, `hub.ask_user`, and its own `knowledge.search`).
 - **In the chat:** a delegation is a row **Asked <agent>: <task>** with its live state (Working, Answered, Failed, Stopped). Open it to follow the delegate's messages, or open its chat. The delegate's chat links back to the chat that asked. The run summary's timeline shows the delegate as a nested lane under the run.
 - **One place to review:** the delegate's file writes and Revit changes go to the change sets of the chat that asked, and its approvals are asked there too, marked **via <agent>**. `ask_user` answers only the question: an agent can never approve its own request with it.
 - **Guards:** at most 2 levels of delegation (A → B → C), no cycles (A → B → A), one delegate at a time per run. The delegate gets what is left of the run's wall clock, token budget and model turns, and its tokens count for the run's budget. Stopping the run stops the delegate. A native delegate uses the chat's model and waits in a local server's queue as "agent" (after chats).
 - **Connections, Agents, "Can be delegated to":** on by default for the Assistant and ACP agents; off, and not switchable, for agents that sign in with a Google account (their terms do not allow other software to give them work).
-- **Tokens:** a Hub token belongs to one agent session, works only while that session's run is running, can call only the four tools in that run's project, and is deleted when the session ends. The Hub listens on its own loopback port; the UI, CLI and device tokens do not open it, and a Hub token opens nothing else. The CLI token gets nothing new.
-- **Try it offline:** with the offline mock, type `ask <agent id> to <task>` (delegate), `ask me <question>: A or B` (question card), or `list agents`.
+- **Tokens:** a Hub token belongs to one agent session, works only while that session's run is running, can call only the Hub tools in that run's project, and is deleted when the session ends. The Hub listens on its own loopback port; the UI, CLI and device tokens do not open it, and a Hub token opens nothing else. The CLI token gets nothing new.
+- **Pipelines:** a saved list of steps (agent + instruction; `{{task}}` and `{{previous}}` are filled in), edited in **Connections → Agents → Pipelines** and kept in `pipelines.json`. Run one with `/pipeline <task>` in the chat, **Run pipeline** in the list, or by an agent with `pipeline_run`. The chat shows a card with each step's state and output; a step that does not finish stops the pipeline.
+- **Parallel + judge:** `/parallel <task>` picks 2 to 4 agents, a judge and an optional rubric. Each agent works in its own chat, and its file and Revit changes are staged in that chat, so they never mix. After the judge chooses, only the chosen answer's change sets stay for your review (open its chat to review and apply); the others are discarded with a note. Nothing is applied for you. The run's token budget is split equally between the agents and the judge. The run summary shows one timeline lane per agent.
+- **Handoff:** **Hand off to…** next to the agent picker (or `/handoff`) lets another agent continue this chat. It gets a short summary (about 2,000 tokens: the summary of earlier turns, the latest 3 turns, open change sets and memories), shown in the note row "Handed off from A to B". An agent can ask for a handoff with the `handoff` tool; you confirm it on an approval card each time.
+- **Memories from agents:** `memory_save` adds a memory **waiting for you**: a card in the chat (Accept, Edit, Reject) and in Memory → Waiting for you. A phone shows it, but you accept or reject it at the PC.
+- **Delegate model:** in Connections → Agents, the provider and model (from the provider's own list) the Assistant uses when another agent, a pipeline or a parallel run gives it a task. Default: the same model as the run that asked. A pipeline step can set its own.
+- **Try it offline:** with the offline mock, type `ask <agent id> to <task>` (delegate), `ask me <question>: A or B` (question card), `list agents`, `run pipeline <pipeline id> on <task>`, `ask native, <agent id> in parallel judged by <agent id>: <task>`, `hand off to <agent id>: <note>`, `remember that <fact>` or `search memories for <words>`. The mock judge picks the longest answer.
 
 ## Run guards (watchdog)
 

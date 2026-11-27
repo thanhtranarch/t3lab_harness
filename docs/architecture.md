@@ -818,10 +818,88 @@ key**, or a native agent on the Gemini API.
   `via`, shown as a nested lane.
 - **No database migration:** everything is events and the agents state file.
 
-Not built yet: pipeline and parallel + judge patterns (5.6), handoff across runtimes,
-`agent_message`, `memory_search` / `memory_save`, a router agent, questions from other chats
-in the approvals dock, per-agent permission rules inside the Hub, and hiding an ACP agent's
-own report of a Hub call (it can show as a second tool row next to ours).
+**The owner's answers to the step 18 questions (2026-11-27) [DECISION]:**
+
+- **(a) Hub token per session**, as built: the session's MCP server lives as long as the
+  session, so the token is per session and acts only for the session's active run. No change.
+- **(b) Phones may answer `ask_user`.** `question.respond` is in the device `approve` scope
+  (9.7); `approvals.subscribe` also returns the questions still open, so a phone that connects
+  late sees them. The phone's Approvals tab shows question cards, the handoff confirmation (it is
+  a permission request) and memory proposals **read-only**: accepting or rejecting a memory stays
+  at the PC, because a memory changes what every later chat sends to the model (a prompt
+  injection that a phone approves by mistake would stay), and 9.7 gives devices no memory scope.
+- **(c) Defaults kept:** delegation depth **2**, `ask_user` timeout **10 minutes**, and one child
+  chat per parent chat and agent (reused, so a delegate keeps its context). Parallel children
+  get a fresh chat each run (`‖ A <agent>: …`), because their change sets must stay apart.
+- **(d) Delegate model:** one global setting in Connections → Agents (`hub.json`,
+  `delegateModel`: provider account + model, picked from the provider's live model list; never
+  a model id in the code). It is used for native-agent children of delegate, pipeline and
+  parallel runs. Default `null` = "same as the parent" (the parent's model, else the chat's last,
+  else the agent profile). A pipeline step, or a parallel child by agent id (`parallel.run`
+  `models`), may set its own.
+
+**Built in Hub 2 [DECISION]** (code in `apps/core/src/hub/`, protocol in `packages/protocol/src/hub2.ts`):
+
+- **Tools:** `pipeline_run {pipelineId | steps, task}`, `parallel_judge {agentIds, judgeId,
+  task, rubric?}`, `handoff {agentId, note}`, `memory_search {query}` and `memory_save {kind,
+  body}`, in the MCP tool list (9 tools now) and the native tool host. All go through the
+  Runner's one tool path.
+- **Coordinator runs:** a pipeline or parallel run the user starts (`pipeline.run`,
+  `parallel.run`, UI token only) is a run of its own in the chat (`Runner.coordinate`, agent id
+  `hub:pipeline` / `hub:parallel`, `run.started.coordinator`), with guards and Stop like any
+  run; steps and children are its child runs. Started by an agent, the calling run is the parent.
+  Either way the delegate guards apply: depth, no cycles (checked for every step before the
+  first starts), one pattern or delegate at a time per run, inherited wall clock / budget /
+  turns, the child's tokens added to the parent's budget, Stop cancelling the tree, approvals in
+  the parent chat ("via").
+- **Pipeline:** steps run in order; each prompt has the instruction (`{{task}}`,
+  `{{previous}}` placeholders, else both are appended), the original task and the previous
+  step's output. A step that does not finish stops the pipeline. Writes go to the parent chat's
+  change sets, as for agent_delegate. Events `pipeline.started`, `pipeline.step` (running /
+  ended), `pipeline.finished`. Pipelines are data: `pipelines.json` in the data folder, edited
+  in Connections → Agents → Pipelines (at most 8 steps).
+- **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
+  **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
+  external agent's file write go to the change set of the child's own chat, so siblings never
+  race on a file. The judge gets the task, the rubric and every answer (A, B, …), and replies
+  `CHOICE: <letter>` or `CHOICE: MERGE BASE <letter>` plus `REASON:`. The chosen child's change
+  sets stay open for review; the others are **discarded with a note** (`ChangeSet.note`);
+  nothing is applied. If no child finished, the judge did not choose, or the budget ran out
+  before the judge, nothing is discarded and every set stays open. One finished child is chosen
+  without a judge. **Budget split:** each child and the judge get one equal part of what is left
+  (`budgetShare`, `RunGuard.childLimits(base, share)`); a child stopped by its share says so in
+  the stop message. Events `parallel.started`, `parallel.child`, `parallel.judged`.
+- **Handoff (5.6):** `chat.handoff` (UI, "Hand off to…" or `/handoff`) or the `handoff` tool.
+  The tool first checks the target, then asks the user with an approval card **every time**
+  (`Runner.confirm`; "Allow for this chat" is not remembered for it); only the chat's own run may
+  hand off. `agent.handoff` records the budgeted summary (`context/handoff.ts`, built from the
+  step 16 compaction code: the chat's last compaction summary or the plain extract of older
+  turns, the last 3 turns word for word, open change sets, active memories; about 2,000 tokens,
+  no model call). The next agent then runs in the **same chat** (`run.started.handoff`); an
+  external agent gets the summary before the message (`SendInput.preamble`, not shown as the
+  user's words); the native agent reads the chat itself. For an agent's handoff the next run
+  starts when the asking run has ended (`Runner.afterRun`). Same rules as delegation: "Can be
+  delegated to" and 4.3 rule 9.
+- **Memory tools:** `memory_search` reads the active memories of the run's project and the
+  global ones (no proposals, no archived, no other project). `memory_save` creates a
+  **proposed** memory linked to the user message of the chat run, publishes `memory.proposed`
+  in the chat (an inline card: Accept / Edit / Reject; also Memory → Waiting for you), and is
+  limited to **3 per chat run**, delegates included. Accepting publishes `memory.write`,
+  rejecting `memory.rejected`.
+- **Run summary:** `orchestrations` (kind, parts with status, judge choice, kept / discarded
+  sets), `handoff` (in / out), `delegations[].kind` (`delegate`, `pipeline`, `parallel`,
+  `judge`), and timeline lanes `pipeline`, `parallel` (one lane per child, `parallel` index,
+  also on the child's nested spans) and `judge`.
+- **No database migration:** pipelines and settings are JSON files; everything else is events
+  and the existing memory table.
+
+Not built yet: `agent_message`, a router agent, group chat, questions from other chats in the
+desktop approvals dock, per-agent permission rules inside the Hub, hiding an ACP agent's own
+report of a Hub call, a per-agent-profile delegate model (one global setting only), isolation of
+an external agent's **reads** in a parallel run (its `fs/read_text_file` reads the project folder,
+not its own staged text), and isolation of files an external agent writes with its own shell
+tools (only writes through the ACP client are staged). A merge by the judge keeps only the base
+answer's changes.
 
 ### 5.5 Wrapping an external CLI agent
 
@@ -921,10 +999,10 @@ its messages, plans and tool calls, not every token it sends to its vendor.
 | **Single** | One agent answers. | MVP |
 | **Delegate (agent as tool)** | Agent A calls `agent_delegate` to use Agent B. Emerges naturally from the Hub. | v1 |
 | **Router** | A small model picks the best agent for each user message. | v1 |
-| **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as a command. | v1 |
-| **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". | v1 |
+| **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as data (`pipelines.json`), run with `/pipeline` or `pipeline_run`. | done (Hub 2) |
+| **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". Each child stages its writes apart; only the chosen one's stay. | done (Hub 2) |
 | **Group chat** | Agents share one conversation; a moderator decides who speaks next. | v2 |
-| **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | native: done; across runtimes: v1 |
+| **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | done (native; across runtimes in Hub 2, see 5.4) |
 
 Each run has guards: max steps, max delegation depth, token/cost budget, wall-clock timeout,
 and a visible **Stop** button that cancels the whole run tree.
@@ -953,6 +1031,11 @@ for unusual servers.
 
 Delegate, pipeline and parallel runs never include an agent with a Google consumer login
 (4.3 rule 9).
+
+**Built in Hub 2 [DECISION]:** pipeline, parallel + judge and handoff across runtimes, with the
+guards above; the details are in 5.4. Pipeline steps and parallel children are child runs, so the
+Stop button cancels the whole tree, and their tokens count for the run's budget. Parallel children
+split what is left of the budget equally with the judge.
 
 ### 5.7 From events to live views and sequence diagrams
 
@@ -1881,7 +1964,7 @@ N", and the first answer to a permission request wins. What is missing is **auth
 | Tailscale | The user's own tailnet and account; T3Lab stores only this PC's Tailscale name (to accept its `Host`). Settings → Devices finds the `tailscale` program (a file check), shows the exact `tailscale serve --bg http://127.0.0.1:<port>` command and runs it, with `tailscale status --json` first, only when the user presses the button. |
 | Cloud relay | **None.** No T3Lab server, no account. A company may put its own reverse proxy in front. |
 | Pairing | The desktop app shows a one-time code / QR (valid 10 minutes, single use; a new code replaces the old one). The QR holds the web app's URL with the code in the fragment. The device exchanges it (`POST /api/pair`) for a device token (32 random bytes) and keeps it in its own browser storage. The Core stores only the token's SHA-256 with name, scopes, created and last seen (SQLite migration 7: `device`, `device_audit`). Wrong codes: 5 per address and 20 in total per 10 minutes, then refused; the total limit also ends the code. Devices are listed in Settings and can be renamed, re-scoped and revoked; unused for 30 days → pair again. |
-| Scopes | `read` (conversations, events, waiting approvals, change sets), `approve` (answer permission requests; apply, discard, exclude, undo file change sets), `send` (write prompts, start a chat, stop a run). **Default for a new device: `read` + `approve` + `send`** (owner's decision, 2026-11-27). There is **no** remote scope for settings, provider accounts, secrets, tool servers, the MCP catalogue, run guards, Improve, memory, knowledge, drawings, file pickers, CLI access or pairing. A phone does not pick models: `chat.send` without one continues with the chat's last agent and model. |
+| Scopes | `read` (conversations, events, waiting approvals, change sets), `approve` (answer permission requests and agents' `ask_user` questions with `question.respond` — owner's decision 2026-11-27, Hub 2; apply, discard, exclude, undo file change sets), `send` (write prompts, start a chat, stop a run). **Default for a new device: `read` + `approve` + `send`** (owner's decision, 2026-11-27). There is **no** remote scope for settings, provider accounts, secrets, tool servers, the MCP catalogue, run guards, Improve, memory, knowledge, drawings, file pickers, CLI access or pairing. A phone does not pick models: `chat.send` without one continues with the chat's last agent and model. Hub 2 gave devices only `question.respond`: pipelines, parallel runs, handoff, the Hub settings and memory accept / reject stay at the PC (a handoff an agent asks for is a permission request, so a phone with `approve` can answer it; memory proposals are shown read-only). |
 | Per-call check | An allow-list per scope (`DEVICE_SCOPE_METHODS`, like `CLI_METHODS`) is checked on every call against the device's current scopes; anything not listed is refused. A valid connection alone gives no rights. Changing scopes or revoking closes the device's sockets at once. The loopback UI token keeps all rights; the CLI token gained nothing. |
 | Token transport | Remote clients never put a long-lived token in a WebSocket URL. They trade it for a 30-second, single-use ticket (`POST /api/ticket`) first. `Host` checks (loopback names, the LAN address, the remembered Tailscale name) stop DNS rebinding; `Origin` must be the same origin. The web app is served with a strict CSP (no inline script, sockets only to the same host). |
 | Approval limits | Only `read` and `write` risk classes exist today, so a device may answer every permission request. Applying a **Revit** change set counts as `destructive` and is refused from a device: it is applied at the PC. |
@@ -2150,6 +2233,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Hub MCP server (step 18) | The Hub of 5.4 in `apps/core/src/hub/`: `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. External agents get it in ACP `session/new` as a stdio MCP server, `t3lab hub`, a relay to a second loopback listener where the official MCP SDK `Server` runs; the native agent gets the tools from the tool host. A Hub token per agent session, acting only for the session's active run, scoped to the four tools and the run's project, deleted with the session; the UI, CLI and device tokens do not open the Hub and the CLI token gains nothing. Delegation: child run in a linked child chat (`run.started.parent`, `agent.delegated` / `agent.returned`), answer plus run summary back to the caller; depth limit 2, no cycles, one delegate at a time, the child inherits the parent's remaining wall clock, token budget and turns, Stop cancels the child; native children queue as `agent`; the child's writes land in the parent chat's change sets and its approvals are asked in the parent chat "via <agent>". `ask_user`: question card (one primary button), `question.respond` (UI only, never a permission answer), 10-minute timeout, Stop ends it. Connections → Agents: "Can be delegated to" (agents-state.json), locked off for Google sign-ins (4.3 rule 9). Chat: "Asked <agent>: <task>" rows with live state, the delegate's messages and a link to its chat; the run summary shows delegations and the child as a nested timeline lane. No migration. Tests: Hub over the real relay with a fake ACP agent (list, delegate, depth, cycle, one at a time, inherited guards, Stop, change set and approvals in the parent chat, ask_user answer, timeout and cancel, token scope and revocation, CLI token), `summarizeRun` with nested runs, reducer tests. **Not done:** pipeline and parallel + judge patterns, handoff across runtimes, `agent_message`, `memory_search` / `memory_save`, router agent, questions from other chats in the approvals dock, per-agent permissions inside the Hub, hiding an ACP agent's own report of a Hub call |
 | Knowledge 3: rerank, citations, grounded mode, more sources, local embeddings, query rewrite | **Rerank** per knowledge base after the hybrid fusion (top 20): a rerank model from a server's own list on its `/rerank` endpoint (Jina / Cohere v2 / vLLM / llama.cpp shape, TEI's native shape as a fallback; checked against their docs, see 8.3) or the helper chat model scoring short passages in one strict-JSON prompt at background priority; "reranked by <model>" on hits; minimum relevance 0.2 for reranked passages, a 0.75 × best similarity cutoff for meaning-only hits without rerank, both per base, dropped count reported; the pickers say when passages leave this PC. **Citations:** `knowledge.search` (same input; also the Hub's `knowledge_search`) returns passages numbered per run and asks the model to cite `[n]`; the numbered passages go into `tool.result.knowledge`; the chat turns markers into chips with a popover (passage, document, page or cell range, section, Open sheet / Open file / Open page), unknown markers stay text as "unverified citation"; run summary sources keep them. **Only from sources** per chat (composer toggle, stored on the user message; a base can make it the default): grounding rules in the native agent's instructions, a forced search before the first turn, "Not found in the sources." without a model call when nothing passes the floors, "no source" marks on uncited sentences; ACP agents get the rules as text only. Two grounded cases in the BIM eval set. **Sources:** DOCX (heading styles, outline levels, `Điều` / `Chương`, tables with the header repeated) and XLSX (per sheet, Markdown rows with the header repeated, `Sheet!A12:F30` citations) read in the Core without a new package; web pages by address, fetched only on Add or Refresh (robots.txt, 5 redirects, 20 s, 5 MB, readability-style text, address and date kept), listed in Settings → Network calls. **Local embeddings:** multilingual-e5-small (ONNX int8, pinned commit and SHA-256 per file, 118 MB, installed on the user's click into `data/models`) run by the knowledge worker with onnxruntime and `sentencepiece==0.2.3`, with e5's query / passage prefixes; "On this PC (built-in)" in the embedding picker. **Query rewrite:** up to 3 queries (the question, a glossary rewrite with Vietnamese building-code abbreviations and synonyms from `glossary.json` plus the user's `knowledge-glossary.json`, an LLM rewrite at background priority or a variant without diacritics), fused with RRF; shown in the tool result and the chat's tool row. RPCs `knowledge.retrieve` / `setSettings` / `addUrl` / `refreshUrl` / `localModel` / `installLocalModel` / `network`, UI token only (not in `CLI_METHODS`, not in the device scopes). Migration 8 (only adds columns to `kb`, `kb_document`, `kb_chunk`). Tests: rerank with a fake `/rerank` server and a fake LLM, floors, citation numbering and the event map, grounded instructions and the not-found path, DOCX / XLSX fixtures written in the test, web fetch against a local HTTP fixture, glossary and rewrite fusion, the model download against a local fixture (SHA-256 refusal), the network test; desktop marker parsing, chips, unverified markers, sentence check; Python tokenizer, pooling and (with `T3_E5_DIR`) the real model. **Not done:** a local cross-encoder reranker, the reranker through the inference queue, the "no source" check by meaning (it only looks for markers), web pages that need a sign-in or JavaScript, crawling, DOCX images / footnotes / comments, XLSX merged cells and charts, highlighting inside Word / Excel files (Open file shows the document's passages), ACP agents cannot be forced to search or cite, e5 not tested on Windows yet, the default e5 vs. a server model not measured on a Vietnamese test set |
 | Installer installs the Revit add-in; signing; R2 | The installer ships the add-in for 2024–2027 (`resources/revit-addin`: DLLs per year, `addin.json`, `install.mjs`) and installs it per user into `%APPDATA%\Autodesk\Revit\Addins\<year>\` for each Revit year found (NSIS `installerHooks`: post-install installs, pre-uninstall removes, not on an update's uninstall step); the same code in the Core behind Connections → Revit add-in (Install / repair, Remove; `revitAddin.*` user-only RPCs) for the portable build and repair. Versioned folder `T3Lab\<version>\`, side by side when Revit has the DLL locked, "restart Revit", Revit never closed, fixed `AddInId`, uninstall removes only recorded files. CI and release build the add-in before the installer and check on Windows that the hook installs into a stand-in year folder and the uninstaller removes only ours; add-in zips stay as extra downloads. Optional Authenticode signing from secrets (PFX via `certificateThumbprint`, or Azure Trusted Signing via `signCommand` and `artifact-signing-cli`), DLLs signed before packaging, signatures checked, unsigned builds say so in the summary and on the download page. Cloudflare R2 documented step by step as the default host (code stays host-agnostic); upload sets `immutable` on versioned files and `no-cache` on `latest.json` and `index.html`. Tests: install logic (Vitest, temp folders, simulated locked DLL), RPC scopes, signing config (node --test), NSIS hooks compiled with makensis. **Not done:** a signed build, the hook with a real Revit, and a side-by-side update while Revit runs have not run on Windows yet |
+| Hub 2: pipeline, parallel + judge, handoff, memory tools | Hub tools `pipeline_run`, `parallel_judge`, `handoff`, `memory_search`, `memory_save` (MCP and native tool host) and the UI entries `/pipeline`, `/parallel`, `/handoff`, "Hand off to…" and Connections → Agents → Pipelines (editor, Run, delegate model). Pipelines and parallel runs started by the user are coordinator runs (`Runner.coordinate`) with the delegate guards (depth, cycles checked per step, inherited and split budget, Stop for the tree, approvals in the parent chat). Parallel children stage their writes in their own chat (`RunInfo.isolated`); the judge's choice keeps one child's change sets open and discards the others with a note; nothing is applied. Handoff: `agent.handoff` with a budgeted summary from the step 16 compaction code (summary or extract, last 3 turns, open change sets, memories), the next agent continues in the same chat; an agent's handoff asks the user every time. `memory_save` makes proposed memories only (3 per chat run) with an inline Accept / Edit / Reject card; `memory_search` reads the project's and global active memories. Step 18 answers: Hub token per session kept; `question.respond` added to the device approve scope, phone Approvals tab shows questions, handoff confirmations and memory proposals (read-only); depth 2, 10-minute ask timeout and child-chat reuse kept; delegate model setting (`hub.json`). Run summary: orchestrations, handoff, lanes `pipeline` / `parallel` / `judge`. No migration: `pipelines.json`, `hub.json`, events. Not done: see the end of 5.4 |
 
 #### Next steps, in order (each one is one small PR)
 

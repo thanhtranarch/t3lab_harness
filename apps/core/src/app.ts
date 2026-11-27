@@ -42,6 +42,7 @@ import { Hub } from "./hub/hub.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
+import { HubSettingsStore, PipelineStore } from "./hub/store.js";
 
 export const VERSION = "0.1.0";
 
@@ -214,8 +215,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
+  // Hub 2: saved pipelines and the delegate model, as JSON files in the data folder (memory only in tests).
+  const pipelines = new PipelineStore(opts.db ? undefined : join(cfg.dataDir, "pipelines.json"));
+  const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
   hub = new Hub({
-    store, bus, runner, state,
+    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
     relay: () => relay,
     port: () => hubListener?.port ?? 0,
     nativeModel: () => {
@@ -240,7 +244,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

@@ -36,10 +36,18 @@ export const EVENT_TYPES = [
   "agent.returned",
   "question.asked",
   "question.answered",
+  "pipeline.started",
+  "pipeline.step",
+  "pipeline.finished",
+  "parallel.started",
+  "parallel.child",
+  "parallel.judged",
   "knowledge.query",
   "knowledge.result",
   "memory.read",
   "memory.write",
+  "memory.proposed",
+  "memory.rejected",
   "context.compacted",
   "plan.updated",
   "changeset.updated",
@@ -108,6 +116,12 @@ export interface RunStartedPayload {
   model?: string;
   /** Set for a run another agent delegated through the Hub (5.4): the run that asked, in its chat. */
   parent?: { runId: string; conversationId: string; label: string; depth: number };
+  /** Set for the first run after a handoff (Hub 2): it continues the chat with a budgeted summary. */
+  handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
+  /** Set for a run of a pipeline step, a parallel child or a judge (Hub 2). */
+  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge"; index: number };
+  /** Set for a coordinator run: a pipeline or parallel run the user started in this chat. */
+  coordinator?: "pipeline" | "parallel";
 }
 export interface RunFinishedPayload {
   finishReason: string;
