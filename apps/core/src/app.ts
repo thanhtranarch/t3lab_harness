@@ -16,6 +16,7 @@ import { HostBridge } from "./bridge/hostBridge.js";
 import { RevitServer } from "./tools/revit.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
+import { KnowledgeWorker } from "./worker/knowledge.js";
 import { PermissionEngine } from "./tools/permissions.js";
 
 export const VERSION = "0.2.0";
@@ -36,6 +37,7 @@ export interface CoreOptions {
   secrets?: SecretSource;
   tools?: ToolHost;
   drawings?: DrawingIndex;
+  knowledge?: KnowledgeWorker;
   maxSteps?: number;
 }
 
@@ -47,7 +49,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const bus = new EventBus(store);
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, opts.secrets ?? envSecrets());
 
-  const drawings = opts.drawings ?? new DrawingIndex();
+  const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
+  const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
   let tools = opts.tools;
   let bridge: HostBridge | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
@@ -71,7 +74,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge });
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get
@@ -98,6 +101,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       await server.close();
       await tools.stopAll();
       await bridge?.stop();
+      await knowledge.stop();
       db.close();
     },
   };

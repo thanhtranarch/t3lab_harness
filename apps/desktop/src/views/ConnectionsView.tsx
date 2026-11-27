@@ -1,6 +1,7 @@
 import type { HealthResult, ModelInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
+import { OcrEngine } from "./OcrEngine";
 import { useCore } from "../core/useCore";
 
 const CRED: Record<ProviderAccount["credential"], string> = {
@@ -112,6 +113,10 @@ export function ConnectionsView() {
           ))}
         </tbody>
       </table>
+
+      <h2 className="t3-title section">OCR for scanned drawings</h2>
+      <p className="t3-muted lead">Drawings exported from Revit or AutoCAD have a text layer and need no OCR. Scans and image-only PDFs need it before the assistant can search them.</p>
+      <OcrEngine />
 
       <h2 className="t3-title section">Agent CLI</h2>
       <p className="t3-muted lead">

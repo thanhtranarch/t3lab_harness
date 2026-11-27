@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
+import type { KnowledgeWorker } from "../worker/knowledge.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { Runner } from "../orchestrator/runner.js";
@@ -28,6 +29,7 @@ export interface ServerDeps {
   tools: ToolHost;
   permissions: PermissionEngine;
   drawings: DrawingIndex;
+  knowledge: KnowledgeWorker;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -182,14 +184,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "tools.servers":
           return d.tools.serverInfo();
+        case "ocr.status":
+          return d.knowledge.status();
+        case "ocr.install":
+          return d.knowledge.install();
         case "drawings.list":
-        case "drawings.open": {
-          const q = p as unknown as { projectId: string; path?: string };
+        case "drawings.open":
+        case "drawings.ocr": {
+          const q = p as unknown as { projectId: string; path?: string; pages?: number[] };
           const project = d.store.getProject(q.projectId);
           if (!project) throw new RpcFailure("not_found", "Project not found");
           if (!project.rootFolder) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
           if (method === "drawings.list") return d.drawings.list(project.rootFolder);
           try {
+            if (method === "drawings.ocr") return (await d.drawings.ocr(project.rootFolder, q.path!, q.pages!, life.signal)).set;
             return (await d.drawings.open(project.rootFolder, q.path!)).set;
           } catch (err) {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));

@@ -4,12 +4,14 @@
  *   resources/core/main.mjs   the Core, bundled into one file
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256
+ *   resources/uv/uv(.exe)     the pinned uv, which installs the OCR worker when the user asks
+ *   resources/knowledge-py/   the OCR worker's source and lock file
  *
  * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node]
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -69,15 +71,12 @@ writeFileSync(join(out, "cli/t3lab.cmd"), '@echo off\r\n"%~dp0..\\node\\node.exe
 writeFileSync(join(out, "cli/t3lab"), '#!/bin/sh\nd="$(dirname "$0")"\nexec "$d/../node/node" "$d/t3lab.mjs" "$@"\n');
 chmodSync(join(out, "cli/t3lab"), 0o755);
 
-if (!values["skip-node"]) {
-  const runtime = JSON.parse(readFileSync(join(tauri, "runtime.json"), "utf8")).node;
-  const t = runtime.targets[target];
-  if (!t) throw new Error(`No pinned Node runtime for ${target}. Known: ${Object.keys(runtime.targets).join(", ")}`);
-  const cache = join(repo, ".cache/node");
+/** Downloads a pinned archive once into .cache, checks its SHA-256 and extracts the listed members. */
+async function pinned(name, url, t, members) {
+  const cache = join(repo, ".cache", name);
   mkdirSync(cache, { recursive: true });
   const archive = join(cache, t.file);
   if (!existsSync(archive)) {
-    const url = `https://nodejs.org/dist/${runtime.version}/${t.file}`;
     console.log(`Downloading ${url}`);
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Download failed: ${res.status} ${res.statusText}`);
@@ -91,15 +90,49 @@ if (!values["skip-node"]) {
   const tmp = join(cache, `x-${target}`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  // tar reads .zip too (bsdtar on Windows 10+); only the binary and the licence are extracted.
+  // tar reads .zip too (bsdtar on Windows 10+); only the listed members are extracted.
+  execFileSync("tar", ["-xf", archive, "-C", tmp, ...members], { stdio: "inherit" });
+  return tmp;
+}
+
+const runtimes = JSON.parse(readFileSync(join(tauri, "runtime.json"), "utf8"));
+const forTarget = (name) => {
+  const t = runtimes[name].targets[target];
+  if (!t) throw new Error(`No pinned ${name} for ${target}. Known: ${Object.keys(runtimes[name].targets).join(", ")}`);
+  return t;
+};
+
+if (!values["skip-node"]) {
+  const t = forTarget("node");
   const root = t.binary.split("/")[0];
-  execFileSync("tar", ["-xf", archive, "-C", tmp, t.binary, `${root}/LICENSE`], { stdio: "inherit" });
+  const tmp = await pinned("node", `https://nodejs.org/dist/${runtimes.node.version}/${t.file}`, t, [t.binary, `${root}/LICENSE`]);
   mkdirSync(join(out, "node"), { recursive: true });
   const exe = join(out, "node", isWin ? "node.exe" : "node");
   copyFileSync(join(tmp, t.binary), exe);
   chmodSync(exe, 0o755);
   copyFileSync(join(tmp, root, "LICENSE"), join(out, "node/LICENSE"));
   rmSync(tmp, { recursive: true, force: true });
+
+  // uv installs the OCR worker's private Python and packages, only when the user asks (docs/architecture.md 2.4).
+  const u = forTarget("uv");
+  const utmp = await pinned("uv", `https://github.com/astral-sh/uv/releases/download/${runtimes.uv.version}/${u.file}`, u, [u.binary]);
+  mkdirSync(join(out, "uv"), { recursive: true });
+  const uvExe = join(out, "uv", isWin ? "uv.exe" : "uv");
+  copyFileSync(join(utmp, u.binary), uvExe);
+  chmodSync(uvExe, 0o755);
+  copyFileSync(join(tauri, "licenses", "uv-LICENSE-MIT"), join(out, "uv/LICENSE-MIT"));
+  rmSync(utmp, { recursive: true, force: true });
 }
+
+// The OCR worker's source and lock file; uv builds it on the user's PC when OCR is installed.
+const kp = join(repo, "apps/knowledge-py");
+const kout = join(out, "knowledge-py");
+for (const f of ["pyproject.toml", "uv.lock", ".python-version", "LICENSE"]) {
+  if (existsSync(join(kp, f))) {
+    mkdirSync(kout, { recursive: true });
+    copyFileSync(join(kp, f), join(kout, f));
+  }
+}
+cpSync(join(kp, "src"), join(kout, "src"), { recursive: true, filter: (src) => !src.includes("__pycache__") });
 
 console.log(`Resources for ${target} are in ${out}`);

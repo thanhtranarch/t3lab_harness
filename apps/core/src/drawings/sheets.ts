@@ -14,6 +14,26 @@ export interface PageText {
   width: number;
   height: number;
   items: TextItem[];
+  /** True when the items include text read with OCR. */
+  ocr?: boolean;
+}
+
+/** A page with fewer text runs than this is treated as a scan (a stamp or two is not a text layer). */
+export const MIN_TEXT_ITEMS = 3;
+
+export const pageTextSource = (p: PageText): "layer" | "ocr" | "none" => (p.ocr ? "ocr" : p.items.length >= MIN_TEXT_ITEMS ? "layer" : "none");
+
+/**
+ * For matching only: lower case, no diacritics, đ as d. OCR often loses Vietnamese
+ * horn letters and tone marks ("THƯỚC" read as "THUC"), so search must not need them.
+ * Each precomposed letter stays one character, so positions still line up.
+ */
+export function fold(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase();
 }
 
 export interface OutlineEntry {
@@ -186,6 +206,7 @@ export function indexSheets(pages: PageText[], labels: string[] | null, outline:
       ...(name ? { name } : {}),
       ...(block.revision ? { revision: block.revision } : {}),
       source,
+      text: pageTextSource(p),
       width: Math.round(p.width),
       height: Math.round(p.height),
     };
@@ -225,20 +246,20 @@ export interface TextHit {
 
 /** Case-insensitive search; each hit is one line, boxed around the items that hold the match. */
 export function findText(pages: PageText[], needle: string, max = 50): TextHit[] {
-  const q = needle.trim().toLowerCase();
+  const q = fold(needle.trim());
   if (!q) return [];
   const hits: TextHit[] = [];
   pages.forEach((p, idx) => {
     for (const line of pageLines(p)) {
       if (hits.length >= max) return;
-      const lower = line.text.toLowerCase();
-      const at = lower.indexOf(q);
+      const folded = line.items.map((i) => fold(i.str.trim()));
+      const at = folded.join(" ").indexOf(q);
       if (at === -1) continue;
       // Find the items under [at, at + q.length).
       let pos = 0;
       const under: TextItem[] = [];
-      for (const i of line.items) {
-        const len = i.str.trim().length;
+      for (const [n, i] of line.items.entries()) {
+        const len = folded[n]!.length;
         if (pos < at + q.length && pos + len > at) under.push(i);
         pos += len + 1;
       }

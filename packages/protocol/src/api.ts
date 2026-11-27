@@ -6,7 +6,7 @@
 import { z } from "zod";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
-import type { DrawingFile, DrawingSet } from "./drawings.js";
+import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -57,6 +57,11 @@ export const RequestSchemas = {
   "drawings.list": z.object({ projectId: z.string() }),
   /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
   "drawings.open": z.object({ projectId: z.string(), path: z.string().min(1).max(1000) }),
+  /** Reads the text of scanned pages with OCR, caches it, and returns the updated sheet index. */
+  "drawings.ocr": z.object({ projectId: z.string(), path: z.string().min(1).max(1000), pages: z.array(z.number().int().min(1)).min(1).max(50) }),
+  "ocr.status": z.object({}),
+  /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
+  "ocr.install": z.object({}),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
@@ -110,6 +115,9 @@ export interface Results {
   "tools.servers": ToolServerInfo[];
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
+  "drawings.ocr": DrawingSet;
+  "ocr.status": OcrStatus;
+  "ocr.install": OcrStatus;
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;

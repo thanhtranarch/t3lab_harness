@@ -16,3 +16,8 @@ apps/desktop/src-tauri/resources/
 .cache/
 apps/revit-addin/bin/
 apps/revit-addin/obj/
+
+# Python worker
+.venv/
+__pycache__/
+.pytest_cache/

@@ -128,7 +128,8 @@ body { overflow: hidden; }
 .ref-btn .codicon { font-size: 14px; }
 
 /* Drawings view: sidebar */
-.dwg-side { grid-template-rows: auto auto minmax(0, 1fr); }
+.dwg-side { display: flex; flex-direction: column; }
+.dwg-side > .side-body:last-child { flex: 1; min-height: 0; }
 .dwg-sets { max-height: 30vh; padding-top: var(--t3-sp-3); }
 .item-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dwg-filter { width: 100%; margin-bottom: 6px; }
@@ -165,3 +166,13 @@ body { overflow: hidden; }
 .props dd { margin: 0; overflow-wrap: anywhere; }
 .props-file { max-height: 3.2em; overflow: hidden; }
 @media (max-width: 1100px) { .vf-tr { display: none; } .sheet-bar { max-width: calc(100vw - 420px); } }
+
+/* OCR engine and scanned sheets */
+.ocr-engine { display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
+.ocr-engine.t3-card { padding: var(--t3-sp-5) var(--t3-sp-6); }
+.ocr-engine--compact { gap: var(--t3-sp-3); }
+.ocr-engine--compact .hint { font-size: var(--t3-fs-sm); }
+.ocr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ocr-log { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; max-height: 140px; overflow: auto; }
+.ocr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 8px; padding: 8px 10px; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.sheet-tag { margin-left: auto; flex: none; }

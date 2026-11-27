@@ -21,6 +21,8 @@ export interface DrawingSheet {
   name?: string;
   revision?: string;
   source: SheetSource;
+  /** Where the page text comes from: the PDF text layer, OCR, or none yet (a scan). */
+  text: "layer" | "ocr" | "none";
   /** Page size in points, as shown. */
   width: number;
   height: number;
@@ -55,6 +57,15 @@ export interface ImageAttachment {
   data: string;
   /** Shown under the image and sent to the model as text, e.g. "A-101, page 3, region". */
   label?: string;
+}
+
+/** State of the OCR engine (the Python knowledge worker, installed on request). */
+export interface OcrStatus {
+  state: "unavailable" | "not-installed" | "installing" | "ready" | "running";
+  detail?: string;
+  /** Last lines of the install log, while installing. */
+  log?: string[];
+  error?: string;
 }
 
 /** HTTP route that serves a PDF of the project folder to the viewer (Bearer token, Range supported). */

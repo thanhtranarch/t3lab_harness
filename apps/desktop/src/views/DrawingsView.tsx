@@ -1,10 +1,11 @@
 import type { DrawingFile, DrawingSet, DrawingSheet, Project, SheetBox } from "@t3lab/protocol";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { closeDrawing, loadDrawing } from "../drawings/pdf";
 import { renderRegion } from "../drawings/render";
+import { OcrEngine, useOcrStatus } from "./OcrEngine";
 import { SheetViewer } from "./SheetViewer";
 
 const SOURCE: Record<DrawingSheet["source"], string> = {
@@ -13,6 +14,8 @@ const SOURCE: Record<DrawingSheet["source"], string> = {
   "title-block": "Title block text",
   none: "Not found",
 };
+
+const TEXT: Record<DrawingSheet["text"], string> = { layer: "PDF text layer", ocr: "OCR", none: "None (scan)" };
 
 const mm = (pt: number) => Math.round((pt * 25.4) / 72);
 const fileName = (p: string) => p.split("/").pop() ?? p;
@@ -32,6 +35,10 @@ export function DrawingsView() {
   const [docError, setDocError] = useState<string>();
   const [filter, setFilter] = useState("");
   const [reload, setReload] = useState(0);
+  const ocr = useOcrStatus();
+  const ocrReady = ocr.status?.state === "ready" || ocr.status?.state === "running";
+  const [ocrRun, setOcrRun] = useState<{ done: number; total: number; error?: string }>();
+  const stopOcr = useRef(false);
 
   useEffect(() => {
     core.call("project.list", {}).then(setProjects).catch(() => {});
@@ -88,6 +95,29 @@ export function DrawingsView() {
     app.attachToChat(await renderRegion(page, { x: 0, y: 0, w: vp.width, h: vp.height }, `${sheetTitle(sheet, pageNo)}, page ${pageNo} of ${path}, whole sheet`));
   };
 
+  const scans = set?.sheets.filter((s) => s.text === "none").map((s) => s.page) ?? [];
+
+  /** Reads pages one at a time, so the sheet list fills in as it goes and Stop works between pages. */
+  const runOcr = async (pages: number[]) => {
+    if (!path || !projectId || !pages.length) return;
+    stopOcr.current = false;
+    setOcrRun({ done: 0, total: pages.length });
+    for (const [i, page] of pages.entries()) {
+      if (stopOcr.current) break;
+      try {
+        const next = await core.call("drawings.ocr", { projectId, path, pages: [page] });
+        setSet((cur) => (cur?.path === next.path ? next : cur));
+        setOcrRun({ done: i + 1, total: pages.length });
+      } catch (err) {
+        setOcrRun({ done: i, total: pages.length, error: err instanceof Error ? err.message : String(err) });
+        ocr.refresh();
+        return;
+      }
+    }
+    setOcrRun(undefined);
+    ocr.refresh();
+  };
+
   const refresh = () => {
     closeDrawing();
     setReload((n) => n + 1);
@@ -127,6 +157,27 @@ export function DrawingsView() {
         <div className="side-head">
           <span className="t3-label">Sheets{set ? ` (${set.pages})` : ""}</span>
         </div>
+        {set && (scans.length > 0 || ocrRun) && (
+          <div className="ocr-bar">
+            {ocrRun ? (
+              <>
+                <span className="t3-muted hint">{ocrRun.error ? `OCR stopped: ${ocrRun.error}` : `Reading sheet ${Math.min(ocrRun.done + 1, ocrRun.total)} of ${ocrRun.total}…`}</span>
+                {ocrRun.error ? (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOcrRun(undefined)}>Close</button>
+                ) : (
+                  <button className="t3-btn t3-btn--sm" onClick={() => (stopOcr.current = true)}>Stop</button>
+                )}
+              </>
+            ) : ocrReady ? (
+              <>
+                <span className="t3-muted hint">{scans.length} scanned sheet{scans.length === 1 ? "" : "s"} without text</span>
+                <button className="t3-btn t3-btn--sm" onClick={() => void runOcr(scans)}>Read with OCR</button>
+              </>
+            ) : (
+              <OcrEngine compact ocr={ocr} />
+            )}
+          </div>
+        )}
         <div className="side-body">
           {path && !set && !setError && <p className="t3-muted side-empty">Reading the sheet list…</p>}
           {setError && <p className="hint err side-empty">{setError}</p>}
@@ -136,7 +187,8 @@ export function DrawingsView() {
           {shown.map((s) => (
             <button key={s.page} className="item sheet-row" aria-current={s.page === pageNo} onClick={() => goto(s.page)}>
               <span className="t3-data sheet-no">{s.number ?? `p ${s.page}`}</span>
-              <span className="item-title">{s.name ?? (s.number ? "" : "No sheet number found")}</span>
+              <span className="item-title">{s.name ?? (s.number ? "" : s.text === "none" ? "Scan, no text yet" : "No sheet number found")}</span>
+              {s.text !== "layer" && <span className="t3-tag sheet-tag">{s.text === "ocr" ? "OCR" : "Scan"}</span>}
             </button>
           ))}
         </div>
@@ -185,8 +237,11 @@ export function DrawingsView() {
                   <dt className="t3-label">Page</dt><dd className="t3-data">{pageNo} of {pages}</dd>
                   {sheet && <><dt className="t3-label">Paper</dt><dd className="t3-data">{mm(sheet.width)} x {mm(sheet.height)} mm</dd></>}
                   <dt className="t3-label">Found in</dt><dd className="t3-data">{sheet ? SOURCE[sheet.source] : set ? "-" : "Reading…"}</dd>
+                  <dt className="t3-label">Text</dt><dd className="t3-data">{sheet ? TEXT[sheet.text] : "-"}</dd>
                   <dt className="t3-label">File</dt><dd className="t3-data props-file" title={path}>{path}</dd>
                 </dl>
+                {sheet?.text === "none" && ocrReady && !ocrRun && <button className="t3-btn t3-btn--sm" onClick={() => void runOcr([pageNo])}>Read this sheet with OCR</button>}
+                {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">This sheet is a scan. Install the OCR engine (sheet list, or Connections) to search its text.</p>}
                 <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>Send whole sheet to chat</button>
               </section>
             }

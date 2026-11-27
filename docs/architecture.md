@@ -193,6 +193,12 @@ Notes:
    (cloud or local) for hard pages: tables, handwriting, title blocks. Costs tokens and may send
    data to the cloud, so it is opt-in.
 
+**Built (2026-11-27):** step 2 with RapidOCR 3.10 and the PP-OCRv6 *small* multilingual models
+that ship inside the package. First measurement of Vietnamese on rendered text: plain accents
+(Á, Í, Ú) read well, but horn letters and some tone marks are lost (`THƯỚC` → `THUC`,
+`BẰNG` → `BĂNG`). Search folds diacritics to compensate. Still **[VERIFY on real scanned
+T3Lab drawings]**; the medium model or a Vietnamese-specific model is the next step.
+
 Rejected: Tesseract (weaker on drawings and tables), Windows built-in OCR (needs language packs
 that may require admin and gives less layout information).
 
@@ -1830,7 +1836,8 @@ JSON Schema, which the C# and Python sides use for checks.
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
 | Projects | Projects with instructions and a project folder |
 | Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
-| Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** OCR for scanned sheets, citations inside answer text (step 10), revision compare |
+| Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** citations inside answer text (step 10), revision compare |
+| OCR (2.7, step 2 of the ladder) | Python knowledge worker `apps/knowledge-py` (RapidOCR 3.10, PP-OCRv6 small, onnxruntime, pypdfium2), installed only on request by the bundled, pinned `uv` into the data folder; started on demand, low priority, idle stop. Tiled detection at 200 dpi, lines read at full size, boxes in text-layer coordinates. `drawings.ocr` tool and RPC, OCR text cached per file version. Search ignores diacritics. Measured: about 8 s and 800 MB per A1 sheet on 4 cores. **Not done:** vision-model OCR (ladder step 3), a larger model for Vietnamese |
 | UI | Chat with streaming, tool rows with "open sheet" buttons, image attachments and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
 
@@ -1893,7 +1900,7 @@ The MVP is complete after step 17. Scope:
 | Security | Credential Manager, localhost + token, permission rules, no telemetry (9.6) |
 | UI | Onboarding, Chat, Projects, Providers, Connections (with Agents), Drawing / PDF sheet viewer, Change set review, Knowledge sources, Settings |
 
-Not in MVP: agent-to-agent delegation (Hub), remote clients, sequence diagrams, OCR, vector
+Not in MVP: agent-to-agent delegation (Hub), remote clients, sequence diagrams, vision-model OCR, vector
 map, builder, AutoCAD, APS, auto-update.
 
 Why this cut: it proves the hard and special parts early (no-admin install, Revit bridge,

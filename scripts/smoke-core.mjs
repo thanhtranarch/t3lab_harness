@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Starts a packaged Core the way the Shell does and checks that it works:
- * READY line, /health, the CLI token is limited, and it stops when stdin closes.
+ * READY line, /health, the OCR engine is installable, the CLI finds the Core, and it stops when stdin closes.
  * Usage: node scripts/smoke-core.mjs <node binary> <core main.mjs> [<cli t3lab.mjs>]
  */
 import { execFileSync, spawn } from "node:child_process";
@@ -29,6 +29,24 @@ const ready = await new Promise((resolve, reject) => {
 const health = await (await fetch(`http://127.0.0.1:${ready.port}/health`)).json();
 if (!health.ok) throw new Error("Health check failed");
 console.log(`Core ${health.version} ready on port ${ready.port}`);
+
+// The OCR engine is not installed by the installer, but uv and the worker files must be found.
+{
+  const ws = new WebSocket(`ws://127.0.0.1:${ready.port}/ws?token=${encodeURIComponent(ready.token)}`);
+  const reply = new Promise((resolve, reject) => {
+    ws.onmessage = (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id === 1) resolve(msg);
+    };
+    ws.onerror = () => reject(new Error("WebSocket error"));
+  });
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ id: 1, method: "ocr.status", params: {} }));
+  const { result } = await reply;
+  ws.close();
+  if (result?.state !== "not-installed") throw new Error(`OCR engine should be installable, got ${JSON.stringify(result)}`);
+  console.log("OCR engine: uv and the worker files were found (not installed yet, as expected)");
+}
 
 if (cli) {
   const env = { ...process.env, T3_DATA_DIR: data };

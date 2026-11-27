@@ -5,6 +5,8 @@
       "resources/node/": "node/",
       "resources/core/": "core/",
       "resources/cli/": "cli/",
+      "resources/uv/": "uv/",
+      "resources/knowledge-py/": "knowledge-py/",
       "resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     }
   }

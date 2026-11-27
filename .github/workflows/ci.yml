@@ -26,6 +26,30 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  knowledge-worker:
+    name: OCR worker (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.8"
+      - name: Install the locked packages (as the app does, plus pytest)
+        run: uv sync --frozen
+        working-directory: apps/knowledge-py
+      - run: uv run pytest -q
+        working-directory: apps/knowledge-py
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm --filter @t3lab/protocol build
+      - name: Core against the real worker (OCR boxes line up with the PDF text layer)
+        run: pnpm --filter @t3lab/core exec vitest run test/ocr.test.ts
+        env:
+          T3_TEST_OCR: "1"
+
   shell-linux:
     name: Shell (Rust tests, Linux)
     runs-on: ubuntu-latest

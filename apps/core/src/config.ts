@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
 import { defaultBridgePath } from "./bridge/hostBridge.js";
 
@@ -24,6 +26,37 @@ export interface CoreConfig {
   cliAccess: boolean;
   /** Named pipe (Windows) or socket path where host add-ins (Revit) connect. */
   bridgePath: string;
+  /** The Python knowledge worker project (OCR); undefined when not shipped. */
+  knowledgeDir: string | undefined;
+  /** The uv program that installs the worker; undefined when none was found. */
+  uvPath: string | undefined;
+}
+
+/**
+ * Where the installer puts files next to the Core: resources/core/main.mjs, so
+ * resources/ is one level up. In development the repo layout is used instead.
+ */
+function resourcesDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+/** The knowledge worker: T3_KNOWLEDGE_DIR, the copy next to the bundled Core, or apps/knowledge-py in the repo. */
+export function findKnowledgeDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_KNOWLEDGE_DIR, join(resourcesDir(), "knowledge-py"), join(here, "..", "..", "knowledge-py"), join(here, "..", "..", "..", "knowledge-py")];
+  return candidates.find((c) => c && existsSync(join(c, "pyproject.toml")));
+}
+
+/** uv: T3_UV, the bundled copy, or the first one on PATH. */
+export function findUv(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+  const exe = platform === "win32" ? "uv.exe" : "uv";
+  if (env.T3_UV) return env.T3_UV;
+  const bundled = join(resourcesDir(), "uv", exe);
+  if (existsSync(bundled)) return bundled;
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
+    if (dir && existsSync(join(dir, exe))) return join(dir, exe);
+  }
+  return undefined;
 }
 
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
@@ -45,5 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     cliAccess: env.T3_CLI_ACCESS === "1",
     bridgePath: defaultBridgePath(env),
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
+    knowledgeDir: findKnowledgeDir(env),
+    uvPath: findUv(env),
   };
 }

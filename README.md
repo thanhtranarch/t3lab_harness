@@ -15,7 +15,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install, scanned drawings (OCR), knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install, knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -87,10 +87,22 @@ Build it yourself: `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release 
 Put the PDF drawing sets in the project folder. The **Drawings** view lists them, reads a sheet list for each set and shows one sheet at a time: drag to pan, wheel to zoom around the pointer, Page Up / Page Down for the previous or next sheet, `0` to fit. The sheet stays white with print colours in every theme.
 
 - **Sheet list:** sheet number, name and revision per page, from the PDF page labels, then the bookmarks, then the title block text (bottom right corner or right edge, with labels such as `DRAWING NO`, `SHEET TITLE`, `REV`). The properties card says where each value was found.
-- **Tools for the assistant** (all read): `drawings.sets`, `drawings.sheets`, `drawings.find` (text on the sheets, with the sheet number and position of each hit) and `drawings.page_text`. Results carry **open sheet** buttons; a search hit opens framed with a teal box.
+- **Tools for the assistant** (all read): `drawings.sets`, `drawings.sheets`, `drawings.find` (text on the sheets, with the sheet number and position of each hit), `drawings.page_text` and `drawings.ocr` (reads scanned sheets). Results carry **open sheet** buttons; a search hit opens framed with a teal box.
 - **Ask about a region:** choose the mark tool (`M`), drag a box, then **Send to chat**. The region goes to the chat as an image (long edge 1568 px) with its sheet, page and file as a label. Use a model with vision.
 - **Try it offline:** with the mock model, ask `find D-104 on the drawings`.
-- **Limits now:** PDFs need a text layer (no OCR for scans yet); files up to 400 MB; the title block reading is a heuristic, so check sheets marked "Title block text".
+- **Scanned sheets (OCR):** pages without a text layer are tagged **Scan**. Install the OCR engine once (Connections, or the button in the sheet list), then **Read with OCR**. Text, sheet number, name and revision then work as on exported PDFs, and the text is kept in the data folder (`ocr/`), so a sheet is read once. Search ignores Vietnamese diacritics (dấu), so `kich thuoc` also finds `KÍCH THƯỚC`.
+- **Limits now:** files up to 400 MB; the title block reading is a heuristic, so check sheets marked "Title block text"; OCR takes about 8 s per A1 sheet on a 4-core CPU.
+
+### OCR engine
+
+| | |
+|---|---|
+| What | RapidOCR 3.10 with the PP-OCRv6 small models (in the package, never downloaded at run time), onnxruntime on the CPU, pypdfium2 to render pages. Python worker in `apps/knowledge-py` |
+| Install | Only when you ask. The bundled `uv` (pinned, SHA-256 checked) puts a private Python and the locked packages in `%LOCALAPPDATA%\T3Lab\Harness\data\runtimes`: about 150 MB download, about 500 MB on disk, no admin |
+| Running | Starts on the first request, below-normal priority so Revit stays responsive, stops after 3 idle minutes. About 800 MB RAM while reading |
+| How | The page is rendered at 200 dpi; text is found on a reduced copy in 1600 px tiles, pieces of a line cut by a tile edge are joined, then each line is read from the full image. Boxes come back in the same coordinates as the PDF text layer, so hits highlight on the sheet |
+| Vietnamese | Plain accents read well, but horn letters and some tone marks are often lost (`THƯỚC` read as `THUC`). Search ignores diacritics to make up for it. A larger model is the next step if this is not enough on real sheets |
+| Develop | `cd apps/knowledge-py && uv sync && uv run pytest`; `T3_TEST_OCR=1 pnpm --filter @t3lab/core exec vitest run test/ocr.test.ts` tests the Core against it |
 
 The Core serves the PDF to the viewer from the project folder only, on `127.0.0.1`, with the UI token and byte ranges.
 
