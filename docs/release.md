@@ -241,8 +241,41 @@ treated the same way and a new certificate or a new file may still show a warnin
 users have run it. Signing still matters: the publisher name is shown instead of "Unknown
 publisher", reputation builds up per publisher instead of starting from zero with every release,
 and antivirus tools trust signed files more. Trusted Signing is only open to organisations (and
-individual developers) in some countries; check availability for a company in Vietnam before
-choosing it. Prices are not given here: they were not verified.
+individual developers) in some countries (see the next section). Prices are not given here: they
+were not verified.
+
+#### Which one to choose
+
+1. **Azure Trusted Signing (Artifact Signing), if your organisation is eligible.** No certificate
+   file or token to keep, the key stays in Microsoft's HSM, certificates renew themselves, and CI
+   signs with three secrets (mode (b)). Eligibility, from Microsoft's quickstart
+   (learn.microsoft.com/azure/artifact-signing/quickstart, "Prerequisites", page updated
+   2026-11-20, read 2026-11-27): *"Public Trust certificates are available to organizations in the
+   United States, Canada, the European Union, the United Kingdom, Australia, New Zealand, Japan,
+   South Korea, Singapore, Switzerland, Norway, and Israel. Individual developers must be located in
+   the United States or Canada."* It also needs a paid Azure subscription and an identity
+   validation of the organisation (1 to 30 business days). **Vietnam is not on the list, so a
+   company registered in Vietnam cannot use it today.** A legal entity of the group in one of those
+   countries can.
+2. **Otherwise an OV code-signing certificate from a public CA**, either
+   - as a **PFX** you can export (mode (a)); few CAs still issue exportable keys, so ask before you
+     buy; or
+   - with the key in the **CA's cloud HSM** (or your own cloud HSM / key vault) and used through
+     signtool with the vendor's signing tool or KSP. This repo does not have a ready-made mode for a
+     specific vendor: add its tool to the Windows job and point Tauri's `signCommand` at it the same
+     way mode (b) does, then sign the add-in DLLs with the same command.
+3. EV gives no SmartScreen advantage since 2024 (see below); pick OV unless a customer asks for EV.
+
+Both modes stay in the code; nothing changes until the secrets are set.
+
+#### Pull requests stay unsigned
+
+CI on pull requests and pushes (`.github/workflows/ci.yml`, job "Windows installer and portable
+zip") builds the installer **without** any signing: it calls `.github/actions/windows-build`
+without signing inputs, and GitHub does not pass repository secrets to workflows run from forks.
+Only `release.yml` (a tag or a manual run) reads the signing secrets. A PR build therefore shows
+"Unknown publisher" and SmartScreen warns; that is expected. Do not add signing to `ci.yml`: a
+pull request could otherwise run code with the signing identity.
 
 The updater's Ed25519 signature (`TAURI_SIGNING_PRIVATE_KEY`, section 1) is separate and always
 used; it is what the app checks before it installs an update.
@@ -371,13 +404,16 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
   `%APPDATA%\Autodesk\Revit\Addins\<year>`, Revit's per-user settings folder
   `%APPDATA%\Autodesk\Revit\Autodesk Revit <year>`, the all-users add-ins folder
   `%ProgramData%\Autodesk\Revit\Addins\<year>` (made by Revit's installer), or
-  `%ProgramFiles%\Autodesk\Revit <year>\Revit.exe`. The registry is not read. Before this, the
-  app had no year detection (the MCP catalogue only looks under `%APPDATA%`), so this is new code
-  that reuses the same `%APPDATA%`-based approach.
+  `%ProgramFiles%\Autodesk\Revit <year>\Revit.exe`, or, when none of these exists, the registry
+  ("Registry" below).
 - **When:** the NSIS hook (`apps/desktop/src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`)
   runs `node.exe revit-addin\install.mjs install` after every install and update.
-  `NSIS_HOOK_PREUNINSTALL` runs `… uninstall`, except on the uninstall step of an update
-  (`/UPDATE`). A failure is printed in the installer log and never fails the install.
+  `NSIS_HOOK_PREUNINSTALL` runs `… uninstall` (Revit and AutoCAD), except on the uninstall step of
+  an update (`/UPDATE`). **An interactive uninstall asks first:** "Also remove the T3Lab add-ins for
+  Revit and AutoCAD?", Yes by default; No keeps them (remove them later in Connections, or by hand).
+  A silent (`/S`) or passive (`/P`) uninstall removes them without asking. It is a message box
+  because Tauri's hooks cannot add an uninstaller page. A failure is printed in the installer log
+  and never fails the install.
 - **In the app:** Connections → Revit add-in shows each year and **Install / repair add-in** /
   **Remove add-in** (Core RPCs `revitAddin.status`, `.install`, `.uninstall`: UI token only, never
   the CLI token or a paired device). This is the way for the portable build.
@@ -395,6 +431,23 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
   and a simulated locked DLL). Local builds: `dotnet build … -p:RevitVersion=<year>` before
   `pnpm package:resources`, which picks up `apps/revit-addin/bin/Release/<year>`.
 
+## Registry (Revit and AutoCAD years)
+
+Read-only, Windows only, after the folder checks: `apps/core/src/addin/registry.ts` runs `reg.exe
+query … /reg:64` (spawned without a shell; no other reg verb is ever used, and nothing is
+written), at most once a minute, for both `HKLM\SOFTWARE` and `HKCU\SOFTWARE`:
+
+| What | Counts as installed | Source checked |
+|---|---|---|
+| `Autodesk\Revit\<year>` and its subkeys | a `REVIT-…` product key under the year (for example `REVIT-05:0409`) | Autodesk Community (an Autodesk moderator asking to open `HKEY_LOCAL_MACHINE\SOFTWARE\Autodesk\Revit\2024\REVIT-05`) and IMAGINiT's "Revit install states Revit is already installed", which lists `HKLM\SOFTWARE\Autodesk\Revit\2024` as a key left behind; so the year key alone is **not** counted |
+| `Autodesk\AutoCAD\R<release>\ACAD-xxxx:yyy` | R24.3 = 2024, R25.0 = 2025, R25.1 = 2026, R26.0 = 2027; in HKCU also a `CurVer` value `ACAD-…` | Autodesk's ObjectARX Developer's Guide ("AutoCAD, the Windows System Registry, and ObjectARX Applications": release key, product key `ACAD-5101:409` with `Location`, HKCU `CurVer`); the release numbers match the AutoCAD.NET package versions the plug-in builds against and CAD Forum's product table |
+| `Microsoft\Windows\CurrentVersion\Uninstall\*` `DisplayName` | "Autodesk Revit 2026" / "Revit 2026", "AutoCAD 2024 - English", "Autodesk Civil 3D 2025" (not LT, Viewer, content libraries, interoperability) | Windows' uninstall key layout is documented by Microsoft; the exact Autodesk display names are **not verified** on a real PC |
+
+The parser is pure and tested on Linux (`apps/core/test/registry.test.ts`) with reg.exe-shaped
+output in `apps/core/test/fixtures/reg/`; those fixtures were written by hand from the layouts
+above, not captured on a PC with Revit or AutoCAD. Connections shows where a year was found
+(for example `registry HKLM\SOFTWARE\Autodesk\Revit\2026`).
+
 ## AutoCAD plug-in
 
 - **Build:** `dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release
@@ -408,7 +461,8 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
   and by Connections → Autodesk → AutoCAD plug-in (`autocadAddin.*`, UI token only):
   `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle\PackageContents.xml` and
   `Contents\<version>\<year>\T3Lab.AutoCAD.dll`, for the AutoCAD years found
-  (`%APPDATA%\Autodesk\AutoCAD <year>`, `C3D <year>`, or `acad.exe` under Program Files). Side by
+  (`%APPDATA%\Autodesk\AutoCAD <year>`, `C3D <year>`, `acad.exe` under Program Files, or the
+  registry, see "Registry"). Side by
   side (`<version>-2`) when AutoCAD has the old DLL open; AutoCAD is never closed. Uninstall removes
   only our bundle. Code: `apps/core/src/addin/autocadInstall.ts` (tests: `apps/core/test/autocad.test.ts`).
 
@@ -423,6 +477,24 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
 - New package entries: `node scripts/catalog-lock.mjs uvx|npx <package> <version> --before <date>`
   prints the `runtime` with its lock; check the licence and age (two weeks) by hand first.
 
+## Licences
+
+- `node scripts/third-party.mjs check` (CI, before the tests) fails when a production package has no
+  licence entry or no licence text, has a GPL or AGPL licence, or has an LGPL licence in a shipped
+  part; LGPL is allowed only for a downloaded part that runs as a separate process (ifcopenshell in
+  the knowledge worker). It also fails when a package of `apps/knowledge-py/uv.lock` (outside the
+  dev group) has no entry in `scripts/third-party/downloaded.json`: add one when the lock changes.
+- **Shipped** (in the installer): the production dependency trees of `apps/core`, `apps/cli` and
+  `apps/desktop` with each package's LICENSE/NOTICE files (packages without a file get the text from
+  `downloaded.json` → `npmTexts`), Node.js, uv and the Noto Sans report fonts (OFL 1.1).
+- **Downloaded on your click** (not in the installer): the knowledge worker's wheels from PyPI, its
+  private CPython, the e5 model (MIT), the MCP catalogue packages, and the APS Viewer (Autodesk's
+  terms; loaded from Autodesk's CDN, not redistributed).
+- `package-resources.mjs` writes both into `THIRD_PARTY_NOTICES.txt` next to the app; the UI build
+  writes the same list as `third-party-licenses.json` next to `index.html`, shown in **Settings →
+  About → Licences** (searchable, full texts; nothing is fetched from elsewhere).
+- Tests: `scripts/test/third-party.test.mjs`.
+
 ## Not done
 
 - No delta updates, no download in the background.
@@ -432,3 +504,6 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
   installer with Revit installed and running, the side-by-side update while Revit has the add-in
   loaded, and a real update from one version to the next. CI runs the hook and the uninstaller on
   a runner without Revit (a stand-in year folder); the first tagged release is the full test.
+- Not yet tried on Windows: the uninstall question (clicking Yes and No in a real uninstaller; CI's
+  silent uninstall covers only the "remove" path), and registry detection against real Revit and
+  AutoCAD installs (the fixtures are hand-written; the Autodesk display names are not verified).

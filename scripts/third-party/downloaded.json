@@ -1,0 +1,182 @@
+{
+  "$comment": "Licences of the parts the app downloads on a user's click, and licence texts for shipped npm packages that have no licence file (scripts/third-party.mjs). One python entry per package of apps/knowledge-py/uv.lock outside the dev group; checked in CI.",
+  "python": {
+    "certifi": {
+      "license": "MPL-2.0"
+    },
+    "cffi": {
+      "license": "MIT-0"
+    },
+    "charset-normalizer": {
+      "license": "MIT"
+    },
+    "cloudpickle": {
+      "license": "BSD-3-Clause"
+    },
+    "colorama": {
+      "license": "BSD-3-Clause"
+    },
+    "colorlog": {
+      "license": "MIT"
+    },
+    "cryptography": {
+      "license": "Apache-2.0 OR BSD-3-Clause"
+    },
+    "ezdxf": {
+      "license": "MIT"
+    },
+    "flatbuffers": {
+      "license": "Apache-2.0"
+    },
+    "fonttools": {
+      "license": "MIT"
+    },
+    "idna": {
+      "license": "BSD-3-Clause"
+    },
+    "ifcopenshell": {
+      "license": "LGPL-3.0-or-later",
+      "note": "LGPL-3.0-or-later. Not in the installer: uv downloads the wheel from PyPI when you turn on CAD/IFC formats, and it runs only inside the knowledge worker, a separate Python process the Core talks to over stdin/stdout; nothing in the app links to it. To use another build (your own or a newer one), install it into the worker's environment with uv pip, or change the pin in apps/knowledge-py/pyproject.toml and turn the formats part off and on again."
+    },
+    "isodate": {
+      "license": "BSD-3-Clause"
+    },
+    "joblib": {
+      "license": "BSD-3-Clause"
+    },
+    "lark": {
+      "license": "MIT"
+    },
+    "llvmlite": {
+      "license": "BSD-2-Clause AND Apache-2.0 WITH LLVM-exception"
+    },
+    "narwhals": {
+      "license": "MIT"
+    },
+    "numba": {
+      "license": "BSD-2-Clause",
+      "note": "Part of the optional UMAP vector map, with llvmlite, umap-learn, pynndescent, scipy and scikit-learn."
+    },
+    "numpy": {
+      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+    },
+    "omegaconf": {
+      "license": "BSD-3-Clause"
+    },
+    "onnxruntime": {
+      "license": "MIT"
+    },
+    "opencv-python-headless": {
+      "license": "Apache-2.0"
+    },
+    "packaging": {
+      "license": "Apache-2.0 OR BSD-2-Clause"
+    },
+    "pdfminer-six": {
+      "license": "MIT"
+    },
+    "pdfplumber": {
+      "license": "MIT"
+    },
+    "pillow": {
+      "license": "MIT-CMU"
+    },
+    "protobuf": {
+      "license": "BSD-3-Clause"
+    },
+    "pyclipper": {
+      "license": "MIT"
+    },
+    "pycparser": {
+      "license": "BSD-3-Clause"
+    },
+    "pynndescent": {
+      "license": "BSD-2-Clause"
+    },
+    "pyparsing": {
+      "license": "MIT"
+    },
+    "pypdfium2": {
+      "license": "BSD-3-Clause AND Apache-2.0",
+      "note": "PyPI metadata: \"BSD-3-Clause, Apache-2.0, dependency licenses\"; the wheel carries PDFium's licence files."
+    },
+    "python-dateutil": {
+      "license": "BSD-3-Clause"
+    },
+    "pyyaml": {
+      "license": "MIT"
+    },
+    "rapidocr": {
+      "license": "Apache-2.0"
+    },
+    "requests": {
+      "license": "Apache-2.0"
+    },
+    "scikit-learn": {
+      "license": "BSD-3-Clause"
+    },
+    "scipy": {
+      "license": "BSD-3-Clause"
+    },
+    "sentencepiece": {
+      "license": "Apache-2.0"
+    },
+    "shapely": {
+      "license": "BSD-3-Clause"
+    },
+    "six": {
+      "license": "MIT"
+    },
+    "threadpoolctl": {
+      "license": "BSD-3-Clause"
+    },
+    "tqdm": {
+      "license": "MPL-2.0 AND MIT"
+    },
+    "typing-extensions": {
+      "license": "PSF-2.0"
+    },
+    "tzdata": {
+      "license": "Apache-2.0"
+    },
+    "umap-learn": {
+      "license": "BSD-3-Clause"
+    },
+    "urllib3": {
+      "license": "MIT"
+    }
+  },
+  "other": [
+    {
+      "group": "Knowledge worker runtime",
+      "name": "CPython (python-build-standalone)",
+      "version": "see apps/knowledge-py/.python-version",
+      "license": "PSF-2.0",
+      "separateProcess": true,
+      "url": "https://github.com/astral-sh/python-build-standalone",
+      "note": "uv installs this private Python when you turn on the knowledge worker."
+    },
+    {
+      "group": "Models",
+      "name": "intfloat/multilingual-e5-small",
+      "version": "pinned revision (localEmbed.ts)",
+      "license": "MIT",
+      "separateProcess": true,
+      "url": "https://huggingface.co/intfloat/multilingual-e5-small",
+      "note": "Downloaded from huggingface.co when you press Install model in Knowledge; each file is checked against its pinned SHA-256."
+    },
+    {
+      "group": "Autodesk",
+      "name": "Autodesk Platform Services Viewer",
+      "version": "APS_VIEWER_VERSION (packages/protocol)",
+      "license": "LicenseRef-Autodesk-APS-Terms",
+      "separateProcess": true,
+      "url": "https://aps.autodesk.com/terms-of-service",
+      "note": "Autodesk's terms of use for APS. Loaded from Autodesk's CDN (developer.api.autodesk.com) when you open a cloud model; not redistributed and not in the installer."
+    }
+  ],
+  "npmTexts": {
+    "qrcode-generator": "MIT licence (package.json). The package has no licence file; its source header says:\n\nCopyright (c) 2009 Kazuhiko Arase\nURL: http://www.d-project.com/\nLicensed under the MIT license: http://www.opensource.org/licenses/mit-license.php\nThe word 'QR Code' is registered trademark of DENSO WAVE INCORPORATED.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+    "standardwebhooks": "MIT licence (package.json, author \"Standard Webhooks\", https://github.com/standard-webhooks/standard-webhooks). The npm package has no licence file.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+  }
+}

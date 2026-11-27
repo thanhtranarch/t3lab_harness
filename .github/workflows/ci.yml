@@ -23,8 +23,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @t3lab/protocol build
       - run: pnpm typecheck
-      - name: makensis, so the NSIS installer hooks are compiled by the script tests
-        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Licences of everything that ships or is downloaded (no missing entry, no GPL/AGPL, LGPL only downloaded and out of process)
+        run: node scripts/third-party.mjs check
+      - name: makensis for the NSIS hook tests, xmllint for the BCF 2.1 schema test
+        run: sudo apt-get update && sudo apt-get install -y nsis libxml2-utils
+      - name: buildingSMART's BCF 2.1 XSDs, fetched for the test only (not vendored; their licence is unclear, see docs/architecture.md 5.8)
+        run: |
+          git init -q "$RUNNER_TEMP/bcf-xml"
+          git -C "$RUNNER_TEMP/bcf-xml" fetch -q --depth 1 https://github.com/buildingSMART/BCF-XML 92fdcf4bfaa8f0576e7562730f341fc7781e2065
+          git -C "$RUNNER_TEMP/bcf-xml" checkout -q FETCH_HEAD
+          echo "T3_BCF_XSD_DIR=$RUNNER_TEMP/bcf-xml/Schemas" >> "$GITHUB_ENV"
       - run: pnpm test
       - run: pnpm build
 

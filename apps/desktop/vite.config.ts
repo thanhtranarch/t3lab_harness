@@ -1,9 +1,29 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+import { collect, noticesJson } from "../../scripts/third-party.mjs";
+
+const NOTICES = "third-party-licenses.json";
+
+/** Settings → About → Licences: the licence list, made from node_modules and the repo at build time (scripts/third-party.mjs). */
+function thirdPartyLicenses(): Plugin {
+  const json = () => JSON.stringify(noticesJson(collect()));
+  return {
+    name: "t3lab-third-party-licenses",
+    configureServer(server) {
+      server.middlewares.use(`/${NOTICES}`, (_req, res) => {
+        res.setHeader("content-type", "application/json");
+        res.end(json());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: NOTICES, source: json() });
+    },
+  };
+}
 
 // Tauri expects a fixed dev port and serves the built files from ../dist.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), thirdPartyLicenses()],
   clearScreen: false,
   server: { port: 5173, strictPort: true, host: "127.0.0.1" },
   envPrefix: ["VITE_", "TAURI_ENV_"],

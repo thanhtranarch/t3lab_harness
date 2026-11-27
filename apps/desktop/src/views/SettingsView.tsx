@@ -6,6 +6,7 @@ import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
+import { LicensesPanel } from "./LicensesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
 
@@ -187,6 +188,7 @@ export function SettingsView() {
 
       <h2 className="t3-title section" id="updates">About and updates</h2>
       <UpdatesPanel />
+      <LicensesPanel />
 
       <h2 className="t3-title section" id="run-guards">Run guards</h2>
       <RunGuardsSettings />

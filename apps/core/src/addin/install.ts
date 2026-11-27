@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { join } from "node:path";
 import type { RevitAddinChange, RevitAddinResult, RevitAddinStatus, RevitAddinYear } from "@t3lab/protocol";
+import { cachedRegistry, type AutodeskRegistry } from "./registry.js";
 
 /** The add-in's AddInId. Must never change: Revit remembers the user's "Always load" answer by it. */
 export const ADDIN_ID = "82944e0d-0891-4db9-a2af-4f061cb0744d";
@@ -52,14 +53,17 @@ export interface AddinEnv {
   programData?: string;
   /** %ProgramFiles% (and %ProgramW6432%): Autodesk\Revit <year>\Revit.exe. */
   programFiles?: string[];
+  /** Revit and AutoCAD years in the Windows registry (read-only, registry.ts); Windows only. */
+  registry?: () => AutodeskRegistry;
 }
 
-export function addinEnvFrom(env: NodeJS.ProcessEnv): AddinEnv {
+export function addinEnvFrom(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): AddinEnv {
   const get = (...names: string[]) => names.map((n) => env[n]).find((v) => !!v);
   const programFiles = [...new Set([get("ProgramW6432", "PROGRAMW6432"), get("ProgramFiles", "PROGRAMFILES")].filter((v): v is string => !!v))];
   const appData = get("APPDATA", "AppData");
   const programData = get("ProgramData", "PROGRAMDATA", "ALLUSERSPROFILE");
-  return { ...(appData ? { appData } : {}), ...(programData ? { programData } : {}), programFiles };
+  const registry = cachedRegistry(platform);
+  return { ...(appData ? { appData } : {}), ...(programData ? { programData } : {}), programFiles, ...(registry ? { registry } : {}) };
 }
 
 /** What the app ships: resources/revit-addin/addin.json and one folder of files per Revit year. */
@@ -110,8 +114,9 @@ function isFile(fs: AddinFs, p: string): boolean {
 /**
  * Is Revit `year` installed for this user? Checked in order (the first hit is reported):
  * the per-user add-ins folder, Revit's per-user settings folder (created at the first start),
- * the all-users add-ins folder (created by Revit's installer) and Revit.exe under Program Files.
- * The registry is not read: these folders cover the same installs and need no Windows API.
+ * the all-users add-ins folder (created by Revit's installer), Revit.exe under Program Files, and
+ * last the registry (HKLM/HKCU SOFTWARE\Autodesk\Revit\<year> or an "Autodesk Revit <year>"
+ * uninstall entry; read-only, registry.ts), which also finds Revit installed somewhere else.
  */
 export function detectRevit(env: AddinEnv, year: string, fs: AddinFs = nodeFs): { found: boolean; by?: string } {
   const places: [string, string | undefined, "dir" | "file"][] = [
@@ -123,7 +128,17 @@ export function detectRevit(env: AddinEnv, year: string, fs: AddinFs = nodeFs): 
   for (const [by, p, kind] of places) {
     if (p && (kind === "dir" ? isDir(fs, p) : isFile(fs, p))) return { found: true, by };
   }
-  return { found: false };
+  const reg = registryHit(env, "revit", year);
+  return reg ? { found: true, by: reg } : { found: false };
+}
+
+/** Where the registry has this year, or undefined. Never throws. */
+export function registryHit(env: AddinEnv, product: keyof AutodeskRegistry, year: string): string | undefined {
+  try {
+    return env.registry?.()[product][year];
+  } catch {
+    return undefined;
+  }
 }
 
 /** The manifest. `folder` is the version folder under T3Lab\. Paths in it use backslashes (Windows). */
