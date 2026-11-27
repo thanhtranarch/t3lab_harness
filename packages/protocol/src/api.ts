@@ -14,6 +14,7 @@ import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
+import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
@@ -168,6 +169,32 @@ export const RequestSchemas = {
   "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
   "changeset.settings": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
+  /** Memories of a project and the global ones (screen 5). UI only. */
+  "memory.list": z.object({ projectId: z.string().optional() }),
+  /** Adds a memory the user wrote or confirmed ("Remember this"). projectId null: global. UI only. */
+  "memory.create": z.object({
+    projectId: z.string().nullable(),
+    kind: z.enum(MEMORY_KINDS).default("fact"),
+    body: z.string().trim().min(1).max(MAX_MEMORY_CHARS),
+    status: z.enum(MEMORY_STATUSES).default("active"),
+    source: z.object({ conversationId: z.string(), messageId: z.string() }).optional(),
+  }),
+  /** Edits, accepts (status active) or archives a memory. UI only. */
+  "memory.update": z.object({
+    id: z.string(),
+    projectId: z.string().nullable().optional(),
+    kind: z.enum(MEMORY_KINDS).optional(),
+    body: z.string().trim().min(1).max(MAX_MEMORY_CHARS).optional(),
+    status: z.enum(MEMORY_STATUSES).optional(),
+  }),
+  "memory.delete": z.object({ id: z.string() }),
+  /**
+   * What the next request of the native agent would hold, per block (Context Inspector,
+   * context meter). Pure estimate: no provider call. UI only.
+   */
+  "context.inspect": z.object({ projectId: z.string().optional(), conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional() }),
+  "context.settings": z.object({}),
+  "context.setSettings": z.object({ settings: ContextSettingsSchema }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -292,6 +319,13 @@ export interface Results {
   "changeset.undo": ChangeSet;
   "changeset.settings": ChangeSetSettings;
   "changeset.setSettings": ChangeSetSettings;
+  "memory.list": Memory[];
+  "memory.create": Memory;
+  "memory.update": Memory;
+  "memory.delete": { ok: boolean };
+  "context.inspect": ContextSnapshot;
+  "context.settings": { settings: ContextSettings; defaults: ContextSettings };
+  "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];
   "queue.set": QueueInfo;

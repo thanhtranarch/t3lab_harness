@@ -93,6 +93,19 @@ const MIGRATIONS: string[] = [
      vector BLOB NOT NULL
    );
    CREATE INDEX kb_vector_kb ON kb_vector(kb_id, model);`,
+  // Memory and context (step 16): memories per project (project_id NULL = global).
+  `CREATE TABLE memory (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     body TEXT NOT NULL,
+     status TEXT NOT NULL,
+     source_conversation_id TEXT,
+     source_message_id TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX memory_project ON memory(project_id, status);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

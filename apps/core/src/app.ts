@@ -30,6 +30,8 @@ import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChangeSets } from "./changesets/changesets.js";
+import { MemoryStore } from "./context/memories.js";
+import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
 
 export const VERSION = "0.2.0";
 
@@ -158,8 +160,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
   });
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes });
+  // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
+  const memories = new MemoryStore(db);
+  const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
+  const toolHost = tools;
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, memories, context, contextSettings });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

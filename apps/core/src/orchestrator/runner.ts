@@ -22,7 +22,7 @@ import {
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
-import { AgentRegistry, type AgentSession, type EmitInput, type ToolRunResult } from "../agents/runtime.js";
+import { AgentRegistry, type AgentSession, type ContextRequest, type EmitInput, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
@@ -31,6 +31,8 @@ import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
+import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
+import type { ContextEngine } from "../context/engine.js";
 
 export interface SendInput {
   conversationId: string;
@@ -67,6 +69,8 @@ export interface RunnerOptions {
   changes?: ChangeSets;
   /** Queue priority of this Runner's runs: "chat" (default) for the user's chats, "background" for evals. */
   priority?: InferencePriority;
+  /** Context assembly and compaction for the native agent (7.3, 7.4). Without it, the plain history is sent. */
+  context?: ContextEngine;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -131,6 +135,7 @@ export class Runner {
   private readonly guardSettings: () => GuardSettings;
   private readonly changes: ChangeSets | undefined;
   private readonly priority: InferencePriority;
+  private readonly context: ContextEngine | undefined;
 
   constructor(
     private readonly store: Store,
@@ -144,6 +149,7 @@ export class Runner {
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
     this.changes = opts.changes;
     this.priority = opts.priority ?? "chat";
+    this.context = opts.context;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
     }
@@ -156,23 +162,9 @@ export class Runner {
     const project = conv?.projectId ? this.store.getProject(conv.projectId) : undefined;
     if (project?.instructions.trim()) out.push({ role: "system", parts: [{ type: "text", text: project.instructions }] });
 
-    for (const e of this.store.events(conversationId, 0, ["message.created", "tool.result", "tool.error"])) {
-      if (e.type === "message.created") {
-        const p = e.payload as MessageCreatedPayload;
-        const parts: ChatMessage["parts"] = [];
-        for (const r of p.reasoning ?? []) parts.push({ type: "reasoning", text: r.text, opaque: r.opaque });
-        // Images first, each followed by its label, then the question (what Claude and GPT read best).
-        (p.images ?? []).forEach((img, i) => {
-          parts.push({ type: "image", mediaType: img.mediaType, data: img.data });
-          if (img.label) parts.push({ type: "text", text: `[Image ${i + 1}: ${img.label}]` });
-        });
-        if (p.text) parts.push({ type: "text", text: p.text });
-        for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
-        out.push({ role: p.role, parts });
-      } else {
-        const p = e.payload as ToolResultPayload;
-        out.push({ role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }], isError: p.isError }] });
-      }
+    for (const e of this.store.events(conversationId, 0, HISTORY_EVENT_TYPES)) {
+      const m = eventToMessage(e);
+      if (m) out.push(m);
     }
     return closeOpenToolCalls(out);
   }
@@ -237,6 +229,7 @@ export class Runner {
             signal: ac.signal,
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
+            ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal, this.changes?.settings().stageWrites ?? false),
             askPermission: (req, causedBy) => this.agentPermission(base, req, causedBy, ac.signal),
             guards: guard,

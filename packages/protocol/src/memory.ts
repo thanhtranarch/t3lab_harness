@@ -1,0 +1,94 @@
+/**
+ * Memories and context (docs/architecture.md sections 7.1 to 7.5, screens 3 and 5).
+ * Step 16: memories the user writes or confirms, a context estimate per block,
+ * and a simple compaction that summarises older turns.
+ */
+import { z } from "zod";
+
+export const MEMORY_KINDS = ["fact", "preference", "decision", "glossary"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+
+/** proposed: waits for the user. active: sent to the model. archived: kept, not sent. */
+export const MEMORY_STATUSES = ["proposed", "active", "archived"] as const;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
+
+export interface Memory {
+  id: string;
+  /** null: a global memory, used in every project. */
+  projectId: string | null;
+  kind: MemoryKind;
+  /** One short fact. */
+  body: string;
+  status: MemoryStatus;
+  /** The chat message it came from ("Remember this"). */
+  source?: { conversationId: string; messageId: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Longest memory body. Memories are one short fact each (7.5). */
+export const MAX_MEMORY_CHARS = 2000;
+
+export const ContextSettingsSchema = z.object({
+  /** Share of the model's context window at which older turns are summarised. */
+  compactAt: z.number().min(0.1).max(0.95),
+  /** Turns (a user message and what followed it) that are never summarised. */
+  keepTurns: z.number().int().min(1).max(20),
+  /**
+   * Use this window instead of the one the provider reports, e.g. a local server
+   * started with a smaller context. null: the provider's value.
+   */
+  windowOverride: z.number().int().min(256).max(10_000_000).nullable(),
+});
+export type ContextSettings = z.infer<typeof ContextSettingsSchema>;
+
+export const DEFAULT_CONTEXT_SETTINGS: ContextSettings = { compactAt: 0.8, keepTurns: 2, windowOverride: null };
+
+export type ContextBlockKind = "harness" | "project" | "memories" | "summary" | "tools" | "history" | "toolResults";
+
+/** One part of what is sent to the model, with its estimated tokens (Context Inspector). */
+export interface ContextBlock {
+  kind: ContextBlockKind;
+  label: string;
+  tokens: number;
+  /** Number of messages, memories or tools in the block. */
+  count?: number;
+  /** For memories: each one with its tokens. */
+  items?: { id: string; text: string; tokens: number }[];
+}
+
+/**
+ * What one request holds. Tokens are an estimate: about 4 characters per token,
+ * 1000 per image. Providers count differently.
+ */
+export interface ContextSnapshot {
+  blocks: ContextBlock[];
+  tokens: number;
+  /** The model's context window (or the override); undefined when the provider does not say. */
+  window?: number;
+  windowSource?: "model" | "override";
+  /** Tokens at which older turns are summarised. */
+  compactAt?: number;
+  /** Seq of the last event covered by the summary, if the chat was compacted. */
+  summarisedToSeq?: number;
+  at: string;
+}
+
+/** Payload of `context.compacted`: older turns were replaced by this summary (7.4). Nothing is deleted. */
+export interface ContextCompactedPayload {
+  summary: string;
+  /** Events with seq up to this one are covered by the summary. */
+  coversToSeq: number;
+  /** Turns summarised by this compaction. */
+  turns: number;
+  /** model: written by the chat's model. extract: built from the messages without a model (offline mock, or the model failed). */
+  method: "model" | "extract";
+  tokensBefore: number;
+  tokensAfter: number;
+  window: number;
+}
+
+/** Payload of `memory.write`: the user saved a memory from this chat. */
+export interface MemoryWritePayload {
+  memory: Memory;
+}

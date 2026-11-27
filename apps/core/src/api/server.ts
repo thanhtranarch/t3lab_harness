@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { DEFAULT_GUARDS, DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type ContextSettings, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
@@ -17,6 +17,8 @@ import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
+import type { MemoryStore } from "../context/memories.js";
+import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 
 export interface ServerDeps {
   host: string;
@@ -47,6 +49,10 @@ export interface ServerDeps {
   guards: GuardStore;
   /** Change sets. Apply, discard, exclude and undo are the user's actions: never in CLI_METHODS. */
   changes?: ChangeSets;
+  /** Memories. Every change is the user's action: never in CLI_METHODS (7.5). */
+  memories?: MemoryStore;
+  context?: ContextEngine;
+  contextSettings?: ContextSettingsStore;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -398,6 +404,51 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "memory.list":
+        case "memory.create":
+        case "memory.update":
+        case "memory.delete": {
+          const m = d.memories;
+          if (!m) throw new RpcFailure("internal", "Memories are not available");
+          const projectOk = (id: string | null | undefined) => {
+            if (id && !d.store.getProject(id)) throw new RpcFailure("not_found", "Project not found");
+          };
+          if (method === "memory.list") {
+            const q = p as unknown as { projectId?: string };
+            projectOk(q.projectId);
+            return m.list(q.projectId ?? null);
+          }
+          if (method === "memory.create") {
+            const q = RequestSchemas["memory.create"].parse(raw);
+            projectOk(q.projectId);
+            const mem = m.create(q);
+            // A memory saved from a chat message is shown in that chat's events.
+            if (q.source && d.store.getConversation(q.source.conversationId)) {
+              d.bus.publish({ conversationId: q.source.conversationId, type: "memory.write", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: mem.id }, payload: { memory: mem } });
+            }
+            return mem;
+          }
+          if (method === "memory.update") {
+            const { id, ...patch } = RequestSchemas["memory.update"].parse(raw);
+            projectOk(patch.projectId);
+            const mem = m.update(id, patch);
+            if (!mem) throw new RpcFailure("not_found", "Memory not found");
+            return mem;
+          }
+          return { ok: m.delete((p as unknown as { id: string }).id) };
+        }
+        case "context.inspect": {
+          if (!d.context) throw new RpcFailure("internal", "Context is not available");
+          const q = p as unknown as { projectId?: string; conversationId?: string; accountId?: string; model?: string };
+          if (q.conversationId && !d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          return d.context.inspect(q);
+        }
+        case "context.settings":
+          if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
+          return { settings: d.contextSettings.get(), defaults: DEFAULT_CONTEXT_SETTINGS };
+        case "context.setSettings":
+          if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
+          return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
         case "providers.list":
           return d.providers.list();
         case "queue.list":
@@ -409,9 +460,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.providers.queue.setMax(q.accountId, q.maxConcurrent);
         }
         case "provider.models": {
-          const a = d.providers.get((p as unknown as { accountId: string }).accountId);
+          const id = (p as unknown as { accountId: string }).accountId;
+          const a = d.providers.get(id);
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");
-          return a.listModels();
+          const models = await a.listModels();
+          d.context?.rememberModels(id, models);
+          return models;
         }
         case "provider.health": {
           const a = d.providers.get((p as unknown as { accountId: string }).accountId);

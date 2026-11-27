@@ -291,4 +291,47 @@ describe("Core API", () => {
     client.ws.close();
     cli.ws.close();
   });
+  it("adds, edits and deletes memories, inspects the context and compacts, for the UI token only", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    const mem = (await client.call("memory.create", { projectId: project!.id, body: "Levels follow L01, L02.", source: { conversationId: conv.id, messageId: "msg_x" } })) as { id: string; status: string; kind: string };
+    expect(mem).toMatchObject({ status: "active", kind: "fact" });
+    await client.call("memory.create", { projectId: null, kind: "preference", body: "Answer briefly." });
+    await expect(client.call("memory.create", { projectId: "nope", body: "x" })).rejects.toThrow(/Project not found/);
+    await expect(client.call("memory.create", { projectId: null, body: "  " })).rejects.toThrow(/body/);
+    expect(((await client.call("memory.list", { projectId: project!.id })) as unknown[]).length).toBe(2);
+    expect(await client.call("memory.update", { id: mem.id, body: "Levels: L01, L02." })).toMatchObject({ body: "Levels: L01, L02." });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    expect(events().some((e) => e.type === "memory.write")).toBe(true);
+
+    await client.call("provider.models", { accountId: "mock" });
+    const snap = (await client.call("context.inspect", { conversationId: conv.id, accountId: "mock", model: "mock-echo" })) as { window: number; blocks: { kind: string; count?: number }[] };
+    expect(snap.window).toBe(32_000);
+    expect(snap.blocks.find((b) => b.kind === "memories")?.count).toBe(2);
+
+    const { settings, defaults } = (await client.call("context.settings")) as { settings: Record<string, unknown>; defaults: Record<string, unknown> };
+    expect(settings).toEqual(defaults);
+    await expect(client.call("context.setSettings", { settings: { ...settings, compactAt: 2 } })).rejects.toThrow(/compactAt/);
+    await client.call("context.setSettings", { settings: { compactAt: 0.5, keepTurns: 1, windowOverride: 300 } });
+    for (const text of ["First", "Second", "Third"].map((w) => `${w} question about the walls on level L01. ${"Fire rating and finish. ".repeat(12)}`)) {
+      const before = events().filter((e) => e.type === "run.finished").length;
+      await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text });
+      await client.until(() => events().filter((e) => e.type === "run.finished").length > before);
+    }
+    const compacted = events().find((e) => e.type === "context.compacted");
+    expect(compacted?.payload).toMatchObject({ method: "extract", window: 300 });
+
+    expect(await client.call("memory.delete", { id: mem.id })).toEqual({ ok: true });
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    for (const m of ["memory.list", "memory.create", "memory.update", "memory.delete", "context.inspect", "context.setSettings"]) {
+      await expect(cli.call(m, {})).rejects.toThrow(/CLI token cannot/);
+    }
+    client.ws.close();
+    cli.ws.close();
+  });
 });

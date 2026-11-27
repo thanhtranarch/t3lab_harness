@@ -5,7 +5,17 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
+
+/** What the native agent asks the context engine for. */
+export interface ContextRequest {
+  accountId: string;
+  model: string;
+  /** Harness instructions (agent profile). */
+  instructions?: string;
+  toolResultChars?: number;
+  tools?: ToolSpec[];
+}
 
 export interface AgentStartOptions {
   conversationId: string;
@@ -48,6 +58,12 @@ export interface TurnContext {
   emit<P>(e: EmitInput<P>): BusEvent<P>;
   /** The conversation so far as model messages, with project instructions first. */
   history(): ChatMessage[];
+  /**
+   * The native agent's request (7.3): harness and project instructions, memories,
+   * summary of older turns, then the conversation. May summarise older turns first
+   * (7.4). Missing when the Core has no context engine: use history().
+   */
+  context?(opts: ContextRequest): Promise<ChatMessage[]>;
   /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
   runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
   /**

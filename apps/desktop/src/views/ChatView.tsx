@@ -1,12 +1,16 @@
-import type { AgentDescriptor, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
+import type { AgentDescriptor, ContextSnapshot, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { RunSummaryCard } from "./RunSummaryCard";
+import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
+import { ContextPanel } from "./ContextPanel";
+import { MemoryForm, type MemoryDraft } from "./MemoryForm";
 
-const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
+/** Events after which the context estimate is asked for again. */
+const CONTEXT_EVENTS = new Set(["message.created", "tool.result", "tool.error", "run.finished", "run.failed", "run.cancelled", "context.compacted", "memory.write"]);
 const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 const TOOL_STATUS: Record<ThreadTool["status"], [string, string]> = {
@@ -155,6 +159,12 @@ export function ChatView() {
   const [, setOpenChat] = useOpenChat();
   /** The change set review panel is open (screen 19). */
   const [reviewing, setReviewing] = useState(false);
+  /** The Context Inspector is open (screen 3). */
+  const [inspecting, setInspecting] = useState(false);
+  const [snap, setSnap] = useState<ContextSnapshot>();
+  const [ctxTick, setCtxTick] = useState(0);
+  /** The message whose "Remember this" form is open. */
+  const [remembering, setRemembering] = useState<string>();
 
   // The approvals dock skips requests of the chat on screen; this view shows those inline.
   useEffect(() => {
@@ -206,12 +216,14 @@ export function ChatView() {
   // Follow the selected conversation's events.
   useEffect(() => {
     setReviewing(false);
+    setRemembering(undefined);
     if (!current) return;
     setThread(emptyThread);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
       if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
+      if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
     });
     void core.subscribe(current);
     return () => {
@@ -223,6 +235,26 @@ export function ChatView() {
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools]);
+
+  // The estimate of the next request: project instructions, memories, the chat (no provider call).
+  useEffect(() => {
+    if (!projectId) return;
+    let live = true;
+    const t = setTimeout(() => {
+      core.call("context.inspect", { projectId, ...(current ? { conversationId: current } : {}), ...(accountId && model ? { accountId, model } : {}) })
+        .then((s) => live && setSnap(s), () => live && setSnap(undefined));
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [core, projectId, current, accountId, model, ctxTick]);
+
+  const remember = async (messageId: string, d: MemoryDraft) => {
+    if (!current) return;
+    await core.call("memory.create", { projectId: d.inProject ? projectId || null : null, kind: d.kind, body: d.body, source: { conversationId: current, messageId } });
+    setRemembering(undefined);
+  };
 
   const project = projects.find((p) => p.id === projectId);
 
@@ -322,6 +354,7 @@ export function ChatView() {
   const changeSum = changes && changeSummary(changes);
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread).map((c) => [c.afterMessageId, c.summary])), [thread]);
+  const meter = contextMeter(snap, selectedModel?.contextWindow);
 
   return (
     <>
@@ -368,7 +401,7 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className={`chat t3-tile${reviewing && thread.changeSet ? " chat--review" : ""}`} aria-label="Chat">
+      <main className={`chat t3-tile${(reviewing && thread.changeSet) || inspecting ? " chat--review" : ""}`} aria-label="Chat">
         <div className="msgs" ref={scroller}>
           {thread.messages.length === 0 && (
             <div className="empty-view">
@@ -378,9 +411,17 @@ export function ChatView() {
               </div>
             </div>
           )}
-          {thread.messages.map((m) => (
+          {thread.messages.map((m) => m.compaction ? (
+            <div key={m.id} className="turn compact-note" role="note">
+              <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> Earlier messages were summarised to fit the model's context.</p>
+              <details>
+                <summary className="t3-faint">Show the summary ({m.compaction.turns} {m.compaction.turns === 1 ? "turn" : "turns"}, {m.compaction.method === "model" ? "written by the model" : "plain extract"}, {fmtTokens(m.compaction.tokensBefore)} to {fmtTokens(m.compaction.tokensAfter)} tokens)</summary>
+                <pre className="compact-summary">{m.compaction.summary}</pre>
+              </details>
+            </div>
+          ) : (
             <Fragment key={m.id}>
-            <div className={`turn turn--${m.role}`}>
+            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? "Summarised: the model gets the summary, not this message" : undefined}>
               {m.role === "assistant" && (
                 <div className="who">
                   <b>{m.who ?? "Assistant"}</b>
@@ -408,12 +449,27 @@ export function ChatView() {
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
               {m.toolCallIds?.map((id) => thread.tools[id] && <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />)}
-              {m.role === "assistant" && !m.streaming && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
-                <div className="t3-faint t3-data meta">
-                  {fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
-                  {m.timing?.ttftMs != null && ` · first token ${(m.timing.ttftMs / 1000).toFixed(1)} s`}
-                  {m.timing?.tokensPerSec != null && ` · ${m.timing.tokensPerSec} tokens/s`}
-                  {!!m.timing?.queuedMs && ` · waited ${(m.timing.queuedMs / 1000).toFixed(1)} s in queue`}
+              {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
+                <div className="t3-faint meta msg-meta">
+                  {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
+                    <span className="t3-data">{fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
+                      {m.timing?.ttftMs != null && ` · first token ${(m.timing.ttftMs / 1000).toFixed(1)} s`}
+                      {m.timing?.tokensPerSec != null && ` · ${m.timing.tokensPerSec} tokens/s`}
+                      {!!m.timing?.queuedMs && ` · waited ${(m.timing.queuedMs / 1000).toFixed(1)} s in queue`}
+                    </span>
+                  )}
+                  {m.text && current && !m.id.startsWith("call:") && (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
+                      <i className="codicon codicon-bookmark" aria-hidden="true" /> Remember this
+                    </button>
+                  )}
+                </div>
+              )}
+              {remembering === m.id && (
+                <div className="t3-card remember">
+                  <p className="t3-faint hint">Saved only when you press Save. Keep it to one short fact; the assistant gets it in every chat of {project ? "this project" : "every project"}.</p>
+                  <MemoryForm initial={{ body: rememberDraft(m.text), kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel="Save memory"
+                    onCancel={() => setRemembering(undefined)} onSave={(d) => remember(m.id, d)} />
                 </div>
               )}
             </div>
@@ -467,7 +523,7 @@ export function ChatView() {
                 {changeSum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}
               </span>
               <span className="grow" />
-              <button className="t3-btn t3-btn--sm" aria-pressed={reviewing} onClick={() => setReviewing((x) => !x)}>{reviewing ? "Hide review" : "Review"}</button>
+              <button className="t3-btn t3-btn--sm" aria-pressed={reviewing} onClick={() => (setInspecting(false), setReviewing((x) => !x))}>{reviewing ? "Hide review" : "Review"}</button>
             </div>
           )}
           <div className="box">
@@ -521,7 +577,12 @@ export function ChatView() {
                 </select>
               )}
               <span className="grow" />
-              {!!thread.lastUsage?.inputTokens && <span className="t3-data t3-faint">{fmtTokens(thread.lastUsage.inputTokens)} context</span>}
+              {usesModel && meter && (
+                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} Click to see the blocks.`} aria-pressed={inspecting} onClick={() => (setReviewing(false), setInspecting((x) => !x))}>
+                  {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
+                  <span className="t3-data">{meter.label}</span>
+                </button>
+              )}
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>Stop</button>
               ) : (
@@ -531,6 +592,7 @@ export function ChatView() {
           </div>
         </div>
         {reviewing && thread.changeSet && <ChangeSetPanel changeSet={thread.changeSet} onClose={() => setReviewing(false)} />}
+        {inspecting && !reviewing && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
       </main>
     </>
   );

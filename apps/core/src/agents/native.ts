@@ -121,7 +121,10 @@ export class NativeAgent implements AgentRuntime {
     const set = this.settings();
     const maxSteps = set?.maxSteps ?? this.maxSteps;
     const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
-    const history = () => {
+    const history = async () => {
+      if (ctx.context) {
+        return ctx.context({ accountId: input.accountId!, model: input.model!, tools: specs, ...(set ? { instructions: set.instructions, toolResultChars: set.toolResultChars } : {}) });
+      }
       let h = ctx.history();
       if (set) h = withInstructions(limitToolResults(h, set.toolResultChars), set.instructions);
       return h;
@@ -142,6 +145,8 @@ export class NativeAgent implements AgentRuntime {
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
+      const messages = await history();
+      if (ctx.signal.aborted) break;
       let stepStart = Date.now();
       // The idle guard starts when the request goes to the server, not while it waits in the queue.
       let idle = undefined as IdleTimer | undefined;
@@ -155,7 +160,7 @@ export class NativeAgent implements AgentRuntime {
         accountId,
         {
           model: input.model,
-          messages: history(),
+          messages,
           signal: ctx.signal,
           ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
           ...(effort ? { reasoning: effort } : {}),

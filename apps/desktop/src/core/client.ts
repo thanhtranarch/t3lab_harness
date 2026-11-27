@@ -104,6 +104,8 @@ export class CoreClient {
 
   async unsubscribe(conversationId: string): Promise<void> {
     this.subscribed.delete(conversationId);
+    // The next subscriber starts from an empty view, so it needs the whole replay.
+    this.lastSeq.delete(conversationId);
     if (this.state === "open") await this.call("events.unsubscribe", { conversationId });
   }
 

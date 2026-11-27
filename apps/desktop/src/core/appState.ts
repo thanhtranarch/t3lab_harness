@@ -1,7 +1,7 @@
 import type { DrawingRef, ImageAttachment } from "@t3lab/protocol";
 import { createContext, useContext } from "react";
 
-export type View = "chat" | "drawings" | "knowledge" | "agents" | "improve" | "connections" | "settings";
+export type View = "chat" | "drawings" | "knowledge" | "memory" | "agents" | "improve" | "connections" | "settings";
 
 /** What the composer holds, kept while the user looks at a drawing. */
 export interface Draft {

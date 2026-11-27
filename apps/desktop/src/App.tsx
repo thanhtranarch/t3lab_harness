@@ -8,6 +8,7 @@ import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
 import { ImproveView } from "./views/ImproveView";
 import { KnowledgeView } from "./views/KnowledgeView";
+import { MemoryView } from "./views/MemoryView";
 import { SettingsView } from "./views/SettingsView";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
@@ -17,6 +18,7 @@ const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "chat", icon: "comment-discussion", label: "Chat" },
   { id: "drawings", icon: "layers", label: "Drawings" },
   { id: "knowledge", icon: "library", label: "Knowledge" },
+  { id: "memory", icon: "bookmark", label: "Memory" },
   { id: "agents", icon: "extensions", label: "Agents and skills" },
   { id: "improve", icon: "pulse", label: "Improve" },
   { id: "connections", icon: "plug", label: "Connections" },
@@ -101,6 +103,7 @@ export function App() {
               </Suspense>
             )}
             {view === "knowledge" && <KnowledgeView />}
+            {view === "memory" && <MemoryView />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
             <ApprovalsDock />
           </>

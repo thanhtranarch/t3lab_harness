@@ -3,6 +3,7 @@ import type {
   BusEvent,
   ChangeSet,
   ChangeSetEventPayload,
+  ContextCompactedPayload,
   DrawingRef,
   ImageAttachment,
   MessageCreatedPayload,
@@ -61,6 +62,12 @@ export interface ThreadMessage {
   runId?: string;
   /** Numbers of the model request behind this message (4.5). */
   timing?: Pick<ModelResponsePayload, "queuedMs" | "ttftMs" | "tokensPerSec">;
+  /** Seq of the event that created it. */
+  seq?: number;
+  /** Summarised: no longer sent to the model as it is (7.4). Still shown, greyed. */
+  compacted?: boolean;
+  /** A note row: earlier messages were summarised, with the summary. */
+  compaction?: ContextCompactedPayload;
 }
 
 export interface ThreadState {
@@ -173,6 +180,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
         ...(p.toolCalls?.length ? { toolCallIds: p.toolCalls.map((c) => c.id) } : {}),
         ...(e.runId ? { runId: e.runId } : {}),
+        seq: e.seq,
       };
       // The model.response of the request comes just before its message.
       const { pendingTiming, ...without } = state;
@@ -265,6 +273,16 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "model.response": {
       const p = e.payload as ModelResponsePayload;
       return { ...state, pendingTiming: { queuedMs: p.queuedMs, ttftMs: p.ttftMs, tokensPerSec: p.tokensPerSec } };
+    }
+    case "context.compacted": {
+      const p = e.payload as ContextCompactedPayload;
+      const id = `compact:${e.id}`;
+      if (state.messages.some((m) => m.id === id)) return state;
+      const note: ThreadMessage = { id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, compaction: p };
+      const messages = state.messages.map((m) => (!m.compaction && m.seq !== undefined && m.seq <= p.coversToSeq ? { ...m, compacted: true } : m));
+      // The note goes after the last summarised message, before the turns that were kept.
+      const at = messages.findIndex((m) => m.seq !== undefined && m.seq > p.coversToSeq && !m.compaction);
+      return { ...state, messages: at === -1 ? [...messages, note] : [...messages.slice(0, at), note, ...messages.slice(at)] };
     }
     case "changeset.updated":
     case "changeset.applied":
