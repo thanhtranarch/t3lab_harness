@@ -343,6 +343,12 @@ class AcpSession implements AgentSession {
     if (input.grounded) blocks.push({ type: "text", text: GROUNDED_PROMPT_FOR_AGENTS });
     blocks.push({ type: "text", text: input.text });
 
+    // Stopped while the session was still starting: an abort listener added now would never
+    // fire, so the prompt would run unstopped. Do not send it.
+    if (ctx.signal.aborted) {
+      this.finishTurn(turn, note);
+      return { finishReason: "cancelled" };
+    }
     const conn = this.conn;
     const onAbort = () => void conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
     ctx.signal.addEventListener("abort", onAbort, { once: true });

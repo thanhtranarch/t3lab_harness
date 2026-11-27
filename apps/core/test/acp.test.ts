@@ -140,6 +140,17 @@ describe("generic ACP client", () => {
     expect((last(ev, "message.created")!.payload as MessageCreatedPayload).text).toBe("Working");
   }, 20_000);
 
+  it("a stop while the agent is still starting never sends the prompt", async () => {
+    const { store, conv, runner } = setup();
+    // Cancel at once: the agent process is still starting, so the abort comes before the prompt.
+    const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "wait" });
+    runner.cancel(r.runId);
+    await r.done;
+    const ev = ofRun(store.events(conv.id), r.runId);
+    expect(ev.at(-1)!.type).toBe("run.cancelled");
+    expect(ev.some((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).text === "Working")).toBe(false);
+  }, 20_000);
+
   it("names usage limits and restarts an agent that died", async () => {
     const { store, conv, send } = setup();
     const q = await send("quota");
