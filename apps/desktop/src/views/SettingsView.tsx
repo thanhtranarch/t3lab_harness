@@ -5,11 +5,21 @@ import { useCore } from "../core/useCore";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
+import { UpdatesPanel } from "./UpdatesPanel";
+import { updates, type UpdatesState } from "../core/updates";
 
 /**
  * Settings, starting with "Network calls" (docs/architecture.md 9.6): what can leave this PC,
  * to where and when. The rule: nothing leaves without a user action. No telemetry.
  */
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
 export function SettingsView() {
   const core = useCore();
   const [info, setInfo] = useState<Results["core.info"]>();
@@ -17,6 +27,8 @@ export function SettingsView() {
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
   const [page, setPage] = useState<"general" | "devices">(() => (location.hash === "#devices" ? "devices" : "general"));
+  const [upd, setUpd] = useState<UpdatesState>(updates().state);
+  useEffect(() => updates().subscribe(setUpd), []);
 
   useEffect(() => {
     core.call("core.info", {}).then(setInfo).catch(() => {});
@@ -92,10 +104,19 @@ export function SettingsView() {
             <td>{mcp.length ? mcp.map((s) => s.label).join(", ") : <span className="t3-faint">None</span>}</td>
           </tr>
           <tr>
-            <td>Update check</td>
-            <td className="t3-muted">The T3Lab release feed</td>
-            <td className="t3-muted">Manual only</td>
-            <td><span className="t3-faint">Not built yet</span></td>
+            <td>Update check and download</td>
+            <td className="t3-muted">The update address set when this build was made (T3Lab's own web host): latest.json, then the installer</td>
+            <td className="t3-muted">You press Check for updates or Download and install, or once a day if you turn on Check once a day (off by default). Never at start-up otherwise</td>
+            <td>
+              {upd.info?.endpoint ? (
+                <>
+                  <span className="t3-data t3-faint">{hostOf(upd.info.endpoint)}</span>{" "}
+                  {upd.info.settings.checkDaily ? <span className="t3-tag">Once a day</span> : <span className="t3-tag">Manual</span>}
+                </>
+              ) : (
+                <span className="t3-faint">Off in this build</span>
+              )}
+            </td>
           </tr>
           <tr>
             <td>Phones and browsers you paired</td>
@@ -112,6 +133,9 @@ export function SettingsView() {
         </tbody>
       </table>
       <p className="t3-faint hint note">A test in the build checks this: the Core, started with no keys and used with the offline mock, opens no connection outside this PC.</p>
+
+      <h2 className="t3-title section" id="updates">About and updates</h2>
+      <UpdatesPanel />
 
       <h2 className="t3-title section" id="run-guards">Run guards</h2>
       <RunGuardsSettings />

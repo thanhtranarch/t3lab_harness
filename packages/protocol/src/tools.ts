@@ -28,6 +28,16 @@ export interface ToolServerInfo {
   status: "ready" | "starting" | "error" | "stopped";
   detail?: string;
   toolCount: number;
+  /** Host add-ins connected to a built-in bridge server (Revit), with the add-in version from their hello. */
+  hosts?: { app: string; version: string; addinVersion?: string }[];
+}
+
+/** A run in progress (`runs.active`). */
+export interface ActiveRun {
+  runId: string;
+  conversationId: string;
+  agentId: string;
+  startedAt: string;
 }
 
 export type PermissionDecision = "allow_once" | "allow_conversation" | "deny";

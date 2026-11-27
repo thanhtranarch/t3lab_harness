@@ -18,7 +18,7 @@ import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES,
 import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
-import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
+import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -65,6 +65,8 @@ export const RequestSchemas = {
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
+  /** Runs in progress (the update flow asks before it restarts the app). UI only. */
+  "runs.active": z.object({}),
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
@@ -338,6 +340,7 @@ export interface Results {
   "events.unsubscribe": { ok: true };
   "chat.send": { runId: string; messageId: string };
   "run.cancel": { ok: boolean };
+  "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;

@@ -5,6 +5,7 @@ import {
   type AgentDescriptor,
   type BusEvent,
   type ChatMessage,
+  type ActiveRun,
   type DrawingRef,
   type GuardSettings,
   type ImageAttachment,
@@ -133,7 +134,7 @@ export class Runner {
   readonly agents: AgentRegistry;
   private readonly sessions = new Map<string, Promise<AgentSession>>();
   /** Which agent each active run uses, so a kill switch can stop its runs. */
-  private readonly runInfo = new Map<string, { agentId: string }>();
+  private readonly runInfo = new Map<string, { agentId: string; conversationId: string; startedAt: string }>();
   /** The watchdog of each active run. */
   private readonly guards = new Map<string, RunGuard>();
   private readonly guardSettings: () => GuardSettings;
@@ -202,7 +203,7 @@ export class Runner {
 
     const ac = new AbortController();
     this.active.set(runId, ac);
-    this.runInfo.set(runId, { agentId });
+    this.runInfo.set(runId, { agentId, conversationId: input.conversationId, startedAt: new Date().toISOString() });
     const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId, agentId), ac);
     this.guards.set(runId, guard);
     guard.start();
@@ -414,6 +415,11 @@ export class Runner {
     if (byName.length === 1) return byName[0]!.id;
     if (byName.length > 1) throw new Error(`"${given}" matches ${byName.map((t) => `${t.server}.${t.name}`).join(", ")}. Use the full name.`);
     return given; // runTool reports it as an unknown tool
+  }
+
+  /** Runs in progress, so the UI can ask before an update restarts the app. */
+  activeRuns(): ActiveRun[] {
+    return [...this.runInfo].filter(([runId]) => this.active.has(runId)).map(([runId, i]) => ({ runId, conversationId: i.conversationId, agentId: i.agentId, startedAt: i.startedAt }));
   }
 
   cancel(runId: string): boolean {

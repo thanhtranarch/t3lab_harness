@@ -433,6 +433,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
+        case "runs.active":
+          return d.runner.activeRuns();
         case "permission.respond": {
           const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
           return { ok: d.permissions.respond(q.requestId, q.decision) };

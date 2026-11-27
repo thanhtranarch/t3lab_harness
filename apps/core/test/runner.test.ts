@@ -90,8 +90,10 @@ describe("Runner", () => {
     const c = store.createConversation();
     const run = runner.send({ conversationId: c.id, accountId: "p", model: "mock-echo", text: "long" });
     await new Promise((r) => setTimeout(r, 50));
+    expect(runner.activeRuns()).toEqual([{ runId: run.runId, conversationId: c.id, agentId: "native", startedAt: expect.any(String) }]);
     expect(runner.cancel(run.runId)).toBe(true);
     await run.done;
     expect(store.events(c.id).at(-1)!.type).toBe("run.cancelled");
+    expect(runner.activeRuns()).toEqual([]);
   });
 });

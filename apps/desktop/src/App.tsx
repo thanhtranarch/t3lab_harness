@@ -1,6 +1,7 @@
 import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
-import { Suspense, lazy, useCallback, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { AppStateContext, type AppState, type Draft, type View } from "./core/appState";
+import { updates } from "./core/updates";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
@@ -35,6 +36,12 @@ export function App() {
   const [conversationId, setConversationId] = useState<string>();
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [drawing, setDrawing] = useState<DrawingRef>();
+  // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
+  useEffect(() => {
+    const u = updates();
+    void u.start();
+    return () => u.stop();
+  }, []);
 
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
   const openDrawing = useCallback((ref: DrawingRef) => {

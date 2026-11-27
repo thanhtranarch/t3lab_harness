@@ -9,12 +9,15 @@
   "scripts": {
     "build": "pnpm -r --filter ./packages/** --filter ./apps/core --filter ./apps/cli --filter ./apps/desktop build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @t3lab/protocol build && pnpm -r test",
+    "test": "pnpm --filter @t3lab/protocol build && pnpm -r test && pnpm test:scripts",
+    "test:scripts": "node --test \"scripts/test/*.test.mjs\"",
     "dev:core": "pnpm --filter @t3lab/core dev",
     "dev:web": "pnpm --filter @t3lab/desktop dev",
     "dev:app": "pnpm --filter @t3lab/desktop tauri dev",
     "t3lab": "pnpm --silent --filter @t3lab/cli dev",
-    "package:resources": "node scripts/package-resources.mjs"
+    "package:resources": "node scripts/package-resources.mjs",
+    "bump-version": "node scripts/bump-version.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

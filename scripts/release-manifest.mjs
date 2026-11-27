@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+/**
+ * Lays out a release for the web host (docs/release.md):
+ *   <out>/latest.json             what the app's updater reads (the only file that changes in place)
+ *   <out>/index.html              download page with SHA-256 sums
+ *   <out>/<version>/…             installer, portable zip, Revit add-in zips, SHA256SUMS.txt, latest.json
+ * The copy of latest.json inside <version>/ is what a rollback puts back at the root.
+ *
+ * Input (searched recursively in --in): the NSIS `*-setup.exe` with its `.sig` (from
+ * TAURI_SIGNING_PRIVATE_KEY), `T3Lab-Harness-portable-win-x64.zip`, `t3lab-revit-addin-<year>.zip`.
+ *
+ * Usage: node scripts/release-manifest.mjs --version 0.2.0 --base-url https://dl.example.com/harness \
+ *          --in artifacts --out site [--notes-file notes.md] [--pub-date 2026-11-27T10:00:00Z]
+ */
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { buildLatestJson, downloadPage, notesFromChangelog, releaseFileNames, REVIT_YEARS, sha256, sha256Sums, versionFromTag } from "./release-lib.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const { values } = parseArgs({
+  options: { version: { type: "string" }, "base-url": { type: "string" }, in: { type: "string" }, out: { type: "string" }, "notes-file": { type: "string" }, "pub-date": { type: "string" } },
+});
+
+function walk(dir) {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+
+try {
+  const version = versionFromTag(values.version);
+  const base = values["base-url"];
+  if (!base) throw new Error("--base-url is required (the public URL of the folder that holds latest.json)");
+  if (!values.in || !values.out) throw new Error("--in and --out are required");
+  const files = walk(values.in);
+  const one = (pred, what) => {
+    const found = files.filter(pred);
+    if (found.length !== 1) throw new Error(`Expected one ${what} in ${values.in}, found ${found.length}${found.length ? `: ${found.join(", ")}` : ""}`);
+    return found[0];
+  };
+  const installerPath = one((f) => f.endsWith("-setup.exe"), "NSIS installer (*-setup.exe)");
+  const sigPath = `${installerPath}.sig`;
+  if (!existsSync(sigPath)) throw new Error(`No updater signature next to the installer (${basename(sigPath)}). Set TAURI_SIGNING_PRIVATE_KEY for the build.`);
+  const portablePath = one((f) => basename(f) === "T3Lab-Harness-portable-win-x64.zip", "portable zip");
+  const addinPaths = REVIT_YEARS.map((year) => ({ year, path: files.find((f) => basename(f) === `t3lab-revit-addin-${year}.zip`) }));
+
+  const names = releaseFileNames(version);
+  const out = values.out;
+  rmSync(out, { recursive: true, force: true });
+  const vdir = join(out, version);
+  mkdirSync(vdir, { recursive: true });
+  const put = (src, name) => {
+    copyFileSync(src, join(vdir, name));
+    const buf = readFileSync(src);
+    return { file: name, sha256: sha256(buf), bytes: buf.length };
+  };
+  const installer = { ...put(installerPath, names.installer), signature: readFileSync(sigPath, "utf8").trim() };
+  const portable = put(portablePath, names.portable);
+  const addins = addinPaths.filter((a) => a.path).map((a) => ({ revit: a.year, ...put(a.path, names.addin(a.year)) }));
+  const missing = addinPaths.filter((a) => !a.path).map((a) => a.year);
+  if (missing.length) console.warn(`No Revit add-in zip for ${missing.join(", ")}; the release goes out without them.`);
+
+  let notes = values["notes-file"] && existsSync(values["notes-file"]) ? readFileSync(values["notes-file"], "utf8").trim() : "";
+  if (!notes && existsSync(join(root, "CHANGELOG.md"))) notes = notesFromChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version);
+  const pubDate = values["pub-date"] ?? new Date().toISOString();
+
+  const latest = buildLatestJson({ version, notes, pubDate, baseUrl: base, installer, portable, addins });
+  const latestText = JSON.stringify(latest, null, 2) + "\n";
+  writeFileSync(join(vdir, "latest.json"), latestText);
+  writeFileSync(join(out, "latest.json"), latestText);
+  writeFileSync(join(vdir, "SHA256SUMS.txt"), sha256Sums([installer, portable, ...addins]));
+
+  const tokensCss = readFileSync(join(root, "design/design-system/tokens.css"), "utf8");
+  const rows = [
+    { label: "Installer (recommended)", file: installer.file, url: latest.installer.url, sha256: installer.sha256, bytes: installer.bytes, note: "Per user, no admin rights. Updates itself from Settings → Updates." },
+    { label: "Portable zip", file: portable.file, url: latest.portable.url, sha256: portable.sha256, bytes: portable.bytes, note: "Unzip and run. Keeps data next to the exe. Download new versions here." },
+    ...addins.map((a, i) => ({ label: `Revit ${a.revit} add-in`, file: a.file, url: latest.addins[i].url, sha256: a.sha256, bytes: a.bytes, note: `Unzip into %APPDATA%\\Autodesk\\Revit\\Addins\\${a.revit}\\ with Revit closed.` })),
+  ];
+  writeFileSync(join(out, "index.html"), downloadPage({ version, pubDate, notes, files: rows, tokensCss }));
+  console.log(`Release ${version} laid out in ${out}:`);
+  for (const f of walk(out)) console.log(`  ${f.slice(out.length + 1)}`);
+} catch (err) {
+  console.error(process.env.GITHUB_ACTIONS ? `::error::${err.message}` : `Error: ${err.message}`);
+  process.exit(1);
+}

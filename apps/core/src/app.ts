@@ -37,7 +37,7 @@ import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.1.0";
 
 export interface Core {
   port: number;

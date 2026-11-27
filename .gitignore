@@ -9,6 +9,8 @@ coverage/
 # Tauri / Rust
 apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
+# Written by scripts/release-check.mjs --write-config in the release workflow
+apps/desktop/src-tauri/tauri.release.conf.json
 # Local data when running the Core in dev
 .t3-data/
 # Packaged resources and downloaded runtimes

@@ -17,7 +17,7 @@ namespace T3Lab.Revit
     /// </summary>
     public sealed class App : IExternalApplication
     {
-        public const string AddinVersion = "0.2.0";
+        public const string AddinVersion = "0.1.0";
         Bridge? bridge;
         string revitVersion = "";
         Document? activeDocument;

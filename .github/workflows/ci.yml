@@ -96,43 +96,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # Bundled Core + CLI and the pinned Node runtime (SHA-256 checked)
-      - run: pnpm package:resources --target win-x64
-      - name: Smoke-test the packaged Core and CLI with the bundled Node
-        run: node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
-      - name: Build the per-user NSIS installer
-        run: pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.json
-      - name: Portable zip (portable.flag keeps data next to the exe)
-        shell: pwsh
-        run: |
-          $dir = "portable/T3Lab Harness"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"
-          Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir
-          New-Item "$dir/portable.flag" -ItemType File | Out-Null
-          Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip
-      - name: Install silently for the current user and smoke-test the installed Core
-        shell: pwsh
-        run: |
-          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList "/S" -Wait
-          $roots = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
-          $node = $roots | ForEach-Object { Get-ChildItem $_.FullName -Recurse -Depth 3 -Filter node.exe -ErrorAction SilentlyContinue } | Select-Object -First 1
-          if (-not $node) { throw "The installer did not put node.exe under %LOCALAPPDATA%" }
-          $app = Split-Path (Split-Path $node.FullName)
-          Write-Host "Installed to $app"
-          node scripts/smoke-core.mjs $node.FullName "$app/core/main.mjs" "$app/cli/t3lab.mjs"
+      # Same steps as the release build (.github/actions/windows-build), without updater signing.
+      - uses: ./.github/actions/windows-build
       - uses: actions/upload-artifact@v4
         with:
           name: t3lab-harness-windows

@@ -55,6 +55,20 @@ pub fn portable_data_dir(exe_dir: &Path) -> Option<PathBuf> {
     exe_dir.join("portable.flag").is_file().then(|| exe_dir.join("data"))
 }
 
+fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+/// True when this copy runs from the portable zip (a `portable.flag` next to the exe).
+pub fn is_portable() -> bool {
+    exe_dir().as_deref().and_then(portable_data_dir).is_some()
+}
+
+/// The data folder the Core uses: next to the exe in portable mode, else under %LOCALAPPDATA%.
+pub fn data_dir(app: &AppHandle) -> Option<PathBuf> {
+    exe_dir().as_deref().and_then(portable_data_dir).or_else(|| app.path().app_local_data_dir().ok().map(|d| d.join("data")))
+}
+
 fn core_command(app: &AppHandle) -> Result<Command, String> {
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
     let (node, entry) = core_paths(&resources, !cfg!(debug_assertions));
@@ -75,11 +89,8 @@ impl CoreProcess {
                 cmd.env(name, v);
             }
         }
-        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-        if let Some(dir) = exe_dir.as_deref().and_then(portable_data_dir) {
+        if let Some(dir) = data_dir(app) {
             cmd.env("T3_DATA_DIR", dir);
-        } else if let Ok(dir) = app.path().app_local_data_dir() {
-            cmd.env("T3_DATA_DIR", dir.join("data"));
         }
         cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
         #[cfg(windows)]

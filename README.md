@@ -5,6 +5,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 - [docs/architecture.md](docs/architecture.md): stack, processes, protocols, roadmap
 - [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
 - [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
+- [docs/release.md](docs/release.md): versions, the release workflow, hosting and updates; [CHANGELOG.md](CHANGELOG.md)
 
 ## What works now (MVP)
 
@@ -15,7 +16,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image, PDF and text attachments, `/` commands and `@` mentions of project files and knowledge documents; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, embedding model, chunk table, test search); Memory view and "Remember this" on messages; context meter and Context Inspector in the chat; change bars and change set review with a text diff, and a Revit review table (element, category, parameter, before → after, warnings) with Select in Revit, one per Revit document; a Batch view (folder, task, progress, report table, review, Apply, CSV export); a run summary card with a timeline after each run; a "waiting, N ahead" line and request timing under each answer; Connections view with providers, tool servers and tools; Settings → Devices and an installable web app for paired phones and browsers (see "Phone and installable app"); other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), code signing. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -343,12 +344,23 @@ pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.js
 - **Portable:** CI also builds `T3Lab-Harness-portable-win-x64.zip`. Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
 - **Needs** Microsoft Edge WebView2, which Windows 10/11 normally have.
 - **CI** builds both on every push, installs the app silently for the current user and smoke-tests the installed Core and CLI. Get them from the run's artifacts.
-- **Not yet:** code signing (SmartScreen will warn), auto-update, and a test on a locked-down company PC.
+- **Not yet:** code signing (SmartScreen will warn) and a test on a locked-down company PC.
+
+## Download and update
+
+Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The host is set in CI, not in the code; setup for Cloudflare R2 or Supabase Storage, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
+
+- **Download:** the download page (`<host>/index.html`) lists the installer, the portable zip and the Revit add-in for 2024–2027, each with its SHA-256. The files are not code-signed yet, so **Windows SmartScreen warns on the first install** (More info → Run anyway, after checking the SHA-256).
+- **Update the installed app:** Settings → About and updates → **Check for updates**. If a new version is there you see its notes and **Download and install**. The app checks the update's Ed25519 signature, makes sure no agent run is in progress (or asks you to wait or stop it), closes, installs for your Windows user and starts again. Nothing installs without your click.
+- **Check once a day** (off by default) lets the app ask the update address once a day. Without it, the app makes no update request at all; Settings → Network calls shows the setting.
+- **Portable zip:** it never updates itself. When a new version is there it shows a link to the new zip; unzip it over the folder (the `data` folder is kept).
+- **Revit add-in:** not inside the installer yet. Download the zip for your Revit year, close Revit, unzip it into `%APPDATA%\Autodesk\Revit\Addins\<year>\` over the old files, start Revit. Settings warns when a connected add-in is older than the app.
+- Builds without an update address (local builds, CI test builds, the browser build) say "Updates are off" and never call out.
 
 ## Check it
 
 ```bash
 pnpm typecheck
-pnpm test                                     # protocol, Core, CLI and UI tests (includes the no-outbound-network test)
+pnpm test                                     # protocol, Core, CLI, UI and release-script tests (includes the no-outbound-network test)
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```

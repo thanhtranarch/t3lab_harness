@@ -19,7 +19,7 @@
     <RevitApiVersion Condition="'$(RevitVersion)' == '2027'">2027.4.0</RevitApiVersion>
     <AssemblyName>T3Lab.Revit</AssemblyName>
     <RootNamespace>T3Lab.Revit</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.1.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

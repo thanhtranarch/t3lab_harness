@@ -543,3 +543,17 @@ body:has(.remote-pair) { overflow: auto; }
 .batch-item { display: flex; flex-direction: column; gap: 2px; }
 .batch-item-sub { display: flex; align-items: center; gap: 8px; font-size: var(--t3-fs-sm); }
 .batch-detail > .perm-actions, .batch-new > .perm-actions { margin-top: var(--t3-sp-5); }
+
+/* Settings → About and updates */
+.updates { display: grid; gap: var(--t3-sp-5); max-width: 960px; }
+.updates-switch { display: inline-flex; align-items: center; gap: var(--t3-sp-5); }
+.updates-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-5); }
+.updates-release { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-6); }
+.updates-release h3 { margin: 0; }
+.updates-notes { margin: 0; white-space: pre-wrap; font: var(--t3-fs-sm)/var(--t3-lh-body) var(--t3-font-ui); color: var(--t3-text-2); max-height: 240px; overflow: auto; }
+.updates-progress { display: grid; gap: var(--t3-sp-3); }
+.updates-progress .t3-meter { --c: var(--t3-running); }
+.updates-blocked { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-6); }
+.updates-blocked p, .updates-release p { margin: 0; }
+.updates-sub { margin: var(--t3-sp-4) 0 0; }
+.updates-tags .t3-tag + .t3-tag { margin-left: var(--t3-sp-3); }

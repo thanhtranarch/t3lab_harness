@@ -342,7 +342,7 @@ flowchart TB
 
 ```
 %LOCALAPPDATA%\T3Lab\Harness\
-  app\                 program files (replaced by updates)
+  app\                 program files (replaced by updates; the Tauri NSIS per-user folder in practice)
     T3LabHarness.exe
     core\              compiled Core (JS)
     ui\                built web app the Core serves to paired phones and browsers (9.7)
@@ -1692,7 +1692,7 @@ written as a promise we can test:
   | Prompts, files and tool results | The model provider the user chose | A cloud model or external agent is used. Never for local models |
   | Model list and health check | The same provider | The user opens Providers or sends a message |
   | MCP servers and tools | Whatever that server calls (shown as a "network" label, 9.4) | The user enabled the server |
-  | Update check | Our release feed | Manual in the MVP; automatic later, with a switch |
+  | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
@@ -1760,11 +1760,34 @@ Security effects to tell the user and IT:
 
 ### 10.2 Auto-update
 
-- Tauri updater plugin. It downloads a new installer from a static HTTPS location (for example
-  GitHub Releases), **checks our Ed25519 signature**, and runs it per user in silent mode.
-- Channels: `stable` and `beta`. The user can turn off automatic updates.
-- Flow: check at start and daily → download in background → "Restart to update". Before
-  replacing files: stop agents, MCP servers and the Core cleanly.
+- Tauri updater plugin. It downloads a new installer from a static HTTPS location, **checks our
+  Ed25519 signature**, and runs it per user in passive mode.
+- **[DECISION, 2026-11-27] Built (docs/release.md):**
+  - **Hosting:** T3Lab's own static web host, not GitHub Releases (the repo is private, so the
+    app could not read it). Host-agnostic: one HTTPS URL to `latest.json`, set at build time
+    (`T3LAB_UPDATE_URL`, default `<T3LAB_UPLOAD_PUBLIC_BASE_URL>/latest.json`). Layout
+    `<base>/latest.json`, `<base>/index.html`, `<base>/<version>/<files>`. CI uploads with the
+    AWS CLI to any S3-compatible bucket (R2, Supabase Storage, S3…); without the upload settings
+    it attaches the files as a workflow artifact. No address in a build → updates off, and the UI
+    says so.
+  - **Checks:** only on a click, or once a day with the "Check once a day" switch (off by
+    default; turning it on is the user's consent for that call). No network call at start-up
+    otherwise. The check and install live in the Shell (`src-tauri/src/updates.rs`, own
+    commands around `tauri-plugin-updater` 2.14.1, no JS plugin package); the rule is tested in
+    Rust (`check_due`) and in the UI controller.
+  - **Install:** always a click. The UI asks the Core for runs in progress (`runs.active`) before
+    the download and again before the install, and offers Wait or Stop. The package is verified
+    (signature and signed version, `requireSignedVersion`) before the Core is stopped; then the
+    NSIS installer runs per user in passive mode and starts the app again.
+  - **Keys:** the public key is committed in `tauri.conf.json` (a placeholder until the owner
+    generates the pair; release builds fail fast while it is there); the private key and its
+    password only in the CI secrets `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD`.
+  - **Portable:** detected by `portable.flag`. It may check but never installs; it links to the
+    new zip and the download page.
+  - **One version** for app, Core, CLI, protocol and Revit add-in (`scripts/bump-version.mjs`);
+    the release workflow refuses a tag that does not match.
+- Not built yet: channels (`stable` only; a `beta` channel would be a second `latest.json`),
+  download in the background, a "Restart to update" badge outside Settings, delta updates.
 - Data migrations run at first start after update, with an automatic database backup
   (keep the last 3).
 - The **catalogue** and the **subscription kill switches** update separately from the app
@@ -1772,6 +1795,10 @@ Security effects to tell the user and IT:
 - Autodesk add-ins: a loaded DLL is locked by Revit. Keep the add-in a **thin loader** with a
   stable pipe protocol; when a new version is needed, copy it side by side and tell the user to
   restart Revit. Version the bridge protocol and accept one version back.
+  **Now:** the add-in is a separate zip per Revit year next to the installer (the installer does
+  not copy it yet); the user replaces the files with Revit closed. The hello's `addinVersion` is
+  compared with the app version and Settings shows "Revit add-in is older than the app, restart
+  Revit after updating".
 - Offline sites: updates can be installed from a downloaded file; the app never requires an
   update to start.
 
@@ -1791,6 +1818,10 @@ Security effects to tell the user and IT:
   name. Keep bundled third-party binaries (Node, uv) with their original vendor signatures.
 - The updater's Ed25519 key is separate from the Windows certificate. Keep both keys out of the
   repo, in CI secrets or an HSM.
+- **Status (2026-11-27): not signed.** Authenticode needs a paid certificate or signing service
+  that the owner has not chosen yet, so **SmartScreen warns on the first install** of every
+  release. The download page says so and lists SHA-256 sums; the updater's Ed25519 signature is
+  checked on every update regardless.
 
 ### 10.4 Company environments
 
@@ -1942,6 +1973,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
 | Phone and installable app (remote clients, 9.7) | Settings → Devices: one-time pairing code and QR (10 minutes, single use, rate-limited), device token kept by the phone, only its SHA-256 in SQLite (migration 7: `device`, `device_audit`); rename, scopes (default read + approve + send), revoke (closes sockets), 30-day expiry, audit trail (`device.paired`, `device.revoked`, …, and every device action). Allow-list per scope (`DEVICE_SCOPE_METHODS`) checked on every call; settings, providers, keys, accounts, tool servers, catalogue, guards, Improve, memory, knowledge and drawings refused; Revit change sets applied only at the PC; the CLI token unchanged. Routes: browser on this PC (preferred port 47381), Wi-Fi / LAN listener (off by default, chosen address, port 47382, Firewall note, UI token refused), Tailscale (`tailscale serve` shown and run only on click). Core serves the built UI at `/` with a strict CSP, `Host` and `Origin` checks, 30-second WebSocket tickets. PWA: manifest, icons from the mark, a service worker that caches only hashed files and the app page, registered only in a secure context. Phone layout: chat list, chat with Stop, approvals tab, file change set review, device tab; the desktop rail becomes a bottom bar under 640 px. Browser check with Playwright (iPhone 13 profile in Chromium). **Not done:** IT policy switch, device id on chat events, https on the LAN, per-device "allow destructive" switch, a test on a real phone |
 | Several Revit documents and batch runs | **Documents:** the add-in reports every open document per window (not linked models) in `hello` and on open, close, save-as and activation (title, path, workshared, read-only, family, active); `HostBridge` keeps the list per session (`locate`, `findDocument` by key). Every Revit tool and add-in method takes `document` (path, file name, title) next to `target`; `revit.status` lists all documents; new `revit.warnings`. **Change sets per document** (5.8): `changeSetKey` = path, or title and window when unsaved; `stageRevit` opens one set per document instead of refusing a second one; each set has its own change bar, review panel, Apply (one undo item in that document, also when it is not active) and Discard; Apply refuses a closed document; selection only in the active document, else a note "Open B.rvt in Revit to see the selection"; linked, read-only and family documents refused. `summarizeRun` gives `changes.sets` (per set: target, document, counts, elements) with totals; the run summary card has one Changes row per document with its own Review; the UI reducer keeps the latest set per key. **Batch runs:** `BatchService` (`apps/core/src/batch`) with tasks `check` (counts, warnings, sheets, views, levels, naming by regex) and `write` (setParameter by category with an optional where, rename sheets / views by regex), add-in `batch.inspect` / `open` / `close` / `closeAll` (Batch.cs), one file at a time through the ExternalEvent queue, detached opening of workshared files for checks, refusal of workshared writes, newer files and (unless allowed) older files, per-file time limit, Cancel, per-file failure isolation, review then Apply with "save a copy to <folder>" (default) or "save in place", reports and CSV in `data/batches`, pushed progress (`batch.subscribe`). `batch.start` and `batch.apply` are user-only RPCs (`USER_ONLY_METHODS`; the CLI token gets no `batch.*` at all); agents propose with `revit.propose_batch`, and the proposal waits for the user's Start. UI: change bars per document (`ChangeBars`), Batch view with history, setup, live report table, per-file details, review with include / exclude, Apply and Export CSV. Tests: fake add-in with many documents and closed files (`fakeRevitApp`), per-document sets, two Applies, non-active writes, linked / read-only / family refusals, closed document, unsaved documents in two windows, batch progress, cancel, time-out, per-file failure, upgrade policy, workshared write refusal, save copy vs in place, CLI token refused; desktop reducer and run-row tests; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (document events, `OpenDocumentFile` with detach, `SaveAs`, `BasicFileInfo` on real files, undo items in a non-active document are untested), dismissing Revit dialogs during a background open, writes to workshared models (detach and save as a new central), "apply to a copy" for open documents, one Apply for several documents, more check types, a batch spread over several Revit windows |
+| Releases and updates | One version everywhere (`scripts/bump-version.mjs`) and `CHANGELOG.md`. `.github/workflows/release.yml` on a tag `vX.Y.Z` (or by hand): checks the tag against every version field, the updater public key (not the placeholder) and the update address; builds the Revit add-in 2024–2027 as zips, and the installer and portable zip with the same composite action as CI (`.github/actions/windows-build`) plus updater artifacts signed with `TAURI_SIGNING_PRIVATE_KEY`; writes `latest.json` (static format, `windows-x86_64`, notes from CHANGELOG.md or the tag message, plus page, installer, portable and add-in URLs with SHA-256), `SHA256SUMS.txt` and a static download page in T3 Lattice styling (`scripts/release-manifest.mjs`); uploads to any S3-compatible bucket from secrets and variables, or attaches the files as an artifact and says why. App: `tauri-plugin-updater` 2.14.1 behind Shell commands (`update_info`, `update_set_daily`, `update_check`, `update_download`, `update_install`, `update_open_link`; links only HTTPS on the update host), `requireSignedVersion`, passive per-user install that stops the Core after the package is verified and restarts the app. Settings → About and updates: version, channel, address, last checked, result, notes, Check for updates, Download and install (asks the Core `runs.active` first, Wait or Stop), "Check once a day" (off by default, listed in Network calls), portable link instead of install, "Revit add-in is older than the app" from the hello's `addinVersion` (`hosts` in `tools.servers`). Tests: release scripts (node --test), Rust (`check_due`, config, links, settings), UI states. **Not done:** Authenticode signing (SmartScreen warns on first install), the add-in inside the installer, a beta channel, a real end-to-end Windows release and update (needs the owner's key and host) |
 
 #### Next steps, in order (each one is one small PR)
 

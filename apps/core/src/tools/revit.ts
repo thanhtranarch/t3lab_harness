@@ -410,7 +410,8 @@ export class RevitServer implements ToolServer {
     const n = this.bridge.sessions().length;
     if (this.bridge.error) return { id: this.id, label: this.label, kind: this.kind, status: "error", detail: this.bridge.error, toolCount: TOOLS.length };
     const docs = this.bridge.sessions().map((s) => `${s.document?.title ?? "no document"} (Revit ${s.version})`);
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: n ? `Connected: ${docs.join(", ")}` : "Waiting for Revit with the T3Lab add-in", toolCount: TOOLS.length };
+    const hosts = this.bridge.sessions().map((s) => ({ app: s.app, version: s.version, ...(s.addinVersion ? { addinVersion: s.addinVersion } : {}) }));
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: n ? `Connected: ${docs.join(", ")}` : "Waiting for Revit with the T3Lab add-in", toolCount: TOOLS.length, hosts };
   }
 
   listTools(): ToolDef[] {
