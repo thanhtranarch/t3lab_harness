@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
+import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
 
 const STATUS: Record<FileChangeItem["status"], [string, string]> = {
   pending: ["t3-status--warn", "Staged"],
   applied: ["t3-status--ok", "Applied"],
+  copied: ["t3-status--ok", "In the copy"],
   conflict: ["t3-status--warn", "Not written: changed on disk"],
   failed: ["t3-status--err", "Failed"],
   discarded: ["t3-status--ring", "Discarded"],
@@ -82,6 +84,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
   };
   const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
+  const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
   const exclude = (i: FileChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
   const undo = (i: FileChangeItem) => act(() => core.call("changeset.undo", { changeSetId: changeSet.id, itemId: i.id }));
 
@@ -89,7 +92,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
     <section className="review" aria-label="Change set review">
       <div className="review-head">
         <span className="t3-label">Change set</span>
-        <span className="t3-tag">{open ? "Open" : changeSet.state === "applied" ? "Applied" : "Discarded"}</span>
+        <span className="t3-tag">{SET_STATE[changeSet.state]}</span>
         <span className="t3-faint t3-data">{sum.files} {sum.files === 1 ? "file" : "files"} · +{sum.added} −{sum.removed}</span>
         <span className="grow" />
         <button className="t3-icon-btn" title="Close review" onClick={onClose}>
@@ -103,6 +106,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
         </p>
       )}
       {staged && open && <p className="t3-muted hint review-note">Nothing below is in the project folder yet. Apply writes the files that are ticked.</p>}
+      {changeSet.copy && <p className="t3-muted hint review-note">Written to the copy folder <span className="t3-data">{changeSet.copy.path}</span>. The project files are unchanged.</p>}
 
       <ul className="review-items">
         {changeSet.items.map((i) => {
@@ -143,6 +147,8 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
         )}
       </div>
 
+      {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
+
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       {open && (
         <div className="perm-actions review-actions">
@@ -153,9 +159,13 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
           ) : (
             <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void apply()}>Keep changes</button>
           )}
+          {staged && sum.pending > 0 && !core.isDevice && <ApplyToCopy target="files" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/`} busy={busy} onApply={(f) => void toCopy(f)} />}
           {staged && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>Discard</button>}
         </div>
       )}
+      <div className="review-actions review-export">
+        <ExportButtons source={{ kind: "changeset", id: changeSet.id }} />
+      </div>
     </section>
   );
 }

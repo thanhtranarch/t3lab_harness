@@ -19,9 +19,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
 import {
   changeSetKey,
+  COPY_FOLDER,
+  type CheckDef,
+  type CheckResult,
   DEFAULT_CHANGESET_SETTINGS,
   diffStats,
   revitDocumentName,
@@ -42,6 +45,7 @@ import type { EventBus } from "../bus/bus.js";
 import { HostError, type HostBridge } from "../bridge/hostBridge.js";
 import { insideRoot } from "../tools/files.js";
 import type { Staging } from "../tools/types.js";
+import { errorResult, evaluateRevitChecks, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
 export const MAX_COPY = 2_000_000;
@@ -88,10 +92,23 @@ export interface ChangeSetsOptions {
   rootFor: (conversationId: string) => string | null;
   /** The Revit bridge, for Apply and "Select in Revit" of Revit sets. */
   revit?: HostBridge;
+  /** Checks that run after each Apply (checks.json per project). */
+  checks?: ChecksStore;
+  /** The project of a conversation, for its checks. */
+  projectFor?: (conversationId: string) => string | null;
+}
+
+/** One row of the add-in's answer to changes.applyToCopy, plus the copy's checks data. */
+interface RevitCopyAnswer {
+  rows: RevitApplyRow[];
+  savedTo: string;
+  warningsBefore?: number;
+  warningsAfter?: number;
+  inspected?: Record<string, ElementValues[] | { error: string }>;
 }
 
 /** A row of the add-in's dry run, ready to stage. */
-export type RevitRow = Pick<RevitChangeItem, "op" | "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings">;
+export type RevitRow = Pick<RevitChangeItem, "op" | "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings"> & Partial<Pick<RevitChangeItem, "uniqueId" | "ifcGuid">>;
 
 /** One row of the add-in's answer to changes.apply. */
 interface RevitApplyRow {
@@ -319,8 +336,78 @@ export class ChangeSets {
       }
     }
     set.state = "applied";
+    await this.runFileChecks(set, root, "applied");
     this.changed(saved, "changeset.applied", USER);
     return set;
+  }
+
+  /**
+   * "Apply to a copy" (5.8): the set's changes go to a copy and the originals stay as they are.
+   * Files: the staged files are written into `folder` (default <project>/_t3lab-copies/<setId>/) at
+   * their paths; a file already there is not overwritten. Revit: the add-in saves a copy of the model
+   * with the changes and closes it; the open document is not changed. The set ends as applied-to-copy.
+   */
+  async applyToCopy(changeSetId: string, folder?: string): Promise<ChangeSet> {
+    const saved = this.saved(changeSetId);
+    const set = saved.set;
+    this.mustBeOpen(set);
+    if (set.target === "revit") return this.applyRevitToCopy(saved, folder);
+    const root = resolve(this.root(set.conversationId));
+    const dest = folder ? resolve(root, folder) : join(root, COPY_FOLDER, set.id);
+    const under = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+    // The copy must never land on the originals: not the project folder, not a folder that holds it,
+    // and inside the project only under _t3lab-copies.
+    if (under(root, dest)) throw new ChangeSetError("bad_request", "Choose a folder for the copy that is not the project folder or a folder above it. Nothing was written.");
+    if (under(dest, root) && !under(dest, join(root, COPY_FOLDER))) throw new ChangeSetError("bad_request", `Inside the project folder a copy goes under ${COPY_FOLDER}, so it cannot replace a project file. Nothing was written.`);
+    const copied: string[] = [];
+    for (const item of set.items) {
+      if (item.kind !== "file" || item.mode !== "staged" || item.status !== "pending") continue;
+      item.updatedAt = now();
+      if (item.excluded) {
+        item.status = "discarded";
+        continue;
+      }
+      try {
+        const file = insideRoot(dest, item.path);
+        if (existsSync(file)) {
+          item.status = "failed";
+          item.message = `${item.path} already exists in the copy folder, so it was not overwritten.`;
+          continue;
+        }
+        const text = this.take(set, item.id, "after");
+        if (text === null) throw new Error("The staged text is missing.");
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, text, "utf8");
+        item.status = "copied";
+        copied.push(item.path);
+      } catch (err) {
+        item.status = "failed";
+        item.message = err instanceof Error ? err.message : String(err);
+      }
+    }
+    set.state = "applied-to-copy";
+    set.copy = { path: dest, at: now() };
+    await this.runFileChecks(set, dest, "copied", root);
+    this.changed(saved, "changeset.applied", USER);
+    return set;
+  }
+
+  /** Runs the project's file checks on the items of a set that reached `base` (the folder or the copy). */
+  private async runFileChecks(set: ChangeSet, base: string, status: "applied" | "copied", fallback?: string): Promise<void> {
+    const defs = this.checkDefs(set);
+    if (!defs.length) return;
+    const paths = set.items.filter((i): i is FileChangeItem => i.kind === "file" && i.status === status).map((i) => i.path);
+    if (!paths.length) return;
+    set.checks = await runFileChecks(defs, base, paths, fallback);
+  }
+
+  private checkDefs(set: ChangeSet): CheckDef[] {
+    if (!this.o.checks) return [];
+    try {
+      return this.o.checks.enabled(this.o.projectFor?.(set.conversationId) ?? null, set.target);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -383,6 +470,9 @@ export class ChangeSets {
     // The document must still be open in a connected window; it need not be the active one.
     const where = rows.length ? this.revitSession(set) : undefined;
     let answer: { rows: RevitApplyRow[]; undoName?: string } = { rows: [] };
+    const defs = rows.length ? this.checkDefs(set) : [];
+    // Revit's warning count before Apply, for the "warnings do not grow" check.
+    const before = defs.some((d) => d.kind === "revit_warnings") ? await this.warningCount(where!).catch(() => undefined) : undefined;
     if (rows.length) {
       const bridge = this.o.revit!;
       try {
@@ -422,6 +512,7 @@ export class ChangeSets {
     // Revit shows a selection only in the active document.
     if (applied.length && where && !where.active) set.note = `Open ${revitDocumentName(set.document!)} in Revit to see the selection.`;
     set.state = "applied";
+    if (applied.length && defs.length && where) set.checks = await this.revitChecksLive(defs, where, applied.map((i) => i.elementId), before);
     this.changed(saved, "changeset.applied", USER);
     // Show what changed. This changes only the selection; a failure here is ignored.
     if (applied.length && where?.active) {
@@ -441,6 +532,102 @@ export class ChangeSets {
     const s = this.o.revit.findDocument("Revit", doc);
     if (!s) throw new ChangeSetError("bad_request", `No connected Revit window has "${doc.title}" open. Open it in Revit with the T3Lab add-in, then try again. Nothing was changed in the model.`);
     return { session: s.session.id, document: s.document.path || s.document.title, active: s.document.active };
+  }
+
+  /** Revit's warning count of the set's document (warnings.list total). */
+  private async warningCount(where: { session: string; document: string }): Promise<number> {
+    const r = await this.o.revit!.request<{ total?: number; items?: unknown[] }>("Revit", "warnings.list", { document: where.document, limit: 1 }, where.session);
+    return typeof r.total === "number" ? r.total : (r.items?.length ?? 0);
+  }
+
+  /** Runs the Revit checks on the open document after Apply: warnings after, and one elements.values per check. */
+  private async revitChecksLive(defs: CheckDef[], where: { session: string; document: string }, ids: number[], before: number | undefined): Promise<CheckResult[]> {
+    const after = defs.some((d) => d.kind === "revit_warnings") && before !== undefined ? await this.warningCount(where).catch(() => undefined) : undefined;
+    const values: Record<string, ElementValues[] | { error: string }> = {};
+    for (const q of revitQueries(defs, ids)) {
+      try {
+        const r = await this.o.revit!.request<{ items: ElementValues[] }>("Revit", "elements.values", { document: where.document, categories: q.categories, parameters: q.parameters, ...(q.ids ? { ids: q.ids } : {}) }, where.session);
+        values[q.key] = r.items;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        values[q.key] = { error: /Unknown request/.test(msg) ? "The Revit add-in is too old for this check. Update it in Connections → Revit add-in." : msg };
+      }
+    }
+    return evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
+  }
+
+  /**
+   * Apply to a copy for a Revit set: the add-in copies the saved model file, opens the copy in the
+   * background, runs the rows there in one transaction group, saves and closes it. The open document
+   * is not changed. Workshared models are refused unless detached (the add-in says why). The checks
+   * read the copy before it closes (the add-in returns their data in the same answer).
+   */
+  private async applyRevitToCopy(saved: Saved, folder?: string): Promise<ChangeSet> {
+    const set = saved.set;
+    const rows = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "pending" && !i.excluded);
+    if (!rows.length) throw new ChangeSetError("bad_request", "Nothing to apply: every row is left out.");
+    const where = this.revitSession(set);
+    const found = this.o.revit!.findDocument("Revit", set.document!);
+    const docPath = found?.document.path || set.document!.path;
+    if (!docPath) throw new ChangeSetError("bad_request", `"${set.document!.title}" was never saved, so there is no file to copy. Save it in Revit first. Nothing was changed.`);
+    // Workshared documents: the add-in refuses them unless detached and says why (a copy of a local or
+    // central file still belongs to the central model). It knows whether the document is detached; we do not.
+    const winPath = (p: string) => /^[a-zA-Z]:[\\/]|\\/.test(p);
+    const P = winPath(docPath) ? win32 : posix;
+    const base = P.basename(docPath).replace(/\.rvt$/i, "");
+    const root = this.o.rootFor(set.conversationId);
+    const dir = folder ? (isAbsolute(folder) || winPath(folder) ? folder : P.join(P.dirname(docPath), folder)) : root ? join(root, COPY_FOLDER, set.id) : P.join(P.dirname(docPath), COPY_FOLDER, set.id);
+    const target = (winPath(dir) ? win32 : posix).join(dir, `${base}.rvt`);
+    const defs = this.checkDefs(set);
+    const bridge = this.o.revit!;
+    let answer: RevitCopyAnswer;
+    try {
+      answer = await bridge.request<RevitCopyAnswer>("Revit", "changes.applyToCopy", {
+        label: `T3Lab: ${rows.length} ${rows.length === 1 ? "change" : "changes"}`,
+        document: where.document,
+        path: target,
+        notAfter: Date.now() + Math.floor(bridge.timeoutMs * 2),
+        ops: rows.map((r) => ({ ...r.op, expected: r.beforeRaw })),
+        warnings: defs.some((d) => d.kind === "revit_warnings"),
+        inspect: revitQueries(defs, [...new Set(rows.map((r) => r.elementId))]),
+      }, where.session, { timeoutMs: bridge.timeoutMs * 4 });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new ChangeSetError("bad_request", `${msg} The open document was not changed.`);
+    }
+    const t = now();
+    for (const item of set.items) {
+      if (item.kind !== "revit" || item.status !== "pending") continue;
+      item.updatedAt = t;
+      if (item.excluded) {
+        item.status = "discarded";
+        continue;
+      }
+      const r = answer.rows.find((x) => x.index === rows.indexOf(item));
+      if (!r) {
+        item.status = "failed";
+        item.message = "Revit did not report this row.";
+        continue;
+      }
+      item.status = r.status === "applied" ? "copied" : r.status;
+      if (r.status === "applied" && r.after !== undefined) item.after = r.after;
+      if (r.warnings?.length) item.warnings = r.warnings;
+      if (r.message) item.message = r.message;
+      else if (r.status === "conflict") item.message = "The value in the model changed after the dry run, so this row was skipped.";
+    }
+    set.state = "applied-to-copy";
+    if (answer.savedTo) {
+      set.copy = { path: answer.savedTo, at: t };
+      set.note = `Saved a copy with the changes as ${answer.savedTo} and closed it. The open document is unchanged.`;
+    } else set.note = "No row could be applied, so no copy was saved. The open document is unchanged.";
+    const copiedIds = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "copied").map((i) => i.elementId);
+    if (defs.length) {
+      set.checks = copiedIds.length
+        ? evaluateRevitChecks(defs, answer.inspected ?? {}, { ...(answer.warningsBefore !== undefined ? { before: answer.warningsBefore } : {}), ...(answer.warningsAfter !== undefined ? { after: answer.warningsAfter } : {}) }, copiedIds)
+        : defs.map((d) => errorResult(d, "No row reached the copy, so there was nothing to check.", "skipped"));
+    }
+    this.changed(saved, "changeset.applied", USER);
+    return set;
   }
 
   private stagedItems(conversationId: string): FileChangeItem[] {

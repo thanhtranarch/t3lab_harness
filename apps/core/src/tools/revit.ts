@@ -56,6 +56,8 @@ interface PreviewRow {
   elementId: number;
   category?: string | null;
   elementName?: string | null;
+  uniqueId?: string | null;
+  ifcGuid?: string | null;
   parameter?: string;
   before?: string | null;
   after?: string | null;
@@ -95,6 +97,8 @@ async function stageOps(ops: RevitOperation[], args: Record<string, unknown>, br
       after: x.after ?? null,
       beforeRaw: x.beforeRaw ?? null,
       warnings: x.warnings ?? [],
+      ...(x.uniqueId ? { uniqueId: x.uniqueId } : {}),
+      ...(x.ifcGuid ? { ifcGuid: x.ifcGuid } : {}),
     })),
   );
   const elements = new Set(items.map((i) => i.elementId)).size;

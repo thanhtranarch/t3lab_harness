@@ -38,6 +38,9 @@ export interface FakeElement {
   category: string;
   name: string;
   params: Record<string, FakeParam>;
+  /** Revit's UniqueId (elements.values), and an IfcGUID parameter value when the model has one. */
+  uniqueId?: string;
+  ifcGuid?: string;
 }
 
 /**
@@ -106,6 +109,10 @@ export interface FakeDoc {
   /** A linked model: open in Revit, but not reported and never written. */
   linked?: boolean;
   active?: boolean;
+  /** A workshared document opened detached from its central model. */
+  detached?: boolean;
+  /** Has unsaved changes. */
+  modified?: boolean;
   elements: Record<number, FakeElement>;
   warnings?: { text: string; count: number }[];
 }
@@ -137,7 +144,7 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
   const docs = init.docs;
   const files = init.files ?? {};
   const background = new Map<string, { path: string; doc: FakeDoc }>();
-  const saved: { from: string; mode: "copy" | "inPlace"; to: string; elements: Record<number, FakeElement> }[] = [];
+  const saved: { from: string; mode: "copy" | "inPlace" | "applyToCopy"; to: string; elements: Record<number, FakeElement> }[] = [];
   let nextHandle = 1;
   const listed = () => docs.filter((d) => !d.linked).map((d) => ({ title: d.title, path: d.path ?? "", workshared: !!d.workshared, readOnly: !!d.readOnly, family: !!d.family, active: !!d.active }));
   const norm = (p: string) => p.replace(/\//g, "\\").toLowerCase();
@@ -176,6 +183,22 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
     return { total: items.length, items: items.slice(offset, offset + limit) };
   };
   const pv = (e: FakeElement, n: string) => e.params[n]?.value ?? null;
+  /** Like Inspect.cs: elements of the categories (OST_Sheets = Sheets, OST_Views = Views) or the ids, with names and values. */
+  const inspect = (d: FakeDoc, q: Params) => {
+    const cats = ((q.categories as string[] | undefined) ?? []).map((c) => c.replace(/^OST_/, ""));
+    const ids = q.ids as number[] | undefined;
+    if (!cats.length && !ids) throw new Error("categories or ids are required");
+    for (const c of cats) if (!Object.values(d.elements).some((e) => e.category === c) && !["Sheets", "Views"].includes(c)) throw new Error(`No category "${c}".`);
+    return Object.entries(d.elements)
+      .filter(([id, e]) => (!cats.length || cats.includes(e.category)) && (!ids || ids.includes(Number(id))))
+      .map(([id, e]) => ({
+        id: Number(id), category: e.category,
+        name: e.category === "Sheets" ? pv(e, "Sheet Name") : e.category === "Views" ? pv(e, "View Name") : e.name,
+        ...(e.category === "Sheets" ? { number: pv(e, "Sheet Number") } : {}),
+        uniqueId: e.uniqueId ?? null, ifcGuid: e.ifcGuid ?? null,
+        values: Object.fromEntries(((q.parameters as string[] | undefined) ?? []).map((n) => [n, pv(e, n)])),
+      }));
+  };
 
   const answers: Record<string, (p: Params) => unknown> = {
     "document.info": (p) => {
@@ -208,7 +231,7 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
             const { e, p: prm, name } = target(d, op);
             const after = op.value === null ? null : String(op.value);
             if (after === prm.value) return { index, ok: false, elementId: op.elementId, error: "It already has this value." };
-            return { index, ok: true, elementId: op.elementId, category: e.category, elementName: e.name, parameter: name, before: prm.value, after, beforeRaw: prm.value, warnings: prm.warning ? [prm.warning] : [] };
+            return { index, ok: true, elementId: op.elementId, category: e.category, elementName: e.name, parameter: name, before: prm.value, after, beforeRaw: prm.value, warnings: prm.warning ? [prm.warning] : [], ...(e.uniqueId ? { uniqueId: e.uniqueId } : {}), ...(e.ifcGuid ? { ifcGuid: e.ifcGuid } : {}) };
           } catch (err) {
             return { index, ok: false, elementId: op.elementId, error: (err as Error).message };
           }
@@ -226,12 +249,55 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
           if (prm.value !== op.expected) return { index, status: "conflict", message: `The value in the model is now "${prm.value}".` };
           prm.value = op.value === null ? null : String(op.value);
           applied++;
+          // A change that raises a Revit warning leaves it in the model's warning list.
+          if (prm.warning) (d.warnings ??= []).push({ text: prm.warning, count: 1 });
           return { index, status: "applied", after: prm.value, warnings: prm.warning ? [prm.warning] : [] };
         } catch (err) {
           return { index, status: "failed", message: (err as Error).message };
         }
       });
       return { rows, applied, undoName: applied ? p.label : null };
+    },
+    "elements.values": (p) => {
+      const items = inspect(resolve(p), p);
+      return { items, total: items.length };
+    },
+    /** Like Changes.ApplyToCopy: the open document stays as it is; a copy gets the changes, is checked, saved and closed. */
+    "changes.applyToCopy": (p) => {
+      if (Number(p.notAfter) < Date.now()) throw new Error("Revit was busy for too long, so no copy was made.");
+      const d = resolve(p);
+      writable(d);
+      if (d.workshared && !d.detached) throw new Error(`"${d.title}" is workshared. A copy of a local or central file still belongs to its central model, so Apply to a copy is refused for it. Open the model detached (Open → Detach from Central), save it, and try again. Nothing was changed.`);
+      if (!d.path) throw new Error(`"${d.title}" was never saved, so there is no file to copy.`);
+      if (d.modified) throw new Error(`"${d.title}" has unsaved changes. The copy is made from the file on disk, so save the document first. Nothing was changed.`);
+      const to = String(p.path);
+      if (saved.some((s) => s.to === to)) throw new Error(`${to} already exists. Nothing was overwritten.`);
+      const copy: FakeDoc = { title: d.title, path: to, elements: clone(d.elements), warnings: clone(d.warnings ?? []) };
+      const before = (copy.warnings ?? []).reduce((n, w) => n + w.count, 0);
+      let applied = 0;
+      const rows = (p.ops as Params[]).map((op, index) => {
+        try {
+          const { p: prm } = target(copy, op);
+          if (prm.value !== op.expected) return { index, status: "conflict", message: `The value in the model is now "${prm.value}".` };
+          prm.value = op.value === null ? null : String(op.value);
+          applied++;
+          if (prm.warning) copy.warnings!.push({ text: prm.warning, count: 1 });
+          return { index, status: "applied", after: prm.value, warnings: prm.warning ? [prm.warning] : [] };
+        } catch (err) {
+          return { index, status: "failed", message: (err as Error).message };
+        }
+      });
+      const after = copy.warnings!.reduce((n, w) => n + w.count, 0);
+      const inspected: Record<string, unknown> = {};
+      for (const q of (p.inspect as Params[] | undefined) ?? []) {
+        try {
+          inspected[String(q.key)] = inspect(copy, q);
+        } catch (err) {
+          inspected[String(q.key)] = { error: (err as Error).message };
+        }
+      }
+      if (applied) saved.push({ from: d.path, mode: "applyToCopy", to, elements: copy.elements });
+      return { rows, savedTo: applied ? to : null, inspected, ...(p.warnings ? { warningsBefore: before, warningsAfter: after } : {}) };
     },
     "selection.set": (p) => {
       const d = resolve(p);

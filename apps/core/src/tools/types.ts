@@ -9,6 +9,8 @@ export interface ToolDef {
   risk: ToolRisk;
   /** Writes go to the change set when the call context has one (5.8). */
   staged?: boolean;
+  /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
+  selfApproval?: boolean;
 }
 
 export interface ToolOutput {

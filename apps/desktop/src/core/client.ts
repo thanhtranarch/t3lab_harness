@@ -60,6 +60,11 @@ export class CoreClient {
 
   constructor(private readonly endpoint: Endpoint | DeviceEndpoint) {}
 
+  /** A paired phone or browser: some desktop-only actions (rules, Apply to a copy) are hidden. */
+  get isDevice(): boolean {
+    return "device" in this.endpoint;
+  }
+
   connect(): void {
     this.closedByUser = false;
     this.setState("connecting");

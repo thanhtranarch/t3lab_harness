@@ -10,6 +10,7 @@ const ServerSchema = z.object({
   env: z.record(z.string()).optional(),
   cwd: z.string().optional(),
   trustedReadTools: z.array(z.string()).optional(),
+  toolRisk: z.record(z.enum(["read", "write", "destructive", "execute", "network"])).optional(),
   disabled: z.boolean().optional(),
 });
 

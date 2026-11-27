@@ -1,6 +1,7 @@
 import { BATCH_CHECKS, BATCH_CHECK_LABELS, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
+import { ExportButtons } from "./IssueExport";
 import { fmtDuration } from "../core/runView";
 
 const STATE: Record<BatchRun["state"], [string, string]> = {
@@ -405,6 +406,7 @@ function BatchDetail({ b }: { b: BatchRun }) {
         {b.state !== "proposed" && b.state !== "running" && <button className="t3-btn" disabled={busy} onClick={() => void exportCsv()}>Export CSV</button>}
         {(b.state === "proposed" || b.state === "review") && <button className="t3-btn t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("batch.discard", { id: b.id }))}>Discard</button>}
       </div>
+      {b.state !== "proposed" && b.state !== "running" && <ExportButtons source={{ kind: "batch", id: b.id }} />}
     </div>
   );
 }

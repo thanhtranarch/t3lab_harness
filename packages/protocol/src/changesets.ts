@@ -3,10 +3,15 @@
  * applies or discards. A conversation has at most one open file set, and at most one
  * open Revit set per Revit document (see changeSetKey).
  */
+import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
 
 export type ChangeSetTarget = "files" | "revit";
-export type ChangeSetState = "open" | "applied" | "discarded";
+/** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
+export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
+
+/** Default folder for "Apply to a copy" of project files, under the project folder. */
+export const COPY_FOLDER = "_t3lab-copies";
 
 /**
  * One file in a change set.
@@ -24,7 +29,8 @@ export interface FileChangeItem {
   /** create: the file did not exist before; replace: it did. */
   op: "create" | "replace";
   mode: "staged" | "written";
-  status: "pending" | "applied" | "conflict" | "failed" | "discarded" | "undone";
+  /** copied: written to the copy folder by "Apply to a copy"; the project file is unchanged. */
+  status: "pending" | "applied" | "copied" | "conflict" | "failed" | "discarded" | "undone";
   /** Left out of Apply by the user (staged items only). */
   excluded: boolean;
   /** Who proposed or made the change. */
@@ -64,13 +70,17 @@ export interface RevitChangeItem {
   id: string;
   kind: "revit";
   mode: "staged";
-  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  /** copied: applied in the saved copy of the model; the open document is unchanged. */
+  status: "pending" | "applied" | "copied" | "conflict" | "failed" | "discarded";
   excluded: boolean;
   from: Actor;
   op: RevitOperation;
   elementId: number;
   category: string | null;
   elementName: string | null;
+  /** Revit's UniqueId and the model's IfcGUID value, when the add-in sent them (BCF export). */
+  uniqueId?: string;
+  ifcGuid?: string;
   /** Parameter name as Revit shows it, e.g. "Comments" or "Sheet Number". */
   parameter: string;
   /** Values as Revit shows them, with units. */
@@ -131,6 +141,10 @@ export interface ChangeSet {
   undoName?: string;
   /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */
   note?: string;
+  /** Set by "Apply to a copy": the copy folder (files) or the saved model copy (Revit). */
+  copy?: { path: string; at: string };
+  /** Checks that ran after Apply or Apply to a copy (checks.json of the project). */
+  checks?: CheckResult[];
   createdAt: string;
   updatedAt: string;
 }

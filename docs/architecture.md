@@ -1293,6 +1293,42 @@ Rules:
 - **[ASSUMPTION]** Taking the file snapshot is fast enough on a real project folder when large
   files are compared by size and time only.
 
+**Built (v1): checks after each change set, apply to a copy, issue reports.**
+
+- **Checks** are data: `checks/<projectId>.json` in the data folder, edited in the project settings
+  (defaults: Revit warnings, JSON, YAML, Markdown links). After Apply or Apply to a copy the Core runs
+  the enabled checks for the set's target and stores the results on the set (`checks`), so the panel,
+  the `changeset.applied` event and `summarizeRun` (check rows with element ids or files) show them.
+  Revit: warning count before / after (`warnings.list` around `changes.apply`), a naming rule (regex on
+  sheet numbers or names, view names, or a category's name or parameter), parameters that must not be
+  empty for categories; on the changed elements or the whole model, read by the new add-in method
+  `elements.values` (also UniqueId and the IfcGUID parameter). Files: JSON and YAML parse (`yaml`
+  2.9.1, ISC), relative Markdown links resolve.
+- **Apply to a copy** (`changeset.applyToCopy`, user only). Files: the staged files go to a copy folder
+  (default `<project>/_t3lab-copies/<setId>/`); the project folder, a folder above it and project
+  subfolders outside `_t3lab-copies` are refused, and no file in the copy folder is overwritten. Revit:
+  the add-in's `changes.applyToCopy` copies the saved model file, opens the copy in the background,
+  runs the rows in one transaction group, reads the checks' data, saves and closes it; the open
+  document is not changed. It refuses a workshared document that is not detached (a copy of a local or
+  central file still belongs to its central model), a document never saved or with unsaved changes
+  (the copy is made from the file on disk) and an existing target; a detached model is saved as a new
+  central from a temporary copy. The set ends as `applied-to-copy` with `copy.path`; rows as `copied`.
+  Workshared "detach and save as new central" of the *open* local model stays out of scope.
+- **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
+  change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
+  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
+  **PDF decision:** written in the Core without a package (standard fonts, A4 landscape table) rather
+  than HTML printed by the webview, so the same file comes from the desktop, a phone and the tests
+  without a print dialog; the cost is that letters outside Windows-1252 lose their accents in the PDF
+  (said on each page; CSV and BCF keep them). Embedding a Unicode font is the upgrade path.
+  **BCF 2.1:** `bcf.version`, `project.bcfp`, one folder per topic with `markup.bcf` (Header file,
+  Topic with Guid, TopicType, TopicStatus, Title, Labels, CreationDate, CreationAuthor, Description,
+  Viewpoints) and `viewpoint.bcfv` (Components: the element as a selected Component with `IfcGuid`
+  when known and the Revit id as `AuthoringToolId`, default visibility; no snapshot, no camera). The
+  IFC GUID is the model's IfcGUID value or is computed from the UniqueId as Revit's exporter does.
+  The tests check the zip and the element order of the 2.1 schemas; the XSD files are not vendored.
+  Files are also saved under `reports/` in the data folder.
+
 ---
 
 ## 6. MCP manager
@@ -2160,6 +2196,34 @@ event (audit trail).
 Modes per conversation: **Ask** (default), **Read-only** (all writes denied), **Auto-approve
 writes in project** (expert; destructive and execute still ask).
 
+**Built (v1).** The decision is a pure function, `decidePermission` in `packages/protocol`, so the
+Core decides with it and Settings shows the same reason for every tool:
+
+1. **Read-only** denies every call that is not `read` (Hub tools that ask the user themselves or only
+   propose are let through; their own calls are checked).
+2. **Stored rules** (`permissions.json` in the data folder): allow / ask / deny for a tool id or a glob
+   (`revit__*`, also `server.name`), or a risk class, scoped to everywhere, a project or a chat, with an
+   optional argument pattern (a glob on a named argument; for a list every value must match). The
+   narrowest scope with a matching rule wins (chat > project > global); within it deny > ask > allow.
+   **Destructive guard:** an allow reaches a `destructive` tool only from a rule the user made in
+   Settings that names the tool exactly or the class `destructive`; any other allow becomes ask.
+3. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
+4. The **mode's default**: read runs, write asks (runs in Auto-approve with a project folder),
+   destructive and execute ask every time, network asks.
+
+Risk classes: built-in, Revit and Hub tools declare theirs (Hub: `agent_delegate`, `pipeline_run`,
+`parallel_judge`, `handoff` are `execute`, `memory_save` is `write`, all self-approving); MCP tools take
+theirs from the MCP annotations (`readOnlyHint` → read, `destructiveHint` → destructive,
+`openWorldHint` → network, other annotated tools → write) and **`write` when a server gives no
+annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); ACP tool kinds map the
+same way. The approval card offers Allow once / Allow for this chat / Always allow in this project /
+Deny; the two "remember" answers store `prompt` rules and are not offered for destructive and execute
+tools; a phone's "in this project" counts as Allow once. Every tool call records the verdict and the
+reason in `tool.call` (`permission`), and the approval event carries the reason. `policy.json` in the
+data folder (`maxMode`) caps the modes: the hook for the v2 IT policy; a broken file counts as Read-only.
+Rules and modes are UI-token RPCs only (`permissions.*`, `USER_ONLY_METHODS`); the CLI token and device
+tokens cannot read or edit them.
+
 ### 9.4 Sandboxing — what is real on Windows without admin
 
 Be honest: strong sandboxing of arbitrary processes without admin rights is limited on
@@ -2478,7 +2542,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
-| Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. (The other risk classes and stored rules of 9.3 are not built) |
+| Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
 | Projects | Projects with instructions and a project folder |
 | Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
@@ -2512,6 +2576,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
 | v1: APS/ACC, model viewer, clash import | **APS sign-in:** OAuth 2.0 PKCE for a public client (the user's own APS app Client ID, no secret), loopback redirect `http://127.0.0.1:<port>/aps/callback` served by the Core only while a sign-in waits (fixed port, default 47390, because APS matches the callback exactly), `state` and Host checks, scopes `data:read viewables:read`; access token in memory, refresh token rotated and saved in the keychain through the Shell's new `T3_SECRET_SET` stdout line (memory only without the Shell), used at the next user action, never at start-up; sign-out revokes both tokens. Endpoints checked against Autodesk's docs (6.7). Every APS call recorded and listed in Settings → Network calls. **Autodesk Docs** (Models → Autodesk Docs): hubs → projects → top folders → contents → versions, folder search, read-only; Download asks with the name, size and target `aps/<file>` and never replaces without a tick (signed S3 URL without a token, 2 GB cap). Agent tools `aps.list`, `aps.search` (read) and `aps.download` (new risk `network`: asks, chat runs only, refused for the CLI before any prompt); RPCs `aps.*` for the UI token, devices may list only. **Model viewer:** local IFC with web-ifc 0.0.79 (MPL-2.0, WASM bundled) and three.js 0.187.0 (MIT) in a lazy chunk: spatial tree with filter, pick in 3D or tree, properties and property sets, select by GlobalId with a camera flight and a red clash sphere; the IFC is served from the project folder with the UI token (`/models/file`). Cloud models in the **APS Viewer 7.131.1** from Autodesk's CDN inside a Core-served frame with its own CSP (the app keeps "no remote scripts"; Tauri adds only `frame-src http://127.0.0.1:*`). **Clash import:** Navisworks XML, HTML (Tabular) best-effort and generic CSV (a small XML reader, no DTD or entities); clash sets as JSON in `data/clashes`; Clashes view with text, status and test filters, group by test, Show in model (IFC by GlobalId), Show in Revit (ElementId through the bridge's `revit.select`), Make issues into the shared `Issue` type (`packages/protocol/src/issues.ts`, JSON in `data/issues`); agent tool `clash.list`. No migration. Tests: PKCE, the sign-in against a fake APS on localhost (state, Host, denied sign-in, wrong verifier), refresh with rotation and the 401 retry, saved sign-in used on demand, sign-out revoke, Data Management listing and search, download with confirm and overwrite, the tools and CLI refusals, the viewer page CSP, the IFC route, the Shell secret line; clash XML / HTML / CSV parsing and clash → issues; the network test with APS RPCs; desktop: the IFC model wrapper on a generated IFC4 file (tree, properties, meshes), the APS Viewer message bridge, the clash view reducer; Rust: the secret line and the UI refusal; a Playwright run with a fake APS (screenshots). **Not done:** a run against real APS and ACC, the real Viewer in the frame (tested with a stub), large IFC files (geometry is streamed once, no web worker), BCF export (the issue export step), select by ElementId in the IFC viewer, IFC from a Revit link |
 | v1: live agent graph, sequence diagram, replay, fallback server, more ACP agents | **Run views (5.7):** Chat / Live graph / Sequence tabs over every chat; `buildGraph` + `layoutGraph` (actors with live status, edges with last message and count, delegate / pipeline / parallel groups, layered SVG, no graph library) and `buildSequence` + `toMermaid` (participants, arrows, notes, `par` per parallel child; Mermaid entity escaping; copy and save as `.mmd`) in `packages/protocol`, tested on event fixtures recorded from real runs; child chats followed live; replay of a finished run (play, pause, step, scrubber, speed) that drives the chat, graph and sequence and never calls the Core. **Fallback server (4.5):** ordered fallback list per account (account + model from the live list) and queue wait limit in `fallback.json`, Connections → Providers → Set fallback; moves only before output on unreachable, retryable error or queue wait; local → cloud asks once per chat with "Always for this project" stored, else fails with `fallback_refused`; `model.fallback` in events, run summary, timeline, chat note and graph. **ACP agents (5.5):** pre-filled Gemini CLI (`--acp`, Google rule kept), OpenCode, goose, Qwen Code, Copilot CLI, Mistral Vibe, Auggie, each checked against vendor docs; the limited process (JSON) agent type (json / stream-json, timeout, Stop kills the process tree, templates, `process-agents.json`). New RPCs are UI token only; the CLI token and devices gain no mutating RPC. No migration |
+| v1: risk classes, permission rules, checks, apply to a copy, issue reports | **Permissions (9.3):** risk classes `read` / `write` / `destructive` / `execute` / `network` on every tool (built-in, Revit, Hub; MCP from annotations, `write` without them, `toolRisk` in mcp.json; ACP kinds); stored allow / ask / deny rules per tool, glob or class, scoped global / project / chat, with an argument glob; chat > project > global, deny > ask > allow, destructive guard (only an explicit Settings rule for the tool or the class auto-approves); modes Ask / Read-only / Auto-approve writes in project, capped by `policy.json` (IT policy hook); `permissions.json` in the data folder; approval card adds "Always allow in this project" (not for destructive / execute; a phone's counts as Allow once); `tool.call` records the verdict and reason; Settings → Permissions (mode, rules list / add / edit / delete, every tool with its class and why). **Checks after each change set (5.8):** `checks/<projectId>.json` edited in the project settings; Revit warnings before / after, naming rule, parameters filled (changed elements or whole model, new add-in method `elements.values`); JSON / YAML parse (`yaml` 2.9.1, ISC) and Markdown links; results on the set, in the review panel and as `summarizeRun` check rows with element ids. **Apply to a copy:** files into `<project>/_t3lab-copies/<setId>/` (or a chosen folder, never over the originals); Revit through the add-in's `changes.applyToCopy` (copy the saved file, open in the background, apply, check, save, close; workshared refused unless detached, unsaved changes refused); state `applied-to-copy` with the path. **Issue reports:** `report.export` from a change set, a batch, check results or the project's stored issues (`Issue` of issues.ts, e.g. from clash import; every element a BCF component) as CSV, PDF (own writer in the Core, standard fonts) or BCF 2.1 (markup + viewpoint per topic, IfcGuid where known, no snapshot); buttons in the change set panels, the batch report and the run summary. RPCs `permissions.*`, `checks.set`, `changeset.applyToCopy` are UI only (`USER_ONLY_METHODS`); devices get only `checks.get` and `report.export` (read scope); the CLI token gains nothing. No migration. Tests: rule precedence, guard, modes, policy, argument globs, prompt rules, risk classes of every built-in tool, MCP / ACP mapping, Runner verdicts, file and Revit checks after Apply with the run summary, files and Revit apply-to-copy with the fake add-in (workshared, detached, unsaved), CSV / PDF / BCF content with the zip and 2.1 element order checked, IFC GUID from UniqueId, CLI and device refusals; desktop rules UI, approval card, export buttons, check rows, checks editor; browser check with Playwright; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (`elements.values`, `changes.applyToCopy`: File.Copy of an open model, detached save as new central, IfcGUID values), a Unicode font in the PDF, vendored BCF XSDs, Select in Revit for check failures outside the set, per-chat mode switch in the chat UI (RPC exists), the IT policy file itself (v2) |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2596,8 +2661,8 @@ tools; they are not a goal of their own.
 - MCP catalogue with `uvx` / `npx` servers, AutoCAD plug-in, APS / ACC with OAuth PKCE, in-app
   model view (IFC or APS Viewer), clash result import (for example from a Navisworks report).
 - Commands and skills in the composer (`/`, `$`), Context Inspector, proposed memories.
-- Full risk classes and stored permission rules (9.3); checks that run after each change set.
-- Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF).
+- Full risk classes and stored permission rules (9.3); checks that run after each change set (DONE, see above).
+- Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF) (DONE, see above).
 - Auto-update, beta channel, offline pack.
 - Vietnamese UI.
 

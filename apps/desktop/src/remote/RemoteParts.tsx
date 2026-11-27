@@ -117,6 +117,7 @@ const show = (v: string | null) => (v === null || v === "" ? "—" : v);
 const ITEM_STATE: Record<RevitChangeItem["status"], [string, string]> = {
   pending: ["t3-status--warn", "Staged"],
   applied: ["t3-status--ok", "Applied"],
+  copied: ["t3-status--ok", "In the copy"],
   conflict: ["t3-status--warn", "Skipped: changed in Revit"],
   failed: ["t3-status--err", "Failed"],
   discarded: ["t3-status--ring", "Not applied"],
@@ -158,7 +159,7 @@ export function RevitReviewCards({ changeSet: cs, busy, error, note, onExclude, 
     <div className="remote-rv" aria-label={`Revit changes${doc ? ` in ${revitDocumentName(doc)}` : ""}`} role="region">
       <p className="t3-muted hint">
         <span className="t3-data">{doc ? `${revitDocumentName(doc)}${doc.version ? ` (Revit ${doc.version})` : ""}` : "Revit"}</span>
-        {open ? " · Nothing here is in the model yet. Apply makes one item in Revit's Undo list." : cs.state === "applied" ? ` · Applied ${applied} ${applied === 1 ? "change" : "changes"}${cs.undoName ? ` as "${cs.undoName}"` : ""}. You can undo it in Revit.` : " · Discarded."}
+        {open ? " · Nothing here is in the model yet. Apply makes one item in Revit's Undo list." : cs.state === "applied" ? ` · Applied ${applied} ${applied === 1 ? "change" : "changes"}${cs.undoName ? ` as "${cs.undoName}"` : ""}. You can undo it in Revit.` : cs.state === "applied-to-copy" ? ` · Applied to a copy${cs.copy ? `: ${cs.copy.path}` : ""}. The open document is unchanged.` : " · Discarded."}
         {cs.note && ` ${cs.note}`}
       </p>
       {byElement(items).map((g) => (

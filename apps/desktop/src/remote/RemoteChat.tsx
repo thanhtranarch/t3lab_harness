@@ -300,7 +300,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
         {asking && (
           <div className="turn">
             {canApprove ? (
-              <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={false} onDecide={(d) => decide(asking.requestId, d)} />
             ) : (
               <p className="t3-muted hint">Waiting for approval at the PC.</p>
             )}

@@ -37,10 +37,12 @@ namespace T3Lab.Revit
             ["warnings.list"] = Warnings,
             ["changes.preview"] = Changes.Preview,
             ["changes.apply"] = Changes.Apply,
+            ["changes.applyToCopy"] = Changes.ApplyToCopy,
+            ["elements.values"] = Inspect.Values,
         };
 
         /// <summary>Requests that change a model: only to a writable project document.</summary>
-        static readonly HashSet<string> Writes = new HashSet<string> { "changes.preview", "changes.apply" };
+        static readonly HashSet<string> Writes = new HashSet<string> { "changes.preview", "changes.apply", "changes.applyToCopy" };
 
         /// <summary>Requests about files, not about an open document.</summary>
         static readonly Dictionary<string, Func<UIApplication, Dictionary<string, object?>, object>> FileTable = new Dictionary<string, Func<UIApplication, Dictionary<string, object?>, object>>
@@ -110,7 +112,7 @@ namespace T3Lab.Revit
         }
 
         /// <summary>Finds a category by display name (as in this Revit language) or built-in name such as OST_Walls.</summary>
-        static Category FindCategory(Document doc, string name)
+        internal static Category FindCategory(Document doc, string name)
         {
             if (name.StartsWith("OST_", StringComparison.OrdinalIgnoreCase) && Enum.TryParse(name, true, out BuiltInCategory bic))
             {

@@ -871,3 +871,33 @@ body:has(.remote-pair) { overflow: auto; }
   .seq-new { animation: seq-in var(--t3-dur) var(--t3-ease); }
   @keyframes seq-in { from { opacity: 0; } to { opacity: 1; } }
 }
+/* v1: permission rules, checks after Apply, apply to a copy, issue export (9.3, 5.8) */
+.review { display: flex; flex-direction: column; }
+.review > * { flex: none; }
+.review > .review-diff { flex: 1 1 auto; }
+.review-export { padding-top: 6px; border-top: 0; }
+.export-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.export-row .t3-label { margin-right: 4px; }
+.run-sum .export-row { margin-top: var(--t3-sp-3); }
+.batch-detail > .export-row { margin-top: var(--t3-sp-4); }
+.copy-form { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; }
+.copy-form .t3-field { min-width: 18ch; flex: 1; }
+.checks { display: grid; gap: 4px; max-height: 28vh; overflow: auto; }
+.checks-table td { vertical-align: top; font-size: var(--t3-fs-sm); }
+.check-fails { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--t3-fs-sm); }
+.perm-why, .tool-why { margin: 0 0 6px; }
+.perm-modes { display: grid; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-3); }
+.perm-mode { display: flex; gap: var(--t3-sp-3); align-items: flex-start; cursor: pointer; }
+.perm-mode[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.perm-mode > span { display: grid; gap: 2px; }
+.perm-mode-name { color: var(--t3-text); }
+.rule-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(16ch, 1fr)); gap: var(--t3-sp-3); align-items: end; margin: var(--t3-sp-4) 0; padding: var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.rule-form .rule-hint, .rule-form > .perm-actions { grid-column: 1 / -1; margin: 0; }
+.perm-tools-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.perm-project { min-width: 20ch; }
+.proj-checks { display: grid; gap: 6px; margin: var(--t3-sp-3) 0; }
+.proj-check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.proj-check-list li { display: flex; align-items: center; gap: 6px; }
+.proj-check-text { flex: 1; min-width: 0; display: grid; font-size: var(--t3-fs-sm); }
+.proj-check-text .t3-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-check-form { display: grid; gap: 4px; }

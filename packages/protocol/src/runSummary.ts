@@ -3,6 +3,7 @@
  * events of one run, so the Core and the UI compute the same card from the store.
  */
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
+import type { CheckResult } from "./checks.js";
 import type { DrawingRef } from "./drawings.js";
 import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
@@ -40,10 +41,13 @@ export interface RunSource {
  * A check result found in tool results.
  * revit_warnings: Revit warning counts, first seen (before) and last seen (after).
  * guard: the run guard that stopped the run.
+ * changeset: a check of the project's checks.json that ran after a change set this run made was
+ * applied (or applied to a copy), with its failures (element ids, files).
  */
 export type RunCheck =
   | { kind: "revit_warnings"; before: number; after: number }
-  | { kind: "guard"; code: GuardCode; message: string };
+  | { kind: "guard"; code: GuardCode; message: string }
+  | { kind: "changeset"; changeSetId: string; name?: string; result: CheckResult };
 
 /** One bar of the timeline. Times are ms from the run start. */
 export interface TimelineSpan {
@@ -163,6 +167,8 @@ export interface RunChangeStats {
   written: number;
   pending: number;
   applied: number;
+  /** Written to a copy by "Apply to a copy" (not to the project folder or the open model). */
+  copied: number;
   dropped: number;
   added: number;
   removed: number;
@@ -178,6 +184,8 @@ export interface RunChangeSet extends RunChangeStats {
   /** Revit sets: the document, and its short name for the card ("B.rvt"). */
   document?: RevitDocumentRef;
   name?: string;
+  /** Applied to a copy: where the copy is. */
+  copy?: string;
 }
 
 const ms = (ts: string) => {
@@ -586,15 +594,19 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         target: cur.target,
         open: cur.state === "open",
         ...(cur.document ? { document: cur.document, name: revitDocumentName(cur.document) } : {}),
+        ...(cur.copy ? { copy: cur.copy.path } : {}),
         ...changeStats(items),
       });
+      // Checks that ran after this set was applied (5.8): results with element ids and files.
+      const name = cur.document ? revitDocumentName(cur.document) : undefined;
+      for (const r of cur.checks ?? []) checks.push({ kind: "changeset", changeSetId: cur.id, ...(name ? { name } : {}), result: r });
     }
     if (sets.length) {
       const sum = (k: keyof RunChangeStats) => sets.reduce((n, x) => n + x[k], 0);
       changes = {
         changeSetId: sets[0]!.changeSetId,
         open: sets[0]!.open,
-        files: sum("files"), staged: sum("staged"), written: sum("written"), pending: sum("pending"), applied: sum("applied"),
+        files: sum("files"), staged: sum("staged"), written: sum("written"), pending: sum("pending"), applied: sum("applied"), copied: sum("copied"),
         dropped: sum("dropped"), added: sum("added"), removed: sum("removed"), elements: sum("elements"),
         sets,
       };
@@ -664,6 +676,7 @@ function changeStats(items: readonly ChangeItem[]): RunChangeStats {
     written: items.filter((i) => i.mode === "written").length,
     pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
     applied: items.filter((i) => i.status === "applied").length,
+    copied: items.filter((i) => i.status === "copied").length,
     dropped: items.length - live.length,
     added: liveFiles.reduce((n, i) => n + i.added, 0),
     removed: liveFiles.reduce((n, i) => n + i.removed, 0),

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
+import { PermissionsSettings } from "./PermissionsSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
@@ -28,7 +29,7 @@ export function SettingsView() {
   const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
   const [aps, setAps] = useState<ApsStatus>();
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
-  const [page, setPage] = useState<"general" | "devices">(() => (location.hash === "#devices" ? "devices" : "general"));
+  const [page, setPage] = useState<"general" | "permissions" | "devices">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   useEffect(() => updates().subscribe(setUpd), []);
 
@@ -51,9 +52,10 @@ export function SettingsView() {
       <h1 className="t3-display">Settings</h1>
       <div className="settings-pages" role="tablist" aria-label="Settings pages">
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "general"} onClick={() => setPage("general")}>General</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "permissions"} onClick={() => setPage("permissions")}>Permissions</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>Devices</button>
       </div>
-      {page === "devices" ? <DevicesSettings /> : <>
+      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : <>
 
       <h2 className="t3-title section">Network calls</h2>
       <p className="t3-muted lead">

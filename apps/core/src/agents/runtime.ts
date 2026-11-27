@@ -6,7 +6,7 @@
  */
 import type { RunGuards } from "../orchestrator/guards.js";
 import type { FallbackReason, FallbackSide } from "@t3lab/protocol";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
 export interface ContextRequest {
@@ -93,7 +93,7 @@ export interface TurnContext {
    * through the client). Asks the user through the Permission Engine; `causedBy` is
    * the tool.call event it belongs to.
    */
-  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
+  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk }, causedBy?: string): Promise<PermissionDecision>;
   /**
    * A model request would fall back from a local server to a cloud account (4.5): asks the user
    * once per chat (or uses "always for this project"). Missing: nobody can answer, so it is refused.

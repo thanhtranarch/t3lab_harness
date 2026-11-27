@@ -34,6 +34,8 @@ import { KNOWN_AGENTS } from "./agents/known.js";
 import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
+import { ChecksStore } from "./checks/checks.js";
+import { ReportService } from "./reports/reports.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -199,7 +201,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     await tools.startAll();
   }
 
-  const permissions = new PermissionEngine();
+  // Tool permissions (9.3): rules and modes in permissions.json, the IT policy hook in policy.json (memory only in tests).
+  const permissions = new PermissionEngine(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json"), policyFile: join(cfg.dataDir, "policy.json") });
+  // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
+  const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
@@ -248,9 +253,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
     ...(bridge ? { revit: bridge } : {}),
+    checks,
+    projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
   });
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
   const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches"), ...(bridge ? { revit: bridge } : {}) });
+  // Issue reports (CSV / PDF / BCF) in data/reports; memory only in tests.
+  const reports = new ReportService({ dir: opts.db ? null : join(cfg.dataDir, "reports"), changes, batches, issues });
   revitServer ??= tools.get("revit") instanceof RevitServer ? (tools.get("revit") as RevitServer) : undefined;
   if (revitServer) revitServer.batches = batches;
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
@@ -298,7 +307,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents } });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

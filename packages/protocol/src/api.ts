@@ -28,6 +28,9 @@ import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgen
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
+import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
+import { ChecksSchema, type CheckDef } from "./checks.js";
+import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
 export const MAX_IMAGE_BASE64 = 5_000_000;
@@ -88,7 +91,22 @@ export const RequestSchemas = {
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
   "runs.active": z.object({}),
-  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
+  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
+  /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
+  "permissions.get": z.object({}),
+  "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
+  "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
+  "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
+  /** The default mode, or a chat's mode (null clears the chat's own mode). */
+  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional() }),
+  /** Every tool with its risk class and what would happen now, with the reason. */
+  "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
+  /** A project's checks (checks.json). Also for a device with the read scope. */
+  "checks.get": z.object({ projectId: z.string().min(1).max(100) }),
+  /** Saves a project's checks. UI token only. */
+  "checks.set": z.object({ projectId: z.string().min(1).max(100), checks: ChecksSchema }),
+  /** Issue report of a change set, a batch or a set's check results as CSV, PDF or BCF 2.1. Also for a device with the read scope. */
+  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
   /** The per-agent switch. Turning an agent on needs acceptNotice the first time. UI only. */
@@ -318,6 +336,11 @@ export const RequestSchemas = {
   /** Pushes { type: "batch" } messages with the whole batch on every change. UI only. */
   "batch.subscribe": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
+  /**
+   * Applies the set to a copy and leaves the originals unchanged: files to a copy folder (default
+   * <project>/_t3lab-copies/<setId>/), Revit to a saved copy of the model. USER_ONLY_METHODS.
+   */
+  "changeset.applyToCopy": z.object({ changeSetId: z.string(), folder: z.string().min(1).max(1000).optional() }),
   /** Memories of a project and the global ones (screen 5). UI only. */
   "memory.list": z.object({ projectId: z.string().optional() }),
   /** Adds a memory the user wrote or confirmed ("Remember this"). projectId null: global. UI only. */
@@ -479,6 +502,16 @@ export interface Results extends ApsResults, ClashResults {
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
+  "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.addRule": PermissionRule;
+  "permissions.updateRule": PermissionRule;
+  "permissions.deleteRule": { ok: boolean };
+  "permissions.setMode": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.explain": ToolPermissionRow[];
+  "checks.get": { checks: CheckDef[]; file?: string; defaults: boolean };
+  "checks.set": { checks: CheckDef[]; file?: string; defaults: boolean };
+  "report.export": ReportFile;
+  "changeset.applyToCopy": ChangeSet;
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;
   "agents.check": AgentCheck;

@@ -1,4 +1,4 @@
-import type { RunChangeSet, RunSummary, TimelineSpan } from "@t3lab/protocol";
+import { checkLine, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
 
 /** "350 ms", "2.4 s", "3 min 05 s". */
 export function fmtDuration(ms: number): string {
@@ -29,9 +29,26 @@ export const SPAN_STATUS: Record<TimelineSpan["status"], string> = {
 
 /** "3 changes to 2 elements in A.rvt, waiting for review" or "2 files, +5 −1, applied". */
 export function changeLine(c: RunChangeSet): string {
-  const state = c.pending ? `${c.pending} waiting for review` : c.applied ? `${c.applied} applied` : c.dropped ? "discarded" : c.written ? "written by the agent" : "";
+  const state = c.pending ? `${c.pending} waiting for review` : c.applied ? `${c.applied} applied` : c.copied ? `${c.copied} applied to a copy` : c.dropped ? "discarded" : c.written ? "written by the agent" : "";
   if (c.target === "revit") return `${plural(c.staged, "change")} to ${plural(c.elements, "element")} in ${c.name ?? "Revit"}${state ? `, ${state}` : ""}`;
   return `${plural(c.files, "file")}, +${c.added} −${c.removed}${state ? `, ${state}` : ""}`;
+}
+
+/** One label / value row of the summary card. `check`: a check result of the change set `changeSetId`. */
+export interface SummaryRow {
+  label: string;
+  value: string;
+  changeSetId?: string;
+  open?: boolean;
+  check?: boolean;
+}
+
+/** A check result for the card: its line, and the first element ids or files that failed. */
+export function checkRowLine(r: import("@t3lab/protocol").CheckResult): string {
+  const line = checkLine(r);
+  if (r.status !== "failed" || !r.failures.length) return line;
+  const where = r.failures.slice(0, 5).map((f) => (f.elementId !== undefined ? String(f.elementId) : `${f.path}${f.line ? `:${f.line}` : ""}`));
+  return `${line} (${where.join(", ")}${r.failed > 5 ? `, ${r.failed - 5} more` : ""})`;
 }
 
 /**
@@ -39,8 +56,8 @@ export function changeLine(c: RunChangeSet): string {
  * Changes get one row per change set (the files, then each Revit document), with the set's id
  * so the card can offer Review for a set that is still open.
  */
-export function summaryRows(s: RunSummary): { label: string; value: string; changeSetId?: string; open?: boolean }[] {
-  const rows: { label: string; value: string; changeSetId?: string; open?: boolean }[] = [];
+export function summaryRows(s: RunSummary): SummaryRow[] {
+  const rows: SummaryRow[] = [];
   rows.push({ label: s.actor.kind === "model" ? "Model" : "Agent", value: s.actor.label });
   const wait = s.approvals.waitMs > 0 ? `, ${fmtDuration(s.approvals.waitMs)} of it waiting for you` : "";
   rows.push({ label: "Time", value: `${fmtDuration(s.wallMs)}${wait}` });
@@ -75,6 +92,7 @@ export function summaryRows(s: RunSummary): { label: string; value: string; chan
   if (s.parent) rows.push({ label: "Asked by", value: s.parent.label });
   for (const c of s.checks) {
     if (c.kind === "revit_warnings") rows.push({ label: "Revit warnings", value: c.before === c.after ? `${c.after}` : `${c.before} before, ${c.after} after` });
+    else if (c.kind === "changeset") rows.push({ label: "Check", value: `${c.name ? `${c.name}: ` : ""}${checkRowLine(c.result)}`, changeSetId: c.changeSetId, check: true });
     else rows.push({ label: "Run guard", value: c.message });
   }
   if (s.status === "failed" && !s.checks.some((c) => c.kind === "guard") && s.endMessage) rows.push({ label: "Error", value: s.endMessage });

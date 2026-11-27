@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { ToolServerInfo } from "@t3lab/protocol";
+import { mcpToolRisk, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 export interface McpServerConfig {
@@ -12,6 +12,8 @@ export interface McpServerConfig {
   cwd?: string;
   /** Tools listed here never ask, even if the server does not mark them read-only. */
   trustedReadTools?: string[];
+  /** The user's risk class per tool name (9.3: "guessed and editable for unknown servers"). */
+  toolRisk?: Record<string, ToolRisk>;
 }
 
 const MAX_RESULT = 100_000;
@@ -52,8 +54,8 @@ export class McpStdioServer implements ToolServer {
         ...(t.annotations?.title ? { title: t.annotations.title } : {}),
         description: t.description ?? "",
         inputSchema: t.inputSchema,
-        // Only an explicit read-only hint (or the user's trust list) lets a tool run without asking.
-        risk: t.annotations?.readOnlyHint === true || trusted.has(t.name) ? "read" : "write",
+        // Risk from the annotations (9.3); without them the conservative default "write" (asks). The user's trust list and toolRisk win.
+        risk: mcpToolRisk(t.annotations, this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined)),
       }));
       this.client = client;
       this.status = "ready";

@@ -7,10 +7,24 @@ import type { KnowledgeToolResult } from "./knowledge.js";
 import type { JsonSchema } from "./provider.js";
 
 /**
- * read: never changes anything, runs without asking. write: changes files or models, asks first.
- * network: sends or fetches data over the internet (an APS download), asks first and names the destination.
+ * Risk classes of 9.3. Every tool declares one.
+ * - read: never changes anything (get elements, read PDF, search knowledge). Runs without asking.
+ * - write: changes files or models (set parameter, write a file in the project). Asks.
+ * - destructive: deletes or overwrites (delete elements, overwrite / delete files). Asks every time.
+ * - execute: runs a command, a script or another agent. Asks every time.
+ * - network: fetches a URL or uploads to the cloud. Asks, and shows the destination.
  */
-export type ToolRisk = "read" | "write" | "network";
+export type ToolRisk = "read" | "write" | "destructive" | "execute" | "network";
+
+export const TOOL_RISKS: readonly ToolRisk[] = ["read", "write", "destructive", "execute", "network"];
+
+export const RISK_LABEL: Record<ToolRisk, string> = {
+  read: "Read",
+  write: "Write",
+  destructive: "Destructive",
+  execute: "Execute",
+  network: "Network",
+};
 
 export interface ToolInfo {
   /** Name the model sees, unique across servers: `<server>__<tool>`. */
@@ -23,6 +37,11 @@ export interface ToolInfo {
   risk: ToolRisk;
   /** With change sets on (5.8), this write tool only proposes: the change waits in the chat's change set. */
   staged?: boolean;
+  /**
+   * The tool asks the user itself or only proposes (Hub tools: a delegate's own calls are checked,
+   * a handoff asks, a memory is only proposed). The Permission Engine does not ask; deny rules still apply.
+   */
+  selfApproval?: boolean;
 }
 
 export interface ToolServerInfo {
@@ -44,7 +63,16 @@ export interface ActiveRun {
   startedAt: string;
 }
 
-export type PermissionDecision = "allow_once" | "allow_conversation" | "deny";
+/** An answer on the approval card. allow_project stores the rule "allow this tool in this project" (9.3). */
+export type PermissionDecision = "allow_once" | "allow_conversation" | "allow_project" | "deny";
+
+/** Why the Permission Engine allowed, asked or denied a call: shown on the tool row (9.3). */
+export interface PermissionWhy {
+  decision: "allow" | "ask" | "deny";
+  reason: string;
+  /** The stored rule that decided it, if any. */
+  ruleId?: string;
+}
 
 export interface ToolCallPayload {
   callId: string;
@@ -55,6 +83,8 @@ export interface ToolCallPayload {
   risk: ToolRisk;
   /** The call goes to the change set instead of the project folder, so it does not ask. */
   staged?: boolean;
+  /** What the Permission Engine decided before the call, and why (9.3). */
+  permission?: PermissionWhy;
 }
 
 export interface ToolResultPayload {
@@ -78,6 +108,8 @@ export interface PermissionRequestedPayload {
   name: string;
   args: unknown;
   risk: ToolRisk;
+  /** Why it asks (the rule or the mode), for the approval card. */
+  reason?: string;
   /** A delegated agent asks (Hub, 5.4): the request is shown in the parent chat, "via" this agent. */
   via?: { agentId: string; label: string; conversationId: string; runId: string };
 }

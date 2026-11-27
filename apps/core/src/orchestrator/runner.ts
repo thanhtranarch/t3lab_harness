@@ -13,6 +13,7 @@ import {
   type InferencePriority,
   type MessageCreatedPayload,
   type PermissionDecision,
+  type ToolRisk,
   type PermissionRequestedPayload,
   type PermissionResolvedPayload,
   type ReasoningLevel,
@@ -545,9 +546,18 @@ export class Runner {
     // Revit write tools always stage (also for CLI calls and with file staging off): the
     // model never changes without the user's Apply.
     const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || (stage && !!rootFolder));
+    // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
+    const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
+    const verdict = this.permissions?.decide({
+      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
+      ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+    });
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
-      payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}) },
+      payload: {
+        callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
+        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+      },
     });
 
     // Hub tools work only inside a run (never for the CLI token: 5.4).
@@ -555,12 +565,12 @@ export class Runner {
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
     if (tool.risk === "network" && !tc.run) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
 
-    // "Allow for this chat" is the chat the user looks at, also for a delegated agent.
-    if (!staged && (this.permissions?.needsAsk(home.conversationId, tool) ?? tool.risk !== "read")) {
+    if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
+    if (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read") {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk }, callEv.id);
+      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
@@ -626,13 +636,14 @@ export class Runner {
    * Asks the user through the Permission Engine and records the question and the answer.
    * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
    */
-  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null): Promise<PermissionDecision> {
     const { home, run } = tc;
     const delegated = home.runId !== tc.base.runId;
     // In the parent chat, but still an event of the delegated run (its summary counts it).
     const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal);
+    const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).
@@ -653,10 +664,16 @@ export class Runner {
    * user already allowed this kind of action for the chat. Without a Permission
    * Engine nobody can answer, so it is denied.
    */
-  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk">, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
-    if (!this.permissions.needsAsk(tc.home.conversationId, { id: req.toolId, server: req.server, name: req.name, description: "", inputSchema: {}, risk: "write" })) return "allow_conversation";
-    return this.askUser(tc, { ...req, risk: "write" }, causedBy);
+    // The agent's own tools have no read class here: it asks only for actions that change something.
+    const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
+    const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
+    const v = this.permissions.decide({ toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId, inProject: !!tc.rootFolder });
+    if (v.decision === "deny") return "deny";
+    if (v.decision === "allow") return "allow_conversation";
+    const { risk: _r, ...rest } = req;
+    return this.askUser(tc, { ...rest, risk, reason: v.reason }, causedBy, projectId);
   }
 
   /**

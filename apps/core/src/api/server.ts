@@ -3,8 +3,10 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
+import { ChecksError, type ChecksStore } from "../checks/checks.js";
+import { ReportError, type ReportService } from "../reports/reports.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
@@ -21,7 +23,7 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
-import type { PermissionEngine } from "../tools/permissions.js";
+import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -106,6 +108,10 @@ export interface ServerDeps {
   fallback?: FallbackStore;
   /** Process (JSON) agents added in the app (5.5). UI token only. */
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
+  /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
+  checks?: ChecksStore;
+  /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
+  reports?: ReportService;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -123,6 +129,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
   // Sending a chat off this PC (4.5) and adding a program to run are the user's decisions at the desktop.
   "consent.respond", "consent.pending", "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
 ]);
 
 /**
@@ -683,8 +691,76 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "runs.active":
           return d.runner.activeRuns();
         case "permission.respond": {
-          const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
-          return { ok: d.permissions.respond(q.requestId, q.decision) };
+          const q = p as unknown as { requestId: string; decision: PermissionDecision };
+          // A phone cannot store a project rule (rules are edited at the PC): its "allow in project" is "allow once".
+          return { ok: d.permissions.respond(q.requestId, q.decision, scope === "device" ? "device" : "ui") };
+        }
+        case "permissions.get":
+        case "permissions.addRule":
+        case "permissions.updateRule":
+        case "permissions.deleteRule":
+        case "permissions.setMode":
+        case "permissions.explain": {
+          const pe = d.permissions;
+          const full = () => ({ ...pe.settings(), policy: pe.policy, ...(pe.file ? { file: pe.file } : {}) });
+          try {
+            switch (method) {
+              case "permissions.get":
+                return full();
+              case "permissions.addRule":
+                return pe.addRule(RequestSchemas["permissions.addRule"].parse(raw).rule, "user");
+              case "permissions.updateRule": {
+                const q = RequestSchemas["permissions.updateRule"].parse(raw);
+                return pe.updateRule(q.id, q.rule);
+              }
+              case "permissions.deleteRule":
+                return { ok: pe.deleteRule((p as unknown as { id: string }).id) };
+              case "permissions.setMode": {
+                const q = p as unknown as { mode: PermissionMode | null; conversationId?: string };
+                pe.setMode(q.mode, q.conversationId);
+                return full();
+              }
+              default: {
+                const q = p as unknown as { conversationId?: string; projectId?: string };
+                const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
+                const projectId = q.projectId ?? conv?.projectId ?? null;
+                const inProject = !!(projectId && d.store.getProject(projectId)?.rootFolder);
+                const stageWrites = d.changes?.settings().stageWrites ?? false;
+                return d.tools.list().map((t) => {
+                  const staged = !!t.staged && !!d.changes && (t.server === "revit" || (stageWrites && inProject));
+                  return {
+                    toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
+                    verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
+                  };
+                });
+              }
+            }
+          } catch (err) {
+            if (err instanceof PermissionRuleError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "checks.get":
+        case "checks.set": {
+          if (!d.checks) throw new RpcFailure("internal", "Checks are not available");
+          const q = p as unknown as { projectId: string; checks: unknown };
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          try {
+            return method === "checks.get" ? d.checks.get(q.projectId) : d.checks.set(q.projectId, RequestSchemas["checks.set"].parse(raw).checks);
+          } catch (err) {
+            if (err instanceof ChecksError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "report.export": {
+          if (!d.reports) throw new RpcFailure("internal", "Reports are not available");
+          const q = RequestSchemas["report.export"].parse(raw);
+          try {
+            return d.reports.export(q.source, q.format);
+          } catch (err) {
+            if (err instanceof ReportError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "tools.list":
           // Hub tools are for agents inside a run; the CLI token gets nothing new (5.4).
@@ -879,9 +955,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.undo":
         case "changeset.select":
         case "changeset.settings":
-        case "changeset.setSettings": {
+        case "changeset.setSettings":
+        case "changeset.applyToCopy": {
           if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
-          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean } };
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string };
           try {
             switch (method) {
               case "changeset.list":
@@ -900,6 +977,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return await d.changes.select(q.changeSetId, q.itemIds);
               case "changeset.settings":
                 return d.changes.settings();
+              case "changeset.applyToCopy":
+                return await d.changes.applyToCopy(q.changeSetId, q.folder);
               default:
                 return d.changes.setSettings(q.settings);
             }

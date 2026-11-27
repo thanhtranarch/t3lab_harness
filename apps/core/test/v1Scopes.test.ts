@@ -1,0 +1,140 @@
+import { request } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEVICE_SCOPE_METHODS, type ServerMessage, type ToolPermissionRow } from "@t3lab/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { startCore, type Core } from "../src/app.js";
+import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
+import { loadConfig } from "../src/config.js";
+import { MockAdapter } from "../src/providers/mock.js";
+import { ProviderRegistry } from "../src/providers/registry.js";
+import { FilesServer } from "../src/tools/files.js";
+import { ToolHost } from "../src/tools/host.js";
+
+let core: Core | undefined;
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+});
+
+async function boot() {
+  const providers = new ProviderRegistry();
+  providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
+  const tools = new ToolHost();
+  tools.add(new FilesServer());
+  core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
+  return core;
+}
+
+function connect(url: string) {
+  const ws = new WebSocket(url);
+  const inbox: ServerMessage[] = [];
+  const waiters: (() => void)[] = [];
+  ws.on("message", (d) => {
+    inbox.push(JSON.parse(String(d)));
+    waiters.splice(0).forEach((w) => w());
+  });
+  let next = 1;
+  const call = (method: string, params: unknown = {}) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = next++;
+      const check = () => {
+        const m = inbox.find((x) => "id" in x && x.id === id);
+        if (!m) return void waiters.push(check);
+        "error" in m ? reject(Object.assign(new Error(m.error.message), { code: m.error.code })) : resolve((m as { result: unknown }).result);
+      };
+      ws.send(JSON.stringify({ id, method, params }));
+      check();
+    });
+  const open = new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("error", reject);
+  });
+  return { ws, call, open };
+}
+
+function post(port: number, path: string, body: unknown, headers: Record<string, string> = {}) {
+  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = request({ host: "127.0.0.1", port, path, method: "POST", headers: { ...(data ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
+      let b = "";
+      res.on("data", (c) => (b += String(c)));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: b }));
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+const RULE = { effect: "allow", scope: "global", tool: "files__write" };
+
+describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
+  it("the desktop edits rules and modes and sees why each tool is allowed or asked", async () => {
+    const c = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const project = c.store.createProject("P", "", mkdtempSync(join(tmpdir(), "t3-sc-")));
+    const r = (await ui.call("permissions.addRule", { rule: RULE })) as { id: string; source: string };
+    expect(r.source).toBe("user");
+    await ui.call("permissions.setMode", { mode: "read-only" });
+    const why = (await ui.call("permissions.explain", { projectId: project.id })) as ToolPermissionRow[];
+    expect(why.find((t) => t.toolId === "files__read")!.verdict).toMatchObject({ decision: "allow", reason: "Reads run without asking." });
+    expect(why.find((t) => t.toolId === "files__write")!).toMatchObject({ risk: "write", staged: true, verdict: { decision: "deny", source: "mode" } });
+    await ui.call("permissions.setMode", { mode: "ask" });
+    const again = (await ui.call("permissions.explain", { projectId: project.id })) as ToolPermissionRow[];
+    // Staged in this project: the rule is matched, but a staged write only proposes.
+    expect(again.find((t) => t.toolId === "files__write")!.verdict.decision).toBe("allow");
+    expect(((await ui.call("permissions.get")) as { rules: unknown[]; mode: string }).mode).toBe("ask");
+    expect(await ui.call("permissions.deleteRule", { id: r.id })).toEqual({ ok: true });
+    await expect(ui.call("permissions.addRule", { rule: { effect: "allow", scope: "project", tool: "x" } })).rejects.toMatchObject({ code: "bad_request" });
+    // Checks of a project.
+    const got = (await ui.call("checks.get", { projectId: project.id })) as { defaults: boolean; checks: unknown[] };
+    expect(got.defaults).toBe(true);
+    const set = (await ui.call("checks.set", { projectId: project.id, checks: [{ id: "j", name: "JSON", kind: "json_parse" }] })) as { checks: { glob: string; enabled: boolean }[] };
+    expect(set.checks).toMatchObject([{ glob: "**/*.json", enabled: true }]);
+    await expect(ui.call("checks.set", { projectId: "nope", checks: [] })).rejects.toMatchObject({ code: "not_found" });
+    ui.ws.close();
+  });
+
+  it("the CLI token gains no new method: no rules, modes, checks, copies or reports", async () => {
+    const c = await boot();
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    for (const [m, p] of [
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto-writes" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
+      ["checks.get", { projectId: "x" }], ["checks.set", { projectId: "x", checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }], ["report.export", { source: { kind: "changeset", id: "cs_X" }, format: "csv" }],
+    ] as const) await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
+    expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+    cli.ws.close();
+  });
+
+  it("a device may read checks and export reports (read scope), and nothing else new", async () => {
+    const c = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const project = c.store.createProject("P", "");
+    const { code } = (await ui.call("devices.pairStart")) as { code: string };
+    const paired = await post(c.port, "/api/pair", { code, name: "Phone" });
+    const { token } = JSON.parse(paired.body) as { token: string };
+    const t = await post(c.port, "/api/ticket", undefined, { authorization: `Bearer ${token}` });
+    const { ticket } = JSON.parse(t.body) as { ticket: string };
+    const dev = connect(`ws://127.0.0.1:${c.port}/ws?ticket=${ticket}`);
+    await dev.open;
+    expect(((await dev.call("checks.get", { projectId: project.id })) as { defaults: boolean }).defaults).toBe(true);
+    // Allowed, and the set does not exist: not_found, not forbidden.
+    await expect(dev.call("report.export", { source: { kind: "changeset", id: "cs_NOPE" }, format: "bcf" })).rejects.toMatchObject({ code: "not_found" });
+    for (const [m, p] of [
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.updateRule", { id: "x", rule: RULE }], ["permissions.deleteRule", { id: "x" }], ["permissions.setMode", { mode: "auto-writes" }], ["permissions.explain", {}],
+      ["checks.set", { projectId: project.id, checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }],
+    ] as const) await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
+    // The allow-lists: only checks.get and report.export are new, both under read.
+    const all = Object.values(DEVICE_SCOPE_METHODS).flat();
+    expect(all.filter((m) => m.startsWith("permissions.") || m === "checks.set" || m === "changeset.applyToCopy")).toEqual([]);
+    expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["checks.get", "report.export"]));
+    for (const m of ["permissions.addRule", "permissions.setMode", "checks.set", "changeset.applyToCopy"] as const) expect(USER_ONLY_METHODS.has(m)).toBe(true);
+    dev.ws.close();
+    ui.ws.close();
+  });
+});

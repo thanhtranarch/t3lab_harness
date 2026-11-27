@@ -122,7 +122,7 @@ describe("summarizeRun", () => {
     add(200, "changeset.updated", { changeSet: set([old, item("a", 120), item("b", 200, { op: "replace", added: 3, removed: 1 })]) });
     add(300, "run.finished", { finishReason: "stop" });
 
-    const stats = { files: 2, staged: 2, written: 0, pending: 2, applied: 0, dropped: 0, added: 5, removed: 1, elements: 0 };
+    const stats = { files: 2, staged: 2, written: 0, pending: 2, applied: 0, copied: 0, dropped: 0, added: 5, removed: 1, elements: 0 };
     expect(summarizeRun(out)!.changes).toEqual({ changeSetId: "cs1", open: true, ...stats, sets: [{ changeSetId: "cs1", target: "files", open: true, ...stats }] });
     // Later the user applies one item and drops the other.
     const latest = set([{ ...old, status: "applied" }, { ...item("a", 120), status: "applied" }, { ...item("b", 200), status: "discarded" }], "applied");

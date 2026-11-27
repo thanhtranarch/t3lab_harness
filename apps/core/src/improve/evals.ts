@@ -61,6 +61,7 @@ const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** Evals only read: any write tool is denied at once, without asking anyone. */
 const denyWrites = {
+  decide: (call: { risk: string }) => (call.risk === "read" ? { decision: "allow", source: "default", reason: "Reads run." } : { decision: "ask", source: "default", reason: "Evals only read." }),
   needsAsk: (_c: string, tool: { risk: string }) => tool.risk !== "read",
   ask: () => ({ requestId: "eval", decision: Promise.resolve<PermissionDecision>("deny") }),
   respond: () => false,

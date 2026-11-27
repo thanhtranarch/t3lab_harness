@@ -133,7 +133,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
         <div key={e.payload.requestId} className="remote-approval">
           {chat(e.conversationId)}
           {canApprove ? (
-            <PermissionCard tool={e.payload} where={e.runId?.startsWith("cli_") ? "An agent using the CLI" : "The assistant"} onDecide={(d) => onDecide(e.payload.requestId, d)} />
+            <PermissionCard tool={e.payload} inProject={false} where={e.runId?.startsWith("cli_") ? "An agent using the CLI" : "The assistant"} onDecide={(d) => onDecide(e.payload.requestId, d)} />
           ) : noApprove}
         </div>
       ))}

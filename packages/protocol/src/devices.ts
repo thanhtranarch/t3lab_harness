@@ -40,6 +40,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
     // Clash results and issues, and ACC folders: read-only listing and viewing (v1 APS / clash import).
     "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
+    // A project's checks after Apply and issue report export (v1 risk classes, checks, reports): read only.
+    "checks.get", "report.export",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -81,6 +83,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // APS sign-in, downloads and the viewer token, clash import and issue making: at the PC only.
   "aps.setClient", "aps.signIn", "aps.cancelSignIn", "aps.signOut", "aps.downloadInfo", "aps.download", "aps.viewerToken", "models.list",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
+  // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

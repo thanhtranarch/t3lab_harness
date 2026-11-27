@@ -28,12 +28,39 @@ namespace T3Lab.Revit
 
         public static Document? Find(string handle) => Open.TryGetValue(handle, out Document? d) && d.IsValidObject ? d : null;
 
+        /// <summary>A copy that "Apply to a copy" has open for one request (Changes.ApplyToCopy).</summary>
+        static Document? transient;
+
         public static bool IsBackground(Document doc)
         {
             if (opening != null && doc.PathName.Length > 0 && string.Equals(doc.PathName, opening, StringComparison.OrdinalIgnoreCase)) return true;
+            if (transient != null && transient.IsValidObject && transient.Equals(doc)) return true;
             foreach (Document d in Open.Values) if (d.IsValidObject && d.Equals(doc)) return true;
             return false;
         }
+
+        /// <summary>
+        /// Opens a file in the background for the rest of one request; the caller closes it and then
+        /// calls EndTransient. Warnings while opening are dismissed; the document is never listed.
+        /// </summary>
+        public static Document OpenTransient(UIApplication app, string path, OpenOptions options)
+        {
+            ModelPath model = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
+            opening = path;
+            app.Application.FailuresProcessing += DismissWarnings;
+            try
+            {
+                transient = app.Application.OpenDocumentFile(model, options);
+                return transient;
+            }
+            finally
+            {
+                app.Application.FailuresProcessing -= DismissWarnings;
+                opening = null;
+            }
+        }
+
+        public static void EndTransient() => transient = null;
 
         static string PathOf(Dictionary<string, object?> p)
         {

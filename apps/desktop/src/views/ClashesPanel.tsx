@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useCore } from "../core/useCore";
 import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts } from "../models/clashView";
 import type { ModelFocus } from "./ModelsView";
+import { ExportButtons } from "./IssueExport";
 
 const STATUS_LABEL: Record<ClashStatus, string> = { new: "New", active: "Active", reviewed: "Reviewed", approved: "Approved", resolved: "Resolved" };
 /** New and active clashes are red (DESIGN.md: red is for clashes), reviewed yellow, approved and resolved green. */
@@ -145,6 +146,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
                 Make issues{view.selected.length ? ` (${view.selected.length})` : ""}
               </button>
             </div>
+            <ExportButtons source={{ kind: "issues", id: project.id }} label="Export project issues" />
             {note && <p className="t3-status t3-status--ok clash-note">{note}</p>}
             {error && <div className="run-error notice" role="alert">{error}</div>}
             {data.warnings.length > 0 && <p className="t3-faint hint">{data.warnings.length} note(s) from the import: {data.warnings.slice(0, 2).join(" ")}</p>}

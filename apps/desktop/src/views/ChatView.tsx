@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -9,6 +9,7 @@ import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, Pipeline
 import type { Pipeline } from "@t3lab/protocol";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
+import { ProjectChecks } from "./ProjectChecks";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
@@ -81,6 +82,11 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
+        {tool.permission && (
+          <p className="t3-muted hint tool-why">
+            <span className="t3-label">Permission</span> {tool.risk ? `${RISK_LABEL[tool.risk]} · ` : ""}{tool.permission.decision === "allow" ? "Ran" : tool.permission.decision === "ask" ? "Asked you" : "Denied"}: {tool.permission.reason}
+          </p>
+        )}
         <div className="t3-label">Input</div>
         <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
         {tool.result !== undefined && (
@@ -97,7 +103,7 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
   );
 }
 
-export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string } }; onDecide: (d: PermissionDecision) => void; where?: string }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const handoff = handoffTarget(tool);
   if (handoff) {
     // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
@@ -121,14 +127,17 @@ export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadToo
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
         <span className="t3-label">Approval needed</span>
-        <span className="t3-tag">Changes data</span>
+        <span className="t3-tag">{tool.risk && tool.risk !== "write" ? RISK_LABEL[tool.risk] : "Changes data"}</span>
         {tool.via && <span className="t3-tag tag-via">via {typeof tool.via === "string" ? tool.via : tool.via.label}</span>}
       </div>
       <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to run <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span></p>
+      {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Allow once</button>
-        <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>
+        {/* Destructive and execute tools ask every time (9.3): nothing to remember. */}
+        {offersRemember(tool.risk ?? "write") && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>}
+        {offersRemember(tool.risk ?? "write") && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>Always allow in this project</button>}
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Deny</button>
       </div>
@@ -158,6 +167,7 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
         <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\Projects\Riverside" />
         <span className="t3-faint hint">The file tools can only read and write inside this folder.</span>
       </label>
+      <ProjectChecks projectId={project.id} />
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>Save</button>
@@ -906,7 +916,7 @@ export function ChatView() {
           )}
           {asking && live && (
             <div className="turn">
-              <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d) => decide(asking.requestId, d)} />
             </div>
           )}
           {stopped && live && (
