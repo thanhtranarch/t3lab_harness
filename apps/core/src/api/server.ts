@@ -1,6 +1,10 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type ContextSettings, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import type { Duplex } from "node:stream";
+import {
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
+  type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+} from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
@@ -20,6 +24,10 @@ import { serveDrawingFile } from "./drawingFile.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
+import { PairingError, type DeviceStore } from "../remote/devices.js";
+import { RemoteService } from "../remote/service.js";
+import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
+import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 
 export interface ServerDeps {
   host: string;
@@ -56,7 +64,17 @@ export interface ServerDeps {
   contextSettings?: ContextSettingsStore;
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
+  /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
+  devices?: DeviceStore;
+  /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
+  remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
+  uiDir?: string;
+  /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
+  ports?: number[];
 }
+
+type Scope = "ui" | "cli" | "device";
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
@@ -83,17 +101,89 @@ function tokenFrom(req: IncomingMessage): string {
 
 export interface RunningServer {
   port: number;
+  /** The LAN listener, when on. */
+  lan(): { host: string; port: number } | undefined;
+  remote?: RemoteService;
   close(): Promise<void>;
 }
 
+const MAX_BODY = 4096;
+
+function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error("too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+        resolve(v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+      } catch {
+        reject(new Error("bad json"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { ...SECURITY_HEADERS, "cross-origin-resource-policy": "same-origin", "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
+}
+
+function refuse(socket: Duplex, status: string): void {
+  socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+}
+
+/** The caller's address for rate limits; through tailscale serve, the forwarded one. */
+function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (caller.route === "tailscale" && typeof fwd === "string") return fwd.split(",")[0]!.trim();
+  return req.socket.remoteAddress ?? "?";
+}
+
+/** Device calls that are written to the audit trail. */
+const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
+
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
-  const http: Server = createServer((req, res) => {
-    if (req.url === "/health") {
+  const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
+  let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
+  /** Open sockets per device, so revoking a device cuts it off at once. */
+  const deviceSockets = new Map<string, Set<WebSocket>>();
+  let remote: RemoteService | undefined;
+  if (d.devices) {
+    d.devices.onCut = (id) => {
+      for (const ws of deviceSockets.get(id) ?? []) ws.close(DEVICE_CLOSED_CODE, "This device was revoked or changed");
+    };
+  }
+
+  const onRequest = (l: Listener) => (req: IncomingMessage, res: ServerResponse) => {
+    const caller = classify(req, l, remote?.tailscaleHost());
+    if (!caller.ok) {
+      json(res, 421, { error: "This address is not allowed" });
+      return;
+    }
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path === "/health") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
     }
-    if (new URL(req.url ?? "/", "http://localhost").pathname === DRAWING_FILE_ROUTE) {
+    if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
+      if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+      if (!originAllowed(req, caller)) return json(res, 403, { error: "Cross-site request refused" });
+      void deviceRoute(path, req, res, caller).catch(() => {
+        if (!res.headersSent) json(res, 400, { error: "Bad request" });
+      });
+      return;
+    }
+    if (path === DRAWING_FILE_ROUTE && !caller.remote) {
       // UI token only: the CLI token is for tool calls, which have their own checks.
       void serveDrawingFile(req, res, {
         authorized: (r) => sameToken(tokenFrom(r), d.token),
@@ -107,24 +197,59 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
-    res.writeHead(404).end();
-  });
+    if (serveStatic(req, res, d.uiDir, caller.host)) return;
+    res.writeHead(404, SECURITY_HEADERS).end();
+  };
+
+  /** POST /api/pair { code, name } → { token, device }; POST /api/ticket (Bearer device token) → { ticket, device }. */
+  const deviceRoute = async (path: string, req: IncomingMessage, res: ServerResponse, caller: Extract<Caller, { ok: true }>) => {
+    const devices = d.devices!;
+    if (path === PAIR_ROUTE) {
+      const body = await readJson(req);
+      try {
+        const r = devices.pair(String(body.code ?? ""), String(body.name ?? ""), addressOf(req, caller), caller.route);
+        json(res, 200, { token: r.token, device: r.device });
+      } catch (err) {
+        if (err instanceof PairingError) json(res, err.status, { error: err.message });
+        else throw err;
+      }
+      return;
+    }
+    const auth = req.headers.authorization;
+    const device = auth?.startsWith("Bearer ") ? devices.authenticate(auth.slice(7), caller.route) : undefined;
+    if (!device) return json(res, 401, { error: "This device is not paired, or it was revoked. Pair it again." });
+    json(res, 200, { ticket: devices.issueTicket(device.id), device });
+  };
+
   // Big enough for a message with MAX_IMAGES images and MAX_ATTACHMENTS text attachments.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 48 * 1024 * 1024 });
 
-  http.on("upgrade", (req, socket, head) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    const given = tokenFrom(req);
-    const scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
-    if (path !== "/ws" || !scope) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
+  const onUpgrade = (l: Listener) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const caller = classify(req, l, remote?.tailscaleHost());
+    if (!caller.ok) return refuse(socket, "421 Misdirected Request");
+    if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const ticket = url.searchParams.get("ticket");
+    let scope: Scope | undefined;
+    let device: Device | undefined;
+    if (ticket && d.devices) {
+      device = d.devices.redeemTicket(ticket);
+      if (device) scope = "device";
+    } else if (!caller.remote) {
+      // The UI and CLI tokens work on loopback only: never on the LAN listener or through a tunnel.
+      const given = tokenFrom(req);
+      scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope));
-  });
+    if (url.pathname !== "/ws" || !scope) return refuse(socket, "401 Unauthorized");
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope, device));
+  };
 
-  wss.on("connection", (ws: WebSocket, scope: "ui" | "cli") => {
+  wss.on("connection", (ws: WebSocket, scope: Scope, device?: Device) => {
+    if (device) {
+      let set = deviceSockets.get(device.id);
+      if (!set) deviceSockets.set(device.id, (set = new Set()));
+      set.add(ws);
+    }
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
@@ -134,12 +259,73 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
     send({ type: "hello", version: d.version });
 
+    /** The device as it is now: scopes can change and the device can be revoked while connected. */
+    const deviceNow = () => {
+      const now = device && d.devices?.get(device.id);
+      if (!now) {
+        ws.close(DEVICE_CLOSED_CODE, "This device was revoked");
+        throw new RpcFailure("unauthorized", "This device was revoked");
+      }
+      return now;
+    };
+    const devices = () => {
+      if (!d.devices) throw new RpcFailure("internal", "Devices are not available");
+      return d.devices;
+    };
+    const remoteSvc = () => {
+      if (!remote) throw new RpcFailure("internal", "Remote access is not available");
+      return remote;
+    };
+
+    /**
+     * A phone does not pick models. It continues with the chat's last agent and model; in a new chat
+     * it uses the agent profile's default, else what the desktop chat would pick first (an account
+     * with a key, else the offline mock, else the first) and that provider's first listed model.
+     */
+    const fillFromLastRun = async (q: { conversationId: string; agentId?: string; accountId?: string; model?: string }) => {
+      if (q.agentId || (q.accountId && q.model)) return;
+      const last = d.store.events(q.conversationId, 0, ["run.started"]).at(-1)?.payload as RunStartedPayload | undefined;
+      if (last?.agentId && last.agentId !== "native") return void (q.agentId = last.agentId);
+      if (last?.accountId && last.model && d.providers.get(last.accountId)) return void Object.assign(q, { accountId: last.accountId, model: last.model });
+      const prof = d.improve.profile().current?.profile;
+      if (prof && d.providers.get(prof.accountId)) return void Object.assign(q, { accountId: prof.accountId, model: prof.model });
+      const accounts = d.providers.list();
+      const pick = accounts.find((a) => a.credential === "env" || a.credential === "keychain") ?? accounts.find((a) => a.kind === "mock") ?? accounts[0];
+      const model = pick ? (await d.providers.get(pick.id)?.listModels().catch(() => []))?.[0]?.id : undefined;
+      if (!pick || !model) throw new RpcFailure("bad_request", "No model is set up. Choose one in a chat on the PC first.");
+      Object.assign(q, { accountId: pick.id, model });
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
+      const me = scope === "device" ? deviceNow() : undefined;
+      if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
       const p = parsed.data as Record<string, never>;
+      if (me && method === "changeset.apply" && d.changes) {
+        // Applying a Revit change set counts as destructive (9.7): only at the desktop.
+        let target: string | undefined;
+        try {
+          target = d.changes.get((p as unknown as { changeSetId: string }).changeSetId).target;
+        } catch {
+          target = undefined;
+        }
+        if (target === "revit") throw new RpcFailure("forbidden", "Revit changes are applied at the PC, not from a phone.");
+      }
+      if (me && method === "chat.send") {
+        // `@` file and knowledge mentions read project content: they are added at the PC, not from a phone.
+        if ((p as unknown as { attachments?: unknown[] }).attachments?.length) throw new RpcFailure("forbidden", "Files and documents are attached at the PC, not from a phone.");
+        await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
+      }
+      // chat.send reads its params again; a device's gets the model filled in above.
+      const result = await run(method, p, me && method === "chat.send" ? p : raw);
+      if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
+      return result;
+    };
+
+    const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
       switch (method) {
         case "core.info":
           return {
@@ -536,6 +722,38 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));
         }
+        case "device.self": {
+          if (scope !== "device") return null;
+          const me = deviceNow();
+          return { id: me.id, name: me.name, scopes: me.scopes };
+        }
+        case "devices.list":
+          return devices().list();
+        case "devices.audit":
+          return devices().auditTrail((p as unknown as { limit: number }).limit);
+        case "devices.pairStart":
+          return devices().startPairing();
+        case "devices.pairCancel":
+          devices().cancelPairing();
+          return { ok: true };
+        case "devices.update": {
+          const q = RequestSchemas["devices.update"].parse(raw);
+          const dev = devices().update(q.id, { ...(q.name !== undefined ? { name: q.name } : {}), ...(q.scopes ? { scopes: q.scopes } : {}) });
+          if (!dev) throw new RpcFailure("not_found", "Device not found");
+          return dev;
+        }
+        case "devices.revoke":
+          return { ok: devices().revoke((p as unknown as { id: string }).id) };
+        case "remote.status":
+          return remoteSvc().status();
+        case "remote.setLan": {
+          const q = p as unknown as { enabled: boolean; host?: string };
+          return remoteSvc().setLan(q.enabled, q.host);
+        }
+        case "remote.tailscaleServe":
+          return remoteSvc().tailscaleServe();
+        case "remote.tailscaleStop":
+          return remoteSvc().tailscaleStop();
       }
     };
 
@@ -561,6 +779,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     });
 
     ws.on("close", () => {
+      if (device) deviceSockets.get(device.id)?.delete(ws);
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
@@ -568,18 +787,97 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(d.port, d.host, () => resolve());
-  });
+  const listen = (srv: Server, port: number, host: string) =>
+    new Promise<void>((resolve, reject) => {
+      const fail = (err: Error) => reject(err);
+      srv.once("error", fail);
+      srv.listen(port, host, () => {
+        srv.off("error", fail);
+        resolve();
+      });
+    });
+  const make = (l: Listener) => {
+    const srv = createServer(onRequest(l));
+    srv.on("upgrade", onUpgrade(l));
+    // Connections of a stopped listener are cut with it.
+    const conns = new Set<Socket>();
+    srv.on("connection", (c: Socket) => {
+      conns.add(c);
+      c.on("close", () => conns.delete(c));
+    });
+    return { srv, conns };
+  };
+  const closeServer = (srv: Server, conns: Set<Socket>) =>
+    new Promise<void>((resolve) => {
+      for (const c of conns) c.destroy();
+      srv.close(() => resolve());
+    });
+
+  const main = make(loopback);
+  // A fixed preferred port keeps the installed web app and `tailscale serve` working after a restart.
+  const tries = d.ports?.length ? d.ports : [d.port];
+  for (let i = 0; ; i++) {
+    try {
+      await listen(main.srv, tries[i]!, d.host);
+      break;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "EADDRINUSE" || i === tries.length - 1) throw err;
+    }
+  }
+  loopback.port = (main.srv.address() as AddressInfo).port;
+
+  const lanControl = {
+    async start(host: string, port: number) {
+      await lanControl.stop();
+      const l: Listener = { kind: "lan", host, port };
+      const m = make(l);
+      await listen(m.srv, port, host);
+      l.port = (m.srv.address() as AddressInfo).port;
+      lan = { listener: l, http: m.srv, conns: m.conns };
+    },
+    async stop() {
+      if (!lan) return;
+      const { http, conns } = lan;
+      lan = undefined;
+      // Device sockets that came in over the LAN are cut with it.
+      await closeServer(http, conns);
+    },
+    running: () => (lan ? { host: lan.listener.host, port: lan.listener.port } : undefined),
+  };
+  if (d.devices && d.remote) {
+    remote = new RemoteService({
+      settings: d.remote.settings, devices: d.devices, loopbackPort: () => loopback.port, lan: lanControl,
+      ...(d.remote.exec ? { exec: d.remote.exec } : {}), ...(d.remote.env ? { env: d.remote.env } : {}), ...(d.remote.platform ? { platform: d.remote.platform } : {}),
+    });
+    await remote.restore();
+  }
 
   return {
-    port: (http.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve) => {
-        for (const c of wss.clients) c.terminate();
-        wss.close();
-        http.close(() => resolve());
-      }),
+    port: loopback.port,
+    lan: lanControl.running,
+    ...(remote ? { remote } : {}),
+    close: async () => {
+      for (const c of wss.clients) c.terminate();
+      wss.close();
+      await lanControl.stop();
+      await closeServer(main.srv, main.conns);
+    },
   };
+}
+
+/** A short note for the audit trail: ids and the decision, never the prompt text. */
+function auditDetail(method: Method, p: Record<string, unknown>): Record<string, unknown> {
+  const pick = (...keys: string[]) => Object.fromEntries(keys.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  switch (method) {
+    case "chat.send":
+      return { method, ...pick("conversationId", "agentId", "accountId", "model"), chars: typeof p.text === "string" ? p.text.length : 0 };
+    case "permission.respond":
+      return { method, ...pick("requestId", "decision") };
+    case "run.cancel":
+      return { method, ...pick("runId") };
+    case "conversation.create":
+      return { method, ...pick("projectId") };
+    default:
+      return { method, ...pick("changeSetId", "itemId", "excluded") };
+  }
 }

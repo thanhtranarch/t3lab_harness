@@ -435,3 +435,85 @@ td > .t3-status { white-space: nowrap; }
 .chelp-list dd { margin: 0; }
 .remember--composer { max-width: 80ch; margin: 0 auto 8px; }
 .ctx-pending td:first-child { color: var(--t3-text-2); }
+/* Settings → Devices (screen 20, docs/architecture.md 9.7) */
+.settings-pages { display: flex; gap: var(--t3-sp-2); margin: var(--t3-sp-5) 0 var(--t3-sp-6); }
+.settings-pages [aria-selected="true"] { background: var(--t3-surface-3); color: var(--t3-text); }
+.devices .lead { max-width: 75ch; }
+.device-pair { display: flex; flex-wrap: wrap; gap: var(--t3-sp-8); align-items: flex-start; padding: var(--t3-sp-6); max-width: 760px; }
+.device-pair-qr { flex: none; width: 196px; }
+.qr { display: block; width: 100%; height: auto; border-radius: var(--t3-r-sm); }
+.qr-paper { fill: var(--t3-sheet-paper); }
+.qr-ink { fill: var(--t3-text-inverse); }
+:root[data-theme="paper"] .qr-ink { fill: var(--t3-text); }
+.device-pair-text { display: grid; gap: var(--t3-sp-4); min-width: 0; flex: 1; justify-items: start; }
+.device-code { margin: 0; font-size: var(--t3-fs-xl); letter-spacing: .08em; }
+.device-routes { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3) var(--t3-sp-6); font-size: var(--t3-fs-sm); }
+.device-route--off { color: var(--t3-text-3); }
+.device-link { margin: 0; word-break: break-all; color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+.device-routes-table td { vertical-align: top; }
+.device-routes-table td:first-child { width: 220px; }
+.device-routes-table p { margin: 0 0 var(--t3-sp-3); }
+.device-cmd { margin: 0 0 var(--t3-sp-4); padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-2); white-space: pre-wrap; word-break: break-all; }
+.device-lan-ask { display: grid; gap: var(--t3-sp-4); max-width: 60ch; }
+.device-name { width: 100%; min-width: 140px; }
+.device-scopes { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-5); }
+.device-scope { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.device-confirm { display: inline-flex; gap: var(--t3-sp-2); }
+.device-audit { margin-top: var(--t3-sp-8); }
+.device-audit summary { cursor: pointer; margin-bottom: var(--t3-sp-4); }
+
+/* Web app for paired phones and browsers: one column, bottom tab bar, works at 375 px. */
+.remote { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; background: var(--t3-canvas); }
+.remote-bar { display: flex; align-items: center; gap: var(--t3-sp-4); padding: calc(env(safe-area-inset-top) + 8px) var(--t3-sp-6) 8px; background: var(--t3-surface-1); border-bottom: 1px solid var(--t3-line); }
+.remote-bar .t3-status { font-size: var(--t3-fs-sm); }
+.remote-body { min-height: 0; overflow: hidden; display: grid; }
+.remote-page { overflow: auto; padding: var(--t3-sp-6) var(--t3-sp-6) var(--t3-sp-9); }
+.remote-page .section { margin-top: var(--t3-sp-8); }
+.remote-page > p { max-width: 60ch; }
+.remote-head { display: flex; align-items: center; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); }
+.remote-head h1 { margin: 0; }
+.remote-filter { width: 100%; margin-bottom: var(--t3-sp-5); }
+.remote-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.remote-row { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); color: var(--t3-text); text-align: left; cursor: pointer; }
+.remote-row:hover { background: var(--t3-surface-2); }
+.remote-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-row-sub { display: flex; justify-content: space-between; gap: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.remote-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); padding-bottom: env(safe-area-inset-bottom); }
+.remote-tab { display: grid; justify-items: center; gap: 2px; min-height: 52px; padding: 6px 0; border: 0; background: none; color: var(--t3-text-3); font-size: var(--t3-fs-micro); cursor: pointer; }
+.remote-tab[aria-current="true"] { color: var(--t3-text); }
+.remote-tab[aria-current="true"] .codicon { background: var(--t3-surface-3); border-radius: var(--t3-r-sm); }
+.remote-tab .codicon { padding: 3px 12px; }
+.remote-count { margin-left: 4px; padding: 0 5px; border-radius: var(--t3-r-pill); background: var(--t3-warn); color: var(--t3-text-inverse); }
+.remote-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.remote-msgs { overflow: auto; padding: var(--t3-sp-6) var(--t3-sp-5) var(--t3-sp-4); }
+.remote-msgs .turn { margin-bottom: var(--t3-sp-6); }
+.remote-msgs .u-bubble { max-width: 85%; }
+.remote-empty, .remote-note { text-align: center; }
+.remote-composer { padding: var(--t3-sp-4) var(--t3-sp-4) var(--t3-sp-5); }
+.remote-box textarea { font-size: 16px; } /* 16 px keeps iOS from zooming in on focus */
+.remote-review { display: grid; min-height: 0; overflow: hidden; }
+.remote-review .review { grid-column: auto; grid-row: auto; border-left: 0; background: var(--t3-surface-1); }
+.remote-approval { display: grid; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-6); }
+.remote-approval-chat { justify-self: start; }
+.remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
+.remote-facts td:first-child { width: 90px; color: var(--t3-text-2); }
+.remote-pair { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 32px) var(--t3-sp-6) var(--t3-sp-9); display: grid; gap: var(--t3-sp-6); align-content: start; min-height: 100dvh; overflow: auto; }
+.remote-pair-head { display: flex; align-items: center; gap: var(--t3-sp-5); }
+.remote-pair-head .mark { width: 36px; height: 36px; }
+.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); }
+.remote-pair-form { display: grid; gap: var(--t3-sp-6); }
+.remote-pair .t3-input { font-size: 16px; height: 40px; }
+.remote-code { letter-spacing: .1em; text-transform: uppercase; }
+body:has(.remote-pair) { overflow: auto; }
+
+/* The desktop UI in a narrow window: the rail becomes a bottom bar. */
+@media (max-width: 640px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) 52px; padding: 0; gap: 0; }
+  .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); }
+  .rail .grow { display: none; }
+  .main-span, .chat, .side { grid-column: 1; }
+  .msgs { padding: var(--t3-sp-6) var(--t3-sp-4) var(--t3-sp-4); }
+  .composer { padding: var(--t3-sp-4); }
+  .app .review { position: fixed; inset: 44px 0 52px; z-index: 5; background: var(--t3-surface-1); border-left: 0; }
+  .app .t3-table { display: block; overflow-x: auto; }
+}

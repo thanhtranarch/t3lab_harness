@@ -36,7 +36,17 @@ export interface CoreConfig {
   acpRecordDir: string | undefined;
   /** The bundled t3lab CLI (resources/cli), put on external agents' PATH; undefined in development. */
   cliDir: string | undefined;
+  /**
+   * Port tried first when `port` is 0, so the web app installed from this PC and `tailscale serve`
+   * keep their address after a restart. Taken → any free port. Undefined → any free port.
+   */
+  preferredPort?: number;
+  /** The built web app (apps/desktop/dist, resources/ui in the installed app), served at `/`. */
+  uiDir?: string | undefined;
 }
+
+/** The Core's preferred loopback port (docs/architecture.md 9.2, 9.7). */
+export const DEFAULT_CORE_PORT = 47381;
 
 /**
  * Where the installer puts files next to the Core: resources/core/main.mjs, so
@@ -65,6 +75,13 @@ export function findUv(env: NodeJS.ProcessEnv = process.env, platform = process.
   return undefined;
 }
 
+/** The built web app: T3_UI_DIR, resources/ui next to the bundled Core, or apps/desktop/dist in the repo. */
+export function findUiDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_UI_DIR, join(resourcesDir(), "ui"), join(here, "..", "..", "desktop", "dist")];
+  return candidates.find((c) => c && existsSync(join(c, "index.html")));
+}
+
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -89,5 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     cliDir: env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined),
     knowledgeDir: findKnowledgeDir(env),
     uvPath: findUv(env),
+    ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
+    uiDir: findUiDir(env),
   };
 }

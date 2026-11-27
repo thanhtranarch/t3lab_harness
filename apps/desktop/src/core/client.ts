@@ -1,9 +1,28 @@
-import { DRAWING_FILE_ROUTE, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, TICKET_ROUTE, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 
+/** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
   port: number;
   token: string;
 }
+
+/** A paired phone or browser (9.7): the page's own origin and a device token, traded for a short ticket per connection. */
+export interface DeviceEndpoint {
+  device: true;
+  /** e.g. https://office-pc.tail1234.ts.net or http://192.168.1.20:47382 */
+  origin: string;
+  token: string;
+}
+
+/** Asks the Core for a one-use WebSocket ticket. Undefined when the device is no longer paired. */
+export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefined> {
+  const res = await fetch(`${ep.origin}${TICKET_ROUTE}`, { method: "POST", headers: { authorization: `Bearer ${ep.token}` }, cache: "no-store" });
+  if (res.status === 401) return undefined;
+  if (!res.ok) throw new Error(`The PC answered ${res.status}`);
+  return ((await res.json()) as { ticket: string }).ticket;
+}
+
+export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
 
 /** In the desktop app the Shell tells us where the Core is; in a browser we use the fixed dev endpoint. */
 export async function resolveEndpoint(): Promise<Endpoint> {
@@ -14,7 +33,8 @@ export async function resolveEndpoint(): Promise<Endpoint> {
   return { port: Number(import.meta.env.VITE_CORE_PORT ?? 47321), token: import.meta.env.VITE_CORE_TOKEN ?? "dev" };
 }
 
-export type ConnectionState = "connecting" | "open" | "closed";
+/** "revoked": a device whose token no longer works (revoked, expired or never paired). */
+export type ConnectionState = "connecting" | "open" | "closed" | "revoked";
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
@@ -37,12 +57,34 @@ export class CoreClient {
   private openWaiters: (() => void)[] = [];
   state: ConnectionState = "connecting";
 
-  constructor(private readonly endpoint: Endpoint) {}
+  constructor(private readonly endpoint: Endpoint | DeviceEndpoint) {}
 
   connect(): void {
     this.closedByUser = false;
     this.setState("connecting");
-    const ws = new WebSocket(`ws://127.0.0.1:${this.endpoint.port}/ws?token=${encodeURIComponent(this.endpoint.token)}`);
+    const ep = this.endpoint;
+    if ("device" in ep) {
+      // A device never puts its long-lived token in a URL: it gets a short ticket first.
+      fetchTicket(ep).then(
+        (ticket) => {
+          if (this.closedByUser) return;
+          if (!ticket) return this.setState("revoked");
+          this.open(`${wsOrigin(ep.origin)}/ws?ticket=${encodeURIComponent(ticket)}`);
+        },
+        () => this.retryLater(),
+      );
+      return;
+    }
+    this.open(`ws://127.0.0.1:${ep.port}/ws?token=${encodeURIComponent(ep.token)}`);
+  }
+
+  private retryLater(): void {
+    this.setState("closed");
+    if (!this.closedByUser) setTimeout(() => this.connect(), Math.min(5000, 250 * 2 ** this.retry++));
+  }
+
+  private open(url: string): void {
+    const ws = new WebSocket(url);
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
@@ -52,16 +94,18 @@ export class CoreClient {
       if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => r.pending.forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       for (const p of this.pending.values()) p.reject(new Error("Connection to the Core closed"));
       this.pending.clear();
-      this.setState("closed");
-      if (!this.closedByUser) setTimeout(() => this.connect(), Math.min(5000, 250 * 2 ** this.retry++));
+      // A revoked or changed device: reconnect at once; the ticket request tells which.
+      if (ev.code === DEVICE_CLOSED_CODE) this.retry = 0;
+      this.retryLater();
     };
   }
 
   /** URL of a project PDF for the viewer; send authHeaders() with it. */
   drawingUrl(projectId: string, path: string): string {
+    if ("device" in this.endpoint) return "";
     return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
   }
 

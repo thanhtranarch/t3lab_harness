@@ -3,6 +3,7 @@ import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { ChangeSetSettings } from "./ChangeSetSettings";
+import { DevicesSettings } from "./DevicesSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 
 /**
@@ -14,6 +15,8 @@ export function SettingsView() {
   const [info, setInfo] = useState<Results["core.info"]>();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
+  /** Devices (screen 20) is its own page of Settings, with its own primary action. */
+  const [page, setPage] = useState<"general" | "devices">(() => (location.hash === "#devices" ? "devices" : "general"));
 
   useEffect(() => {
     core.call("core.info", {}).then(setInfo).catch(() => {});
@@ -30,6 +33,11 @@ export function SettingsView() {
   return (
     <main className="main-span t3-tile scroll-view">
       <h1 className="t3-display">Settings</h1>
+      <div className="settings-pages" role="tablist" aria-label="Settings pages">
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "general"} onClick={() => setPage("general")}>General</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>Devices</button>
+      </div>
+      {page === "devices" ? <DevicesSettings /> : <>
 
       <h2 className="t3-title section">Network calls</h2>
       <p className="t3-muted lead">
@@ -90,6 +98,12 @@ export function SettingsView() {
             <td><span className="t3-faint">Not built yet</span></td>
           </tr>
           <tr>
+            <td>Phones and browsers you paired</td>
+            <td className="t3-muted">Your devices connect in to this PC, over your Wi-Fi or your own Tailscale. No T3Lab server</td>
+            <td className="t3-muted">You turn on Wi-Fi access or press Run tailscale serve in Settings → Devices</td>
+            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("devices")}>Devices</button></td>
+          </tr>
+          <tr>
             <td>External agents (Claude Code, Codex…)</td>
             <td className="t3-muted">Their own vendors, under their own terms and telemetry</td>
             <td className="t3-muted">You turn an agent on</td>
@@ -130,6 +144,7 @@ export function SettingsView() {
           </tr>
         </tbody>
       </table>
+      </>}
     </main>
   );
 }

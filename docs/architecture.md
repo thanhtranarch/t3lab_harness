@@ -345,11 +345,13 @@ flowchart TB
   app\                 program files (replaced by updates)
     T3LabHarness.exe
     core\              compiled Core (JS)
+    ui\                built web app the Core serves to paired phones and browsers (9.7)
     runtimes\node\     private Node
     runtimes\uv\       uv.exe
     addins\            Revit / AutoCAD add-in files (copied on "Connect")
   data\
-    harness.db         SQLite (WAL)
+    harness.db         SQLite (WAL); paired devices keep only a token hash here (9.7)
+    remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
     logs\
@@ -1572,8 +1574,13 @@ Projection:
 - The opt-in agent CLI (5.5) is the one case where a token is written to disk (`core.json`
   in the data folder). It is off by default, uses its own small-scope token, and the file is
   removed when the Core stops.
-- Remote clients (9.7) do not change this rule: the Core still listens on 127.0.0.1 and a
-  private tunnel forwards to it.
+- The Core prefers port **47381** on 127.0.0.1 and takes a free port when it is in use
+  (`T3_CORE_PORT_RANDOM=1` turns the preference off). A stable port keeps the web app installed
+  from this PC and `tailscale serve` working after a restart; the token is still new at each start.
+- Remote clients (9.7): with Tailscale the Core still listens on 127.0.0.1 and the tunnel forwards
+  to it. The **LAN listener** (added by the owner's decision, 2026-11-27) is the one exception: off
+  by default, turned on by the user in Settings → Devices, bound to one chosen address of the PC
+  (never `0.0.0.0`), and only for paired devices. Windows may show a Firewall prompt for it.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -1671,14 +1678,16 @@ N", and the first answer to a permission request wins. What is missing is **auth
 |---|---|
 | Client | The same React UI, served by the Core as a web page with a phone layout. No native app, no app store. |
 | Network route 1 | A **private tunnel to loopback**, first Tailscale Serve. The Core keeps listening on `127.0.0.1` only, so there is no Windows Firewall prompt and no admin right is needed. The tunnel gives HTTPS. |
-| Network route 2 | Direct LAN listener. Needs an inbound firewall rule (IT / admin) and a company certificate. Not offered in the UI without a policy that allows it. |
+| Network route 2 | **Direct LAN listener — added by the owner's decision (2026-11-27).** Off by default; the user turns it on in Settings → Devices, after a note that **Windows may show a Firewall prompt** (allow Private networks only; office firewalls may still block it). The Core then also listens on one chosen address of the PC, port 47382 (`remote.json`), serving the web app and the device API to paired devices only; the UI token never works there. Plain http: no install and no service worker on phones, only a Home Screen shortcut. A company certificate (https on the LAN) is not built. |
+| Tailscale | The user's own tailnet and account; T3Lab stores only this PC's Tailscale name (to accept its `Host`). Settings → Devices finds the `tailscale` program (a file check), shows the exact `tailscale serve --bg http://127.0.0.1:<port>` command and runs it, with `tailscale status --json` first, only when the user presses the button. |
 | Cloud relay | **None.** No T3Lab server, no account. A company may put its own reverse proxy in front. |
-| Pairing | The desktop app shows a one-time code / QR (valid 10 minutes). The device exchanges it for a device token. The Core stores only a hash. Devices are listed in Settings and can be revoked; unused for 30 days → pair again. |
-| Scopes | `read` (conversations and events), `approve` (answer permission requests), `send` (write prompts, stop a run). Default for a new device: `read` + `approve`. There is **no** remote scope for settings, provider accounts, secrets, MCP configuration, CLI access or pairing. |
-| Per-call check | Every API method declares the scope it needs; the server checks it on each call. A valid connection alone gives no rights. The loopback UI token keeps all rights. |
-| Token transport | Remote clients never put a long-lived token in a WebSocket URL. They get a short-lived ticket over HTTPS first. `Origin` and `Host` checks stay. |
-| Approval limits | A remote device may approve `write`. `destructive` and `execute` must be approved at the desktop unless the user changes this per device. Applying a change set (5.8) counts as `write` for files and as `destructive` for Revit. |
-| Audit | Every remote action is an event with the device id as actor detail. |
+| Pairing | The desktop app shows a one-time code / QR (valid 10 minutes, single use; a new code replaces the old one). The QR holds the web app's URL with the code in the fragment. The device exchanges it (`POST /api/pair`) for a device token (32 random bytes) and keeps it in its own browser storage. The Core stores only the token's SHA-256 with name, scopes, created and last seen (SQLite migration 7: `device`, `device_audit`). Wrong codes: 5 per address and 20 in total per 10 minutes, then refused; the total limit also ends the code. Devices are listed in Settings and can be renamed, re-scoped and revoked; unused for 30 days → pair again. |
+| Scopes | `read` (conversations, events, waiting approvals, change sets), `approve` (answer permission requests; apply, discard, exclude, undo file change sets), `send` (write prompts, start a chat, stop a run). **Default for a new device: `read` + `approve` + `send`** (owner's decision, 2026-11-27). There is **no** remote scope for settings, provider accounts, secrets, tool servers, the MCP catalogue, run guards, Improve, memory, knowledge, drawings, file pickers, CLI access or pairing. A phone does not pick models: `chat.send` without one continues with the chat's last agent and model. |
+| Per-call check | An allow-list per scope (`DEVICE_SCOPE_METHODS`, like `CLI_METHODS`) is checked on every call against the device's current scopes; anything not listed is refused. A valid connection alone gives no rights. Changing scopes or revoking closes the device's sockets at once. The loopback UI token keeps all rights; the CLI token gained nothing. |
+| Token transport | Remote clients never put a long-lived token in a WebSocket URL. They trade it for a 30-second, single-use ticket (`POST /api/ticket`) first. `Host` checks (loopback names, the LAN address, the remembered Tailscale name) stop DNS rebinding; `Origin` must be the same origin. The web app is served with a strict CSP (no inline script, sockets only to the same host). |
+| Approval limits | Only `read` and `write` risk classes exist today, so a device may answer every permission request. Applying a **Revit** change set counts as `destructive` and is refused from a device: it is applied at the PC. |
+| Audit | `device_audit` keeps `device.paired`, `device.revoked`, `device.renamed`, `device.scopes`, `device.expired` and every device action (method, ids, decision; never prompt text), shown in Settings → Devices. Chat events do not yet carry the device id. |
+| PWA | `manifest.webmanifest` (icons from the T3Lab mark, colours from the tokens, `display: standalone`) and a small service worker that caches only Vite's hashed files and the app page, never the API, the socket or project data. It is registered only in a secure context: localhost (Chrome/Edge "Install app") and https through Tailscale. |
 | Company control | Policy switch "remote clients" (default **off**), later in the IT policy file (v2). |
 
 Security effects to tell the user and IT:
@@ -1690,6 +1699,8 @@ Security effects to tell the user and IT:
   one PC, not a server product.
 - Tailscale or any tunnel is third-party software that IT must allow. If it is not allowed,
   this feature stays off; nothing else in the Harness depends on it.
+- The LAN listener lets anyone on the same network load the web page (not data). With send
+  scope, a paired phone can start runs that call cloud models and write staged changes.
 
 ---
 
@@ -1793,7 +1804,7 @@ right panel also shows the **Change set** (screen 19).
 | 17 | **Activity and logs** | Trouble-shooting | Runs list with status, tokens, cost; event search; process list (agents, servers, worker) with CPU / RAM | Filter, open run, export diagnostics |
 | 18 | **Settings** | App settings | Language (EN / VI), theme, data folder, proxy and CA, update channel, privacy and telemetry, permission rules, runtimes disk use, about / licences | Change, clear cache, backup / restore |
 | 19 | **Change set review** (right panel or full page) | Review before apply (5.8) | Change set: target (files / Revit document), items — for files: path, kind, text diff; for Revit: element, category, parameter, before → after, created / deleted, warnings from the dry run; state (open / applied / discarded); who proposed each item | Apply, apply to a copy, export issue report, discard, exclude one item, select in Revit, undo (external-agent file writes) |
-| 20 | **Devices** (part of Settings, v1) | Remote clients (9.7) | Paired devices: name, scopes, last seen, route; pairing code / QR; remote switch state | Turn remote access on / off, pair, change scopes, revoke |
+| 20 | **Devices** (part of Settings, built 2026-11-27) | Remote clients (9.7) | Paired devices: name, scopes, last seen, last route; pairing code / QR with its route (this PC, Wi-Fi / LAN, Tailscale); LAN switch with the Firewall note; Tailscale command and URL; device activity | Turn Wi-Fi access on / off, run / stop `tailscale serve`, pair, rename, change scopes, revoke |
 | 21 | **Drawing / PDF sheet viewer** (layout in DESIGN.md "Viewer") | See the sheet an answer talks about | Drawing set: sheets (number, name, revision from page label or title block), page image, text layer, highlights from citations and tool results | Open sheet, zoom / pan, jump from a citation, mark a region and send it to the chat, next / previous revision |
 
 Shared UI objects (the designer and developers should use the same names): `Project`,
@@ -1892,6 +1903,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Custom model servers (step 12) | Add any OpenAI-compatible server by base URL (+ optional key) in Connections: `provider.addServer` / `removeServer` / `testServer`, listed by `providers.list` with `baseUrl` and `where` (this PC / office network / cloud, from the address; a name we cannot place counts as cloud; the user can mark it office network). Local = this PC or office network. Saved in `accounts.json` without keys; adding calls nothing, Test and Check connection call `GET /models`; models always come from the server. Built-in accounts carry `where` too. Settings → Network calls lists each server and its address. The CLI token cannot add or remove servers. **Not done:** keys across restarts in the desktop app (a typed key is kept in memory only; the Shell passes only fixed key names from Credential Manager to the Core, so it needs to allow `T3_SERVER_KEY_*` names and read them from `accounts.json`); the queue (step 13) |
 | UI | Chat with streaming, tool rows with "open sheet" buttons, image, file and knowledge attachments, `/` commands and `@` mentions, and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
+| Phone and installable app (remote clients, 9.7) | Settings → Devices: one-time pairing code and QR (10 minutes, single use, rate-limited), device token kept by the phone, only its SHA-256 in SQLite (migration 7: `device`, `device_audit`); rename, scopes (default read + approve + send), revoke (closes sockets), 30-day expiry, audit trail (`device.paired`, `device.revoked`, …, and every device action). Allow-list per scope (`DEVICE_SCOPE_METHODS`) checked on every call; settings, providers, keys, accounts, tool servers, catalogue, guards, Improve, memory, knowledge and drawings refused; Revit change sets applied only at the PC; the CLI token unchanged. Routes: browser on this PC (preferred port 47381), Wi-Fi / LAN listener (off by default, chosen address, port 47382, Firewall note, UI token refused), Tailscale (`tailscale serve` shown and run only on click). Core serves the built UI at `/` with a strict CSP, `Host` and `Origin` checks, 30-second WebSocket tickets. PWA: manifest, icons from the mark, a service worker that caches only hashed files and the app page, registered only in a secure context. Phone layout: chat list, chat with Stop, approvals tab, file change set review, device tab; the desktop rail becomes a bottom bar under 640 px. Browser check with Playwright (iPhone 13 profile in Chromium). **Not done:** IT policy switch, device id on chat events, https on the LAN, per-device "allow destructive" switch, a test on a real phone |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2015,7 +2027,7 @@ tools; they are not a goal of their own.
 | R13 | **Anthropic conditions are easy to break by accident.** Running Claude Code in a product needs the Commercial Terms; the binary must stay unmodified with all its sign-in methods; no "Sign in with Claude" in our UI; no vendor name in our feature names; the usual ACP adapter is built on the Agent SDK, for which Anthropic asks for API keys unless approved. | High | Owner accepts the Commercial Terms before the Claude Code agent is turned on. Written question to Anthropic about the ACP adapter. Fallback: the binary's own non-interactive JSON mode. Review UI texts for vendor names before each release. |
 | R14 | **Agent CLI opens a new door.** With CLI access on, a token is in a file on disk, and any program running as the user can call Harness tools. The agent needs shell access, which is itself a strong permission. Calls found through the discovery file have no known caller. | Medium–High | Off by default. Separate small-scope token, file for the current user only, removed on exit. Write tools still ask in the UI; a CLI call can never approve itself. Show CLI calls in the event log with actor "CLI". Prefer MCP when the agent has no need for a shell. |
 | R15 | **Name collision with T3 Code.** T3 Tools, Inc. claims the "T3" wordmark and ships a CLI named `t3` (npm package `t3`). Our CLI is also called `t3`. On a PC with both, the wrong program runs. Users may think the products are related. | Medium–High | Do not install a `t3` command on `PATH`; use another name (proposal: `t3lab`) and the injected environment variables. State clearly that T3Lab Harness is not related to T3 Code. Owner decides if legal advice on the product name is needed. |
-| R16 | **Remote clients widen the attack surface** and put project data on phones. | Medium | v1 only, off by default, loopback + private tunnel, scoped device tokens, per-call scope checks, no remote access to settings or secrets, policy switch for IT (9.7). |
+| R16 | **Remote clients widen the attack surface** and put project data on phones. | Medium | Off by default: no device until the user pairs one, LAN listener only after the user turns it on (one address, Firewall note), Tailscale only on the user's click. Hashed device tokens, single-use codes with rate limits, per-call scope allow-list, UI token refused off loopback, `Host` / `Origin` checks, strict CSP, revoke cuts sockets at once, 30-day expiry, audit trail, no remote access to settings or secrets (9.7). Still open: policy switch for IT. |
 | R17 | **Change set preview is wrong**: the Revit dry run and the real run differ, or project files change between review and apply. | Medium | Compare the real result with the dry run and roll back on a difference; hash check before copying files; tools that cannot be previewed are marked and always ask (5.8). |
 | R18 | **External agents write files with their own tools**, outside our Permission Engine and staging overlay. | Medium | Say it in the UI. Snapshot + undo for small text files. Start the agent in the project folder only. Recommend the vendor's own "ask before edit" mode. Model files are changed only through the Revit bridge. |
 | R19 | **Local model runs away or hangs**: loops on one tool, repeats text, or the server stops answering while holding the GPU that Revit also needs. | Medium | Run guards in 5.6 (step 7 of the roadmap), queue with max concurrent requests (4.5), cancel upstream on Stop. |
@@ -2058,6 +2070,10 @@ tools; they are not a goal of their own.
     Open: do we also need legal advice on the product name "T3Lab"?
 15. **Remote clients:** is Tailscale (or another private tunnel) allowed in T3Lab's office and at
     your clients? If not, phone approvals are not worth building.
+    **Answered 2026-11-27:** build both routes — same Wi-Fi / LAN **and** Tailscale. The LAN
+    listener is off by default and turned on by the user (with the Windows Firewall note);
+    Tailscale keeps the Core on loopback and runs `tailscale serve` only on the user's click, on
+    the user's own account. Default device scopes: read + approve + send. Built (9.7, 12.2).
 16. **Revit change sets:** is "preview table → apply as one undo item" the right default for
     every write, or should small writes apply at once after an approval?
 17. **Work sharing:** may the Harness ever start "Synchronize with Central"? This document

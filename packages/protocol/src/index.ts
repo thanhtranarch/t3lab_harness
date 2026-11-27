@@ -16,3 +16,4 @@ export * from "./runSummary.js";
 export * from "./queue.js";
 export * from "./memory.js";
 export * from "./composer.js";
+export * from "./devices.js";

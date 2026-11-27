@@ -17,6 +17,7 @@ import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
+import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -230,6 +231,27 @@ export const RequestSchemas = {
   "provider.removeServer": z.object({ accountId: z.string() }),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
+  /** The calling device: its name and scopes. For device tokens (9.7). */
+  "device.self": z.object({}),
+  /** Paired devices (Settings → Devices). UI token only: never for devices or the CLI. */
+  "devices.list": z.object({}),
+  /** Audit trail of devices: paired, revoked, renamed, scopes, expired and their actions. UI only. */
+  "devices.audit": z.object({ limit: z.number().int().min(1).max(500).default(50) }),
+  /** Makes a new one-time pairing code (10 minutes, single use); an earlier one stops working. UI only. */
+  "devices.pairStart": z.object({}),
+  "devices.pairCancel": z.object({}),
+  /** Renames a device or changes its scopes. Its open connections close, so new scopes apply at once. UI only. */
+  "devices.update": z.object({ id: z.string(), name: z.string().trim().min(1).max(60).optional(), scopes: z.array(z.enum(DEVICE_SCOPES)).max(DEVICE_SCOPES.length).optional() }),
+  /** Forgets a device and closes its open connections. UI only. */
+  "devices.revoke": z.object({ id: z.string() }),
+  /** Routes for phones: the LAN listener and Tailscale. Passive: reads adapters and looks for the tailscale file. UI only. */
+  "remote.status": z.object({}),
+  /** Turns the LAN listener on or off, on the address the user picked. Only from the user's click. UI only. */
+  "remote.setLan": z.object({ enabled: z.boolean(), host: z.string().max(100).optional() }),
+  /** Runs `tailscale status` and `tailscale serve` for this PC. Only from the user's click. UI only. */
+  "remote.tailscaleServe": z.object({}),
+  /** Runs `tailscale serve --https=443 off`. Only from the user's click. UI only. */
+  "remote.tailscaleStop": z.object({}),
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -353,6 +375,17 @@ export interface Results {
   "provider.addServer": ProviderAccount;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
+  "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;
+  "devices.list": Device[];
+  "devices.audit": DeviceAuditEntry[];
+  "devices.pairStart": PairingCode;
+  "devices.pairCancel": { ok: true };
+  "devices.update": Device;
+  "devices.revoke": { ok: boolean };
+  "remote.status": RemoteStatus;
+  "remote.setLan": RemoteStatus;
+  "remote.tailscaleServe": RemoteStatus;
+  "remote.tailscaleStop": RemoteStatus;
 }
 
 export interface RpcRequest<M extends Method = Method> {

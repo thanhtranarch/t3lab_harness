@@ -6,6 +6,7 @@
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256
  *   resources/uv/uv(.exe)     the pinned uv, which installs the OCR worker when the user asks
  *   resources/knowledge-py/   the OCR worker's source and lock file
+ *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
  *
  * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node]
  */
@@ -134,5 +135,10 @@ for (const f of ["pyproject.toml", "uv.lock", ".python-version", "LICENSE"]) {
   }
 }
 cpSync(join(kp, "src"), join(kout, "src"), { recursive: true, filter: (src) => !src.includes("__pycache__") });
+
+// The web app the Core serves at `/` for phones and browsers (docs/architecture.md 9.7). Run after `pnpm build`.
+const dist = join(repo, "apps/desktop/dist");
+if (!existsSync(join(dist, "index.html"))) throw new Error("apps/desktop/dist is missing: run pnpm build first");
+cpSync(dist, join(out, "ui"), { recursive: true, filter: (src) => !src.endsWith(".map") });
 
 console.log(`Resources for ${target} are in ${out}`);

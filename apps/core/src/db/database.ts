@@ -106,6 +106,25 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX memory_project ON memory(project_id, status);`,
+  // Remote clients (9.7): paired devices keep only the SHA-256 of their token, plus an audit trail.
+  `CREATE TABLE device (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     token_sha256 TEXT NOT NULL UNIQUE,
+     scopes_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_seen_at TEXT NOT NULL,
+     last_route TEXT
+   );
+   CREATE TABLE device_audit (
+     id INTEGER PRIMARY KEY,
+     ts TEXT NOT NULL,
+     device_id TEXT NOT NULL,
+     device_name TEXT NOT NULL,
+     action TEXT NOT NULL,
+     detail_json TEXT
+   );
+   CREATE INDEX device_audit_ts ON device_audit(ts);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
