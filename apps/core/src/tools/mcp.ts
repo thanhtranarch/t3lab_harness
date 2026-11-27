@@ -14,6 +14,8 @@ export interface McpServerConfig {
   trustedReadTools?: string[];
   /** The user's risk class per tool name (9.3: "guessed and editable for unknown servers"). */
   toolRisk?: Record<string, ToolRisk>;
+  /** The server uses the internet: its tools ask, even read-only ones, unless a tool says openWorldHint: false (MCP default is true). */
+  openWorldAsks?: boolean;
 }
 
 const MAX_RESULT = 100_000;
@@ -55,7 +57,11 @@ export class McpStdioServer implements ToolServer {
         description: t.description ?? "",
         inputSchema: t.inputSchema,
         // Risk from the annotations (9.3); without them the conservative default "write" (asks). The user's trust list and toolRisk win.
-        risk: mcpToolRisk(t.annotations, this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined)),
+        // A server that uses the internet (catalogue network: internet): its read-only tools are class network, unless a tool says openWorldHint: false.
+        risk: ((base, override) => (!override && this.cfg.openWorldAsks && base === "read" && t.annotations?.openWorldHint !== false ? "network" : base))(
+          mcpToolRisk(t.annotations, this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined)),
+          this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined),
+        ),
       }));
       this.client = client;
       this.status = "ready";

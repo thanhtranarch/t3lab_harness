@@ -38,6 +38,8 @@ import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import type { AddinInstaller } from "../addin/install.js";
+import type { AutocadInstaller } from "../addin/autocadInstall.js";
+import { SkillError, type SkillStore } from "../skills/skills.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
@@ -90,6 +92,10 @@ export interface ServerDeps {
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
+  /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
+  autocadAddin?: AutocadInstaller;
+  /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
+  skills?: SkillStore;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -131,6 +137,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "consent.respond", "consent.pending", "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
+  "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
 ]);
 
 /**
@@ -727,7 +735,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const inProject = !!(projectId && d.store.getProject(projectId)?.rootFolder);
                 const stageWrites = d.changes?.settings().stageWrites ?? false;
                 return d.tools.list().map((t) => {
-                  const staged = !!t.staged && !!d.changes && (t.server === "revit" || (stageWrites && inProject));
+                  const staged = !!t.staged && !!d.changes && (t.server === "revit" || t.server === "autocad" || (stageWrites && inProject));
                   return {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
                     verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
@@ -779,12 +787,27 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.tools.serverInfo();
         case "mcpCatalog.list":
         case "mcpCatalog.connect":
-        case "mcpCatalog.disconnect": {
+        case "mcpCatalog.disconnect":
+        case "mcpCatalog.install":
+        case "mcpCatalog.uninstall":
+        case "mcpCatalog.sources":
+        case "mcpCatalog.reload": {
           if (!d.catalog) throw new RpcFailure("internal", "The MCP catalogue is not available");
           if (method === "mcpCatalog.list") return d.catalog.list();
-          const q = p as unknown as { id: string; bridgePath?: string };
+          if (method === "mcpCatalog.sources") return d.catalog.sources();
+          if (method === "mcpCatalog.reload") {
+            d.catalog.loadCatalogs();
+            return d.catalog.sources();
+          }
+          const q = p as unknown as { id: string; bridgePath?: string; projectId?: string };
           try {
-            return method === "mcpCatalog.connect" ? await d.catalog.connect(q.id, q.bridgePath) : await d.catalog.disconnect(q.id);
+            if (method === "mcpCatalog.install") return await d.catalog.install(q.id);
+            if (method === "mcpCatalog.uninstall") return await d.catalog.uninstall(q.id);
+            if (method === "mcpCatalog.connect") {
+              if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+              return await d.catalog.connect(q.id, { ...(q.bridgePath ? { bridgePath: q.bridgePath } : {}), ...(q.projectId ? { projectId: q.projectId } : {}) });
+            }
+            return await d.catalog.disconnect(q.id);
           } catch (err) {
             if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -795,6 +818,26 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "revitAddin.uninstall": {
           if (!d.addin) throw new RpcFailure("internal", "The Revit add-in installer is not available");
           return method === "revitAddin.status" ? d.addin.status() : method === "revitAddin.install" ? d.addin.install() : d.addin.uninstall();
+        }
+        case "autocadAddin.status":
+        case "autocadAddin.install":
+        case "autocadAddin.uninstall": {
+          if (!d.autocadAddin) throw new RpcFailure("internal", "The AutoCAD plug-in installer is not available");
+          return method === "autocadAddin.status" ? d.autocadAddin.status() : method === "autocadAddin.install" ? d.autocadAddin.install() : d.autocadAddin.uninstall();
+        }
+        case "skills.list":
+        case "skills.save":
+        case "skills.delete": {
+          if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0] };
+          try {
+            if (method === "skills.list") return d.skills.list(q.projectId);
+            if (method === "skills.save") return d.skills.save(q.skill!);
+            return d.skills.delete(q.id!, q.projectId);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "knowledge.list":
         case "knowledge.files":

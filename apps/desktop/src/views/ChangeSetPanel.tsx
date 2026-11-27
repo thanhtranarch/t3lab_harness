@@ -1,4 +1,5 @@
 import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem } from "@t3lab/protocol";
+import { AutocadChangeSetPanel } from "./AutocadChangeSetPanel";
 import { useEffect, useMemo, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
@@ -49,6 +50,7 @@ function Diff({ content }: { content: ChangeItemContent }) {
  * external agent already wrote can be undone.
  */
 export function ChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
 }
 

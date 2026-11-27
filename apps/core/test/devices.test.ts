@@ -210,7 +210,7 @@ describe("device scopes (allow-list per method)", () => {
 
   it("the never-list is refused to every scope: settings, keys, accounts, tool servers, the catalogue, guards, Improve, pairing, updater, add-in, memory and pipeline editing, knowledge management", () => {
     for (const m of DEVICE_NEVER_METHODS) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
-    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "revitAddin.install", "mcpCatalog.connect"] as Method[]) {
+    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "revitAddin.install", "mcpCatalog.connect", "mcpCatalog.install", "autocadAddin.install", "skills.save", "skills.delete"] as Method[]) {
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
     }
     // No method is both allowed and on the never-list.

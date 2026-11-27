@@ -6,7 +6,7 @@
 import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
 
-export type ChangeSetTarget = "files" | "revit";
+export type ChangeSetTarget = "files" | "revit" | "autocad";
 /** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
 export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
 
@@ -94,7 +94,44 @@ export interface RevitChangeItem {
   updatedAt: string;
 }
 
-export type ChangeItem = FileChangeItem | RevitChangeItem;
+/**
+ * One proposed write to an AutoCAD drawing (docs/architecture.md 6.7, AutoCAD). Handles are
+ * AutoCAD object handles (hex text). setAttribute sets the text of one attribute of a block
+ * reference (a title block field); renameLayer renames a layer.
+ */
+export type AutocadOperation =
+  | { kind: "setAttribute"; handle: string; tag: string; value: string }
+  | { kind: "renameLayer"; name: string; newName: string };
+
+/**
+ * One row of an AutoCAD change set, from the plug-in's dry run (the change ran inside a
+ * transaction that was aborted). Apply runs the rows in one transaction with one undo mark,
+ * so one U in AutoCAD takes them all back, and skips a row whose value is no longer "before".
+ */
+export interface AutocadChangeItem {
+  id: string;
+  kind: "autocad";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  op: AutocadOperation;
+  /** The block reference's handle, or the layer's old name for a layer rename. */
+  target: string;
+  /** "Block reference" or "Layer". */
+  objectType: string;
+  /** Block name, or the layer name. */
+  objectName: string | null;
+  /** Attribute tag, or "Name" for a layer. */
+  field: string;
+  before: string | null;
+  after: string | null;
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem;
 
 /** The Revit document a "revit" change set is for. */
 export interface RevitDocumentRef {
@@ -118,9 +155,9 @@ export function revitDocumentKey(doc: Pick<RevitDocumentRef, "title" | "path" | 
   return `title:${doc.session ?? ""}:${doc.title}`;
 }
 
-/** Key of the one open set a chat may have per target and document: "files", or "revit:<document key>". */
+/** Key of the one open set a chat may have per target and document: "files", "revit:<document key>" or "autocad:<drawing key>". */
 export function changeSetKey(cs: Pick<ChangeSet, "target" | "document">): string {
-  return cs.target === "files" ? "files" : `revit:${revitDocumentKey(cs.document ?? { title: "" })}`;
+  return cs.target === "files" ? "files" : `${cs.target}:${revitDocumentKey(cs.document ?? { title: "" })}`;
 }
 
 /** The short name the change bar shows for a document: "B.rvt" from its path, else its title. */

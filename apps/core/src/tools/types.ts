@@ -1,5 +1,5 @@
-import type { DrawingRef, JsonSchema, KnowledgeToolResult, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
-import type { RevitRow } from "../changesets/changesets.js";
+import type { AutocadChangeItem, DrawingRef, JsonSchema, KnowledgeToolResult, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { AutocadRow, RevitRow } from "../changesets/changesets.js";
 
 export interface ToolDef {
   name: string;
@@ -33,6 +33,8 @@ export interface CallContext {
   actorLabel?: string;
   /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
   revitStaging?: RevitStaging;
+  /** The chat's AutoCAD change set (one per drawing). AutoCAD write tools only stage through it. */
+  autocadStaging?: AutocadStaging;
   /** The run the call belongs to and its tool.call event (Hub tools act for that run; knowledge citations are numbered per run). Missing for CLI calls. */
   runId?: string;
   callEventId?: string;
@@ -42,6 +44,11 @@ export interface CallContext {
 /** The Revit change set as a Revit write tool sees it. */
 export interface RevitStaging {
   stage(document: RevitDocumentRef, rows: RevitRow[]): RevitChangeItem[];
+}
+
+/** The AutoCAD change set as an AutoCAD write tool sees it. */
+export interface AutocadStaging {
+  stage(drawing: RevitDocumentRef, rows: AutocadRow[]): AutocadChangeItem[];
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

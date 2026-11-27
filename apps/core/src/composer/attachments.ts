@@ -26,6 +26,7 @@ import { readPdfText } from "../drawings/pdf.js";
 import { fold, pageLines, type PageText } from "../drawings/sheets.js";
 import type { KnowledgeService } from "../knowledge/service.js";
 import { insideRoot } from "../tools/files.js";
+import { SkillError, type SkillStore } from "../skills/skills.js";
 
 /** Files looked at per listing, so a huge folder cannot stall the picker. */
 const MAX_WALK = 5000;
@@ -109,6 +110,8 @@ export class Composer {
     private readonly drawings: DrawingIndex,
     private readonly kb?: KnowledgeService,
     private readonly now: () => number = Date.now,
+    /** Skills for `$` attachments. */
+    private readonly skills?: SkillStore,
   ) {}
 
   /** Files of the project folder the picker offers, with the files tool's ignore list (dot names, node_modules). */
@@ -185,12 +188,33 @@ export class Composer {
         ...capText(ref.text), ...(note ? { note } : {}), ...(ref.refs?.length ? { refs: ref.refs } : {}),
       });
     }
+    if (ref.kind === "skill") return this.skill(projectId, ref.id, ref.args ?? {});
     if (!projectId) throw new ComposerError("bad_request", "This chat has no project, so there is nothing to mention.");
     const project = this.store.getProject(projectId);
     if (!project) throw new ComposerError("not_found", "Project not found");
     if (ref.kind === "knowledge") return this.knowledgeRef(projectId, ref.documentId);
     if (!project.rootFolder) throw new ComposerError("bad_request", "The project has no folder. Set one in the project settings.");
     return this.projectFile(project.rootFolder, ref.path, signal);
+  }
+
+  /** A `$` skill: its instructions with the arguments filled in, as a tagged text attachment. */
+  private skill(projectId: string | null, id: string, args: Record<string, string>): MessageAttachment {
+    if (!this.skills) throw new ComposerError("bad_request", "Skills are not available.");
+    let r: ReturnType<SkillStore["render"]>;
+    try {
+      r = this.skills.render(id, args, projectId ?? undefined);
+    } catch (err) {
+      if (err instanceof SkillError) throw new ComposerError(err.code, err.message);
+      throw err;
+    }
+    // Only the declared arguments are kept, so the stored message shows what the skill used.
+    const used = Object.fromEntries(r.skill.arguments.flatMap((a) => (args[a.name] !== undefined ? [[a.name, args[a.name]!]] : a.default !== undefined ? [[a.name, a.default]] : [])));
+    return finish({
+      kind: "text", format: "text", origin: "skill", name: r.skill.name,
+      skill: { id: r.skill.id, source: r.skill.source, args: used, ...(r.skill.agent ? { agent: r.skill.agent } : {}) },
+      ...capText(r.text),
+      ...(r.skill.agent ? { note: `This skill is written for the agent "${r.skill.agent}".` } : {}),
+    });
   }
 
   private knowledgeRef(projectId: string, documentId: string): MessageAttachment {

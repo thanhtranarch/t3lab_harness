@@ -38,6 +38,7 @@ import {
   type ChangeSetTarget,
   type FileChangeItem,
   type RevitChangeItem,
+  type AutocadChangeItem,
   type RevitDocumentRef,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
@@ -96,6 +97,8 @@ export interface ChangeSetsOptions {
   checks?: ChecksStore;
   /** The project of a conversation, for its checks. */
   projectFor?: (conversationId: string) => string | null;
+  /** The bridge AutoCAD connects to (the same pipe as Revit); default `revit`. */
+  autocad?: HostBridge;
 }
 
 /** One row of the add-in's answer to changes.applyToCopy, plus the copy's checks data. */
@@ -109,6 +112,9 @@ interface RevitCopyAnswer {
 
 /** A row of the add-in's dry run, ready to stage. */
 export type RevitRow = Pick<RevitChangeItem, "op" | "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings"> & Partial<Pick<RevitChangeItem, "uniqueId" | "ifcGuid">>;
+
+/** A row of the AutoCAD plug-in's dry run, ready to stage. */
+export type AutocadRow = Pick<AutocadChangeItem, "op" | "target" | "objectType" | "objectName" | "field" | "before" | "after" | "warnings">;
 
 /** One row of the add-in's answer to changes.apply. */
 interface RevitApplyRow {
@@ -261,6 +267,28 @@ export class ChangeSets {
     return out;
   }
 
+  /**
+   * Puts rows of an AutoCAD dry run in the chat's open AutoCAD set for that drawing. A later
+   * row for the same object and field replaces the earlier one.
+   */
+  stageAutocad(conversationId: string, drawing: RevitDocumentRef, rows: AutocadRow[], from: Actor, runId?: string): AutocadChangeItem[] {
+    const saved = this.openOrNew(conversationId, "autocad", drawing);
+    saved.set.document ??= drawing;
+    const out: AutocadChangeItem[] = [];
+    for (const row of rows) {
+      let item = saved.set.items.find((i): i is AutocadChangeItem => i.kind === "autocad" && i.status === "pending" && i.target === row.target && i.field === row.field);
+      if (!item) {
+        item = { id: `chg_${ulid()}`, kind: "autocad", mode: "staged", status: "pending", excluded: false, from, ...row, updatedAt: now() };
+        saved.set.items.push(item);
+      } else {
+        Object.assign(item, row, { excluded: false, from, updatedAt: now() });
+      }
+      out.push({ ...item });
+    }
+    this.changed(saved, "changeset.updated", from, runId);
+    return out;
+  }
+
   /** Selects the elements of a Revit set (or of some of its rows) in Revit and zooms to them. */
   async select(changeSetId: string, itemIds?: string[]): Promise<{ selected: number; missing: number[] }> {
     const set = this.saved(changeSetId).set;
@@ -280,7 +308,7 @@ export class ChangeSets {
   content(changeSetId: string, itemId: string): ChangeItemContent {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
-    if (item.kind === "revit") return { before: item.before, after: item.after };
+    if (item.kind === "revit" || item.kind === "autocad") return { before: item.before, after: item.after };
     const sec = saved.secrets[item.id]!;
     const before = sec.before.copied ? this.take(saved.set, item.id, "before") : null;
     const after = this.take(saved.set, item.id, "after");
@@ -308,6 +336,7 @@ export class ChangeSets {
     const set = saved.set;
     this.mustBeOpen(set);
     if (set.target === "revit") return this.applyRevit(saved);
+    if (set.target === "autocad") return this.applyAutocad(saved);
     const root = this.root(set.conversationId);
     for (const item of set.items) {
       if (item.kind !== "file" || item.mode !== "staged" || item.status !== "pending") continue;
@@ -402,9 +431,10 @@ export class ChangeSets {
   }
 
   private checkDefs(set: ChangeSet): CheckDef[] {
-    if (!this.o.checks) return [];
+    // Project checks are defined for files and Revit; AutoCAD sets have none yet.
+    if (!this.o.checks || set.target === "autocad") return [];
     try {
-      return this.o.checks.enabled(this.o.projectFor?.(set.conversationId) ?? null, set.target);
+      return this.o.checks.enabled(this.o.projectFor?.(set.conversationId) ?? null, set.target === "revit" ? "revit" : "files");
     } catch {
       return [];
     }
@@ -435,7 +465,7 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
     if (item.kind !== "file" || item.mode !== "written" || item.status !== "applied") {
-      throw new ChangeSetError("bad_request", item.kind === "revit" ? "Revit changes are undone in Revit: Apply made them one item in its Undo list." : "Only a file an agent already wrote can be undone.");
+      throw new ChangeSetError("bad_request", item.kind === "revit" ? "Revit changes are undone in Revit: Apply made them one item in its Undo list." : item.kind === "autocad" ? "AutoCAD changes are undone in AutoCAD: Apply made them one undo mark (type U once)." : "Only a file an agent already wrote can be undone.");
     }
     const sec = saved.secrets[item.id]!;
     if (sec.before.exists && !sec.before.copied) throw new ChangeSetError("bad_request", "There is no copy of the old file, so this write cannot be undone.");
@@ -456,6 +486,61 @@ export class ChangeSets {
   }
 
   /* ---- internals ---- */
+
+  /**
+   * Sends the AutoCAD rows that are not left out to the plug-in. It locks the drawing, runs them
+   * in one transaction between one undo mark (UNDO Begin / End, so one U takes them all back),
+   * and skips a row whose value is no longer the dry run's "before". Like Revit, a request that
+   * arrives after `notAfter` is dropped, so a busy AutoCAD never changes the drawing later.
+   */
+  private async applyAutocad(saved: Saved): Promise<ChangeSet> {
+    const set = saved.set;
+    const rows = set.items.filter((i): i is AutocadChangeItem => i.kind === "autocad" && i.status === "pending" && !i.excluded);
+    let answer: { rows: RevitApplyRow[]; undoName?: string } = { rows: [] };
+    if (rows.length) {
+      const bridge = this.o.autocad ?? this.o.revit;
+      if (!bridge) throw new ChangeSetError("bad_request", "The AutoCAD bridge is not running.");
+      const doc = set.document;
+      if (!doc) throw new ChangeSetError("bad_request", "This change set has no drawing.");
+      const s = bridge.findDocument("AutoCAD", doc);
+      if (!s) throw new ChangeSetError("bad_request", `No connected AutoCAD window has "${doc.title}" open. Open it in AutoCAD with the T3Lab plug-in, then try again. Nothing was changed in the drawing.`);
+      try {
+        answer = await bridge.request("AutoCAD", "changes.apply", {
+          label: `T3Lab: ${rows.length} ${rows.length === 1 ? "change" : "changes"}`,
+          document: s.document.path || s.document.title,
+          notAfter: Date.now() + Math.floor(bridge.timeoutMs / 2),
+          ops: rows.map((r) => ({ ...r.op, expected: r.before })),
+        }, s.session.id);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new ChangeSetError("bad_request", `${msg}${err instanceof HostError && err.code === "busy" ? " The plug-in will not start this request later." : ""} Nothing was changed in the drawing.`);
+      }
+    }
+    const t = now();
+    for (const item of set.items) {
+      if (item.kind !== "autocad" || item.status !== "pending") continue;
+      item.updatedAt = t;
+      if (item.excluded) {
+        item.status = "discarded";
+        continue;
+      }
+      const r = answer.rows.find((x) => x.index === rows.indexOf(item));
+      if (!r) {
+        item.status = "failed";
+        item.message = "AutoCAD did not report this row.";
+        continue;
+      }
+      item.status = r.status;
+      if (r.status === "applied" && r.after !== undefined) item.after = r.after;
+      if (r.warnings?.length) item.warnings = r.warnings;
+      if (r.message) item.message = r.message;
+      else if (r.status === "conflict") item.message = "The value in the drawing changed after the dry run, so this row was skipped.";
+    }
+    if (set.items.some((i) => i.kind === "autocad" && i.status === "applied") && answer.undoName) set.undoName = answer.undoName;
+    set.state = "applied";
+    this.changed(saved, "changeset.applied", USER);
+    return set;
+  }
 
   /**
    * Sends the rows that are not left out to the add-in. It runs them in one transaction

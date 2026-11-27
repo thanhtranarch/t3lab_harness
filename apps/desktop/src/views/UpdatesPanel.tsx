@@ -1,6 +1,6 @@
 import type { ActiveRun } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
-import { olderAddins, updates, type UpdatesController, type UpdatesState } from "../core/updates";
+import { olderAddins, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 
 type OldAddin = { app: string; version: string; addinVersion: string };
@@ -14,6 +14,9 @@ export interface UpdatesPanelViewProps {
   oldAddins: OldAddin[];
   onCheck: () => void;
   onDaily: (on: boolean) => void;
+  onChannel: (c: UpdateChannel) => void;
+  onOfflineCheck: (path: string) => void;
+  onOfflineInstall: () => void;
   onDownloadAndInstall: () => void;
   onInstall: () => void;
   onStopRuns: () => void;
@@ -22,6 +25,50 @@ export interface UpdatesPanelViewProps {
 }
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+/** Install from offline pack: a folder or .zip path (pasted or typed), checked before anything runs. */
+function OfflinePack(p: UpdatesPanelViewProps) {
+  const o = p.state.offline;
+  const [path, setPath] = useState(o?.path ?? "");
+  const pack = o?.pack;
+  const portable = !!p.state.info?.portable;
+  return (
+    <div className="updates-offline" data-testid="offline-pack">
+      <h3 className="t3-label updates-sub">Install from offline pack</h3>
+      <p className="t3-muted hint">
+        For a PC without internet: the offline pack from the download page (a folder or its .zip, for example on a USB stick or a shared drive) has the installer, the add-ins and the OCR and
+        embedding files. The app checks that its list of files is signed by T3Lab, every file against that list, and the installer's own signature, before it runs anything. It never installs an older version.
+      </p>
+      <div className="catalog-path">
+        <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"D:\T3Lab-Harness-0.2.0-offline-win-x64.zip"} spellCheck={false} aria-label="Offline pack folder or zip" />
+        <button type="button" className="t3-btn t3-btn--sm" disabled={!path.trim() || o?.phase === "checking" || o?.phase === "installing"} onClick={() => p.onOfflineCheck(path)}>
+          {o?.phase === "checking" ? "Checking…" : "Check pack"}
+        </button>
+      </div>
+      {o?.phase === "error" && o.error ? <p className="hint err" role="alert">{o.error}</p> : null}
+      {pack && (o?.phase === "ready" || o?.phase === "installing" || o?.phase === "done") ? (
+        <div className="t3-card updates-release">
+          <span className={`t3-status ${pack.newer ? "t3-status--warn" : "t3-status--ok"}`}>
+            Verified: T3Lab Harness {pack.version} ({pack.channel}){pack.newer ? "" : " — not newer than this app"}
+          </span>
+          <p className="t3-faint hint">
+            {pack.files} files, {mb(pack.bytes)}; {pack.knowledgeFiles} OCR / embedding files{pack.addins.length ? `; add-ins: ${pack.addins.map((a) => a.replace(/^addins\//, "")).join(", ")}` : ""}.
+          </p>
+          {o?.phase === "done" ? (
+            <p className="t3-muted" role="status">{pack.newer ? "Installing. T3Lab Harness closes, installs the new version and starts again." : "The OCR and embedding files were copied; install them in Connections → OCR engine, without the internet."}</p>
+          ) : (
+            <div className="updates-actions">
+              <button type="button" className="t3-btn t3-btn--primary" disabled={o?.phase === "installing" || (portable && pack.newer)} onClick={p.onOfflineInstall}>
+                {o?.phase === "installing" ? "Installing…" : pack.newer ? "Install from offline pack" : "Copy the OCR and embedding files"}
+              </button>
+              <span className="t3-faint">{portable && pack.newer ? "The portable build does not install itself: unzip the new portable build instead." : pack.newer ? "The app closes, installs for your Windows user and starts again." : "This app is already this version or newer."}</span>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function formatChecked(ms: number | null | undefined, now = Date.now()): string {
   if (!ms) return "Never";
@@ -76,8 +123,20 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
           <tr>
             <td>Channel</td>
             <td className="updates-tags">
-              <span className="t3-tag">{info?.channel ?? "stable"}</span>
+              <span className="t3-seg" role="group" aria-label="Update channel">
+                {(["stable", "beta"] as const).map((c) => (
+                  <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
+                    {c === "stable" ? "Stable" : "Beta"}
+                  </button>
+                ))}
+              </span>
               {info?.portable ? <span className="t3-tag">portable</span> : null}
+              <span className="t3-muted hint updates-channel-note">
+                {(info?.channel ?? "stable") === "beta"
+                  ? "Beta gets test versions first (tags like 0.3.0-beta.1). Use it on one PC before the office."
+                  : "Stable gets tested versions only."}{" "}
+                The app never installs an older version: switching from Beta back to Stable keeps the version you have until a newer stable one comes out.
+              </span>
             </td>
           </tr>
           <tr>
@@ -107,6 +166,12 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
           </tr>
         </tbody>
       </table>
+
+      {info?.waitingForStable ? (
+        <p className="t3-status t3-status--warn updates-waiting" role="note">
+          You have the beta {p.appVersion}. On Stable, the next update comes when a stable version newer than {p.appVersion} is released; until then nothing changes.
+        </p>
+      ) : null}
 
       {!enabled && info ? (
         <p className="t3-muted hint" role="note">
@@ -207,10 +272,12 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
         </div>
       ) : null}
 
+      <OfflinePack {...p} />
+
       <h3 className="t3-label updates-sub">Revit add-in</h3>
       {p.oldAddins.length ? (
         <p className="t3-status t3-status--warn" role="alert">
-          Revit add-in is older than the app ({p.oldAddins.map((a) => `Revit ${a.version}: ${a.addinVersion}`).join(", ")}; app {p.appVersion}). Restart Revit after updating.
+          {p.oldAddins.some((a) => a.app !== "Revit") ? "An add-in is" : "Revit add-in is"} older than the app ({p.oldAddins.map((a) => `${a.app} ${a.version}: ${a.addinVersion}`).join(", ")}; app {p.appVersion}). Restart {[...new Set(p.oldAddins.map((a) => a.app))].join(" and ")} after updating.
         </p>
       ) : null}
       <p className="t3-muted hint">
@@ -257,6 +324,14 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
       oldAddins={appVersion ? olderAddins(appVersion, hosts) : []}
       onCheck={() => void controller.check()}
       onDaily={(on) => void controller.setDaily(on)}
+      onChannel={(c) => void controller.setChannel(c)}
+      onOfflineCheck={(path) => void controller.inspectOffline(path)}
+      onOfflineInstall={async () => {
+        // Installing restarts the app: the same check for runs in progress as an online update.
+        const runs = await activeRuns();
+        setBlockingRuns(runs);
+        if (!runs.length) await controller.installOffline();
+      }}
       onDownloadAndInstall={async () => {
         const runs = await activeRuns();
         setBlockingRuns(runs);

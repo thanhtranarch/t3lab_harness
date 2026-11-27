@@ -8,12 +8,15 @@ import {
   MAX_PDF_UPLOAD_BYTES,
   MAX_TEXT_UPLOAD_BYTES,
   knowledgeCitation,
+  skillTrigger,
   type AttachmentRef,
   type DrawingRef,
   type KnowledgeHit,
   type MentionSuggestion,
   type MessageAttachment,
+  type Skill,
 } from "@t3lab/protocol";
+
 
 /** One `/` command. The list is data: add a row here and a case in ChatView's runCommand. */
 export interface SlashCommand {
@@ -40,7 +43,8 @@ export const COMMANDS: readonly SlashCommand[] = [
 
 export type Trigger =
   | { kind: "slash"; query: string; start: number; end: number }
-  | { kind: "mention"; query: string; start: number; end: number };
+  | { kind: "mention"; query: string; start: number; end: number }
+  | { kind: "skill"; query: string; start: number; end: number };
 
 /**
  * What the text before the caret opens: `/name` at the very start of the message
@@ -50,6 +54,9 @@ export function detectTrigger(text: string, caret: number): Trigger | undefined 
   const before = text.slice(0, caret);
   const slash = /^\/([\w-]*)$/.exec(before);
   if (slash) return { kind: "slash", query: slash[1]!.toLowerCase(), start: 0, end: caret };
+  // `$name` at the start of a word: skills (a $ inside a word, as in US$5, opens nothing).
+  const skill = skillTrigger(text, caret);
+  if (skill) return { kind: "skill", ...skill };
   const at = /(^|\s)@([^\s@]*)$/.exec(before);
   if (at) {
     const start = caret - at[2]!.length - 1;
@@ -62,6 +69,29 @@ export function detectTrigger(text: string, caret: number): Trigger | undefined 
 export function filterCommands(query: string, list: readonly SlashCommand[] = COMMANDS): SlashCommand[] {
   const q = query.toLowerCase();
   return [...list.filter((c) => c.name.startsWith(q)), ...list.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
+}
+
+/** Skills whose name or slug starts with the query, then those that contain it (name, slug or description). */
+export function filterSkills(query: string, list: readonly Skill[]): Skill[] {
+  const q = query.toLowerCase();
+  const starts = (s: Skill) => s.slug.startsWith(q) || s.name.toLowerCase().startsWith(q);
+  const has = (s: Skill) => `${s.slug} ${s.name} ${s.description}`.toLowerCase().includes(q);
+  return [...list.filter(starts), ...list.filter((s) => !starts(s) && has(s))].slice(0, 20);
+}
+
+/** The values a skill gets when picked: each argument's default (the form lets the user change them). */
+export function skillArgs(s: Skill, given: Record<string, string> = {}): Record<string, string> {
+  return Object.fromEntries(s.arguments.map((a) => [a.name, given[a.name] ?? a.default ?? ""]));
+}
+
+/** Required arguments still empty. */
+export function missingArgs(s: Skill, args: Record<string, string>): string[] {
+  return s.arguments.filter((a) => a.required && !args[a.name]?.trim()).map((a) => a.name);
+}
+
+/** What a picked skill attaches: its id and the arguments (only non-empty ones, so defaults apply). */
+export function skillRef(s: Skill, args: Record<string, string>): AttachmentRef {
+  return { kind: "skill", id: s.id, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== "")) };
 }
 
 /** A message that is a command: `/name` or `/name argument`, with a known name. */
@@ -131,6 +161,7 @@ export function mentionRef(s: MentionSuggestion): AttachmentRef {
 
 /** Same thing attached twice is one chip. */
 export function refKey(r: AttachmentRef): string {
+  if (r.kind === "skill") return `skill:${r.id}`;
   return r.kind === "file" ? `file:${r.path.replace(/\\/g, "/")}` : r.kind === "knowledge" ? `kb:${r.documentId}` : `text:${r.origin ?? "upload"}:${r.name}`;
 }
 

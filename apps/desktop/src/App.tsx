@@ -12,6 +12,7 @@ import { ImproveView } from "./views/ImproveView";
 import { KnowledgeView } from "./views/KnowledgeView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsView } from "./views/SettingsView";
+import { SkillsView } from "./views/SkillsView";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
 const DrawingsView = lazy(() => import("./views/DrawingsView").then((m) => ({ default: m.DrawingsView })));
@@ -25,6 +26,7 @@ const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "knowledge", icon: "library", label: "Knowledge" },
   { id: "memory", icon: "bookmark", label: "Memory" },
   { id: "batch", icon: "checklist", label: "Batch runs (Revit files)" },
+  { id: "skills", icon: "wand", label: "Skills ($ in the composer)" },
   { id: "agents", icon: "extensions", label: "Agents and skills" },
   { id: "improve", icon: "pulse", label: "Improve" },
   { id: "connections", icon: "plug", label: "Connections" },
@@ -122,6 +124,7 @@ export function App() {
             {view === "knowledge" && <KnowledgeView />}
             {view === "memory" && <MemoryView />}
             {view === "batch" && <BatchView />}
+            {view === "skills" && <SkillsView />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
             <ApprovalsDock />
           </>

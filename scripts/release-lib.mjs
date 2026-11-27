@@ -11,6 +11,26 @@ export const PUBKEY_PLACEHOLDER = "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY";
 /** The updater target of the Windows build (tauri-plugin-updater: `<os>-<arch>`). */
 export const WINDOWS_TARGET = "windows-x86_64";
 export const REVIT_YEARS = ["2024", "2025", "2026", "2027"];
+export const AUTOCAD_YEARS = ["2024", "2025", "2026", "2027"];
+
+// ── Channels ──────────────────────────────────────────────────────────────────
+
+/**
+ * A tag with a pre-release suffix (v0.2.0-beta.1) goes to the beta channel, a plain tag
+ * (v0.2.0) to stable. Beta has its own latest.json and page under <base>/beta/; the versioned
+ * files of both channels sit side by side under <base>/<version>/.
+ */
+export function channelOf(version) {
+  if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
+  return version.includes("-") ? "beta" : "stable";
+}
+
+/** Where a channel's latest.json and download page go on the host, relative to <base>. */
+export function channelLayout(channel) {
+  if (channel === "stable") return { latest: "latest.json", page: "index.html", prefix: "" };
+  if (channel === "beta") return { latest: "beta/latest.json", page: "beta/index.html", prefix: "beta/" };
+  throw new Error(`Unknown channel ${channel}`);
+}
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
@@ -87,6 +107,8 @@ export const VERSION_FIELDS = [
   { file: "apps/core/src/app.ts", ...regexField(/(export const VERSION = ")([^"]*)(")/) },
   { file: "apps/revit-addin/T3Lab.Revit.csproj", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
   { file: "apps/revit-addin/src/App.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
+  { file: "apps/autocad-addin/Directory.Build.props", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
+  { file: "apps/autocad-addin/src/T3Lab.AutoCAD.Core/Bridge/Hello.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
 ];
 
 /** { file: version } for every version field under `root`. */
@@ -179,6 +201,8 @@ export function releaseFileNames(version) {
     installer: `T3Lab-Harness-${version}-setup-win-x64.exe`,
     portable: `T3Lab-Harness-${version}-portable-win-x64.zip`,
     addin: (year) => `T3Lab-Revit-Addin-${version}-Revit${year}.zip`,
+    autocad: `T3Lab-AutoCAD-Plugin-${version}.zip`,
+    offline: `T3Lab-Harness-${version}-offline-win-x64.zip`,
   };
 }
 
@@ -201,7 +225,7 @@ function checkBase(baseUrl) {
  * `page` (download page), `installer` and `portable` (URL and SHA-256), `addins`.
  * Layout on the host: <base>/latest.json, <base>/index.html, <base>/<version>/<files>.
  */
-export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [] }) {
+export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [], autocad, offline, channel = "stable" }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   checkBase(baseUrl);
   if (!installer?.file || !installer.sha256) throw new Error("The installer is missing");
@@ -215,10 +239,13 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
     notes: notes ?? "",
     pub_date: date.toISOString().replace(/\.\d{3}Z$/, "Z"),
     platforms: { [WINDOWS_TARGET]: { signature, url: installerUrl } },
-    page: joinUrl(baseUrl, "index.html"),
+    ...(channel === "beta" ? { channel: "beta" } : {}),
+    page: [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
     installer: { url: installerUrl, sha256: installer.sha256 },
     ...(portable ? { portable: { url: joinUrl(baseUrl, version, portable.file), sha256: portable.sha256 } } : {}),
     addins: addins.map((a) => ({ revit: a.revit, url: joinUrl(baseUrl, version, a.file), sha256: a.sha256 })),
+    ...(autocad ? { autocad: { url: joinUrl(baseUrl, version, autocad.file), sha256: autocad.sha256 } } : {}),
+    ...(offline ? { offline: { url: joinUrl(baseUrl, version, offline.file), sha256: offline.sha256 } } : {}),
   };
 }
 
@@ -240,7 +267,7 @@ function size(bytes) {
  * A static download page in T3 Lattice styling (tokens inlined, no external requests).
  * `files`: [{ label, file, url, sha256, bytes, note }].
  */
-export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false }) {
+export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false, channel = "stable" }) {
   const rows = files
     .map(
       (f) => `      <tr>
@@ -282,7 +309,9 @@ ul { padding-left: var(--t3-sp-7); }
 </head>
 <body>
 <main>
-  <div class="label">T3Lab Harness · Windows · stable</div>
+  <div class="label">T3Lab Harness · Windows · ${channel === "beta" ? "beta" : "stable"}</div>${
+    channel === "beta" ? '\n  <p class="muted">This is a beta: try it on one PC first. Settings → Updates → Beta gets these builds; switching back to Stable keeps this version until a newer stable one comes out.</p>' : ""
+  }
   <h1>Version ${esc(version)}</h1>
   <p class="muted">Released ${esc(date)}. The installer is per user and needs no admin rights. The portable zip runs from any folder and keeps its data next to the exe.</p>
   <table>
@@ -310,4 +339,61 @@ ${rows}
 </body>
 </html>
 `;
+}
+
+// ── Offline pack ──────────────────────────────────────────────────────────────
+
+export const OFFLINE_FORMAT = "t3lab-offline-pack";
+
+/**
+ * The layout of an offline pack (docs/release.md "Offline pack"): what goes where, the
+ * offline.json text and the SHA256SUMS.txt text. The Shell (src-tauri/src/offline.rs) checks
+ * SHA256SUMS.txt against its updater signature (SHA256SUMS.txt.sig, added by CI), every file
+ * against SHA256SUMS.txt, and the installer's own signature and version.
+ *
+ * `files`: [{ src, kind: "installer" | "signature" | "addin" | "knowledge" | "doc", dest? , bytes, sha256 }]
+ */
+export function offlinePackLayout({ version, created, installer, signature, addins = [], knowledge = [], readme }) {
+  if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
+  if (!installer?.sha256 || !signature?.sha256) throw new Error("An offline pack needs the installer and its updater signature");
+  const names = releaseFileNames(version);
+  const safe = (p) => {
+    const n = String(p).replace(/\\/g, "/");
+    if (!n || n.startsWith("/") || n.split("/").some((x) => x === ".." || x === "")) throw new Error(`Bad path in the pack: ${p}`);
+    return n;
+  };
+  const entries = [
+    { ...installer, dest: `installer/${names.installer}` },
+    { ...signature, dest: `installer/${names.installer}.sig` },
+    ...addins.map((a) => ({ ...a, dest: `addins/${safe(a.name)}` })),
+    ...knowledge.map((k) => ({ ...k, dest: `knowledge/${safe(k.name)}` })),
+  ];
+  const manifest = {
+    format: OFFLINE_FORMAT,
+    version,
+    channel: channelOf(version),
+    created: new Date(created).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    installer: `installer/${names.installer}`,
+    contents: {
+      addins: addins.map((a) => `addins/${safe(a.name)}`),
+      knowledge: knowledge.length,
+    },
+  };
+  const manifestText = JSON.stringify(manifest, null, 2) + "\n";
+  const readmeText = readme ?? `T3Lab Harness ${version} offline pack\n\nIn the app: Settings → Updates → Install from offline pack, then pick this folder or the zip.\nThe app checks SHA256SUMS.txt (signed by T3Lab), every file and the installer's signature before it runs anything.\nNew PC: run installer/${names.installer}.\n`;
+  const sums = sha256Sums([
+    { file: "offline.json", sha256: sha256(manifestText) },
+    { file: "README.txt", sha256: sha256(readmeText) },
+    ...entries.map((e) => ({ file: e.dest, sha256: e.sha256 })),
+  ].sort((a, b) => (a.file < b.file ? -1 : 1)));
+  return { manifest, manifestText, readmeText, entries, sums, folder: names.offline.replace(/\.zip$/, "") };
+}
+
+/** The pinned model from localEmbed.ts (repo, revision, files with sha256 and size). */
+export function e5Manifest(source) {
+  const block = /export const E5_SMALL[^=]*=\s*\{([\s\S]*?)\n\};/.exec(source)?.[1];
+  if (!block) throw new Error("E5_SMALL not found in localEmbed.ts");
+  const str = (k) => new RegExp(`${k}: "([^"]+)"`).exec(block)?.[1];
+  const files = [...block.matchAll(/\{ path: "([^"]+)", sha256: "([0-9a-f]{64})", size: ([\d_]+) \}/g)].map((m) => ({ path: m[1], sha256: m[2], size: Number(m[3].replace(/_/g, "")) }));
+  return { model: str("model"), repo: str("repo"), revision: str("revision"), host: str("host"), files };
 }

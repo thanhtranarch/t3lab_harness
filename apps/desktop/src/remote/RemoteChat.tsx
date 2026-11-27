@@ -1,9 +1,9 @@
 import type {
-  AgentDescriptor, AttachmentRef, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
-import { COMMANDS, applyPick, detectTrigger, filterCommands, mentionRef, parseCommand, refKey, removeMention, searchAttachment, type SlashCommand, type Trigger } from "../core/composer";
+import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
 import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
@@ -60,6 +60,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const [draftPick, setDraftPick] = useState<ModelPick>({ agentId: "native", accountId: "", model: "" });
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [mentions, setMentions] = useState<MentionSuggestion[]>([]);
+  /** Skills for `$` (the phone may use skills, never edit them). */
+  const [skills, setSkills] = useState<Skill[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
   const canSend = scopes.includes("send");
   const canApprove = scopes.includes("approve");
@@ -120,8 +122,13 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
       clearTimeout(t);
     };
   }, [core, mentionQuery, projectId]);
+  const skillOpen = trigger?.kind === "skill";
+  useEffect(() => {
+    if (skillOpen) core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
+  }, [core, projectId, skillOpen]);
   const menu: MenuItem[] = trigger?.kind === "slash" ? filterCommands(trigger.query, PHONE_COMMANDS).map((command) => ({ kind: "command", command }))
-    : trigger?.kind === "mention" ? mentions.map((s) => ({ kind: "mention", s })) : [];
+    : trigger?.kind === "mention" ? mentions.map((s) => ({ kind: "mention", s }))
+    : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill", skill })) : [];
   const pickMenu = (i: number) => {
     const it = menu[i];
     if (!it || !trigger) return;
@@ -129,6 +136,15 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
       const r = applyPick(text, trigger, `/${it.command.name} `);
       setText(r.text);
       setCaret(r.caret);
+      return;
+    }
+    if (it.kind === "skill") {
+      // On the phone a skill goes with its default arguments; the Core says if one is missing.
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      setCaret(r.caret);
+      const ref = skillRef(it.skill, skillArgs(it.skill));
+      setAtts((a) => (a.some((x) => refKey(x.ref) === refKey(ref)) ? a : [...a, { ref, name: it.skill.name }]));
       return;
     }
     const r = applyPick(text, trigger, `@${it.s.name} `);

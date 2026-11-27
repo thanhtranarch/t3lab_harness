@@ -1,5 +1,7 @@
-# Versioned release: signed updater artifacts, latest.json, download page, upload to T3Lab's web host.
+# Versioned release: signed updater artifacts, latest.json, download page, offline pack, upload to T3Lab's web host.
 # How to release, the secrets and variables, and how to roll back: docs/release.md.
+# Channels: a tag with a pre-release suffix (v0.2.0-beta.1) publishes to <base>/beta/latest.json only;
+# a plain tag (v0.2.0) publishes to the stable <base>/latest.json. The versioned files go to <base>/<version>/ either way.
 name: Release
 
 on:
@@ -25,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       update_url: ${{ steps.v.outputs.update_url }}
+      channel: ${{ steps.v.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +46,7 @@ jobs:
           url="$T3LAB_UPDATE_URL"
           if [ -z "$url" ] && [ -n "$PUBLIC_BASE" ]; then url="${PUBLIC_BASE%/}/latest.json"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          case "$v" in *-*) echo "channel=beta" >> "$GITHUB_OUTPUT" ;; *) echo "channel=stable" >> "$GITHUB_OUTPUT" ;; esac
           echo "update_url=$url" >> "$GITHUB_OUTPUT"
       - name: Tag, version fields, updater public key and address
         run: node scripts/release-check.mjs --tag "v${{ steps.v.outputs.version }}" --update-url "${{ steps.v.outputs.update_url }}"
@@ -96,10 +100,39 @@ jobs:
             apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.deps.json
           if-no-files-found: error
 
+  autocad-addin:
+    name: AutoCAD plug-in (AutoCAD ${{ matrix.autocad }})
+    needs: check
+    # Autodesk's AutoCAD.NET reference packages are compile-time only, so Linux builds it.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        autocad: ["2024", "2025", "2026", "2027"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Bridge logic tests
+        if: matrix.autocad == '2026'
+        run: dotnet run --project apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests
+      - name: Build against the AutoCAD ${{ matrix.autocad }} .NET API reference assemblies
+        run: dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=${{ matrix.autocad }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-autocad-build-${{ matrix.autocad }}
+          path: |
+            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.dll
+            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.Core.dll
+          if-no-files-found: error
+
   windows:
-    name: Signed installer, portable zip and add-in zips
-    # The add-in goes inside the installer (installed per user by the NSIS hook), so it is built first.
-    needs: [check, revit-addin]
+    name: Signed installer, portable zip, add-in zips and offline pack
+    # The add-ins go inside the installer (installed per user by the NSIS hook), so they are built first.
+    needs: [check, revit-addin, autocad-addin]
     runs-on: windows-latest
     outputs:
       signing: ${{ steps.build.outputs.signing-mode }}
@@ -109,6 +142,10 @@ jobs:
         with:
           pattern: release-addin-build-*
           path: addin-builds
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-autocad-build-*
+          path: autocad-builds
       - name: Release config (updater artifacts and the update address)
         shell: pwsh
         run: node scripts/release-check.mjs --tag "v${{ needs.check.outputs.version }}" --update-url "${{ needs.check.outputs.update_url }}" --write-config apps/desktop/src-tauri/tauri.release.conf.json
@@ -119,6 +156,7 @@ jobs:
           signing-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           signing-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           addin-dir: addin-builds
+          autocad-dir: autocad-builds
           # Authenticode, optional (docs/release.md "Code signing"): a PFX certificate or Azure Trusted Signing.
           windows-certificate: ${{ secrets.WINDOWS_CERTIFICATE }}
           windows-certificate-password: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
@@ -134,6 +172,28 @@ jobs:
         run: |
           $sig = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig | Select-Object -First 1
           if (-not $sig) { throw "No .sig next to the installer: the updater artifacts were not signed." }
+      # Offline pack (docs/release.md "Offline pack"): installer + .sig, add-in zips and the knowledge
+      # worker's files (uv cache of uv.lock, private Python, multilingual-e5-small, MIT), with
+      # SHA256SUMS.txt signed by the updater key. The app checks all of it before it runs anything.
+      - name: Offline pack, knowledge worker files (uv cache, Python, e5 model)
+        shell: pwsh
+        run: node scripts/offline-knowledge.mjs --out offline-knowledge --uv apps/desktop/src-tauri/resources/uv/uv.exe
+      - name: Offline pack, layout, signed SHA256SUMS.txt and zip
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          New-Item -ItemType Directory -Force offline-in | Out-Null
+          Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe, apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig offline-in
+          Copy-Item t3lab-revit-addin-*.zip offline-in
+          if (Test-Path t3lab-autocad-plugin.zip) { Copy-Item t3lab-autocad-plugin.zip offline-in }
+          $pack = node scripts/offline-pack.mjs --version $env:VERSION --in offline-in --knowledge offline-knowledge --out offline
+          if ($LASTEXITCODE -ne 0) { throw "offline-pack failed" }
+          pnpm --filter @t3lab/desktop tauri signer sign "$((Resolve-Path $pack).Path)/SHA256SUMS.txt"
+          if (-not (Test-Path "$pack/SHA256SUMS.txt.sig")) { throw "SHA256SUMS.txt was not signed" }
+          Compress-Archive -Path $pack -DestinationPath "T3Lab-Harness-$env:VERSION-offline-win-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
@@ -142,6 +202,8 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
             T3Lab-Harness-portable-win-x64.zip
             t3lab-revit-addin-*.zip
+            t3lab-autocad-plugin.zip
+            T3Lab-Harness-*-offline-win-x64.zip
           if-no-files-found: error
 
   publish:
@@ -150,6 +212,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      CHANNEL: ${{ needs.check.outputs.channel }}
       SIGNING: ${{ needs.windows.outputs.signing }}
       UPLOAD_ENDPOINT: ${{ vars.T3LAB_UPLOAD_ENDPOINT || secrets.T3LAB_UPLOAD_ENDPOINT }}
       UPLOAD_BUCKET: ${{ vars.T3LAB_UPLOAD_BUCKET || secrets.T3LAB_UPLOAD_BUCKET }}
@@ -173,8 +236,8 @@ jobs:
             base="https://downloads.invalid/t3lab-harness"
             echo "::warning::T3LAB_UPLOAD_PUBLIC_BASE_URL is not set: the URLs in latest.json point to $base. Set it before you publish."
           fi
-          node scripts/release-manifest.mjs --version "$VERSION" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md --signing "${SIGNING:-unsigned}"
-          cat site/latest.json
+          node scripts/release-manifest.mjs --version "$VERSION" --channel "$CHANNEL" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md --signing "${SIGNING:-unsigned}"
+          if [ "$CHANNEL" = "beta" ]; then cat site/beta/latest.json; else cat site/latest.json; fi
           if [ "$SIGNING" = "pfx" ] || [ "$SIGNING" = "trusted-signing" ]; then
             echo "Code signing: **signed** ($SIGNING)." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -208,11 +271,14 @@ jobs:
           # Cache-Control is stored with each object and sent by R2 (and its CDN) on every download:
           # versioned files never change (cache for a year); latest.json and index.html are revalidated every time.
           s3 cp "site/$VERSION/" "$dest/$VERSION/" --recursive --cache-control "public, max-age=31536000, immutable"
-          s3 cp site/index.html "$dest/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache, max-age=0"
-          s3 cp site/latest.json "$dest/latest.json" --content-type "application/json" --cache-control "no-cache, max-age=0"
-          echo "Published $VERSION: ${PUBLIC_BASE%/}/latest.json"
+          # Only the channel's own page and latest.json: a beta never replaces the stable ones.
+          sub=""; [ "$CHANNEL" = "beta" ] && sub="beta/"
+          s3 cp "site/${sub}index.html" "$dest/${sub}index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache, max-age=0"
+          s3 cp "site/${sub}latest.json" "$dest/${sub}latest.json" --content-type "application/json" --cache-control "no-cache, max-age=0"
+          echo "Published $VERSION ($CHANNEL): ${PUBLIC_BASE%/}/${sub}latest.json"
       - name: Check the published latest.json
         run: |
           [ -n "$PUBLIC_BASE" ] && [ -n "$AWS_ACCESS_KEY_ID" ] || exit 0
-          got=$(curl -fsSL "${PUBLIC_BASE%/}/latest.json" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).version)") || { echo "::warning::Could not read ${PUBLIC_BASE%/}/latest.json from the public URL. Check that the bucket is public there."; exit 0; }
+          sub=""; [ "$CHANNEL" = "beta" ] && sub="beta/"
+          got=$(curl -fsSL "${PUBLIC_BASE%/}/${sub}latest.json" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).version)") || { echo "::warning::Could not read ${PUBLIC_BASE%/}/latest.json from the public URL. Check that the bucket is public there."; exit 0; }
           if [ "$got" != "$VERSION" ]; then echo "::warning::The public latest.json says $got, expected $VERSION (a CDN cache?)."; fi

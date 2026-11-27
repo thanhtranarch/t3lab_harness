@@ -5,6 +5,7 @@
 
 mod core_process;
 mod secrets;
+mod offline;
 mod updates;
 
 use core_process::{CoreEndpoint, CoreProcess};
@@ -69,6 +70,9 @@ pub fn run() {
             secret_delete,
             updates::update_info,
             updates::update_set_daily,
+            updates::update_set_channel,
+            updates::update_offline_inspect,
+            updates::update_offline_install,
             updates::update_check,
             updates::update_download,
             updates::update_install,

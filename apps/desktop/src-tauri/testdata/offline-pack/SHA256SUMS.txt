@@ -1,0 +1,4 @@
+5f67529a81350f029aa8292783e4c21d1ad9df043aa884d08bfc8b17471fe640  offline.json
+c6fd62574b07386227b6301df9e66da54bcdf7084feb02500410dc414d12c5d1  installer/T3Lab-Harness-0.2.0-setup-win-x64.exe
+06f481b2382201a6f700a90c3f7350d993b42e9dd62ca38eaff1e5ae2be7142c  installer/T3Lab-Harness-0.2.0-setup-win-x64.exe.sig
+5a3949ca84f738f57e5005ddb999bd80bbcded1eef362fcf31a8ff6e21a63915  knowledge/models/e5.onnx

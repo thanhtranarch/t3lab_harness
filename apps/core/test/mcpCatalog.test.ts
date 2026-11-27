@@ -63,7 +63,7 @@ describe("MCP catalogue detection (passive)", () => {
     const pc = fakePc();
     pc.put(pc.revitBridge);
     const c = new McpCatalog({ tools: host(), file: null, env: pc.env, platform: "linux" });
-    const items = c.list();
+    const items = c.list().filter((i) => i.runtime === "bridge");
     expect(items.map((i) => [i.id, i.state, i.detail])).toEqual([
       ["t3lab-revit-mcp", "unsupported", "Windows only"],
       ["t3lab-autocad", "unsupported", "Windows only"],
@@ -255,7 +255,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
         await expect(cli.call(m, { id: "t3lab-revit-mcp" })).rejects.toThrow(/forbidden/);
       }
       const list = await ui.call<McpCatalogItem[]>("mcpCatalog.list");
-      expect(list.map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"]]);
+      expect(list.filter((i) => i.runtime === "bridge").map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"]]);
       await expect(ui.call("mcpCatalog.connect", { id: "nope" })).rejects.toThrow(/not_found/);
       await expect(ui.call("mcpCatalog.connect", { id: "t3lab-autocad" })).rejects.toThrow(/bad_request: Bridge not found/);
       expect(await ui.call("mcpCatalog.connect", { id: "t3lab-revit-mcp" })).toMatchObject({ state: "connected", toolCount: 2 });

@@ -161,6 +161,9 @@ export class KnowledgeWorker {
         // A private Python, so a missing or odd system Python does not matter.
         UV_PYTHON_PREFERENCE: "only-managed",
         UV_NO_PROGRESS: "1",
+        // From an offline pack (the Shell copied it to <data>/offline/knowledge): uv's cache with
+        // every wheel of uv.lock and the private Python, used without the network.
+        ...offlineKnowledgeEnv(join(this.opts.runtimesDir, "..", "offline", "knowledge")),
       };
       const code = await new Promise<number>((resolve) => {
         const args = ["sync", "--frozen", "--no-dev", "--no-editable", ...want.flatMap((e) => ["--extra", e]), "--project", this.opts.projectDir!];
@@ -310,4 +313,13 @@ export class KnowledgeWorker {
       p.stdin?.end(); // the worker exits when stdin closes
     });
   }
+}
+
+/**
+ * uv settings for an offline pack's knowledge files (docs/release.md "Offline pack"): its uv cache
+ * and Python, and no network. Empty when the folder has no uv cache.
+ */
+export function offlineKnowledgeEnv(dir: string): Record<string, string> {
+  if (!existsSync(join(dir, "uv-cache"))) return {};
+  return { UV_CACHE_DIR: join(dir, "uv-cache"), UV_OFFLINE: "1", ...(existsSync(join(dir, "python")) ? { UV_PYTHON_INSTALL_DIR: join(dir, "python") } : {}) };
 }

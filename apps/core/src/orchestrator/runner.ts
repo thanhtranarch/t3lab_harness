@@ -34,7 +34,7 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
-import type { ChangeSets, RevitRow } from "../changesets/changesets.js";
+import type { AutocadRow, ChangeSets, RevitRow } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
@@ -545,7 +545,7 @@ export class Runner {
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     // Revit write tools always stage (also for CLI calls and with file staging off): the
     // model never changes without the user's Apply.
-    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || (stage && !!rootFolder));
+    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || (stage && !!rootFolder));
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const verdict = this.permissions?.decide({
@@ -579,7 +579,7 @@ export class Runner {
     // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
     // Hub tools that wait for another agent or the user have their own limits.
     const s = this.guardSettings();
-    const limit = tool.server === HUB_TOOL_SERVER ? 0 : tool.server === "revit" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
+    const limit = tool.server === HUB_TOOL_SERVER ? 0 : tool.server === "revit" || tool.server === "autocad" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
     const tcAbort = new AbortController();
     const onAbort = () => tcAbort.abort();
     if (signal.aborted) tcAbort.abort();
@@ -601,7 +601,7 @@ export class Runner {
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const changes = this.changes;
-      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) } } : {};
+      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) }, autocadStaging: { stage: (doc: RevitDocumentRef, rows: AutocadRow[]) => changes.stageAutocad(writeTo, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);

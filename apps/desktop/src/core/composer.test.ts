@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, menuKey, menuReducer, mentionRef, parseCommand, refKey, removeMention, searchAttachment, uploadKind, uploadRefusal } from "./composer";
+import type { Skill } from "@t3lab/protocol";
+import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, uploadKind, uploadRefusal } from "./composer";
 
 describe("trigger detection", () => {
   it("opens commands only for / at the start, before a space", () => {
@@ -102,5 +103,34 @@ describe("attachments", () => {
     expect(chipMeta(undefined, tok)).toBe("Reading…");
     expect(chipMeta({ kind: "file", format: "pdf", name: "a.pdf", size: 2048, pages: 3, text: "", chars: 0, truncated: true, tokens: 500 }, tok)).toBe("2 KB, 3 pages, about 500 tokens, cut");
     expect(chipMeta({ kind: "knowledge", format: "reference", name: "a.pdf", text: "", chars: 0, truncated: false, tokens: 40 }, tok)).toBe("reference, about 40 tokens");
+  });
+});
+
+const skill = (slug: string, over: Partial<Skill> = {}): Skill => ({ id: `built-in:${slug}`, slug, source: "built-in", name: slug.replace(/-/g, " "), description: "", arguments: [], body: "x", ...over });
+
+describe("$ skills in the composer", () => {
+  it("opens the skill picker for $ at the start of a word", () => {
+    expect(detectTrigger("$", 1)).toEqual({ kind: "skill", query: "", start: 0, end: 1 });
+    expect(detectTrigger("please $qa-s", 12)).toEqual({ kind: "skill", query: "qa-s", start: 7, end: 12 });
+    expect(detectTrigger("costs US$5", 10)).toBeUndefined();
+    expect(detectTrigger("/search $x", 10)).toMatchObject({ kind: "skill" });
+  });
+
+  it("filters by slug and name first, then description", () => {
+    const list = [skill("check-sheet-naming"), skill("qa-schedule", { description: "checks a schedule" }), skill("summarise-spec-section")];
+    expect(filterSkills("qa", list).map((s) => s.slug)).toEqual(["qa-schedule"]);
+    expect(filterSkills("check", list).map((s) => s.slug)).toEqual(["check-sheet-naming", "qa-schedule"]);
+    expect(filterSkills("", list)).toHaveLength(3);
+  });
+
+  it("fills in defaults, reports required arguments, and attaches the skill once", () => {
+    const s = skill("qa-schedule", { arguments: [{ name: "schedule", required: true }, { name: "key", default: "Mark" }] });
+    const args = skillArgs(s);
+    expect(args).toEqual({ schedule: "", key: "Mark" });
+    expect(missingArgs(s, args)).toEqual(["schedule"]);
+    const ref = skillRef(s, { ...args, schedule: "Door Schedule" });
+    expect(ref).toEqual({ kind: "skill", id: "built-in:qa-schedule", args: { schedule: "Door Schedule", key: "Mark" } });
+    expect(refKey(ref)).toBe("skill:built-in:qa-schedule");
+    expect(skillRef(s, { schedule: "x", key: "" })).toEqual({ kind: "skill", id: "built-in:qa-schedule", args: { schedule: "x" } });
   });
 });

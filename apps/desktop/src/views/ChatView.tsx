@@ -1,8 +1,8 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
-import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, type MenuItem } from "./ComposerParts";
+import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { changeSetById, continueRequest, emptyThread, guardStop, handoffTarget, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
@@ -245,6 +245,10 @@ export function ChatView() {
   /** The text at which the user pressed Esc: the list stays closed until the text changes. */
   const [dismissed, setDismissed] = useState<string>();
   const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
+  /** Skills for `$`: loaded when the picker opens. */
+  const [skills, setSkills] = useState<Skill[]>([]);
+  /** A picked skill with arguments: the small form above the composer. */
+  const [skillForm, setSkillForm] = useState<{ skill: Skill; args: Record<string, string> }>();
   /** The query the suggestions are for, so "no match" shows only after the answer. */
   const [suggestLoaded, setSuggestLoaded] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
@@ -253,12 +257,23 @@ export function ChatView() {
   const [dragging, setDragging] = useState(false);
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   const menuItems: MenuItem[] = useMemo(
-    () => (trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })) : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s })) : []),
-    [trigger?.kind, trigger?.query, suggestions],
+    () =>
+      trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command }))
+      : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
+      : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
+      : [],
+    [trigger?.kind, trigger?.query, suggestions, skills],
   );
   useEffect(() => {
     menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
   }, [trigger?.kind, menuItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
+  const skillOpen = trigger?.kind === "skill";
+  useEffect(() => {
+    if (!skillOpen) return;
+    core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
+  }, [core, projectId, skillOpen]);
 
   // The `@` picker asks the Core: project files (files tool rules) and knowledge documents.
   const mentionQuery = trigger?.kind === "mention" ? trigger.query : undefined;
@@ -293,7 +308,7 @@ export function ChatView() {
   const removeAttachment = (key: string) =>
     setDraft((d) => {
       const a = d.attachments.find((x) => x.key === key);
-      const name = a && a.ref.kind !== "text" ? a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : undefined) : undefined;
+      const name = a && a.ref.kind !== "text" && a.ref.kind !== "skill" ? a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : undefined) : undefined;
       return { ...d, text: name ? removeMention(d.text, name) : d.text, attachments: d.attachments.filter((x) => x.key !== key) };
     });
 
@@ -402,6 +417,16 @@ export function ChatView() {
         setText(r.text);
         focusAt(r.caret);
       } else void runCommand(it.command, "");
+      menuDo({ type: "hide" });
+      return;
+    }
+    if (it.kind === "skill") {
+      // The `$name` typed is replaced by the skill's block; the text around it stays.
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      focusAt(r.caret);
+      if (it.skill.arguments.length) setSkillForm({ skill: it.skill, args: skillArgs(it.skill) });
+      else addAttachment(skillRef(it.skill, {}));
       menuDo({ type: "hide" });
       return;
     }
@@ -949,9 +974,18 @@ export function ChatView() {
                 onCancel={() => setRemembering(undefined)} onSave={(d) => remember(COMPOSER_MEMORY, d)} />
             </div>
           )}
+          {skillForm && (
+            <SkillForm skill={skillForm.skill} args={skillForm.args} missing={missingArgs(skillForm.skill, skillForm.args)}
+              onChange={(args) => setSkillForm({ ...skillForm, args })}
+              onCancel={() => setSkillForm(undefined)}
+              onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(caret); }} />
+          )}
           <div className={`box${dragging ? " box--drop" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
             {menu.open && trigger && (
               <ComposerMenu id="composer-menu" items={menuItems} index={menu.index} onPick={pick} onHover={(i) => menuDo({ type: "hover", index: i })} />
+            )}
+            {trigger?.kind === "skill" && menuItems.length === 0 && (
+              <div className="cmenu"><p className="t3-faint cmenu-empty">No skill matches "{trigger.query}". Add skills in the Skills view.</p></div>
             )}
             {trigger?.kind === "mention" && menuItems.length === 0 && suggestLoaded === mentionQuery && (
               <div className="cmenu"><p className="t3-faint cmenu-empty">{project?.rootFolder ? `No project file or knowledge document matches "${mentionQuery}".` : "Set a project folder to mention its files."}</p></div>
@@ -983,7 +1017,7 @@ export function ChatView() {
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder="Ask about the drawings or the model. / for commands, @ for files. Enter sends, Shift+Enter adds a line." />
+              placeholder="Ask about the drawings or the model. / for commands, @ for files, $ for skills. Enter sends, Shift+Enter adds a line." />
             <div className="foot">
               {agents.length > 1 && (
                 <select ref={agentPicker} aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>

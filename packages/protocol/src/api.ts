@@ -11,7 +11,9 @@ import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changese
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
-import type { McpCatalogItem } from "./mcpCatalog.js";
+import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
+import type { AutocadAddinResult, AutocadAddinStatus } from "./autocad.js";
+import { SkillInputSchema, type Skill } from "./skills.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
@@ -176,7 +178,27 @@ export const RequestSchemas = {
   /** The built-in MCP catalogue with what was found on this PC. Passive: reads files only. UI only. */
   "mcpCatalog.list": z.object({}),
   /** Adds a catalogue server and starts it now; remembered for the next start. UI only. */
-  "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional() }),
+  "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional(), projectId: z.string().min(1).max(100).optional() }),
+  /** Installs a package entry (uvx / npx) into the data folder with the commands the item shows. Uses the network. User only. */
+  "mcpCatalog.install": z.object({ id: z.string().min(1).max(100) }),
+  /** Removes an installed package entry (not while connected). User only. */
+  "mcpCatalog.uninstall": z.object({ id: z.string().min(1).max(100) }),
+  /** The catalogue files read (built-in and signed ones) and the trusted keys. UI only. */
+  "mcpCatalog.sources": z.object({}),
+  /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
+  "mcpCatalog.reload": z.object({}),
+  /** The T3Lab AutoCAD plug-in: AutoCAD years found, what is installed for this Windows user. User only. */
+  "autocadAddin.status": z.object({}),
+  /** Installs or repairs the plug-in bundle for the AutoCAD years found (side by side when AutoCAD has the old DLL open). User only. */
+  "autocadAddin.install": z.object({}),
+  /** Removes our bundle from the per-user ApplicationPlugins folder. User only. */
+  "autocadAddin.uninstall": z.object({}),
+  /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
+  "skills.list": z.object({ projectId: z.string().optional() }),
+  /** Creates or replaces a user or project skill file. User only. */
+  "skills.save": z.object({ skill: SkillInputSchema }),
+  /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
+  "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** The T3Lab Revit add-in: Revit years found, what is installed for this Windows user. Reads files only. User only. */
@@ -533,6 +555,16 @@ export interface Results extends ApsResults, ClashResults {
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;
   "mcpCatalog.disconnect": McpCatalogItem;
+  "mcpCatalog.install": McpCatalogItem;
+  "mcpCatalog.uninstall": McpCatalogItem;
+  "mcpCatalog.sources": McpCatalogSources;
+  "mcpCatalog.reload": McpCatalogSources;
+  "autocadAddin.status": AutocadAddinStatus;
+  "autocadAddin.install": AutocadAddinResult;
+  "autocadAddin.uninstall": AutocadAddinResult;
+  "skills.list": Skill[];
+  "skills.save": Skill;
+  "skills.delete": { ok: true };
   "revitAddin.status": RevitAddinStatus;
   "revitAddin.install": RevitAddinResult;
   "revitAddin.uninstall": RevitAddinResult;

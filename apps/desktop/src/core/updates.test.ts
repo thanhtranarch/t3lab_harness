@@ -114,3 +114,39 @@ describe("versions", () => {
     expect(olderAddins("0.1.0", hosts)).toEqual([]);
   });
 });
+
+describe("channels and the offline pack", () => {
+  it("switches the channel without a network call and drops the other channel's result", async () => {
+    const b = fast("available");
+    const c = new UpdatesController(b);
+    await c.load();
+    await c.check();
+    expect(c.state.phase).toBe("available");
+    await c.setChannel("beta");
+    expect(b.calls.filter((x) => x === "check").length).toBe(1);
+    expect(c.state.info?.channel).toBe("beta");
+    expect(c.state.phase).toBe("idle");
+    expect(c.state.result).toBeUndefined();
+  });
+
+  it("says a beta install waits for the next stable version", async () => {
+    const b = mockBridge("uptodate", { stepMs: 1, version: "0.3.0-beta.1" });
+    expect((await b.info()).waitingForStable).toBe(true);
+    expect((await b.setChannel("beta")).waitingForStable).toBe(false);
+  });
+
+  it("checks a pack before it can be installed", async () => {
+    const b = fast("uptodate");
+    const c = new UpdatesController(b);
+    await c.load();
+    await c.installOffline();
+    expect(b.calls.some((x) => x.startsWith("offlineInstall"))).toBe(false);
+    await c.inspectOffline("C:\\nothing");
+    expect(c.state.offline).toMatchObject({ phase: "error", error: expect.stringMatching(/offline pack/) });
+    await c.inspectOffline("D:\\T3Lab-offline");
+    expect(c.state.offline).toMatchObject({ phase: "ready", pack: { version: "0.2.0", newer: true } });
+    await c.installOffline();
+    expect(b.calls.at(-2)).toBe("offlineInstall:D:\\T3Lab-offline");
+    expect(c.state.offline?.phase).toBe("done");
+  });
+});

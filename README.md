@@ -435,6 +435,34 @@ Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small bui
 - RPCs `mcpCatalog.list`, `mcpCatalog.connect`, `mcpCatalog.disconnect`: UI token only.
 - Development on Linux: start the Core from source with `T3_MCP_CATALOG_PLATFORM=win32` and a fake `APPDATA` to see the Windows states (ignored by the built Core).
 
+## MCP catalogue: Python and Node servers (uvx / npx)
+
+Connections → **MCP catalogue** also lists package servers the app installs itself, with the bundled uv (Python) or the bundled Node and npm:
+
+| Server | Package (pinned) | Runtime | Network | Licence |
+|---|---|---|---|---|
+| Filesystem | `@modelcontextprotocol/server-filesystem@1.0.0` | npx | none (project folder only) | MIT / Apache-2.0 |
+| Fetch | `mcp-server-fetch==2026.11.11` | uvx | **internet** (every call asks) | MIT |
+| Git | `mcp-server-git==2026.11.11` | uvx | none (the project's repository) | MIT |
+
+- **Pinned with hashes:** each entry pins the exact version, the package hash (npm `sha512` integrity, or the PyPI wheel's sha256) and a lock in which every dependency has a hash: requirements with `--hash` lines installed with `uv pip install --require-hashes`, or a `package-lock.json` installed with `npm ci --ignore-scripts`. Dependencies are no newer than 2026-11-13 (`scripts/catalog-lock.mjs` makes the locks).
+- **Install only on your click:** **Install…** shows the exact commands, the hashes and what was checked; **Install now** runs them into `<data>/runtimes/mcp/<id>/<version>/` (caches in `<data>/runtimes`). Nothing is downloaded before that, and nothing at start-up.
+- **Connect:** project servers (Filesystem, Git) ask for a project and run with its folder as working folder and root; Fetch is global. The server registers like any MCP stdio server; tools marked read-only run at once, others ask, and every tool of a server that uses the internet asks.
+- **Signed catalogue files:** more entries can come from `<data>/catalogs/*.json` with a detached Ed25519 signature `*.json.sig` (`node scripts/catalog-sign.mjs`), checked against the public keys compiled into the app (`apps/core/src/tools/catalogSign.ts`) or an office key in `<data>/catalog-keys.json`. A file that does not verify is refused and listed with the reason; the built-in catalogue always works.
+- RPCs `mcpCatalog.install`, `.uninstall` (user only), `.sources`, `.reload` (UI only).
+
+## AutoCAD plug-in (reads DWG, stages title block and layer changes)
+
+`apps/autocad-addin` is a T3Lab plug-in for AutoCAD and Civil 3D 2024–2027 (not AutoCAD LT, which has no .NET API). It connects to the same pipe as the Revit add-in and says hello with app `AutoCAD`, its version and every open drawing.
+
+- **Tools** `autocad.status`, `.drawing`, `.layers`, `.blocks`, `.block_attributes` (title blocks), `.text_search` (TEXT, MTEXT, attributes), `.layouts`, `.xrefs`, `.entity_counts` (read), and `.set_attributes`, `.rename_layers` (write, staged): a dry run in an aborted transaction puts the rows in the chat's AutoCAD change set; **Apply** makes them in one transaction under one document lock named `T3LAB_APPLY`, one undo group (one `U` takes it back), and skips a row whose value changed since the dry run.
+- **Install:** the installer (and Connections → Autodesk → AutoCAD plug-in → **Install / repair plug-in**) writes `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle` with a `PackageContents.xml` that loads the build for each AutoCAD release (series R24.3, R25.0, R25.1, R26.0), side by side when AutoCAD has the old DLL open. AutoCAD may ask once whether to load it: choose **Always load**.
+- **Build:** `dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=2026` (2024: .NET Framework 4.8; 2025–2026: .NET 8; 2027: .NET 10). The AutoCAD API comes from Autodesk's own reference packages on nuget.org (`AutoCAD.NET`, owner Autodesk, ObjectARX licence), compile-time only; no Autodesk DLL is copied or committed. Bridge logic tests: `dotnet run --project apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests`.
+
+## Skills (`$` in the composer)
+
+A skill is a Markdown file with front matter (`name`, `description`, `arguments`, optional `agent`) in the project's `.t3lab/skills/` folder, in `<data>/skills/`, or one of three built-in BIM examples (Check sheet naming, Summarise spec section, QA a schedule). Type `$` in the composer to pick one; a skill with arguments opens a small form. The skill's instructions, with the arguments filled in, go with the message as a tagged `<attachment type="skill">` block through context assembly, so the Context Inspector shows it. The **Skills** view lists, creates, edits and deletes skills (built-in ones are copied to edit). A paired phone with the send scope can list and send skills, never edit them (`skills.save` / `.delete` are user only).
+
 ## Phone and installable app
 
 Follow chats, answer approvals, review and apply change sets (also Revit), send prompts, pick models, run pipelines, parallel runs and batches, and stop runs from your phone or another browser. The phone talks only to your PC: there is no T3Lab server, no account and no password, and nothing about you or your Tailscale account is stored. The PC must stay on with the app open.
@@ -497,6 +525,8 @@ Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and pu
 - **Check once a day** (off by default) lets the app ask the update address once a day. Without it, the app makes no update request at all; Settings → Network calls shows the setting.
 - **Portable zip:** it never updates itself. When a new version is there it shows a link to the new zip; unzip it over the folder (the `data` folder is kept).
 - **Revit add-in:** the installer and every update install it for each Revit year found (see "Revit" above). If Revit is open, restart it to load the new add-in. Settings warns when a connected add-in is older than the app. The portable build installs it from Connections → Revit add-in.
+- **Stable or Beta:** Settings → Updates has a Stable / Beta switch. Beta reads `<host>/beta/latest.json` (tags like `v0.3.0-beta.1`). The app never installs an older version: after switching back to Stable you keep the beta until a newer stable version comes out, and Settings says so.
+- **Offline pack:** for an office without internet, the download page has `T3Lab-Harness-<version>-offline-win-x64.zip` with the installer, the add-ins and the OCR and embedding files. Settings → Updates → **Install from offline pack** takes the folder or the zip, checks the signed file list, every file and the installer's signature, then installs (never an older version) and copies the OCR / embedding files so Connections → OCR engine installs without the internet.
 - Builds without an update address (local builds, CI test builds, the browser build) say "Updates are off" and never call out.
 
 ## Check it

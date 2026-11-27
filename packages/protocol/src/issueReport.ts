@@ -140,6 +140,13 @@ export function changeSetIssues(cs: ChangeSet): IssueRow[] {
         ...(i.uniqueId ? { uniqueId: i.uniqueId } : {}), ...(ifc ? { ifcGuid: ifc } : {}),
         ...(i.category ? { category: i.category } : {}), ...(i.elementName ? { elementName: i.elementName } : {}),
       });
+    } else if (i.kind === "autocad") {
+      out.push({
+        key: i.id, type: needs ? "Issue" : "Change", status,
+        title: `${i.objectType} ${i.objectName ?? i.target}: ${i.field} ${show(i.before)} → ${show(i.after)}`,
+        description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Handle or name: ${i.target}`, i.message, ...i.warnings.map((w) => `AutoCAD warning: ${w}`)].filter(Boolean).join("\n"),
+        ...(where ? { where } : {}),
+      });
     } else {
       out.push({
         key: i.id, type: needs ? "Issue" : "Change", status,

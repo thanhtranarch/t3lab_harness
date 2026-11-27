@@ -901,3 +901,40 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-check-text { flex: 1; min-width: 0; display: grid; font-size: var(--t3-fs-sm); }
 .proj-check-text .t3-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-check-form { display: grid; gap: 4px; }
+/* ── v1: MCP catalogue packages, AutoCAD plug-in, skills, update channels and offline pack ── */
+.catalog-badges { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }
+.catalog-badges .t3-chip { height: 20px; font-size: 11px; }
+.catalog-badges .chip-warn { border-color: var(--t3-warn); color: var(--t3-warn); }
+.catalog-install .catalog-cmd { flex-basis: 100%; display: block; white-space: pre-wrap; }
+.catalog-install .row-actions { flex-basis: 100%; text-align: left; }
+.catalog .row-actions .t3-select { width: auto; max-width: 18ch; height: 26px; }
+.catalog-sources { margin-top: var(--t3-sp-4); }
+.subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
+.acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
+.skills-actions { text-align: left; margin: var(--t3-sp-4) 0; }
+.skills-split { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--t3-sp-6); align-items: start; }
+.skills-list section + section { margin-top: var(--t3-sp-6); }
+.skills-list ul { list-style: none; margin: var(--t3-sp-3) 0 0; padding: 0; }
+.skills-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
+.skills-row:hover { background: var(--t3-surface-2); }
+.skills-row[aria-current="true"] { background: var(--t3-surface-3); }
+.skills-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.skills-detail { padding: var(--t3-sp-6); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.skills-head { display: flex; gap: var(--t3-sp-4); align-items: flex-start; }
+.skills-head .t3-btn + .t3-btn { margin-left: var(--t3-sp-3); }
+.skills-preview { margin: 0; white-space: pre-wrap; font: var(--t3-fs-sm)/var(--t3-lh-body) var(--t3-font-data); color: var(--t3-text-2); background: var(--t3-surface-2); padding: var(--t3-sp-5); border-radius: var(--t3-r-md); }
+.skills-test, .skill-args { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--t3-sp-4); }
+.skills-test > .t3-label { grid-column: 1 / -1; }
+.skills-form { display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.skills-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--t3-sp-4); }
+.skills-arg { display: grid; grid-template-columns: 1fr 2fr 1.5fr auto auto; gap: var(--t3-sp-3); align-items: center; margin-bottom: var(--t3-sp-3); }
+.skills-req { display: flex; gap: var(--t3-sp-2); align-items: center; color: var(--t3-text-2); font-size: var(--t3-fs-sm); white-space: nowrap; }
+.skills-body { height: auto; min-height: 220px; padding: var(--t3-sp-4) var(--t3-sp-5); font-family: var(--t3-font-data); }
+.skills-form .row-actions, .skill-form .row-actions { text-align: left; }
+.skill-form { max-width: 80ch; margin: 0 auto 8px; padding: var(--t3-sp-5); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.skill-form .chelp-head { gap: var(--t3-sp-3); }
+.updates-channel-note { display: block; margin-top: var(--t3-sp-3); }
+.updates-waiting { margin-top: var(--t3-sp-4); }
+.updates-offline { margin-top: var(--t3-sp-7); }
+.updates-offline .catalog-path { margin-top: var(--t3-sp-4); }
+.updates-offline .updates-release { margin-top: var(--t3-sp-4); }

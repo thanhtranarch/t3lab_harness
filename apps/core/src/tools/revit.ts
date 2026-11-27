@@ -152,7 +152,7 @@ const TOOLS: RevitTool[] = [
     inputSchema: { type: "object", properties: {} },
     risk: "read",
     run: async (_a, bridge) => {
-      const s = bridge.sessions();
+      const s = bridge.sessions().filter((x) => x.app === "Revit");
       if (!s.length) return "No Revit window is connected. Open Revit with the T3Lab add-in loaded.";
       const rows = s.flatMap((x) =>
         (x.documents ?? []).length
@@ -411,10 +411,10 @@ export class RevitServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    const n = this.bridge.sessions().length;
+    const n = this.bridge.sessions().filter((x) => x.app === "Revit").length;
     if (this.bridge.error) return { id: this.id, label: this.label, kind: this.kind, status: "error", detail: this.bridge.error, toolCount: TOOLS.length };
-    const docs = this.bridge.sessions().map((s) => `${s.document?.title ?? "no document"} (Revit ${s.version})`);
-    const hosts = this.bridge.sessions().map((s) => ({ app: s.app, version: s.version, ...(s.addinVersion ? { addinVersion: s.addinVersion } : {}) }));
+    const docs = this.bridge.sessions().filter((x) => x.app === "Revit").map((s) => `${s.document?.title ?? "no document"} (Revit ${s.version})`);
+    const hosts = this.bridge.sessions().filter((x) => x.app === "Revit").map((s) => ({ app: s.app, version: s.version, ...(s.addinVersion ? { addinVersion: s.addinVersion } : {}) }));
     return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: n ? `Connected: ${docs.join(", ")}` : "Waiting for Revit with the T3Lab add-in", toolCount: TOOLS.length, hosts };
   }
 

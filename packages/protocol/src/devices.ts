@@ -53,6 +53,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   ],
   send: [
     "device.self", "conversation.create", "chat.send", "run.cancel",
+    // Skills (`$`): list and send, never edit (skills.save / skills.delete are user only).
+    "skills.list",
     // The agent, provider account and model of a chat: read-only lists, never keys or server addresses.
     "agents.list", "providers.list", "provider.models",
     // Hub: saved pipelines (run, not edit), parallel + judge, handoff.
@@ -85,6 +87,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  // MCP package installs, the AutoCAD plug-in and skill edits: at the PC only (a phone may list and send skills).
+  "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */
