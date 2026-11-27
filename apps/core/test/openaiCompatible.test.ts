@@ -61,6 +61,6 @@ describe("OpenAICompatibleAdapter", () => {
     const fetchImpl = (async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
-    expect(await new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: "http://x", fetchImpl }).healthCheck()).toEqual({ ok: false, detail: "fetch failed" });
+    expect(await new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: "http://x", fetchImpl }).healthCheck()).toEqual({ ok: false, detail: "Could not reach http://x: fetch failed" });
   });
 });

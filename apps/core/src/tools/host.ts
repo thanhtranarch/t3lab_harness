@@ -15,6 +15,23 @@ export class ToolHost {
     this.servers.set(server.id, server);
   }
 
+  has(id: string): boolean {
+    return this.servers.has(id);
+  }
+
+  get(id: string): ToolServer | undefined {
+    return this.servers.get(id);
+  }
+
+  /** Stops a server and takes its tools away. */
+  async remove(id: string): Promise<boolean> {
+    const s = this.servers.get(id);
+    if (!s) return false;
+    this.servers.delete(id);
+    await s.stop();
+    return true;
+  }
+
   async startAll(): Promise<void> {
     await Promise.all([...this.servers.values()].map((s) => s.start()));
   }
@@ -31,7 +48,7 @@ export class ToolHost {
     const out: ToolInfo[] = [];
     for (const s of this.servers.values()) {
       for (const t of s.listTools()) {
-        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk });
+        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk, ...(t.staged ? { staged: true } : {}) });
       }
     }
     return out;

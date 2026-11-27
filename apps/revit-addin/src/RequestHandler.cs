@@ -10,17 +10,22 @@ namespace T3Lab.Revit
     /// The pipe thread queues requests and raises an ExternalEvent; Revit then calls
     /// Execute on the UI thread when it is idle. While a dialog or command is open,
     /// requests wait and the Harness reports "Revit is busy" after its timeout.
+    /// Batch runs use the same queue: one file is opened, read and closed per request, so
+    /// the Revit API is only ever used from this one thread.
     /// </summary>
     public sealed class RequestHandler : IExternalEventHandler
     {
         readonly ConcurrentQueue<(long Id, string Method, Dictionary<string, object?> Params)> queue = new ConcurrentQueue<(long, string, Dictionary<string, object?>)>();
         ExternalEvent? externalEvent;
         Bridge? bridge;
+        Action<UIApplication>? done;
 
-        public void Attach(ExternalEvent ev, Bridge b)
+        /// <summary>`afterEach` runs on the UI thread after the queued requests, e.g. to send the document list again.</summary>
+        public void Attach(ExternalEvent ev, Bridge b, Action<UIApplication>? afterEach = null)
         {
             externalEvent = ev;
             bridge = b;
+            done = afterEach;
         }
 
         /// <summary>Called on the pipe thread.</summary>
@@ -45,6 +50,7 @@ namespace T3Lab.Revit
                 }
                 bridge?.Send(reply);
             }
+            try { done?.Invoke(app); } catch (Exception) { }
         }
 
         public string GetName() => "T3Lab Harness requests";

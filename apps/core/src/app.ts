@@ -1,30 +1,65 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { CLI_DISCOVERY_FILE } from "@t3lab/protocol";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE } from "@t3lab/protocol";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
+import { GuardStore } from "./orchestrator/guards.js";
 import { Runner } from "./orchestrator/runner.js";
 import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
+import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { ToolHost } from "./tools/host.js";
-import { McpStdioServer } from "./tools/mcp.js";
+import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
+import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostBridge } from "./bridge/hostBridge.js";
 import { RevitServer } from "./tools/revit.js";
+import { DrawingIndex } from "./drawings/index.js";
+import { DrawingsServer } from "./tools/drawings.js";
+import { KnowledgeWorker } from "./worker/knowledge.js";
+import { KnowledgeService } from "./knowledge/service.js";
+import { LocalModels } from "./knowledge/localEmbed.js";
+import { KnowledgeServer } from "./tools/knowledge.js";
+import { ImproveService } from "./improve/service.js";
+import { AcpAgent } from "./agents/acp.js";
+import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
+import { KNOWN_AGENTS } from "./agents/known.js";
+import { AgentStateStore } from "./agents/state.js";
+import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
+import { ChangeSets } from "./changesets/changesets.js";
+import { BatchService } from "./batch/batch.js";
+import { MemoryStore } from "./context/memories.js";
+import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
+import { Composer } from "./composer/attachments.js";
+import { DeviceStore } from "./remote/devices.js";
+import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
+import { Hub } from "./hub/hub.js";
+import { startHubListener, type HubListener } from "./hub/listener.js";
+import { HubToolServer } from "./hub/tools.js";
+import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
+import { HubSettingsStore, PipelineStore } from "./hub/store.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.1.0";
 
 export interface Core {
   port: number;
+  /** The server, for the LAN listener and the phone routes. */
+  server: RunningServer;
+  devices: DeviceStore;
   token: string;
   cliToken: string;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
+  runner: Runner;
+  hub: Hub;
+  /** Port of the Hub listener (5.4). */
+  hubPort: number;
   close(): Promise<void>;
 }
 
@@ -33,7 +68,30 @@ export interface CoreOptions {
   providers?: ProviderRegistry;
   secrets?: SecretSource;
   tools?: ToolHost;
+  drawings?: DrawingIndex;
+  knowledge?: KnowledgeWorker;
+  /** External agents; tests pass their own. Otherwise read from agents.json (not with db ":memory:"). */
+  agents?: AgentRegistry;
   maxSteps?: number;
+  /** Environment of the built-in MCP catalogue (APPDATA, PATH, platform); tests pass a fake one. */
+  catalog?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; file?: string | null };
+  /** Revit bridge for Revit change sets when tests pass their own tools (with a RevitServer on it). */
+  bridge?: HostBridge;
+  /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
+  remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
+  hubTools?: boolean;
+  /** `t3lab hub` for external agents; null for none. Default: the CLI found by loadConfig. */
+  hubRelay?: { command: string; args: string[] } | null;
+  /** Hub limits (tests). */
+  hub?: { maxDepth?: number; askTimeoutMs?: number };
+  /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
+  addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
+}
+
+/** mcp.json and catalogue servers in the shape ACP's session/new takes. */
+export function toAcpMcp(servers: McpServerConfig[]) {
+  return servers.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
 }
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
@@ -42,31 +100,152 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
   const bus = new EventBus(store);
-  const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, opts.secrets ?? envSecrets());
+  const secrets = opts.secrets ?? envSecrets();
+  const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
+  // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
+  const servers = new CustomServers(providers, secrets, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "accounts.json"));
+  servers.load();
+  if (servers.loadError) console.error(`[core] ${servers.loadError}`);
+  // Inference queue settings (4.5): max concurrent requests per local account, in queue.json.
+  if (!opts.db && cfg.dataDir !== ":memory:") providers.queue.load(join(cfg.dataDir, "queue.json"));
 
+  const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
+  const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
+  // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
+  const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
   let tools = opts.tools;
-  let bridge: HostBridge | undefined;
+  // The same mcp.json servers are offered to external agents, which start their own copies.
+  let mcpForAgents: McpServerConfig[] = [];
+  let bridge: HostBridge | undefined = opts.bridge;
+  let revitServer: RevitServer | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
-  if (!tools) {
-    tools = new ToolHost();
+  const builtTools = !tools;
+  tools ??= new ToolHost();
+  // The Hub tools for the native agent (5.4); external agents get them over MCP.
+  let hub: Hub | undefined;
+  let runnerRef: Runner | undefined;
+  if ((builtTools || opts.hubTools) && !tools.has("hub")) tools.add(new HubToolServer(() => hub, () => runnerRef));
+  // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
+  const catalog = new McpCatalog({
+    tools,
+    file: opts.catalog?.file !== undefined ? opts.catalog.file : opts.db ? null : join(cfg.dataDir, "mcp-catalog.json"),
+    ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
+    ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
+    mcpJsonIds: () => mcpForAgents.map((m) => m.id),
+  });
+  catalog.load();
+  if (catalog.loadError) console.error(`[core] ${catalog.loadError}`);
+  if (builtTools) {
     tools.add(new FilesServer());
+    tools.add(new DrawingsServer(drawings));
+    tools.add(new KnowledgeServer(kb, store));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
-    tools.add(new RevitServer(bridge));
+    revitServer = new RevitServer(bridge);
+    tools.add(revitServer);
     const mcp = loadMcpConfig(cfg.mcpConfigPath);
+    mcpForAgents = mcp.servers;
     if (mcp.error) {
       mcpConfig.error = mcp.error;
       console.error(`[core] MCP config not loaded: ${mcp.error}`);
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
+    catalog.addSaved();
     await tools.startAll();
   }
 
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
-  const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions });
+  const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
+  // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
+  const agents = opts.agents ?? new AgentRegistry();
+  const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
+  const loadedAgents: { agents: AcpAgentConfig[]; error?: string } = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
+  if (loadedAgents.error) {
+    agentsConfig.error = loadedAgents.error;
+    console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
+  }
+  let corePort = 0; // known once the server listens
+  const agentEnv = (): Record<string, string> => ({
+    // Agents reach the harness tools through the t3lab CLI with the CLI token: it can call tools, never approve them.
+    T3_CORE_PORT: String(corePort),
+    T3_CORE_TOKEN: cfg.cliToken,
+    ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
+  });
+  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers()]);
+  const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
+  // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
+  const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
+  if (!opts.agents && !opts.db) {
+    const shared = { clientVersion: VERSION, state, env: agentEnv, mcpServers: agentMcp, guide: agentGuide, ...(cfg.acpRecordDir ? { recordDir: cfg.acpRecordDir } : {}) };
+    const fromFile = new Set(loadedAgents.agents.map((a) => a.id));
+    for (const k of KNOWN_AGENTS) if (!fromFile.has(k.config.id)) agents.add(new AcpAgent(k.config, { ...shared, meta: k.meta }));
+    for (const a of loadedAgents.agents) {
+      const known = KNOWN_AGENTS.find((k) => k.config.id === a.id);
+      agents.add(new AcpAgent(a, { ...shared, meta: known ? { ...known.meta, source: "config" } : { source: "config" } }));
+    }
+  }
+
+  // Run guard settings (5.6), in guards.json; memory only in tests.
+  const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
+  // Change sets (5.8): overlays and snapshots in data/changesets; memory only in tests.
+  const changes = new ChangeSets({
+    dir: opts.db ? null : join(cfg.dataDir, "changesets"),
+    bus,
+    rootFor: (conversationId) => {
+      const conv = store.getConversation(conversationId);
+      return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
+    },
+    ...(bridge ? { revit: bridge } : {}),
+  });
+  // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
+  const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches"), ...(bridge ? { revit: bridge } : {}) });
+  revitServer ??= tools.get("revit") instanceof RevitServer ? (tools.get("revit") as RevitServer) : undefined;
+  if (revitServer) revitServer.batches = batches;
+  // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
+  const memories = new MemoryStore(db);
+  const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
+  const toolHost = tools;
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
+  const composer = new Composer(store, drawings, kb);
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context });
+  runnerRef = runner;
+  // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
+  let hubListener: HubListener | undefined;
+  const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
+  // Hub 2: saved pipelines and the delegate model, as JSON files in the data folder (memory only in tests).
+  const pipelines = new PipelineStore(opts.db ? undefined : join(cfg.dataDir, "pipelines.json"));
+  const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
+  hub = new Hub({
+    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
+    relay: () => relay,
+    port: () => hubListener?.port ?? 0,
+    nativeModel: () => {
+      const p = improve.nativeSettings();
+      return p ? { accountId: p.accountId, model: p.model } : undefined;
+    },
+    ...(opts.hub ?? {}),
+  });
+  hubListener = await startHubListener(hub, VERSION);
+  // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
+  // Revit add-in, per user (6.7, 10.2): the same code as the installer hook. Revit counts as running
+  // when an add-in is connected or Revit.exe is in the process list; the app never closes it.
+  const addin = new AddinInstaller({
+    bundleDir: opts.addin?.bundleDir ?? cfg.addinDir,
+    env: addinEnvFrom(opts.addin?.env ?? process.env),
+    ...(opts.addin?.fs ? { fs: opts.addin.fs } : {}),
+    revitRunning: opts.addin?.revitRunning ?? (() => (bridge?.sessions().some((s) => s.app === "Revit") ?? false) || revitProcessRunning()),
+  });
+  const devices = new DeviceStore(db);
+  const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
+  const server: RunningServer = await startServer({
+    ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
+    devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
+    ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
+  corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get
@@ -83,16 +262,25 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   return {
     port: server.port,
+    server,
+    devices,
     token: cfg.token,
     cliToken: cfg.cliToken,
     store,
     providers,
     tools,
+    runner,
+    hub,
+    hubPort: hubListener.port,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       await server.close();
+      await runner.closeSessions();
+      await hubListener?.close();
       await tools.stopAll();
       await bridge?.stop();
+      await knowledge.stop();
+      await kb.close();
       db.close();
     },
   };

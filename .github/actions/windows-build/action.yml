@@ -1,0 +1,237 @@
+name: Windows build
+description: >
+  Builds the per-user NSIS installer and the portable zip of T3Lab Harness on windows-latest, with
+  the Revit add-in inside (installed per user by the NSIS hook), optionally Authenticode-signed;
+  then installs it silently for the current user, smoke-tests the installed Core and checks that the
+  add-in was installed and is removed again by the uninstaller. Shared by ci.yml and release.yml.
+  The caller checks out the repo and downloads the add-in builds first (addin-dir).
+inputs:
+  release-config:
+    description: Extra `tauri build --config` file (path relative to apps/desktop), for example the release overlay from scripts/release-check.mjs
+    required: false
+    default: ""
+  signing-key:
+    description: TAURI_SIGNING_PRIVATE_KEY (signs the updater artifacts; release builds only)
+    required: false
+    default: ""
+  signing-key-password:
+    description: TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+    required: false
+    default: ""
+  addin-dir:
+    description: Folder with one folder per Revit year (name ending in the year) holding the add-in build (T3Lab.Revit.dll, deps). Empty = no add-in in the installer (a warning says so).
+    required: false
+    default: ""
+  windows-certificate:
+    description: "Authenticode, PFX mode: WINDOWS_CERTIFICATE (base64 of the .pfx). Empty = not this mode."
+    required: false
+    default: ""
+  windows-certificate-password:
+    description: WINDOWS_CERTIFICATE_PASSWORD
+    required: false
+    default: ""
+  windows-timestamp-url:
+    description: WINDOWS_TIMESTAMP_URL (optional, RFC 3161; default in scripts/signing-lib.mjs)
+    required: false
+    default: ""
+  azure-client-id:
+    description: "Authenticode, Azure Trusted Signing mode: AZURE_CLIENT_ID. Empty = not this mode."
+    required: false
+    default: ""
+  azure-client-secret:
+    description: AZURE_CLIENT_SECRET
+    required: false
+    default: ""
+  azure-tenant-id:
+    description: AZURE_TENANT_ID
+    required: false
+    default: ""
+  artifact-signing-endpoint:
+    description: T3LAB_ARTIFACT_SIGNING_ENDPOINT, for example https://wus2.codesigning.azure.net
+    required: false
+    default: ""
+  artifact-signing-account:
+    description: T3LAB_ARTIFACT_SIGNING_ACCOUNT
+    required: false
+    default: ""
+  artifact-signing-profile:
+    description: T3LAB_ARTIFACT_SIGNING_PROFILE (certificate profile)
+    required: false
+    default: ""
+outputs:
+  signing-mode:
+    description: unsigned, pfx or trusted-signing
+    value: ${{ steps.sign.outputs.mode }}
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: apps/desktop/src-tauri
+    - run: pnpm install --frozen-lockfile
+      shell: pwsh
+    - run: pnpm build
+      shell: pwsh
+    # ── Authenticode (optional): which mode the secrets select; half-configured signing fails here ──
+    - id: sign
+      name: Code signing mode
+      shell: pwsh
+      env:
+        WINDOWS_CERTIFICATE: ${{ inputs.windows-certificate }}
+        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.windows-certificate-password }}
+        WINDOWS_TIMESTAMP_URL: ${{ inputs.windows-timestamp-url }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        T3LAB_ARTIFACT_SIGNING_ENDPOINT: ${{ inputs.artifact-signing-endpoint }}
+        T3LAB_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.artifact-signing-account }}
+        T3LAB_ARTIFACT_SIGNING_PROFILE: ${{ inputs.artifact-signing-profile }}
+      run: |
+        node scripts/signing.mjs mode
+        node scripts/signing.mjs summary
+    - name: Import the PFX certificate into Cert:\CurrentUser\My (Tauri's Windows signing guide)
+      if: steps.sign.outputs.mode == 'pfx'
+      shell: pwsh
+      env:
+        WINDOWS_CERTIFICATE: ${{ inputs.windows-certificate }}
+        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.windows-certificate-password }}
+      run: |
+        $dir = Join-Path $env:RUNNER_TEMP "certificate"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Set-Content -Path "$dir/cert.txt" -Value $env:WINDOWS_CERTIFICATE
+        certutil -decode "$dir/cert.txt" "$dir/cert.pfx" | Out-Null
+        $cert = Import-PfxCertificate -FilePath "$dir/cert.pfx" -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText)
+        Remove-Item -Recurse -Force $dir
+        if (-not $cert) { throw "The PFX certificate could not be imported. Check WINDOWS_CERTIFICATE (base64 of the .pfx) and its password." }
+        Write-Host "Signing with $($cert.Subject), valid until $($cert.NotAfter), thumbprint $($cert.Thumbprint)"
+        "T3LAB_SIGN_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Install artifact-signing-cli 0.12.0 (Azure Trusted Signing, Tauri's Windows signing guide)
+      if: steps.sign.outputs.mode == 'trusted-signing'
+      shell: pwsh
+      run: cargo install artifact-signing-cli --version 0.12.0 --locked
+    - name: Sign the Revit add-in DLLs before packaging
+      if: steps.sign.outputs.mode != 'unsigned' && inputs.addin-dir != ''
+      shell: pwsh
+      env:
+        WINDOWS_CERTIFICATE: ${{ inputs.windows-certificate }}
+        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.windows-certificate-password }}
+        WINDOWS_TIMESTAMP_URL: ${{ inputs.windows-timestamp-url }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        T3LAB_ARTIFACT_SIGNING_ENDPOINT: ${{ inputs.artifact-signing-endpoint }}
+        T3LAB_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.artifact-signing-account }}
+        T3LAB_ARTIFACT_SIGNING_PROFILE: ${{ inputs.artifact-signing-profile }}
+        ADDIN_DIR: ${{ inputs.addin-dir }}
+      run: |
+        $dlls = @(Get-ChildItem $env:ADDIN_DIR -Recurse -Filter T3Lab.Revit.dll | ForEach-Object { $_.FullName })
+        if (-not $dlls) { throw "No T3Lab.Revit.dll under $env:ADDIN_DIR" }
+        node scripts/signing.mjs sign @dlls
+    # Bundled Core + CLI, the pinned Node runtime (SHA-256 checked) and the Revit add-in with its installer command
+    - name: Package resources
+      shell: pwsh
+      env:
+        ADDIN_DIR: ${{ inputs.addin-dir }}
+      run: |
+        $extra = @()
+        if ($env:ADDIN_DIR) { $extra = @("--addin-dir", $env:ADDIN_DIR, "--require-addin") }
+        else { Write-Host "::warning::No add-in builds were given (addin-dir): the installer ships without the Revit add-in." }
+        pnpm package:resources --target win-x64 @extra
+    - name: Smoke-test the packaged Core and CLI with the bundled Node
+      shell: pwsh
+      run: node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
+    - name: Signing config for Tauri (app exe, uninstaller, installer)
+      if: steps.sign.outputs.mode != 'unsigned'
+      shell: pwsh
+      env:
+        WINDOWS_CERTIFICATE: ${{ inputs.windows-certificate }}
+        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.windows-certificate-password }}
+        WINDOWS_TIMESTAMP_URL: ${{ inputs.windows-timestamp-url }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        T3LAB_ARTIFACT_SIGNING_ENDPOINT: ${{ inputs.artifact-signing-endpoint }}
+        T3LAB_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.artifact-signing-account }}
+        T3LAB_ARTIFACT_SIGNING_PROFILE: ${{ inputs.artifact-signing-profile }}
+      run: node scripts/signing.mjs config --out apps/desktop/src-tauri/tauri.signing.conf.json
+    - name: Build the per-user NSIS installer
+      shell: pwsh
+      env:
+        TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.signing-key }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.signing-key-password }}
+        RELEASE_CONFIG: ${{ inputs.release-config }}
+        # artifact-signing-cli reads these when Tauri runs the signCommand
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+      run: |
+        $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
+        if (Test-Path apps/desktop/src-tauri/tauri.signing.conf.json) { $configs += @("--config", "src-tauri/tauri.signing.conf.json") }
+        if ($env:RELEASE_CONFIG) { $configs += @("--config", $env:RELEASE_CONFIG) }
+        pnpm --filter @t3lab/desktop tauri build @configs
+    - name: Check the Authenticode signatures
+      if: steps.sign.outputs.mode != 'unsigned'
+      shell: pwsh
+      run: |
+        $files = @(Get-Item apps/desktop/src-tauri/target/release/t3lab-harness.exe) + @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe) + @(Get-ChildItem apps/desktop/src-tauri/resources/revit-addin -Recurse -Filter *.dll)
+        $bad = $files | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne "Valid" }
+        $files | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; Write-Host "$($s.Status)  $($s.SignerCertificate.Subject)  $($_.Name)" }
+        if ($bad) { throw "Not signed: $($bad.Name -join ', ')" }
+    - name: Portable zip (portable.flag keeps data next to the exe)
+      shell: pwsh
+      run: |
+        $dir = "portable/T3Lab Harness"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"
+        Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir
+        New-Item "$dir/portable.flag" -ItemType File | Out-Null
+        Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip
+    - name: Revit add-in zips (the per-user layout, for a manual install)
+      shell: pwsh
+      run: |
+        $res = "apps/desktop/src-tauri/resources/revit-addin"
+        $years = (Get-Content "$res/addin.json" | ConvertFrom-Json).years
+        foreach ($y in $years) {
+          $out = "addin-zip/$y"
+          node "$res/install.mjs" layout --year $y --out $out
+          if ($LASTEXITCODE -ne 0) { throw "layout failed for $y" }
+          Compress-Archive -Path "$out/*" -DestinationPath "t3lab-revit-addin-$y.zip"
+        }
+    - name: Install silently for the current user, smoke-test the Core, check the add-in, uninstall
+      shell: pwsh
+      run: |
+        # The runner has no Revit: an empty per-user add-ins folder for 2026 stands in for it.
+        $addins = Join-Path $env:APPDATA "Autodesk\Revit\Addins"
+        New-Item -ItemType Directory -Force "$addins\2026" | Out-Null
+        Set-Content "$addins\2026\Other.addin" "<RevitAddIns/>"
+        $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+        Start-Process $setup.FullName -ArgumentList "/S" -Wait
+        $roots = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
+        $node = $roots | ForEach-Object { Get-ChildItem $_.FullName -Recurse -Depth 3 -Filter node.exe -ErrorAction SilentlyContinue } | Select-Object -First 1
+        if (-not $node) { throw "The installer did not put node.exe under %LOCALAPPDATA%" }
+        $app = Split-Path (Split-Path $node.FullName)
+        Write-Host "Installed to $app"
+        node scripts/smoke-core.mjs $node.FullName "$app/core/main.mjs" "$app/cli/t3lab.mjs"
+        $years = (Get-Content "$app/revit-addin/addin.json" | ConvertFrom-Json).years
+        if ($years -contains "2026") {
+          $manifest = "$addins\2026\T3Lab.Revit.addin"
+          if (-not (Test-Path $manifest)) { throw "The installer hook did not install the add-in into $addins\2026" }
+          $asm = ([xml](Get-Content $manifest)).RevitAddIns.AddIn.Assembly
+          if (-not (Test-Path "$addins\2026\$asm")) { throw "The manifest points to $asm, which is missing" }
+          if (Test-Path "$addins\2025") { throw "The hook created a folder for Revit 2025, which is not installed" }
+          Write-Host "Add-in installed: $asm"
+          $uninstaller = Join-Path $app "uninstall.exe"
+          Start-Process $uninstaller -ArgumentList "/S", "_?=$app" -Wait
+          if (Test-Path $manifest) { throw "The uninstaller left $manifest" }
+          if (Test-Path "$addins\2026\T3Lab") { throw "The uninstaller left $addins\2026\T3Lab" }
+          if (-not (Test-Path "$addins\2026\Other.addin")) { throw "The uninstaller removed another add-in's file" }
+          Write-Host "Uninstall removed only our add-in files."
+        } else {
+          Write-Host "::warning::This build has no Revit 2026 add-in; the installer hook was not checked."
+        }

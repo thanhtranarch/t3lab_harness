@@ -31,5 +31,13 @@
     "windows": {
       "nsis": { "installMode": "currentUser" }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY (the .pub file from `pnpm tauri signer generate`, see docs/release.md)",
+      "endpoints": [],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
   }
 }

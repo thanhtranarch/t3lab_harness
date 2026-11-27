@@ -1,11 +1,40 @@
+import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  AgentHandoffPayload,
+  Memory,
+  MemoryProposedPayload,
+  MemoryRejectedPayload,
+  MemoryWritePayload,
+  OrchestrationStatus,
+  ParallelChildPayload,
+  ParallelJudgedPayload,
+  ParallelStartedPayload,
+  PipelineFinishedPayload,
+  PipelineStartedPayload,
+  PipelineStepPayload,
+  AgentDelegatedPayload,
+  AgentReturnedPayload,
+  DelegateSummary,
+  QuestionAnsweredPayload,
+  QuestionAskedPayload,
   BusEvent,
+  ChangeSet,
+  ChangeSetEventPayload,
+  ContextCompactedPayload,
+  ChangeSetTarget,
+  DrawingRef,
+  ImageAttachment,
+  KnowledgeToolResult,
+  MessageAttachment,
   MessageCreatedPayload,
+  ModelQueuedPayload,
+  ModelResponsePayload,
   PermissionRequestedPayload,
   PermissionResolvedPayload,
   RunFailedPayload,
   RunFinishedPayload,
   RunStartedPayload,
+  RunSummary,
   ToolCallPayload,
   ToolResultPayload,
   ToolRisk,
@@ -27,6 +56,82 @@ export interface ThreadTool {
   requestId?: string;
   result?: string;
   durationMs?: number;
+  /** Sheets the result points to, shown as buttons that open the viewer. */
+  refs?: DrawingRef[];
+  /** The write went to the change set, not the project folder. */
+  staged?: boolean;
+  /** A delegated agent asks (Hub): its approval is shown here, "via" this agent. */
+  via?: string;
+  /** knowledge.search: queries, numbered passages, reranker and dropped count. */
+  knowledge?: KnowledgeToolResult;
+}
+
+/** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
+export interface ThreadDelegation {
+  delegationId: string;
+  callId: string;
+  agentId: string;
+  label: string;
+  task: string;
+  childConversationId: string;
+  childRunId: string;
+  status: "running" | DelegateSummary["status"];
+  /** The delegate's answer and short summary, once it returned. */
+  text?: string;
+  summary?: DelegateSummary;
+}
+
+/** An ask_user question (Hub, 5.4). */
+export interface ThreadQuestion {
+  questionId: string;
+  question: string;
+  options: string[];
+  agentLabel: string;
+  via?: string;
+  status: "open" | QuestionAnsweredPayload["status"];
+  answer?: string;
+}
+
+/** One step of a pipeline or one child of a parallel run (Hub 2). */
+export interface ThreadPart {
+  index: number;
+  agentId: string;
+  label: string;
+  status: OrchestrationStatus | "waiting";
+  childConversationId?: string;
+  childRunId?: string;
+  text?: string;
+  summary?: DelegateSummary;
+  /** Parallel children: the change sets it staged in its own chat. */
+  changeSetIds?: string[];
+  /** Parallel children: kept open for review, or discarded with a note, after the judge. */
+  sets?: "kept" | "discarded";
+  note?: string;
+}
+
+/** A pipeline or a parallel + judge run, as the chat shows it (Hub 2). */
+export interface ThreadOrchestration {
+  id: string;
+  kind: "pipeline" | "parallel";
+  name: string;
+  task: string;
+  rubric?: string;
+  by: "user" | "agent";
+  runId?: string;
+  status: OrchestrationStatus;
+  parts: ThreadPart[];
+  judge?: { label: string; choice: number | null; merged: boolean; reason: string; childConversationId?: string };
+  budgetShare?: number;
+  text?: string;
+  message?: string;
+}
+
+/** An agent's memory proposal (memory_save) and what the user did with it. */
+export interface ThreadProposal {
+  memory: Memory;
+  agentLabel: string;
+  via?: string;
+  status: "proposed" | "accepted" | "rejected";
 }
 
 export interface ThreadMessage {
@@ -34,6 +139,12 @@ export interface ThreadMessage {
   role: "user" | "assistant";
   text: string;
   reasoning: string;
+  /** Files, documents and text the user attached (step 17). */
+  attachments?: MessageAttachment[];
+  /** User messages sent with "Answer only from sources" on. */
+  grounded?: boolean;
+  /** Images the user attached. */
+  images?: ImageAttachment[];
   model?: string;
   streaming: boolean;
   tokensIn?: number;
@@ -43,18 +154,182 @@ export interface ThreadMessage {
   who?: string;
   /** Tool calls this message made, in order. Details are in ThreadState.tools. */
   toolCallIds?: string[];
+  /** The run this message belongs to. */
+  runId?: string;
+  /** Numbers of the model request behind this message (4.5). */
+  timing?: Pick<ModelResponsePayload, "queuedMs" | "ttftMs" | "tokensPerSec">;
+  /** Seq of the event that created it. */
+  seq?: number;
+  /** Summarised: no longer sent to the model as it is (7.4). Still shown, greyed. */
+  compacted?: boolean;
+  /** A note row: earlier messages were summarised, with the summary. */
+  compaction?: ContextCompactedPayload;
+  /** A note row: the chat was handed to another agent (Hub 2). */
+  handoff?: AgentHandoffPayload;
+  /** A card row: a pipeline or parallel run (id in ThreadState.orchestrations). */
+  orchestrationId?: string;
+  /** A card row: an agent's memory proposal (id in ThreadState.proposals). */
+  proposalId?: string;
 }
 
 export interface ThreadState {
   messages: ThreadMessage[];
   tools: Record<string, ThreadTool>;
   /** Run in progress, if any. */
-  activeRun?: { runId: string; model: string; messageId?: string };
+  activeRun?: {
+    runId: string;
+    model: string;
+    messageId?: string;
+    /** Set while the run's model request waits in a local server's queue (4.5). */
+    queued?: { server: string; ahead: number };
+  };
+  /** The last model.response, until the assistant message it belongs to arrives. */
+  pendingTiming?: ThreadMessage["timing"];
   lastError?: RunFailedPayload;
   lastUsage?: { inputTokens: number; outputTokens: number };
+  /** Agent, account and model of the latest run, so Continue goes to the same one. */
+  lastRun?: RunStartedPayload;
+  /**
+   * The latest change set of the chat per target and document (5.8), from the last
+   * changeset.* events, keyed by changeSetKey: "files", and "revit:<document>" for each
+   * Revit document. A set that is applied stays until a new set for the same key opens.
+   */
+  changeSets?: Record<string, ChangeSet>;
+  /** Stored events of each run, for the run summary card (step 14). */
+  runEvents: Record<string, BusEvent[]>;
+  /** Hub delegations, by the tool call that asked for them. */
+  delegations: Record<string, ThreadDelegation>;
+  /** ask_user questions, in order. */
+  questions: ThreadQuestion[];
+  /** Set when this chat is a delegate's chat: the run that asked, in its chat. */
+  parent?: NonNullable<RunStartedPayload["parent"]>;
+  /** Pipelines and parallel runs (Hub 2), by orchestration id. */
+  orchestrations: Record<string, ThreadOrchestration>;
+  /** Memory proposals of agents (Hub 2), by memory id. */
+  proposals: Record<string, ThreadProposal>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {} };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {} };
+
+/** A note or card row in the chat (not a message). */
+const row = (id: string, e: BusEvent, patch: Partial<ThreadMessage>): ThreadMessage => ({ id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, ...(e.runId ? { runId: e.runId } : {}), ...patch });
+
+const setOrch = (state: ThreadState, id: string, f: (o: ThreadOrchestration) => ThreadOrchestration): ThreadState => {
+  const cur = state.orchestrations[id];
+  return cur ? { ...state, orchestrations: { ...state.orchestrations, [id]: f(cur) } } : state;
+};
+
+/** The pending memory proposals of the chat, oldest first. */
+export function pendingProposals(state: ThreadState): ThreadProposal[] {
+  return Object.values(state.proposals).filter((p) => p.status === "proposed");
+}
+
+/** The agent a handoff permission request names (Hub 2), for the approval card's text. */
+export function handoffTarget(tool: { server?: string; name: string; args: unknown }): { label: string; note?: string } | undefined {
+  if (tool.server !== "hub" || tool.name !== "handoff") return undefined;
+  const a = (tool.args ?? {}) as { agentId?: string; agentLabel?: string; note?: string };
+  return { label: a.agentLabel ?? a.agentId ?? "another agent", ...(a.note ? { note: a.note } : {}) };
+}
+
+/** The question card to show: the first ask_user question still open. */
+export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined {
+  return state.questions.find((q) => q.status === "open");
+}
+
+/** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
+export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
+  const evs = Object.values(state.runEvents).flat();
+  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started") && (e.payload as { callId?: string }).callId === callId);
+  return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
+}
+
+/** The delegation behind a tool row, if the row is an agent_delegate call. */
+export function delegationOf(state: ThreadState, callId: string): ThreadDelegation | undefined {
+  return state.delegations[callId];
+}
+
+/**
+ * Summary cards to show: one per ended chat run, placed after the last message of the run.
+ * Calls an agent made through the CLI have no run events and get no card.
+ */
+export function runCards(state: ThreadState, childEvents: readonly BusEvent[] = []): { afterMessageId: string; summary: RunSummary }[] {
+  const out: { afterMessageId: string; summary: RunSummary }[] = [];
+  // Delegated runs (Hub): their own chat's events, plus their approvals and questions shown here.
+  const children = [...childEvents, ...Object.values(state.runEvents).filter((evs) => !evs.some((e) => e.type === "run.started")).flat()].sort((a, b) => a.ts.localeCompare(b.ts));
+  for (const [runId, evs] of Object.entries(state.runEvents)) {
+    if (!evs.some((e) => e.type === "run.started")) continue;
+    const summary = summarizeRun(evs, { runId, latest: Object.values(state.changeSets ?? {}), ...(children.length ? { children } : {}) });
+    if (!summary || summary.status === "running") continue;
+    const last = [...state.messages].reverse().find((m) => m.runId === runId);
+    if (last) out.push({ afterMessageId: last.id, summary });
+  }
+  return out;
+}
+
+/** Keeps the stored events of runs, then folds the event into the chat state. */
+export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+  const next = foldThread(state, e);
+  if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
+  return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
+}
+
+/** The run guard (watchdog) that stopped the last run, if one did. */
+export function guardStop(state: ThreadState): RunFailedPayload | undefined {
+  return state.lastError && isGuardStop(state.lastError.code) ? state.lastError : undefined;
+}
+
+/** What Continue sends after a guard stop: "Continue." to the same agent and model. */
+export function continueRequest(state: ThreadState): { text: string; agentId?: string; accountId?: string; model?: string } | undefined {
+  if (!guardStop(state) || state.activeRun) return undefined;
+  const r = state.lastRun ?? {};
+  // A pipeline or parallel run is not an agent: Continue goes to the chat's model.
+  if (r.coordinator) return { text: "Continue.", ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}) };
+  return {
+    text: "Continue.",
+    ...(r.agentId && r.agentId !== "native" ? { agentId: r.agentId } : {}),
+    ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}),
+  };
+}
+
+const reviewable = (cs: ChangeSet | undefined): cs is ChangeSet => cs?.state === "open" && cs.items.length > 0;
+
+/**
+ * The change set of one target that the change bar shows: the open one, if it has anything
+ * to review. For "revit", the first Revit document's (see openChangeSets for all of them).
+ */
+export function openChangeSet(state: ThreadState, target: ChangeSetTarget = "files"): ChangeSet | undefined {
+  return openChangeSets(state).find((cs) => cs.target === target);
+}
+
+/** All open change sets with something to review: files first, then one per Revit document, by name. */
+export function openChangeSets(state: ThreadState): ChangeSet[] {
+  const all = Object.values(state.changeSets ?? {}).filter(reviewable);
+  const name = (cs: ChangeSet) => (cs.document ? revitDocumentName(cs.document).toLowerCase() : "");
+  return all.sort((a, b) => (a.target === b.target ? name(a).localeCompare(name(b)) || a.createdAt.localeCompare(b.createdAt) : a.target === "files" ? -1 : 1));
+}
+
+/** A change set of the chat by id (the open one or an earlier state). */
+export function changeSetById(state: ThreadState, id: string | undefined): ChangeSet | undefined {
+  return id ? Object.values(state.changeSets ?? {}).find((cs) => cs.id === id) : undefined;
+}
+
+/**
+ * Numbers for the change bar: files and lines (files), elements (Revit), and how many
+ * rows are still waiting for Apply.
+ */
+export function changeSummary(cs: ChangeSet): { files: number; added: number; removed: number; pending: number; written: number; elements: number } {
+  const live = cs.items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+  const files = live.flatMap((i) => (i.kind === "file" ? [i] : []));
+  const pending = cs.items.filter((i) => i.mode === "staged" && i.status === "pending" && !i.excluded);
+  return {
+    files: new Set(files.map((i) => i.path)).size,
+    added: files.reduce((n, i) => n + i.added, 0),
+    removed: files.reduce((n, i) => n + i.removed, 0),
+    pending: pending.length,
+    written: cs.items.filter((i) => i.mode === "written" && i.status === "applied").length,
+    elements: new Set(live.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
+  };
+}
 
 /** The permission card to show: the first call still waiting for the user. */
 export function pendingPermission(state: ThreadState): ThreadTool | undefined {
@@ -68,38 +343,81 @@ const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>,
 };
 
 /** Folds bus events into what the chat view shows. Pure, so it is easy to test. */
-export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+function foldThread(state: ThreadState, e: BusEvent): ThreadState {
   switch (e.type) {
     case "message.created": {
       const p = e.payload as MessageCreatedPayload;
       const msg: ThreadMessage = {
         id: p.messageId, role: p.role, text: p.text, reasoning: (p.reasoning ?? []).map((r) => r.text).join("\n\n"), streaming: false,
         ...(p.model ? { model: p.model } : {}),
+        ...(p.images?.length ? { images: p.images } : {}),
+        ...(p.attachments?.length ? { attachments: p.attachments } : {}),
+        ...(p.grounded ? { grounded: true } : {}),
+        // An external agent answers under its own name.
+        ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
         ...(e.meta?.tokensOut !== undefined ? { tokensOut: e.meta.tokensOut } : {}),
         ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
         ...(p.toolCalls?.length ? { toolCallIds: p.toolCalls.map((c) => c.id) } : {}),
+        ...(e.runId ? { runId: e.runId } : {}),
+        seq: e.seq,
       };
+      // The model.response of the request comes just before its message.
+      const { pendingTiming, ...without } = state;
+      if (p.role === "assistant" && e.from.kind === "model" && pendingTiming) {
+        msg.timing = pendingTiming;
+        state = without;
+      }
       let tools = state.tools;
       for (const c of p.toolCalls ?? []) {
         if (!tools[c.id]) tools = { ...tools, [c.id]: { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" } };
       }
       const i = state.messages.findIndex((m) => m.id === p.messageId);
-      const messages = i === -1 ? [...state.messages, msg] : state.messages.map((m, j) => (j === i ? { ...msg, reasoning: msg.reasoning || m.reasoning } : m));
+      // Keep tool rows an external agent attached while the message streamed.
+      const messages = i === -1 ? [...state.messages, msg] : state.messages.map((m, j) => (j === i ? { ...msg, reasoning: msg.reasoning || m.reasoning, ...(msg.toolCallIds || m.toolCallIds ? { toolCallIds: [...(m.toolCallIds ?? []), ...(msg.toolCallIds ?? [])] } : {}) } : m));
       return { ...state, messages, tools };
     }
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
-      // A call no model message asked for came from an agent through the CLI: give it its own row.
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}) }, base);
       if (state.tools[p.callId]) return next;
-      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId] };
+      // An external agent reports its own tool calls: put them under the message it is writing.
+      const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
+      if (streaming && e.from.kind === "agent") {
+        return { ...next, messages: next.messages.map((m) => (m === streaming ? { ...m, toolCallIds: [...(m.toolCallIds ?? []), p.callId] } : m)) };
+      }
+      // A call no model message asked for came from an agent through the CLI: give it its own row.
+      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId], ...(e.runId ? { runId: e.runId } : {}) };
       return { ...next, messages: [...next.messages, row] };
     }
     case "permission.requested": {
       const p = e.payload as PermissionRequestedPayload;
+      // A delegated agent's request: its tool row is in the child chat, the card is here.
+      if (p.via && !state.tools[p.callId]) {
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label } } };
+      }
       return setTool(state, p.callId, { status: "asking", requestId: p.requestId });
+    }
+    case "agent.delegated": {
+      const p = e.payload as AgentDelegatedPayload;
+      const d: ThreadDelegation = { delegationId: p.delegationId, callId: p.callId, agentId: p.agentId, label: p.agentLabel, task: p.task, childConversationId: p.childConversationId, childRunId: p.childRunId, status: "running" };
+      return { ...state, delegations: { ...state.delegations, [p.callId]: d } };
+    }
+    case "agent.returned": {
+      const p = e.payload as AgentReturnedPayload;
+      const cur = state.delegations[p.callId];
+      if (!cur) return state;
+      return { ...state, delegations: { ...state.delegations, [p.callId]: { ...cur, status: p.summary.status, text: p.text, summary: p.summary } } };
+    }
+    case "question.asked": {
+      const p = e.payload as QuestionAskedPayload;
+      if (state.questions.some((q) => q.questionId === p.questionId)) return state;
+      return { ...state, questions: [...state.questions, { questionId: p.questionId, question: p.question, options: p.options ?? [], agentLabel: p.agentLabel, ...(p.via ? { via: p.via.label } : {}), status: "open" }] };
+    }
+    case "question.answered": {
+      const p = e.payload as QuestionAnsweredPayload;
+      return { ...state, questions: state.questions.map((q) => (q.questionId === p.questionId ? { ...q, status: p.status, ...(p.answer !== undefined ? { answer: p.answer } : {}) } : q)) };
     }
     case "permission.resolved": {
       const p = e.payload as PermissionResolvedPayload;
@@ -110,7 +428,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {
@@ -118,7 +436,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const field = e.type === "message.delta" ? "text" : "reasoning";
       const i = state.messages.findIndex((m) => m.id === messageId);
       if (i === -1) {
-        const fresh: ThreadMessage = { id: messageId, role: "assistant", text: "", reasoning: "", streaming: true, ...(state.activeRun ? { model: state.activeRun.model } : {}) };
+        const fresh: ThreadMessage = { id: messageId, role: "assistant", text: "", reasoning: "", streaming: true, ...(state.activeRun ? { model: state.activeRun.model } : {}), ...(e.runId ? { runId: e.runId } : {}) };
         fresh[field] = text;
         return { ...state, messages: [...state.messages, fresh], ...(state.activeRun ? { activeRun: { ...state.activeRun, messageId } } : {}) };
       }
@@ -127,12 +445,15 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
     case "run.started": {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model } };
+      // An external agent has no model of ours: label the run with the agent's name.
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
     }
     case "run.finished":
     case "run.failed":
     case "run.cancelled": {
-      const { activeRun: _a, ...rest } = state;
+      // Only the chat's own run ends here (a delegate's run ends in its chat).
+      if (state.activeRun && e.runId && e.runId !== state.activeRun.runId) return state;
+      const { activeRun: _a, pendingTiming: _t, ...rest } = state;
       // A call still waiting when the run ends will never run.
       const tools = Object.fromEntries(
         Object.entries(state.tools).map(([id, t]) => [id, t.status === "queued" || t.status === "asking" || t.status === "running" ? { ...t, status: "stopped" as const } : t]),
@@ -144,6 +465,106 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
         next.lastUsage = { inputTokens: p.inputTokens ?? 0, outputTokens: p.outputTokens ?? 0 };
       }
       return next;
+    }
+    case "model.queued": {
+      const p = e.payload as ModelQueuedPayload;
+      if (!state.activeRun || e.runId !== state.activeRun.runId) return state;
+      return { ...state, activeRun: { ...state.activeRun, queued: { server: p.server, ahead: p.ahead } } };
+    }
+    case "model.request": {
+      if (!state.activeRun?.queued || e.runId !== state.activeRun.runId) return state;
+      const { queued: _q, ...run } = state.activeRun;
+      return { ...state, activeRun: run };
+    }
+    case "model.response": {
+      const p = e.payload as ModelResponsePayload;
+      return { ...state, pendingTiming: { queuedMs: p.queuedMs, ttftMs: p.ttftMs, tokensPerSec: p.tokensPerSec } };
+    }
+    case "context.compacted": {
+      const p = e.payload as ContextCompactedPayload;
+      const id = `compact:${e.id}`;
+      if (state.messages.some((m) => m.id === id)) return state;
+      const note: ThreadMessage = { id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, compaction: p };
+      const messages = state.messages.map((m) => (!m.compaction && m.seq !== undefined && m.seq <= p.coversToSeq ? { ...m, compacted: true } : m));
+      // The note goes after the last summarised message, before the turns that were kept.
+      const at = messages.findIndex((m) => m.seq !== undefined && m.seq > p.coversToSeq && !m.compaction);
+      return { ...state, messages: at === -1 ? [...messages, note] : [...messages.slice(0, at), note, ...messages.slice(at)] };
+    }
+    case "pipeline.started":
+    case "parallel.started": {
+      const p = e.payload as PipelineStartedPayload | ParallelStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      const pipeline = e.type === "pipeline.started";
+      const agents = pipeline ? (p as PipelineStartedPayload).steps : (p as ParallelStartedPayload).agents;
+      const par = p as ParallelStartedPayload;
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: pipeline ? "pipeline" : "parallel", name: pipeline ? (p as PipelineStartedPayload).name : "Parallel + judge", task: p.task, by: p.by,
+        ...(e.runId ? { runId: e.runId } : {}), status: "running",
+        parts: agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "waiting" })),
+        ...(!pipeline ? { judge: { label: par.judge.label, choice: null, merged: false, reason: "" }, ...(par.rubric ? { rubric: par.rubric } : {}), ...(par.budgetShare !== undefined ? { budgetShare: par.budgetShare } : {}) } : {}),
+      };
+      // Started by an agent's tool call: the card goes under that tool row; else it is a row of its own.
+      const messages = p.callId ? state.messages : [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })];
+      return { ...state, messages, orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "pipeline.step":
+    case "parallel.child": {
+      const p = e.payload as PipelineStepPayload | ParallelChildPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o,
+        parts: o.parts.map((x) => (x.index === p.index ? {
+          ...x, status: p.status, childConversationId: p.childConversationId, childRunId: p.childRunId,
+          ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}),
+          ...("changeSetIds" in p && p.changeSetIds ? { changeSetIds: p.changeSetIds } : {}),
+        } : x)),
+      }));
+    }
+    case "pipeline.finished": {
+      const p = e.payload as PipelineFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({ ...o, status: p.status, text: p.text, ...(p.message ? { message: p.message } : {}), parts: o.parts.map((x) => (x.status === "waiting" || x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : x.status } : x)) }));
+    }
+    case "parallel.judged": {
+      const p = e.payload as ParallelJudgedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o, status: p.status, text: p.text, ...(p.message ? { message: p.message } : {}),
+        judge: { label: p.judge.label, choice: p.choice, merged: p.merged, reason: p.reason, ...(p.judge.childConversationId ? { childConversationId: p.judge.childConversationId } : {}) },
+        parts: o.parts.map((x) => {
+          const d = p.discarded.find((k) => k.index === x.index);
+          if (d) return { ...x, sets: "discarded" as const, note: d.note };
+          return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
+        }),
+      }));
+    }
+    case "agent.handoff": {
+      const p = e.payload as AgentHandoffPayload;
+      const id = `handoff:${p.handoffId}`;
+      if (state.messages.some((m) => m.id === id)) return state;
+      return { ...state, messages: [...state.messages, row(id, e, { handoff: p })] };
+    }
+    case "memory.proposed": {
+      const p = e.payload as MemoryProposedPayload;
+      if (state.proposals[p.memory.id]) return state;
+      const pr: ThreadProposal = { memory: p.memory, agentLabel: p.agentLabel, ...(p.via ? { via: p.via.label } : {}), status: "proposed" };
+      return { ...state, proposals: { ...state.proposals, [p.memory.id]: pr }, messages: [...state.messages, row(`mem:${p.memory.id}`, e, { proposalId: p.memory.id })] };
+    }
+    case "memory.write": {
+      const m = (e.payload as MemoryWritePayload).memory;
+      const cur = state.proposals[m.id];
+      return cur ? { ...state, proposals: { ...state.proposals, [m.id]: { ...cur, memory: m, status: "accepted" } } } : state;
+    }
+    case "memory.rejected": {
+      const id = (e.payload as MemoryRejectedPayload).memoryId;
+      const cur = state.proposals[id];
+      return cur ? { ...state, proposals: { ...state.proposals, [id]: { ...cur, status: "rejected" } } } : state;
+    }
+    case "changeset.updated":
+    case "changeset.applied":
+    case "changeset.discarded":
+    {
+      const cs = (e.payload as ChangeSetEventPayload).changeSet;
+      // One entry per key; the same set under an old key (its document named differently) is dropped.
+      const rest = Object.fromEntries(Object.entries(state.changeSets ?? {}).filter(([, v]) => v.id !== cs.id));
+      return { ...state, changeSets: { ...rest, [changeSetKey(cs)]: cs } };
     }
     default:
       return state;

@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
 import { defaultBridgePath } from "./bridge/hostBridge.js";
 
@@ -24,6 +26,85 @@ export interface CoreConfig {
   cliAccess: boolean;
   /** Named pipe (Windows) or socket path where host add-ins (Revit) connect. */
   bridgePath: string;
+  /** The Python knowledge worker project (OCR); undefined when not shipped. */
+  knowledgeDir: string | undefined;
+  /** The uv program that installs the worker; undefined when none was found. */
+  uvPath: string | undefined;
+  /** JSON file listing external agents ("Local ACP command", section 5.5). */
+  agentsConfigPath: string;
+  /** Folder to record ACP traffic into, for replay fixtures (T3_ACP_RECORD); off when unset. */
+  acpRecordDir: string | undefined;
+  /** The bundled t3lab CLI (resources/cli), put on external agents' PATH; undefined in development. */
+  cliDir: string | undefined;
+  /**
+   * Port tried first when `port` is 0, so the web app installed from this PC and `tailscale serve`
+   * keep their address after a restart. Taken → any free port. Undefined → any free port.
+   */
+  preferredPort?: number;
+  /** The built web app (apps/desktop/dist, resources/ui in the installed app), served at `/`. */
+  uiDir?: string | undefined;
+  /** The Revit add-in the app installs per user (resources/revit-addin with addin.json); undefined when not shipped. */
+  addinDir?: string | undefined;
+  /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
+  hubRelay: { command: string; args: string[] } | undefined;
+}
+
+/**
+ * `t3lab hub` for agents' session/new: the bundled CLI next to the Core, else the CLI
+ * of this repo (built, or its source through tsx in development).
+ */
+export function findHubRelay(cliDir: string | undefined): { command: string; args: string[] } | undefined {
+  if (cliDir && existsSync(join(cliDir, "t3lab.mjs"))) return { command: process.execPath, args: [join(cliDir, "t3lab.mjs"), "hub"] };
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoCli = join(here, "..", "..", "cli");
+  if (existsSync(join(repoCli, "dist", "main.js"))) return { command: process.execPath, args: [join(repoCli, "dist", "main.js"), "hub"] };
+  const tsx = join(here, "..", "node_modules", "tsx", "dist", "loader.mjs");
+  if (existsSync(join(repoCli, "src", "main.ts")) && existsSync(tsx)) return { command: process.execPath, args: ["--conditions=development", "--import", pathToFileURL(tsx).href, join(repoCli, "src", "main.ts"), "hub"] };
+  return undefined;
+}
+
+/** The Core's preferred loopback port (docs/architecture.md 9.2, 9.7). */
+export const DEFAULT_CORE_PORT = 47381;
+
+/**
+ * Where the installer puts files next to the Core: resources/core/main.mjs, so
+ * resources/ is one level up. In development the repo layout is used instead.
+ */
+function resourcesDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+/** The knowledge worker: T3_KNOWLEDGE_DIR, the copy next to the bundled Core, or apps/knowledge-py in the repo. */
+export function findKnowledgeDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_KNOWLEDGE_DIR, join(resourcesDir(), "knowledge-py"), join(here, "..", "..", "knowledge-py"), join(here, "..", "..", "..", "knowledge-py")];
+  return candidates.find((c) => c && existsSync(join(c, "pyproject.toml")));
+}
+
+/** uv: T3_UV, the bundled copy, or the first one on PATH. */
+export function findUv(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+  const exe = platform === "win32" ? "uv.exe" : "uv";
+  if (env.T3_UV) return env.T3_UV;
+  const bundled = join(resourcesDir(), "uv", exe);
+  if (existsSync(bundled)) return bundled;
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
+    if (dir && existsSync(join(dir, exe))) return join(dir, exe);
+  }
+  return undefined;
+}
+
+/** The built web app: T3_UI_DIR, resources/ui next to the bundled Core, or apps/desktop/dist in the repo. */
+export function findUiDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_UI_DIR, join(resourcesDir(), "ui"), join(here, "..", "..", "desktop", "dist")];
+  return candidates.find((c) => c && existsSync(join(c, "index.html")));
+}
+
+/** The bundled Revit add-in: T3_ADDIN_DIR, resources/revit-addin next to the bundled Core, or the packaged resources in the repo. */
+export function findAddinDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_ADDIN_DIR, join(resourcesDir(), "revit-addin"), join(here, "..", "..", "desktop", "src-tauri", "resources", "revit-addin")];
+  return candidates.find((c) => c && existsSync(join(c, "addin.json")));
 }
 
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
@@ -45,5 +126,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     cliAccess: env.T3_CLI_ACCESS === "1",
     bridgePath: defaultBridgePath(env),
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
+    agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),
+    acpRecordDir: env.T3_ACP_RECORD || undefined,
+    cliDir: env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined),
+    hubRelay: findHubRelay(env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined)),
+    knowledgeDir: findKnowledgeDir(env),
+    uvPath: findUv(env),
+    ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
+    uiDir: findUiDir(env),
+    addinDir: findAddinDir(env),
   };
 }

@@ -30,8 +30,8 @@ describe("Runner", () => {
     const c = store.createConversation();
     await runner.send({ conversationId: c.id, accountId: "p", model: "mock-echo", text: "Check level 3" }).done;
     const types = store.events(c.id).map((e) => e.type);
-    expect(types).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
-    const reply = store.events(c.id)[2]!.payload as { text: string; role: string };
+    expect(types).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "run.finished"]);
+    const reply = store.events(c.id)[4]!.payload as { text: string; role: string };
     expect(reply.role).toBe("assistant");
     expect(reply.text).toContain("Check level 3");
     expect(store.getConversation(c.id)!.title).toBe("Check level 3");
@@ -59,6 +59,23 @@ describe("Runner", () => {
     ]);
   });
 
+  it("puts attached images before the question, each with its label", async () => {
+    let seen: unknown;
+    const adapter: ProviderAdapter = {
+      ...scripted([]),
+      async *chat(req) {
+        seen = req.messages;
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const { store, runner } = setup(adapter);
+    const c = store.createConversation();
+    await runner.send({ conversationId: c.id, accountId: "p", model: "m", text: "Which doors are fire rated?", images: [{ mediaType: "image/png", data: "AAAA", label: "A-101, page 3, region" }] }).done;
+    expect(seen).toEqual([
+      { role: "user", parts: [{ type: "image", mediaType: "image/png", data: "AAAA" }, { type: "text", text: "[Image 1: A-101, page 3, region]" }, { type: "text", text: "Which doors are fire rated?" }] },
+    ]);
+  });
+
   it("records a failed run with the provider error", async () => {
     const { store, runner } = setup(scripted([{ type: "error", code: "rate_limit", message: "slow down", retryable: true }]));
     const c = store.createConversation();
@@ -73,8 +90,10 @@ describe("Runner", () => {
     const c = store.createConversation();
     const run = runner.send({ conversationId: c.id, accountId: "p", model: "mock-echo", text: "long" });
     await new Promise((r) => setTimeout(r, 50));
+    expect(runner.activeRuns()).toEqual([{ runId: run.runId, conversationId: c.id, agentId: "native", startedAt: expect.any(String) }]);
     expect(runner.cancel(run.runId)).toBe(true);
     await run.done;
     expect(store.events(c.id).at(-1)!.type).toBe("run.cancelled");
+    expect(runner.activeRuns()).toEqual([]);
   });
 });

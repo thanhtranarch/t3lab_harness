@@ -36,6 +36,103 @@ const MIGRATIONS: string[] = [
    );
    ALTER TABLE conversation ADD COLUMN project_id TEXT REFERENCES project(id) ON DELETE SET NULL;
    CREATE INDEX conversation_project ON conversation(project_id);`,
+  // Performance stats read events of one type across all chats.
+  `CREATE INDEX event_type_ts ON event(type, ts);`,
+  // Knowledge 1 (step 10): knowledge bases, documents, chunks and a keyword index.
+  // The index holds folded text (no diacritics, đ as d), so "phong chay" finds "phòng cháy".
+  `CREATE TABLE kb (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     name TEXT NOT NULL,
+     sources_json TEXT NOT NULL DEFAULT '[]',
+     excluded_json TEXT NOT NULL DEFAULT '[]',
+     chunking_json TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX kb_project ON kb(project_id);
+   CREATE TABLE kb_document (
+     id TEXT PRIMARY KEY,
+     kb_id TEXT NOT NULL REFERENCES kb(id) ON DELETE CASCADE,
+     path TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     title TEXT NOT NULL,
+     sha256 TEXT,
+     size INTEGER NOT NULL DEFAULT 0,
+     mtime_ms REAL NOT NULL DEFAULT 0,
+     status TEXT NOT NULL,
+     pages INTEGER,
+     chunks INTEGER NOT NULL DEFAULT 0,
+     scanned_pages INTEGER NOT NULL DEFAULT 0,
+     error TEXT,
+     indexed_at TEXT,
+     UNIQUE (kb_id, path)
+   );
+   CREATE TABLE kb_chunk (
+     id INTEGER PRIMARY KEY,
+     document_id TEXT NOT NULL REFERENCES kb_document(id) ON DELETE CASCADE,
+     ordinal INTEGER NOT NULL,
+     page INTEGER,
+     line INTEGER,
+     heading_path TEXT NOT NULL DEFAULT '',
+     text TEXT NOT NULL,
+     tokens INTEGER NOT NULL,
+     bbox_json TEXT,
+     lines_json TEXT
+   );
+   CREATE INDEX kb_chunk_document ON kb_chunk(document_id, ordinal);
+   CREATE VIRTUAL TABLE kb_chunk_fts USING fts5(title, heading, body, tokenize = "unicode61 remove_diacritics 2");`,
+  // Knowledge 2 (step 11): an optional embedding model per knowledge base and one vector per chunk
+  // (float32, unit length). `model` is "<account>\n<model id>", so vectors of two models never mix.
+  `ALTER TABLE kb ADD COLUMN embedding_json TEXT;
+   ALTER TABLE kb_document ADD COLUMN embed_error TEXT;
+   CREATE TABLE kb_vector (
+     chunk_id INTEGER PRIMARY KEY REFERENCES kb_chunk(id) ON DELETE CASCADE,
+     kb_id TEXT NOT NULL,
+     model TEXT NOT NULL,
+     dims INTEGER NOT NULL,
+     vector BLOB NOT NULL
+   );
+   CREATE INDEX kb_vector_kb ON kb_vector(kb_id, model);`,
+  // Memory and context (step 16): memories per project (project_id NULL = global).
+  `CREATE TABLE memory (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     body TEXT NOT NULL,
+     status TEXT NOT NULL,
+     source_conversation_id TEXT,
+     source_message_id TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX memory_project ON memory(project_id, status);`,
+  // Remote clients (9.7): paired devices keep only the SHA-256 of their token, plus an audit trail.
+  `CREATE TABLE device (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     token_sha256 TEXT NOT NULL UNIQUE,
+     scopes_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_seen_at TEXT NOT NULL,
+     last_route TEXT
+   );
+   CREATE TABLE device_audit (
+     id INTEGER PRIMARY KEY,
+     ts TEXT NOT NULL,
+     device_id TEXT NOT NULL,
+     device_name TEXT NOT NULL,
+     action TEXT NOT NULL,
+     detail_json TEXT
+   );
+   CREATE INDEX device_audit_ts ON device_audit(ts);`,
+  // Knowledge 3: search settings per base (rerank, floors, rewrite, grounded default), web pages
+  // (address, fetch time, extracted text) and the cell range of XLSX chunks. Only adds columns
+  // to the kb tables, so it can be renumbered freely.
+  `ALTER TABLE kb ADD COLUMN settings_json TEXT;
+   ALTER TABLE kb_document ADD COLUMN url TEXT;
+   ALTER TABLE kb_document ADD COLUMN fetched_at TEXT;
+   ALTER TABLE kb_document ADD COLUMN web_json TEXT;
+   ALTER TABLE kb_chunk ADD COLUMN cell_range TEXT;`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

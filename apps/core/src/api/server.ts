@@ -1,13 +1,37 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import type { Duplex } from "node:stream";
+import {
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
+  type BatchRun, type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+} from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
+import type { DrawingIndex } from "../drawings/index.js";
+import type { KnowledgeWorker } from "../worker/knowledge.js";
+import { KnowledgeError, type KnowledgeService } from "../knowledge/service.js";
+import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
-import type { Runner } from "../orchestrator/runner.js";
+import type { GuardStore } from "../orchestrator/guards.js";
+import { ChangeSetError, type ChangeSets } from "../changesets/changesets.js";
+import { BatchError, type BatchService } from "../batch/batch.js";
+import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
+import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import type { PermissionEngine } from "../tools/permissions.js";
+import { serveDrawingFile } from "./drawingFile.js";
+import type { MemoryStore } from "../context/memories.js";
+import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
+import { ComposerError, type Composer } from "../composer/attachments.js";
+import { PairingError, type DeviceStore } from "../remote/devices.js";
+import { RemoteService } from "../remote/service.js";
+import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
+import type { AddinInstaller } from "../addin/install.js";
+import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
+import type { Hub } from "../hub/hub.js";
+import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 
 export interface ServerDeps {
   host: string;
@@ -18,17 +42,68 @@ export interface ServerDeps {
   version: string;
   dataDir: string;
   mcpConfig?: { path: string; error?: string };
+  agentsConfig?: { path: string; error?: string };
   cli?: { enabled: boolean; discoveryFile?: string };
   store: Store;
   bus: EventBus;
   runner: Runner;
   providers: ProviderRegistry;
+  /** Custom model servers. Account editing is for the UI token only, never in CLI_METHODS. */
+  servers?: CustomServers;
   tools: ToolHost;
+  /** Built-in MCP catalogue. Connect and disconnect are for the UI token only, never in CLI_METHODS. */
+  catalog?: McpCatalog;
   permissions: PermissionEngine;
+  drawings: DrawingIndex;
+  knowledge: KnowledgeWorker;
+  /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
+  kb: KnowledgeService;
+  improve: ImproveService;
+  guards: GuardStore;
+  /** Change sets. Apply, discard, exclude, undo and select are the user's actions: never in CLI_METHODS. */
+  changes?: ChangeSets;
+  /** Batch runs over closed Revit files. Start and apply are USER_ONLY_METHODS. */
+  batches?: BatchService;
+  /** Memories. Every change is the user's action: never in CLI_METHODS (7.5). */
+  memories?: MemoryStore;
+  context?: ContextEngine;
+  contextSettings?: ContextSettingsStore;
+  /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
+  composer?: Composer;
+  /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
+  devices?: DeviceStore;
+  /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
+  remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
+  addin?: AddinInstaller;
+  /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
+  uiDir?: string;
+  /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
+  ports?: number[];
+  /** The Hub (5.4). Its switches are for the UI token only; question answers also for a device with the approve scope. Never in CLI_METHODS. */
+  hub?: Hub;
+  /** Hub 2: saved pipelines and the delegate model. UI token only. */
+  pipelines?: PipelineStore;
+  hubSettings?: HubSettingsStore;
 }
+
+type Scope = "ui" | "cli" | "device";
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
+
+/**
+ * Methods only the person at the desktop may call, with the UI token: they open, change
+ * or save Revit files. Never for the CLI token, and never for any other token scope.
+ * Agents may propose a batch (revit.propose_batch); only the user starts it.
+ */
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply", "revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
+
+/**
+ * Events pushed to every client after approvals.subscribe: permission requests, ask_user
+ * questions, and memory proposals (shown read-only on a phone; accepted at the PC).
+ */
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -52,35 +127,158 @@ function tokenFrom(req: IncomingMessage): string {
 
 export interface RunningServer {
   port: number;
+  /** The LAN listener, when on. */
+  lan(): { host: string; port: number } | undefined;
+  remote?: RemoteService;
   close(): Promise<void>;
 }
 
+const MAX_BODY = 4096;
+
+function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error("too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+        resolve(v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+      } catch {
+        reject(new Error("bad json"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { ...SECURITY_HEADERS, "cross-origin-resource-policy": "same-origin", "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
+}
+
+function refuse(socket: Duplex, status: string): void {
+  socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+}
+
+/** The caller's address for rate limits; through tailscale serve, the forwarded one. */
+function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (caller.route === "tailscale" && typeof fwd === "string") return fwd.split(",")[0]!.trim();
+  return req.socket.remoteAddress ?? "?";
+}
+
+/** Device calls that are written to the audit trail. */
+const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
+
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
-  const http: Server = createServer((req, res) => {
-    if (req.url === "/health") {
+  const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
+  let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
+  /** Open sockets per device, so revoking a device cuts it off at once. */
+  const deviceSockets = new Map<string, Set<WebSocket>>();
+  let remote: RemoteService | undefined;
+  if (d.devices) {
+    d.devices.onCut = (id) => {
+      for (const ws of deviceSockets.get(id) ?? []) ws.close(DEVICE_CLOSED_CODE, "This device was revoked or changed");
+    };
+  }
+
+  const onRequest = (l: Listener) => (req: IncomingMessage, res: ServerResponse) => {
+    const caller = classify(req, l, remote?.tailscaleHost());
+    if (!caller.ok) {
+      json(res, 421, { error: "This address is not allowed" });
+      return;
+    }
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path === "/health") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
     }
-    res.writeHead(404).end();
-  });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
-
-  http.on("upgrade", (req, socket, head) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    const given = tokenFrom(req);
-    const scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
-    if (path !== "/ws" || !scope) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-      socket.destroy();
+    if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
+      if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+      if (!originAllowed(req, caller)) return json(res, 403, { error: "Cross-site request refused" });
+      void deviceRoute(path, req, res, caller).catch(() => {
+        if (!res.headersSent) json(res, 400, { error: "Bad request" });
+      });
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope));
-  });
+    if (path === DRAWING_FILE_ROUTE && !caller.remote) {
+      // UI token only: the CLI token is for tool calls, which have their own checks.
+      void serveDrawingFile(req, res, {
+        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        rootFolder: (id) => {
+          const p = d.store.getProject(id);
+          return p ? p.rootFolder : undefined;
+        },
+      }).catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      return;
+    }
+    if (serveStatic(req, res, d.uiDir, caller.host)) return;
+    res.writeHead(404, SECURITY_HEADERS).end();
+  };
 
-  wss.on("connection", (ws: WebSocket, scope: "ui" | "cli") => {
+  /** POST /api/pair { code, name } → { token, device }; POST /api/ticket (Bearer device token) → { ticket, device }. */
+  const deviceRoute = async (path: string, req: IncomingMessage, res: ServerResponse, caller: Extract<Caller, { ok: true }>) => {
+    const devices = d.devices!;
+    if (path === PAIR_ROUTE) {
+      const body = await readJson(req);
+      try {
+        const r = devices.pair(String(body.code ?? ""), String(body.name ?? ""), addressOf(req, caller), caller.route);
+        json(res, 200, { token: r.token, device: r.device });
+      } catch (err) {
+        if (err instanceof PairingError) json(res, err.status, { error: err.message });
+        else throw err;
+      }
+      return;
+    }
+    const auth = req.headers.authorization;
+    const device = auth?.startsWith("Bearer ") ? devices.authenticate(auth.slice(7), caller.route) : undefined;
+    if (!device) return json(res, 401, { error: "This device is not paired, or it was revoked. Pair it again." });
+    json(res, 200, { ticket: devices.issueTicket(device.id), device });
+  };
+
+  // Big enough for a message with MAX_IMAGES images and MAX_ATTACHMENTS text attachments.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 48 * 1024 * 1024 });
+
+  const onUpgrade = (l: Listener) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const caller = classify(req, l, remote?.tailscaleHost());
+    if (!caller.ok) return refuse(socket, "421 Misdirected Request");
+    if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const ticket = url.searchParams.get("ticket");
+    let scope: Scope | undefined;
+    let device: Device | undefined;
+    if (ticket && d.devices) {
+      device = d.devices.redeemTicket(ticket);
+      if (device) scope = "device";
+    } else if (!caller.remote) {
+      // The UI and CLI tokens work on loopback only: never on the LAN listener or through a tunnel.
+      const given = tokenFrom(req);
+      scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+    }
+    if (url.pathname !== "/ws" || !scope) return refuse(socket, "401 Unauthorized");
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope, device));
+  };
+
+  wss.on("connection", (ws: WebSocket, scope: Scope, device?: Device) => {
+    if (device) {
+      let set = deviceSockets.get(device.id);
+      if (!set) deviceSockets.set(device.id, (set = new Set()));
+      set.add(ws);
+    }
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
+    let batchesOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
     const send = (m: ServerMessage) => {
@@ -88,15 +286,82 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
     send({ type: "hello", version: d.version });
 
+    /** The device as it is now: scopes can change and the device can be revoked while connected. */
+    const deviceNow = () => {
+      const now = device && d.devices?.get(device.id);
+      if (!now) {
+        ws.close(DEVICE_CLOSED_CODE, "This device was revoked");
+        throw new RpcFailure("unauthorized", "This device was revoked");
+      }
+      return now;
+    };
+    const devices = () => {
+      if (!d.devices) throw new RpcFailure("internal", "Devices are not available");
+      return d.devices;
+    };
+    const remoteSvc = () => {
+      if (!remote) throw new RpcFailure("internal", "Remote access is not available");
+      return remote;
+    };
+
+    /**
+     * A phone does not pick models. It continues with the chat's last agent and model; in a new chat
+     * it uses the agent profile's default, else what the desktop chat would pick first (an account
+     * with a key, else the offline mock, else the first) and that provider's first listed model.
+     */
+    const fillFromLastRun = async (q: { conversationId: string; agentId?: string; accountId?: string; model?: string }) => {
+      if (q.agentId || (q.accountId && q.model)) return;
+      const last = d.store.events(q.conversationId, 0, ["run.started"]).map((e) => e.payload as RunStartedPayload).filter((x) => !x.coordinator).at(-1);
+      if (last?.agentId && last.agentId !== "native") return void (q.agentId = last.agentId);
+      if (last?.accountId && last.model && d.providers.get(last.accountId)) return void Object.assign(q, { accountId: last.accountId, model: last.model });
+      const prof = d.improve.profile().current?.profile;
+      if (prof && d.providers.get(prof.accountId)) return void Object.assign(q, { accountId: prof.accountId, model: prof.model });
+      const accounts = d.providers.list();
+      const pick = accounts.find((a) => a.credential === "env" || a.credential === "keychain") ?? accounts.find((a) => a.kind === "mock") ?? accounts[0];
+      const model = pick ? (await d.providers.get(pick.id)?.listModels().catch(() => []))?.[0]?.id : undefined;
+      if (!pick || !model) throw new RpcFailure("bad_request", "No model is set up. Choose one in a chat on the PC first.");
+      Object.assign(q, { accountId: pick.id, model });
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
+      const me = scope === "device" ? deviceNow() : undefined;
+      if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
+      if (USER_ONLY_METHODS.has(method) && scope !== "ui") throw new RpcFailure("forbidden", `Only the desktop app can call ${method}`);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
       const p = parsed.data as Record<string, never>;
+      if (me && method === "changeset.apply" && d.changes) {
+        // Applying a Revit change set counts as destructive (9.7): only at the desktop.
+        let target: string | undefined;
+        try {
+          target = d.changes.get((p as unknown as { changeSetId: string }).changeSetId).target;
+        } catch {
+          target = undefined;
+        }
+        if (target === "revit") throw new RpcFailure("forbidden", "Revit changes are applied at the PC, not from a phone.");
+      }
+      if (me && method === "chat.send") {
+        // `@` file and knowledge mentions read project content: they are added at the PC, not from a phone.
+        if ((p as unknown as { attachments?: unknown[] }).attachments?.length) throw new RpcFailure("forbidden", "Files and documents are attached at the PC, not from a phone.");
+        await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
+      }
+      // chat.send reads its params again; a device's gets the model filled in above.
+      const result = await run(method, p, me && method === "chat.send" ? p : raw);
+      if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
+      return result;
+    };
+
+    const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
       switch (method) {
         case "core.info":
-          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}), cli: d.cli ?? { enabled: false } };
+          return {
+            version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
+            agentsConfigPath: d.agentsConfig?.path ?? "", ...(d.agentsConfig?.error ? { agentsConfigError: d.agentsConfig.error } : {}),
+            ...(d.servers?.file ? { accountsPath: d.servers.file } : {}), ...(d.servers?.loadError ? { accountsError: d.servers.loadError } : {}),
+            cli: d.cli ?? { enabled: false },
+          };
         case "conversation.create": {
           const q = p as unknown as { title?: string; projectId?: string };
           if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
@@ -138,44 +403,531 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: true };
         }
         case "chat.send": {
-          const q = p as unknown as Parameters<Runner["send"]>[0];
-          if (!d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
-          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
-          const { runId, messageId } = d.runner.send(q);
-          return { runId, messageId };
+          const { attachments: refs, ...q } = RequestSchemas["chat.send"].parse(raw);
+          if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
+          const conv = d.store.getConversation(q.conversationId);
+          if (!conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Mentions are resolved and checked here, in the Core: a path outside the project folder is refused.
+          let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
+          if (refs?.length) {
+            if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+            try {
+              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal);
+            } catch (err) {
+              if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
+          try {
+            const { runId, messageId } = d.runner.send({ ...(q as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
+            return { runId, messageId };
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "agents.list":
+          return d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+        case "agents.setDelegatable": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          const q = p as unknown as { id: string; delegatable: boolean };
+          try {
+            return d.hub.setDelegatable(q.id, q.delegatable);
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "question.respond": {
+          // Answers an agent's ask_user question; it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer: string };
+          return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
+        }
+        case "pipeline.list":
+          return d.pipelines?.list() ?? [];
+        case "pipeline.save": {
+          if (!d.pipelines) throw new RpcFailure("internal", "Pipelines are not available");
+          const q = RequestSchemas["pipeline.save"].parse(raw).pipeline;
+          for (const s of q.steps) {
+            if (!d.runner.agents.get(s.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${s.agentId}`);
+            if (s.model && !d.providers.get(s.model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.model.accountId}`);
+          }
+          if (q.id && !d.pipelines.get(q.id)) throw new RpcFailure("not_found", "Pipeline not found");
+          return d.pipelines.save(q);
+        }
+        case "pipeline.delete":
+          return { ok: d.pipelines?.delete((p as unknown as { id: string }).id) ?? false };
+        case "pipeline.run":
+        case "parallel.run":
+        case "chat.handoff": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          const q = RequestSchemas[method].parse(raw) as { accountId?: string; models?: Record<string, { accountId: string }> };
+          for (const id of [q.accountId, ...Object.values(q.models ?? {}).map((m) => m.accountId)]) if (id && !d.providers.get(id)) throw new RpcFailure("not_found", `Unknown provider account: ${id}`);
+          try {
+            if (method === "pipeline.run") return d.hub.startPipeline(RequestSchemas["pipeline.run"].parse(raw));
+            if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
+            return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "hub.settings":
+          return { settings: d.hubSettings?.get() ?? DEFAULT_HUB_SETTINGS, defaults: DEFAULT_HUB_SETTINGS };
+        case "hub.setSettings": {
+          if (!d.hubSettings) throw new RpcFailure("internal", "Hub settings are not available");
+          const s = RequestSchemas["hub.setSettings"].parse(raw).settings;
+          if (s.delegateModel && !d.providers.get(s.delegateModel.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.delegateModel.accountId}`);
+          return d.hubSettings.set(s);
+        }
+        case "agents.setEnabled":
+        case "agents.check": {
+          const q = p as unknown as { id: string; enabled: boolean; acceptNotice?: boolean };
+          const a = d.runner.agents.get(q.id);
+          if (!a) throw new RpcFailure("not_found", `Unknown agent: ${q.id}`);
+          if (method === "agents.check") {
+            if (!a.check) throw new RpcFailure("bad_request", "This agent has nothing to check");
+            return a.check();
+          }
+          if (!a.setEnabled) throw new RpcFailure("bad_request", "This agent cannot be turned off");
+          try {
+            const set = a.setEnabled(q.enabled, q.acceptNotice ?? false);
+            const desc = d.hub?.describe(set) ?? set;
+            // Turning an agent off ends its running sessions at once (the kill switch).
+            if (!q.enabled) await d.runner.closeSessions(q.id);
+            return desc;
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
         }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
+        case "runs.active":
+          return d.runner.activeRuns();
         case "permission.respond": {
           const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
           return { ok: d.permissions.respond(q.requestId, q.decision) };
         }
         case "tools.list":
-          return d.tools.list();
+          // Hub tools are for agents inside a run; the CLI token gets nothing new (5.4).
+          return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
           return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
-            if (event.type === "permission.requested" || event.type === "permission.resolved") send({ type: "approval", event });
+            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
           });
-          return { pending: d.runner.pendingApprovals() };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [] };
         }
         case "tools.servers":
           return d.tools.serverInfo();
+        case "mcpCatalog.list":
+        case "mcpCatalog.connect":
+        case "mcpCatalog.disconnect": {
+          if (!d.catalog) throw new RpcFailure("internal", "The MCP catalogue is not available");
+          if (method === "mcpCatalog.list") return d.catalog.list();
+          const q = p as unknown as { id: string; bridgePath?: string };
+          try {
+            return method === "mcpCatalog.connect" ? await d.catalog.connect(q.id, q.bridgePath) : await d.catalog.disconnect(q.id);
+          } catch (err) {
+            if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "revitAddin.status":
+        case "revitAddin.install":
+        case "revitAddin.uninstall": {
+          if (!d.addin) throw new RpcFailure("internal", "The Revit add-in installer is not available");
+          return method === "revitAddin.status" ? d.addin.status() : method === "revitAddin.install" ? d.addin.install() : d.addin.uninstall();
+        }
+        case "knowledge.list":
+        case "knowledge.files":
+        case "knowledge.create":
+        case "knowledge.addSources":
+        case "knowledge.reindex":
+        case "knowledge.removeDocument":
+        case "knowledge.delete":
+        case "knowledge.search":
+        case "knowledge.embeddingModels":
+        case "knowledge.setEmbedding":
+        case "knowledge.embed":
+        case "knowledge.chunks":
+        case "knowledge.retrieve":
+        case "knowledge.setSettings":
+        case "knowledge.addUrl":
+        case "knowledge.refreshUrl":
+        case "knowledge.localModel":
+        case "knowledge.installLocalModel":
+        case "knowledge.network": {
+          const q = p as unknown as {
+            projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number; mode?: "hybrid" | "keyword";
+            accountId: string; embedding?: { accountId: string; model: string } | null; text?: string; page?: number; embedded?: boolean; offset?: number;
+          };
+          try {
+            switch (method) {
+              case "knowledge.list":
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return d.kb.list(q.projectId);
+              case "knowledge.files":
+                return await d.kb.files(q.projectId);
+              case "knowledge.create":
+                return d.kb.create(q.projectId, q.name, undefined, q.embedding ?? undefined);
+              case "knowledge.embeddingModels":
+                return await d.kb.embeddingModels(q.accountId);
+              case "knowledge.setEmbedding":
+                return d.kb.setEmbedding(q.kbId, q.embedding ?? null);
+              case "knowledge.embed":
+                return d.kb.embedMissing(q.kbId);
+              case "knowledge.chunks":
+                return d.kb.chunks(q.kbId, q.documentId, {
+                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), offset: q.offset ?? 0, limit: q.limit,
+                });
+              case "knowledge.addSources":
+                return await d.kb.addSources(q.kbId, q.paths);
+              case "knowledge.reindex":
+                return await d.kb.reindex(q.kbId, q.force ?? false);
+              case "knowledge.removeDocument":
+                return d.kb.removeDocument(q.kbId, q.documentId);
+              case "knowledge.delete":
+                return { ok: d.kb.delete(q.kbId) };
+              case "knowledge.setSettings":
+                return d.kb.setSettings(q.kbId, (p as unknown as { settings: Parameters<KnowledgeService["setSettings"]>[1] }).settings);
+              case "knowledge.addUrl":
+                return await d.kb.addUrl(q.kbId, (p as unknown as { url: string }).url, life.signal);
+              case "knowledge.refreshUrl":
+                return await d.kb.refreshUrl(q.kbId, q.documentId, life.signal);
+              case "knowledge.localModel":
+              case "knowledge.installLocalModel":
+                if (!d.kb.local) throw new RpcFailure("not_found", "The built-in embedding model is not available in this installation");
+                return method === "knowledge.localModel" ? d.kb.local.status() : await d.kb.local.install();
+              case "knowledge.network":
+                return d.kb.network();
+              case "knowledge.retrieve":
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return await d.kb.retrieve(q.projectId, q.query, { limit: q.limit, signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) });
+              default:
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return (await d.kb.searchHybrid(q.projectId, q.query, { limit: q.limit, mode: q.mode ?? "hybrid", signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) })).hits;
+            }
+          } catch (err) {
+            if (err instanceof KnowledgeError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "ocr.status":
+          return d.knowledge.status();
+        case "ocr.install":
+          return d.knowledge.install();
+        case "drawings.list":
+        case "drawings.open":
+        case "drawings.ocr": {
+          const q = p as unknown as { projectId: string; path?: string; pages?: number[] };
+          const project = d.store.getProject(q.projectId);
+          if (!project) throw new RpcFailure("not_found", "Project not found");
+          if (!project.rootFolder) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
+          if (method === "drawings.list") return d.drawings.list(project.rootFolder);
+          try {
+            if (method === "drawings.ocr") return (await d.drawings.ocr(project.rootFolder, q.path!, q.pages!, life.signal)).set;
+            return (await d.drawings.open(project.rootFolder, q.path!)).set;
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "improve.profile":
+          return d.improve.profile();
+        case "improve.cases":
+          return d.improve.cases();
+        case "improve.proposals":
+          return d.improve.listProposals();
+        case "improve.undo":
+          return d.improve.profiles.undo();
+        case "perf.stats":
+          return d.improve.stats((p as unknown as { days: number }).days);
+        case "improve.setProfile":
+        case "improve.runEvals":
+        case "improve.evalRun":
+        case "improve.optimize":
+        case "improve.proposal":
+        case "improve.apply":
+        case "improve.dismiss":
+        case "improve.cancel": {
+          const q = p as unknown as { id: string; proposalId: string; candidate: number };
+          try {
+            switch (method) {
+              case "improve.setProfile":
+                return d.improve.setProfile(RequestSchemas["improve.setProfile"].parse(raw).profile);
+              case "improve.runEvals": {
+                const r = RequestSchemas["improve.runEvals"].parse(raw);
+                return d.improve.runEvals(r.profile, r.caseIds);
+              }
+              case "improve.evalRun":
+                return d.improve.evalRun(q.id);
+              case "improve.optimize":
+                return d.improve.optimize(RequestSchemas["improve.optimize"].parse(raw));
+              case "improve.proposal":
+                return d.improve.proposal(q.id);
+              case "improve.apply":
+                return d.improve.apply(q.proposalId, q.candidate);
+              case "improve.dismiss":
+                return d.improve.dismiss(q.proposalId);
+              default:
+                return { ok: d.improve.cancel(q.id) };
+            }
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "guards.get":
+          return { settings: d.guards.get(), defaults: DEFAULT_GUARDS };
+        case "guards.set":
+          return d.guards.set(RequestSchemas["guards.set"].parse(raw).settings);
+        case "changeset.list":
+        case "changeset.content":
+        case "changeset.apply":
+        case "changeset.discard":
+        case "changeset.exclude":
+        case "changeset.undo":
+        case "changeset.select":
+        case "changeset.settings":
+        case "changeset.setSettings": {
+          if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean } };
+          try {
+            switch (method) {
+              case "changeset.list":
+                return d.changes.list(q.conversationId);
+              case "changeset.content":
+                return d.changes.content(q.changeSetId, q.itemId);
+              case "changeset.apply":
+                return await d.changes.apply(q.changeSetId);
+              case "changeset.discard":
+                return await d.changes.discard(q.changeSetId);
+              case "changeset.exclude":
+                return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
+              case "changeset.undo":
+                return await d.changes.undo(q.changeSetId, q.itemId);
+              case "changeset.select":
+                return await d.changes.select(q.changeSetId, q.itemIds);
+              case "changeset.settings":
+                return d.changes.settings();
+              default:
+                return d.changes.setSettings(q.settings);
+            }
+          } catch (err) {
+            if (err instanceof ChangeSetError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "batch.list":
+        case "batch.get":
+        case "batch.scan":
+        case "batch.start":
+        case "batch.cancel":
+        case "batch.exclude":
+        case "batch.apply":
+        case "batch.discard":
+        case "batch.csv":
+        case "batch.subscribe": {
+          const b = d.batches;
+          if (!b) throw new RpcFailure("internal", "Batch runs are not available");
+          try {
+            switch (method) {
+              case "batch.list":
+                return b.list();
+              case "batch.get":
+                return b.get((p as unknown as { id: string }).id);
+              case "batch.scan": {
+                const q = p as unknown as { folder: string; recursive: boolean };
+                return b.scan(q.folder, q.recursive);
+              }
+              case "batch.start":
+                return b.start(RequestSchemas["batch.start"].parse(raw));
+              case "batch.cancel":
+                return b.cancel((p as unknown as { id: string }).id);
+              case "batch.exclude": {
+                const q = p as unknown as { id: string; path: string; excluded: boolean };
+                return b.exclude(q.id, q.path, q.excluded);
+              }
+              case "batch.apply": {
+                const q = RequestSchemas["batch.apply"].parse(raw);
+                return b.apply(q.id, q.save);
+              }
+              case "batch.discard":
+                return b.discard((p as unknown as { id: string }).id);
+              case "batch.csv":
+                return b.csv((p as unknown as { id: string }).id);
+              default: {
+                if (!batchesOff) {
+                  const l = (batch: BatchRun) => send({ type: "batch", batch });
+                  b.listeners.add(l);
+                  batchesOff = () => b.listeners.delete(l);
+                }
+                return { ok: true };
+              }
+            }
+          } catch (err) {
+            if (err instanceof BatchError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "memory.list":
+        case "memory.create":
+        case "memory.update":
+        case "memory.delete": {
+          const m = d.memories;
+          if (!m) throw new RpcFailure("internal", "Memories are not available");
+          const projectOk = (id: string | null | undefined) => {
+            if (id && !d.store.getProject(id)) throw new RpcFailure("not_found", "Project not found");
+          };
+          if (method === "memory.list") {
+            const q = p as unknown as { projectId?: string };
+            projectOk(q.projectId);
+            return m.list(q.projectId ?? null);
+          }
+          if (method === "memory.create") {
+            const q = RequestSchemas["memory.create"].parse(raw);
+            projectOk(q.projectId);
+            const mem = m.create(q);
+            // A memory saved from a chat message is shown in that chat's events.
+            if (q.source && d.store.getConversation(q.source.conversationId)) {
+              d.bus.publish({ conversationId: q.source.conversationId, type: "memory.write", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: mem.id }, payload: { memory: mem } });
+            }
+            return mem;
+          }
+          if (method === "memory.update") {
+            const { id, ...patch } = RequestSchemas["memory.update"].parse(raw);
+            projectOk(patch.projectId);
+            const before = m.get(id);
+            const mem = m.update(id, patch);
+            if (!mem) throw new RpcFailure("not_found", "Memory not found");
+            // An agent's proposal (Hub 2) the user accepted: the chat it came from shows it.
+            if (before?.status === "proposed" && mem.status === "active" && mem.source && d.store.getConversation(mem.source.conversationId)) {
+              d.bus.publish({ conversationId: mem.source.conversationId, type: "memory.write", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: mem.id }, payload: { memory: mem } });
+            }
+            return mem;
+          }
+          const gone = m.get((p as unknown as { id: string }).id);
+          const deleted = m.delete((p as unknown as { id: string }).id);
+          if (deleted && gone?.status === "proposed" && gone.source && d.store.getConversation(gone.source.conversationId)) {
+            d.bus.publish({ conversationId: gone.source.conversationId, type: "memory.rejected", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: gone.id }, payload: { memoryId: gone.id } });
+          }
+          return { ok: deleted };
+        }
+        case "context.inspect": {
+          if (!d.context) throw new RpcFailure("internal", "Context is not available");
+          const { attachments: refs, ...q } = RequestSchemas["context.inspect"].parse(raw);
+          const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
+          if (q.conversationId && !conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Draft attachments count in the estimate; ones that would be refused at send are left out.
+          const pending = refs?.length && d.composer
+            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal)).flatMap((r) => (r.attachment ? [r.attachment] : []))
+            : [];
+          return d.context.inspect({ ...(q as { projectId?: string; conversationId?: string; accountId?: string; model?: string }), ...(pending.length ? { pending } : {}) });
+        }
+        case "composer.suggest":
+        case "composer.resolve": {
+          if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+          try {
+            if (method === "composer.suggest") {
+              const q = RequestSchemas["composer.suggest"].parse(raw);
+              return await d.composer.suggest(q.projectId, q.query, q.limit);
+            }
+            const q = RequestSchemas["composer.resolve"].parse(raw);
+            if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal);
+            if (!q.pdf) return { attachments };
+            try {
+              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data) };
+            } catch (err) {
+              return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
+            }
+          } catch (err) {
+            if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "context.settings":
+          if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
+          return { settings: d.contextSettings.get(), defaults: DEFAULT_CONTEXT_SETTINGS };
+        case "context.setSettings":
+          if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
+          return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
         case "providers.list":
           return d.providers.list();
+        case "queue.list":
+          return d.providers.list().flatMap((a) => (d.providers.queue.has(a.id) ? [d.providers.queue.info(a.id)] : []));
+        case "queue.set": {
+          const q = RequestSchemas["queue.set"].parse(raw);
+          if (!d.providers.account(q.accountId)) throw new RpcFailure("not_found", "Unknown provider account");
+          if (!d.providers.queue.has(q.accountId)) throw new RpcFailure("bad_request", "Only model servers on this PC or the office network have a queue");
+          return d.providers.queue.setMax(q.accountId, q.maxConcurrent);
+        }
         case "provider.models": {
-          const a = d.providers.get((p as unknown as { accountId: string }).accountId);
+          const id = (p as unknown as { accountId: string }).accountId;
+          const a = d.providers.get(id);
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");
-          return a.listModels();
+          const models = await a.listModels();
+          d.context?.rememberModels(id, models);
+          return models;
         }
         case "provider.health": {
           const a = d.providers.get((p as unknown as { accountId: string }).accountId);
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");
           return a.healthCheck();
         }
+        case "provider.addServer": {
+          if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
+          const q = RequestSchemas["provider.addServer"].parse(raw);
+          try {
+            return d.servers.add(q);
+          } catch (err) {
+            if (err instanceof ServerInputError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "provider.removeServer": {
+          const id = (p as unknown as { accountId: string }).accountId;
+          if (!d.providers.account(id)?.custom) throw new RpcFailure("not_found", "Not a model server you added");
+          return { ok: d.servers?.remove(id) ?? false };
+        }
+        case "provider.testServer": {
+          if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
+          return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));
+        }
+        case "device.self": {
+          if (scope !== "device") return null;
+          const me = deviceNow();
+          return { id: me.id, name: me.name, scopes: me.scopes };
+        }
+        case "devices.list":
+          return devices().list();
+        case "devices.audit":
+          return devices().auditTrail((p as unknown as { limit: number }).limit);
+        case "devices.pairStart":
+          return devices().startPairing();
+        case "devices.pairCancel":
+          devices().cancelPairing();
+          return { ok: true };
+        case "devices.update": {
+          const q = RequestSchemas["devices.update"].parse(raw);
+          const dev = devices().update(q.id, { ...(q.name !== undefined ? { name: q.name } : {}), ...(q.scopes ? { scopes: q.scopes } : {}) });
+          if (!dev) throw new RpcFailure("not_found", "Device not found");
+          return dev;
+        }
+        case "devices.revoke":
+          return { ok: devices().revoke((p as unknown as { id: string }).id) };
+        case "remote.status":
+          return remoteSvc().status();
+        case "remote.setLan": {
+          const q = p as unknown as { enabled: boolean; host?: string };
+          return remoteSvc().setLan(q.enabled, q.host);
+        }
+        case "remote.tailscaleServe":
+          return remoteSvc().tailscaleServe();
+        case "remote.tailscaleStop":
+          return remoteSvc().tailscaleStop();
       }
     };
 
@@ -201,25 +953,108 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     });
 
     ws.on("close", () => {
+      if (device) deviceSockets.get(device.id)?.delete(ws);
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
+      batchesOff?.();
       life.abort();
     });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(d.port, d.host, () => resolve());
-  });
+  const listen = (srv: Server, port: number, host: string) =>
+    new Promise<void>((resolve, reject) => {
+      const fail = (err: Error) => reject(err);
+      srv.once("error", fail);
+      srv.listen(port, host, () => {
+        srv.off("error", fail);
+        resolve();
+      });
+    });
+  const make = (l: Listener) => {
+    const srv = createServer(onRequest(l));
+    srv.on("upgrade", onUpgrade(l));
+    // Connections of a stopped listener are cut with it.
+    const conns = new Set<Socket>();
+    srv.on("connection", (c: Socket) => {
+      conns.add(c);
+      c.on("close", () => conns.delete(c));
+    });
+    return { srv, conns };
+  };
+  const closeServer = (srv: Server, conns: Set<Socket>) =>
+    new Promise<void>((resolve) => {
+      for (const c of conns) c.destroy();
+      srv.close(() => resolve());
+    });
+
+  const main = make(loopback);
+  // A fixed preferred port keeps the installed web app and `tailscale serve` working after a restart.
+  const tries = d.ports?.length ? d.ports : [d.port];
+  for (let i = 0; ; i++) {
+    try {
+      await listen(main.srv, tries[i]!, d.host);
+      break;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "EADDRINUSE" || i === tries.length - 1) throw err;
+    }
+  }
+  loopback.port = (main.srv.address() as AddressInfo).port;
+
+  const lanControl = {
+    async start(host: string, port: number) {
+      await lanControl.stop();
+      const l: Listener = { kind: "lan", host, port };
+      const m = make(l);
+      await listen(m.srv, port, host);
+      l.port = (m.srv.address() as AddressInfo).port;
+      lan = { listener: l, http: m.srv, conns: m.conns };
+    },
+    async stop() {
+      if (!lan) return;
+      const { http, conns } = lan;
+      lan = undefined;
+      // Device sockets that came in over the LAN are cut with it.
+      await closeServer(http, conns);
+    },
+    running: () => (lan ? { host: lan.listener.host, port: lan.listener.port } : undefined),
+  };
+  if (d.devices && d.remote) {
+    remote = new RemoteService({
+      settings: d.remote.settings, devices: d.devices, loopbackPort: () => loopback.port, lan: lanControl,
+      ...(d.remote.exec ? { exec: d.remote.exec } : {}), ...(d.remote.env ? { env: d.remote.env } : {}), ...(d.remote.platform ? { platform: d.remote.platform } : {}),
+    });
+    await remote.restore();
+  }
 
   return {
-    port: (http.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve) => {
-        for (const c of wss.clients) c.terminate();
-        wss.close();
-        http.close(() => resolve());
-      }),
+    port: loopback.port,
+    lan: lanControl.running,
+    ...(remote ? { remote } : {}),
+    close: async () => {
+      for (const c of wss.clients) c.terminate();
+      wss.close();
+      await lanControl.stop();
+      await closeServer(main.srv, main.conns);
+    },
   };
+}
+
+/** A short note for the audit trail: ids and the decision, never the prompt text. */
+function auditDetail(method: Method, p: Record<string, unknown>): Record<string, unknown> {
+  const pick = (...keys: string[]) => Object.fromEntries(keys.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  switch (method) {
+    case "chat.send":
+      return { method, ...pick("conversationId", "agentId", "accountId", "model"), chars: typeof p.text === "string" ? p.text.length : 0 };
+    case "permission.respond":
+      return { method, ...pick("requestId", "decision") };
+    case "question.respond":
+      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+    case "run.cancel":
+      return { method, ...pick("runId") };
+    case "conversation.create":
+      return { method, ...pick("projectId") };
+    default:
+      return { method, ...pick("changeSetId", "itemId", "excluded") };
+  }
 }

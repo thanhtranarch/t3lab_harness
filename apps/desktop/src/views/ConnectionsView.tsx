@@ -1,14 +1,140 @@
-import type { HealthResult, ModelInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
-import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
+import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { AgentsPanel } from "./AgentsPanel";
+import { McpCatalogPanel } from "./McpCatalogPanel";
+import { OcrEngine } from "./OcrEngine";
+import { RevitAddinPanel } from "./RevitAddinPanel";
+import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 
 const CRED: Record<ProviderAccount["credential"], string> = {
   env: "Key from the environment",
   keychain: "Key in Windows Credential Manager",
-  local: "Runs on this PC, no key",
-  none: "Built in, no key",
+  local: "No key needed",
+  none: "No key",
+  session: "Key kept until the app closes",
 };
+
+function signIn(a: ProviderAccount): string {
+  if (a.custom && a.credential === "env") return `Key from ${a.keyRef}`;
+  if (a.kind === "mock") return "Built in, no key";
+  return CRED[a.credential];
+}
+
+function hostOf(url: string | undefined): string {
+  try {
+    return url ? new URL(url).host : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Local or cloud, where it runs and the host, so the user sees where prompts go. */
+function RunsOn({ a }: { a: ProviderAccount }) {
+  if (!a.where) return null;
+  const host = hostOf(a.baseUrl);
+  return (
+    <span className="runs-on">
+      <span className="t3-tag">{isLocalWhere(a.where) ? "Local" : "Cloud"}</span>
+      <span className="t3-muted">{WHERE_LABEL[a.where]}</span>
+      {host && <span className="t3-data t3-faint">{host}</span>}
+    </span>
+  );
+}
+
+/** "Add a model server" form (docs/architecture.md 4.5). Nothing is called until the user presses Test. */
+function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: ProviderAccount) => void; onClose: () => void }) {
+  const [label, setLabel] = useState("");
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [override, setOverride] = useState<"" | "lan" | "cloud">("");
+  const [test, setTest] = useState<HealthResult | "checking">();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const parsed = url.trim() ? parseServerUrl(url) : undefined;
+  const where = parsed?.ok ? (parsed.value.where === "this-pc" ? "this-pc" : override || parsed.value.where) : undefined;
+  const apiKey = key.trim() ? { apiKey: key } : {};
+
+  const runTest = async () => {
+    setTest("checking");
+    const r = await core.call("provider.testServer", { baseUrl: url, ...apiKey }).catch((e: Error) => ({ ok: false, detail: e.message }));
+    setTest(r);
+  };
+  const add = async () => {
+    if (!parsed?.ok) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const a = await core.call("provider.addServer", { label: label.trim() || parsed.value.host, baseUrl: url, ...apiKey, ...(override && where !== "this-pc" ? { where: override } : {}) });
+      onAdded(a);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="server-form t3-card">
+      <h3 className="t3-title">Add a model server</h3>
+      <p className="t3-muted hint">Any server that speaks the OpenAI API: llama.cpp, vLLM, LM Studio, Ollama on another PC, an office GPU server or a company gateway.</p>
+      <label className="t3-field">
+        <span className="t3-label">Name</span>
+        <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Office GPU server" maxLength={80} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Address</span>
+        <input
+          className="t3-input t3-data"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setTest(undefined);
+          }}
+          placeholder="http://192.168.1.20:8000/v1"
+          spellCheck={false}
+        />
+        {parsed && !parsed.ok && <span className="hint err" role="alert">{parsed.error}</span>}
+        {parsed?.ok && where && (
+          <span className="t3-faint hint">
+            Runs on: {WHERE_LABEL[where]} ({parsed.value.host}). {isLocalWhere(where) ? "Counts as local: prompts stay on this PC or the office network." : "Counts as cloud: prompts leave the office."}
+          </span>
+        )}
+        {!parsed && <span className="t3-faint hint">The base URL, usually ending in /v1. Models are listed from GET /models.</span>}
+      </label>
+      {parsed?.ok && parsed.value.where !== "this-pc" && (
+        <label className="t3-field">
+          <span className="t3-label">Where it runs</span>
+          <select className="t3-select" value={override} onChange={(e) => setOverride(e.target.value as "" | "lan" | "cloud")}>
+            <option value="">From the address ({WHERE_LABEL[parsed.value.where]})</option>
+            <option value="lan">Office network (local)</option>
+            <option value="cloud">Cloud</option>
+          </select>
+        </label>
+      )}
+      <label className="t3-field">
+        <span className="t3-label">Key (optional)</span>
+        <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Leave empty if the server needs no key" />
+        <span className="t3-faint hint">Kept in memory until the app closes. It is never written to disk.</span>
+      </label>
+      {test && (
+        <div>
+          {test === "checking" ? (
+            <span className="t3-status t3-status--run">Testing</span>
+          ) : (
+            <span className={`t3-status ${test.ok ? "t3-status--ok" : "t3-status--err"}`}>{test.detail ?? (test.ok ? "Connected" : "Failed")}</span>
+          )}
+        </div>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void add()} disabled={!parsed?.ok || busy}>Add server</button>
+        <button className="t3-btn t3-btn--sm" onClick={() => void runTest()} disabled={!parsed?.ok || test === "checking"}>Test</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
 
 const SERVER_STATUS: Record<ToolServerInfo["status"], [string, string]> = {
   ready: ["t3-status--ok", "Ready"],
@@ -16,6 +142,31 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, string]> = {
   error: ["t3-status--err", "Failed to start"],
   stopped: ["t3-status--ring", "Stopped"],
 };
+
+/** Queue of a local server (4.5): what runs and waits now, and the editable max concurrent requests. */
+function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n: number) => void }) {
+  const [draft, setDraft] = useState(String(q.maxConcurrent));
+  useEffect(() => setDraft(String(q.maxConcurrent)), [q.maxConcurrent]);
+  const save = () => {
+    const n = Math.round(Number(draft));
+    if (n >= 1 && n <= MAX_CONCURRENT_LIMIT && n !== q.maxConcurrent) onSet(n);
+    else setDraft(String(q.maxConcurrent));
+  };
+  return (
+    <span className="queue-cell">
+      <span className={`t3-status ${q.running ? "t3-status--run" : "t3-status--ring"}`}>
+        {q.running} running{q.waiting ? `, ${q.waiting} waiting` : ""}
+      </span>
+      <span className="guard-num">
+        <input
+          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={`Max concurrent requests for ${label}`} title="Max concurrent requests"
+          value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()}
+        />
+        <span className="t3-faint">at once</span>
+      </span>
+    </span>
+  );
+}
 
 /** Providers, tool servers and tools in one place: everything the agents can connect to. */
 export function ConnectionsView() {
@@ -27,18 +178,38 @@ export function ConnectionsView() {
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [info, setInfo] = useState<Results["core.info"]>();
   const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string>();
+  const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
+  // The queues change while chats run; a local call, so polling while the page is open is cheap.
+  useEffect(() => {
+    const load = () => core.call("queue.list", {}).then((l) => setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])))).catch(() => {});
+    load();
+    const t = setInterval(load, 1500);
+    return () => clearInterval(t);
+  }, [core]);
+  const setMax = (accountId: string, maxConcurrent: number) =>
+    void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
+  const remove = async (id: string) => {
+    setConfirmRemove(undefined);
+    await core.call("provider.removeServer", { accountId: id }).catch(() => {});
+    core.call("providers.list", {}).then(setAccounts).catch(() => {});
+  };
   const copyGuide = () =>
     void navigator.clipboard.writeText(AGENT_CLI_GUIDE).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }).catch(() => {});
 
-  useEffect(() => {
-    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
+  const loadTools = useCallback(() => {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
     core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
-    core.call("core.info", {}).then(setInfo).catch(() => {});
   }, [core]);
+  useEffect(() => {
+    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
+    loadTools();
+    core.call("core.info", {}).then(setInfo).catch(() => {});
+  }, [core, loadTools]);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));
@@ -51,13 +222,15 @@ export function ConnectionsView() {
     <main className="main-span t3-tile scroll-view">
       <h1 className="t3-display">Connections</h1>
       <h2 className="t3-title section">Providers</h2>
-      <p className="t3-muted lead">Each agent can use a different provider. Models are listed by the provider itself. To add a key in dev, set it in <span className="t3-data">.env</span>; the desktop app will store keys in Windows Credential Manager.</p>
+      <p className="t3-muted lead">Each agent can use a different provider. Models are listed by the provider itself. To add a key in dev, set it in <span className="t3-data">.env</span>; the desktop app will store keys in Windows Credential Manager. Local means the model runs on this PC or the office network. Local servers take requests in turns: chats first, then agents, then background jobs. Set how many they run at once.</p>
       <table className="t3-table">
         <thead>
           <tr>
             <th>Provider</th>
+            <th>Runs on</th>
             <th>Sign-in</th>
             <th>Status</th>
+            <th>Queue</th>
             <th className="n">Models</th>
             <th />
           </tr>
@@ -68,21 +241,66 @@ export function ConnectionsView() {
             return (
               <tr key={a.id}>
                 <td>{a.label}</td>
-                <td className="t3-muted">{CRED[a.credential]}</td>
+                <td><RunsOn a={a} /></td>
+                <td className="t3-muted">{signIn(a)}</td>
                 <td>
                   {h === undefined ? <span className="t3-status t3-status--ring">Not checked</span> : h === "checking" ? <span className="t3-status t3-status--run">Checking</span> : (
                     <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`}>{h.detail ?? (h.ok ? "Connected" : "Failed")}</span>
                   )}
                 </td>
+                <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">No queue</span>}</td>
                 <td className="n">{models[a.id]?.length ?? ""}</td>
-                <td style={{ textAlign: "right" }}>
+                <td className="row-actions">
                   <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>Check connection</button>
+                  {a.custom &&
+                    (confirmRemove === a.id ? (
+                      <>
+                        <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>Remove {a.label}</button>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>Keep</button>
+                      </>
+                    ) : (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>Remove</button>
+                    ))}
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      {info?.accountsError && (
+        <div className="run-error notice server-notice" role="alert"><b>Model servers were not loaded.</b> {info.accountsError}</div>
+      )}
+      {adding ? (
+        <AddServer
+          core={core}
+          onClose={() => setAdding(false)}
+          onAdded={(a) => {
+            setAdding(false);
+            setAccounts((x) => [...x, a]);
+          }}
+        />
+      ) : (
+        <div className="add-server">
+          <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>Add a model server</button>
+        </div>
+      )}
+
+      <h2 className="t3-title section">Agents</h2>
+      <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
+
+      <h2 className="t3-title section">Revit add-in</h2>
+      <p className="t3-muted lead">
+        The T3Lab add-in lets the assistant read and change the model open in Revit. The installer puts it into each Revit 2024–2027 found for your Windows user, without admin rights.
+        Use this to install it from the portable build or to repair it. If Revit is open, restart Revit afterwards; the app never closes it.
+      </p>
+      <RevitAddinPanel />
+
+      <h2 className="t3-title section">T3Lab MCP servers</h2>
+      <p className="t3-muted lead">
+        T3Lab's own servers for Revit and AutoCAD. Install them with their own installer, then press Connect: the tools are ready at once, and external agents get them too.
+        The app only looks for the installed files; it never downloads or runs an installer. Tools that only read run at once; the others ask you first.
+      </p>
+      <McpCatalogPanel onChange={loadTools} />
 
       <h2 className="t3-title section">Tool servers</h2>
       <p className="t3-muted lead">
@@ -112,6 +330,10 @@ export function ConnectionsView() {
           ))}
         </tbody>
       </table>
+
+      <h2 className="t3-title section">OCR for scanned drawings</h2>
+      <p className="t3-muted lead">Drawings exported from Revit or AutoCAD have a text layer and need no OCR. Scans and image-only PDFs need it before the assistant can search them.</p>
+      <OcrEngine />
 
       <h2 className="t3-title section">Agent CLI</h2>
       <p className="t3-muted lead">

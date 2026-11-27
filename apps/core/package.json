@@ -12,12 +12,15 @@
     "dev": "tsx watch --conditions=development --env-file-if-exists=../../.env src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench": "tsx --conditions=development bench/bench.ts"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.6.0",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@t3lab/protocol": "workspace:*",
+    "pdfjs-dist": "6.5.438",
     "ulid": "^2.3.0",
     "ws": "^8.18.0",
     "zod": "^3.24.1"

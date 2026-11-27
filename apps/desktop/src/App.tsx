@@ -1,18 +1,29 @@
-import { useMemo, useState } from "react";
+import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { AppStateContext, type AppState, type Draft, type View } from "./core/appState";
+import { updates } from "./core/updates";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
+import { BatchView } from "./views/BatchView";
 import { Placeholder } from "./views/Placeholder";
+import { ImproveView } from "./views/ImproveView";
+import { KnowledgeView } from "./views/KnowledgeView";
+import { MemoryView } from "./views/MemoryView";
 import { SettingsView } from "./views/SettingsView";
 
-type View = "chat" | "drawings" | "knowledge" | "agents" | "connections" | "settings";
+// pdf.js is large; load the viewer when the Drawings view first opens.
+const DrawingsView = lazy(() => import("./views/DrawingsView").then((m) => ({ default: m.DrawingsView })));
 
 const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "chat", icon: "comment-discussion", label: "Chat" },
-  { id: "drawings", icon: "layers", label: "Drawings and model" },
+  { id: "drawings", icon: "layers", label: "Drawings" },
   { id: "knowledge", icon: "library", label: "Knowledge" },
+  { id: "memory", icon: "bookmark", label: "Memory" },
+  { id: "batch", icon: "checklist", label: "Batch runs (Revit files)" },
   { id: "agents", icon: "extensions", label: "Agents and skills" },
+  { id: "improve", icon: "pulse", label: "Improve" },
   { id: "connections", icon: "plug", label: "Connections" },
 ];
 
@@ -21,6 +32,40 @@ export function App() {
   const [view, setView] = useState<View>("chat");
   const [openChat, setOpenChat] = useState<string>();
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
+  const [projectId, setProjectId] = useState("");
+  const [conversationId, setConversationId] = useState<string>();
+  const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
+  const [drawing, setDrawing] = useState<DrawingRef>();
+  // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
+  useEffect(() => {
+    const u = updates();
+    void u.start();
+    return () => u.stop();
+  }, []);
+
+  const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
+  const openDrawing = useCallback((ref: DrawingRef) => {
+    setDrawing({ ...ref });
+    setView("drawings");
+  }, []);
+  const attachToChat = useCallback((image: ImageAttachment, text?: string) => {
+    setDraftState((d) => ({ ...d, text: d.text || text || "", images: [...d.images, image].slice(-MAX_IMAGES) }));
+    setView("chat");
+  }, []);
+  const switchProject = useCallback(
+    (id: string) => {
+      if (projectId && projectId !== id) {
+        setConversationId(undefined);
+        setDrawing(undefined);
+      }
+      setProjectId(id);
+    },
+    [projectId],
+  );
+  const appState = useMemo<AppState>(
+    () => ({ view, setView, projectId, setProjectId: switchProject, conversationId, setConversationId, draft, setDraft, drawing, openDrawing, attachToChat }),
+    [view, projectId, switchProject, conversationId, draft, setDraft, drawing, openDrawing, attachToChat],
+  );
 
   return (
     <div className="app">
@@ -54,19 +99,28 @@ export function App() {
 
       <CoreContext.Provider value={client}>
       <OpenChatContext.Provider value={openChatCtx}>
+      <AppStateContext.Provider value={appState}>
         {client ? (
           <>
             {view === "chat" && <ChatView />}
             {view === "connections" && <ConnectionsView />}
+            {view === "improve" && <ImproveView />}
             {view === "settings" && <SettingsView />}
-            {view === "drawings" && <Placeholder title="Drawings and model" text="The PDF sheet with the live Revit model in one viewport. It arrives with the Revit bridge in the next MVP step." />}
-            {view === "knowledge" && <Placeholder title="Knowledge" text="Upload PDFs and search them with citations. It arrives after the chat and providers are stable." />}
+            {view === "drawings" && (
+              <Suspense fallback={<main className="main-span t3-tile empty">Loading the viewer…</main>}>
+                <DrawingsView />
+              </Suspense>
+            )}
+            {view === "knowledge" && <KnowledgeView />}
+            {view === "memory" && <MemoryView />}
+            {view === "batch" && <BatchView />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
             <ApprovalsDock />
           </>
         ) : (
           <main className="main-span t3-tile empty">{error ? `Could not find the Core: ${error}` : "Starting…"}</main>
         )}
+      </AppStateContext.Provider>
       </OpenChatContext.Provider>
       </CoreContext.Provider>
     </div>
