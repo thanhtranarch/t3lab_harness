@@ -28,6 +28,7 @@ import { ComposerError, type Composer } from "../composer/attachments.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
+import type { AddinInstaller } from "../addin/install.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 
@@ -72,6 +73,8 @@ export interface ServerDeps {
   devices?: DeviceStore;
   /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
+  addin?: AddinInstaller;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -90,7 +93,7 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  * or save Revit files. Never for the CLI token, and never for any other token scope.
  * Agents may propose a batch (revit.propose_batch); only the user starts it.
  */
-export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply"]);
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply", "revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -485,6 +488,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
+        }
+        case "revitAddin.status":
+        case "revitAddin.install":
+        case "revitAddin.uninstall": {
+          if (!d.addin) throw new RpcFailure("internal", "The Revit add-in installer is not available");
+          return method === "revitAddin.status" ? d.addin.status() : method === "revitAddin.install" ? d.addin.install() : d.addin.uninstall();
         }
         case "knowledge.list":
         case "knowledge.files":

@@ -87,34 +87,48 @@ jobs:
             10.0.x
       - name: Build against the Revit ${{ matrix.revit }} API reference assemblies
         run: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=${{ matrix.revit }}
-      - name: Zip, laid out to unzip into %APPDATA%\Autodesk\Revit\Addins\${{ matrix.revit }}
-        shell: pwsh
-        run: |
-          $out = "addin/${{ matrix.revit }}"
-          New-Item -ItemType Directory -Force "$out/T3Lab.Revit" | Out-Null
-          Copy-Item "apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.addin" $out
-          Copy-Item "apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll" "$out/T3Lab.Revit"
-          Compress-Archive -Path "$out/*" -DestinationPath "t3lab-revit-addin-${{ matrix.revit }}.zip"
+      # Signed (when signing is set up) and zipped in the windows job, before the installer is built.
       - uses: actions/upload-artifact@v4
         with:
-          name: release-addin-${{ matrix.revit }}
-          path: t3lab-revit-addin-${{ matrix.revit }}.zip
+          name: release-addin-build-${{ matrix.revit }}
+          path: |
+            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll
+            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.deps.json
           if-no-files-found: error
 
   windows:
-    name: Signed installer and portable zip
-    needs: check
+    name: Signed installer, portable zip and add-in zips
+    # The add-in goes inside the installer (installed per user by the NSIS hook), so it is built first.
+    needs: [check, revit-addin]
     runs-on: windows-latest
+    outputs:
+      signing: ${{ steps.build.outputs.signing-mode }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-addin-build-*
+          path: addin-builds
       - name: Release config (updater artifacts and the update address)
         shell: pwsh
         run: node scripts/release-check.mjs --tag "v${{ needs.check.outputs.version }}" --update-url "${{ needs.check.outputs.update_url }}" --write-config apps/desktop/src-tauri/tauri.release.conf.json
-      - uses: ./.github/actions/windows-build
+      - id: build
+        uses: ./.github/actions/windows-build
         with:
           release-config: src-tauri/tauri.release.conf.json
           signing-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           signing-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          addin-dir: addin-builds
+          # Authenticode, optional (docs/release.md "Code signing"): a PFX certificate or Azure Trusted Signing.
+          windows-certificate: ${{ secrets.WINDOWS_CERTIFICATE }}
+          windows-certificate-password: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          windows-timestamp-url: ${{ vars.WINDOWS_TIMESTAMP_URL || secrets.WINDOWS_TIMESTAMP_URL }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          artifact-signing-endpoint: ${{ vars.T3LAB_ARTIFACT_SIGNING_ENDPOINT }}
+          artifact-signing-account: ${{ vars.T3LAB_ARTIFACT_SIGNING_ACCOUNT }}
+          artifact-signing-profile: ${{ vars.T3LAB_ARTIFACT_SIGNING_PROFILE }}
       - name: The updater signature exists
         shell: pwsh
         run: |
@@ -127,14 +141,16 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
             T3Lab-Harness-portable-win-x64.zip
+            t3lab-revit-addin-*.zip
           if-no-files-found: error
 
   publish:
     name: latest.json, download page and upload
-    needs: [check, revit-addin, windows]
+    needs: [check, windows]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      SIGNING: ${{ needs.windows.outputs.signing }}
       UPLOAD_ENDPOINT: ${{ vars.T3LAB_UPLOAD_ENDPOINT || secrets.T3LAB_UPLOAD_ENDPOINT }}
       UPLOAD_BUCKET: ${{ vars.T3LAB_UPLOAD_BUCKET || secrets.T3LAB_UPLOAD_BUCKET }}
       UPLOAD_PREFIX: ${{ vars.T3LAB_UPLOAD_PREFIX }}
@@ -157,8 +173,14 @@ jobs:
             base="https://downloads.invalid/t3lab-harness"
             echo "::warning::T3LAB_UPLOAD_PUBLIC_BASE_URL is not set: the URLs in latest.json point to $base. Set it before you publish."
           fi
-          node scripts/release-manifest.mjs --version "$VERSION" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md
+          node scripts/release-manifest.mjs --version "$VERSION" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md --signing "${SIGNING:-unsigned}"
           cat site/latest.json
+          if [ "$SIGNING" = "pfx" ] || [ "$SIGNING" = "trusted-signing" ]; then
+            echo "Code signing: **signed** ($SIGNING)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Code signing: **unsigned: SmartScreen will warn** on the first install (see docs/release.md, Code signing)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::This release is unsigned: SmartScreen will warn on the first install."
+          fi
           cat "site/$VERSION/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
@@ -183,9 +205,11 @@ jobs:
           dest="s3://$UPLOAD_BUCKET${UPLOAD_PREFIX:+/${UPLOAD_PREFIX%/}}"
           s3() { aws s3 "$@" --endpoint-url "$UPLOAD_ENDPOINT" --only-show-errors; }
           # Versioned files first, so latest.json never points to a file that is not there yet.
+          # Cache-Control is stored with each object and sent by R2 (and its CDN) on every download:
+          # versioned files never change (cache for a year); latest.json and index.html are revalidated every time.
           s3 cp "site/$VERSION/" "$dest/$VERSION/" --recursive --cache-control "public, max-age=31536000, immutable"
-          s3 cp site/index.html "$dest/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
-          s3 cp site/latest.json "$dest/latest.json" --content-type "application/json" --cache-control "no-cache"
+          s3 cp site/index.html "$dest/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache, max-age=0"
+          s3 cp site/latest.json "$dest/latest.json" --content-type "application/json" --cache-control "no-cache, max-age=0"
           echo "Published $VERSION: ${PUBLIC_BASE%/}/latest.json"
       - name: Check the published latest.json
         run: |

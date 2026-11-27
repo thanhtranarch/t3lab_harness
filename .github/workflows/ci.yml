@@ -23,6 +23,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @t3lab/protocol build
       - run: pnpm typecheck
+      - name: makensis, so the NSIS installer hooks are compiled by the script tests
+        run: sudo apt-get update && sudo apt-get install -y nsis
       - run: pnpm test
       - run: pnpm build
 
@@ -88,20 +90,29 @@ jobs:
           name: t3lab-revit-addin-${{ matrix.revit }}
           path: |
             apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll
-            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.addin
+            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.deps.json
           if-no-files-found: error
 
   shell-windows:
     name: Windows installer and portable zip
+    # The installer ships the add-in and installs it per user, so the add-in is built first.
+    needs: revit-addin
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      # Same steps as the release build (.github/actions/windows-build), without updater signing.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: t3lab-revit-addin-*
+          path: addin-builds
+      # Same steps as the release build (.github/actions/windows-build), without updater or Authenticode signing.
       - uses: ./.github/actions/windows-build
+        with:
+          addin-dir: addin-builds
       - uses: actions/upload-artifact@v4
         with:
           name: t3lab-harness-windows
           path: |
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             T3Lab-Harness-portable-win-x64.zip
+            t3lab-revit-addin-*.zip
           if-no-files-found: error

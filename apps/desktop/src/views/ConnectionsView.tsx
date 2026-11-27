@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { McpCatalogPanel } from "./McpCatalogPanel";
 import { OcrEngine } from "./OcrEngine";
+import { RevitAddinPanel } from "./RevitAddinPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 
@@ -286,6 +287,13 @@ export function ConnectionsView() {
 
       <h2 className="t3-title section">Agents</h2>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
+
+      <h2 className="t3-title section">Revit add-in</h2>
+      <p className="t3-muted lead">
+        The T3Lab add-in lets the assistant read and change the model open in Revit. The installer puts it into each Revit 2024–2027 found for your Windows user, without admin rights.
+        Use this to install it from the portable build or to repair it. If Revit is open, restart Revit afterwards; the app never closes it.
+      </p>
+      <RevitAddinPanel />
 
       <h2 className="t3-title section">T3Lab MCP servers</h2>
       <p className="t3-muted lead">

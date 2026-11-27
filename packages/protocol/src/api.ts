@@ -13,6 +13,7 @@ import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, LocalModelStatus } from "./knowledge.js";
+import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
@@ -110,6 +111,12 @@ export const RequestSchemas = {
   "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
+  /** The T3Lab Revit add-in: Revit years found, what is installed for this Windows user. Reads files only. User only. */
+  "revitAddin.status": z.object({}),
+  /** Installs or repairs the add-in for every Revit year found (side by side when Revit has the old DLL open). User only. */
+  "revitAddin.install": z.object({}),
+  /** Removes our manifest and files from every Revit year (other add-ins are not touched). User only. */
+  "revitAddin.uninstall": z.object({}),
   /** PDF files in the project folder (all subfolders). */
   "drawings.list": z.object({ projectId: z.string() }),
   /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
@@ -388,6 +395,9 @@ export interface Results {
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;
   "mcpCatalog.disconnect": McpCatalogItem;
+  "revitAddin.status": RevitAddinStatus;
+  "revitAddin.install": RevitAddinResult;
+  "revitAddin.uninstall": RevitAddinResult;
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
   "drawings.ocr": DrawingSet;

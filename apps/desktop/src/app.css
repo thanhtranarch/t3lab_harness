@@ -607,3 +607,9 @@ body:has(.remote-pair) { overflow: auto; }
 .kb-url { display: flex; gap: 8px; align-items: center; max-width: 760px; }
 .kb-url .t3-input { flex: 1; }
 .kb-local { display: grid; gap: 6px; }
+
+/* Revit add-in (Connections) */
+.addin-panel .hint { margin-top: var(--t3-sp-3); }
+.addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
+.addin-result { margin-top: var(--t3-sp-4); }
+.addin-restart { margin-top: var(--t3-sp-4); padding: var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border-left: 2px solid var(--t3-warn); }

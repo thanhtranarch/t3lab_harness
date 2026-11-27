@@ -7,21 +7,29 @@
  *   resources/uv/uv(.exe)     the pinned uv, which installs the OCR worker when the user asks
  *   resources/knowledge-py/   the OCR worker's source and lock file
  *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
+ *   resources/revit-addin/    the Revit add-in per year (<year>/T3Lab.Revit.dll, deps), addin.json and install.mjs,
+ *                             which the NSIS hook and Settings → Connections run to install it per user
  *
- * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node]
+ * The add-in builds come from --addin-dir (a folder with one folder per Revit year, the name ending in
+ * the year, as CI downloads them), else apps/revit-addin/dist/<year> or apps/revit-addin/bin/Release/<year>
+ * (local `dotnet build -p:RevitVersion=<year>`). Sign the DLLs before this step. Without a build for
+ * a year the installer ships without it and this script says so; --require-addin makes that an error.
+ *
+ * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node] [--addin-dir dir] [--require-addin]
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
+import { REVIT_YEARS } from "./release-lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauri = join(repo, "apps/desktop/src-tauri");
 const out = join(tauri, "resources");
-const { values } = parseArgs({ options: { target: { type: "string" }, "skip-node": { type: "boolean" } } });
+const { values } = parseArgs({ options: { target: { type: "string" }, "skip-node": { type: "boolean" }, "addin-dir": { type: "string" }, "require-addin": { type: "boolean" } } });
 const target = values.target ?? `${process.platform === "win32" ? "win" : process.platform}-${process.arch}`;
 const isWin = target.startsWith("win");
 
@@ -140,5 +148,43 @@ cpSync(join(kp, "src"), join(kout, "src"), { recursive: true, filter: (src) => !
 const dist = join(repo, "apps/desktop/dist");
 if (!existsSync(join(dist, "index.html"))) throw new Error("apps/desktop/dist is missing: run pnpm build first");
 cpSync(dist, join(out, "ui"), { recursive: true, filter: (src) => !src.endsWith(".map") });
+
+// The Revit add-in (docs/release.md "Revit add-in"): per-year builds, addin.json and the installer command.
+const addinOut = join(out, "revit-addin");
+const addinSrc = join(repo, "apps/revit-addin");
+const csproj = readFileSync(join(addinSrc, "T3Lab.Revit.csproj"), "utf8");
+const addinVersion = /<Version>([^<]+)<\/Version>/.exec(csproj)?.[1];
+const addInId = /<AddInId>([^<]+)<\/AddInId>/.exec(readFileSync(join(addinSrc, "T3Lab.Revit.addin"), "utf8"))?.[1]?.trim().toLowerCase();
+if (!addinVersion || !addInId) throw new Error("apps/revit-addin: no <Version> in the csproj or no <AddInId> in T3Lab.Revit.addin");
+const yearDirs = (year) => {
+  if (values["addin-dir"]) {
+    const d = values["addin-dir"];
+    if (!existsSync(d)) return [];
+    return [join(d, year), ...readdirSync(d).filter((n) => new RegExp(`(^|\\D)${year}$`).test(n)).map((n) => join(d, n))];
+  }
+  return [join(addinSrc, "dist", year), join(addinSrc, "bin", "Release", year)];
+};
+const addinYears = [];
+for (const year of REVIT_YEARS) {
+  const src = yearDirs(year).find((d) => existsSync(join(d, "T3Lab.Revit.dll")));
+  if (!src) continue;
+  mkdirSync(join(addinOut, year), { recursive: true });
+  for (const f of readdirSync(src)) {
+    if (/\.(addin|pdb)$/i.test(f) || !statSync(join(src, f)).isFile()) continue;
+    copyFileSync(join(src, f), join(addinOut, year, f));
+  }
+  addinYears.push(year);
+}
+const missingYears = REVIT_YEARS.filter((y) => !addinYears.includes(y));
+if (missingYears.length) {
+  const msg = `No Revit add-in build for ${missingYears.join(", ")}${values["addin-dir"] ? ` in ${values["addin-dir"]}` : ""}: the installer ships without ${missingYears.length === REVIT_YEARS.length ? "the add-in" : "those years"}. Build it first: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=<year>`;
+  if (values["require-addin"]) throw new Error(msg);
+  console.warn(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `Warning: ${msg}`);
+}
+mkdirSync(addinOut, { recursive: true });
+writeFileSync(join(addinOut, "addin.json"), JSON.stringify({ name: "T3Lab Harness", version: addinVersion, addInId, years: addinYears }, null, 2) + "\n");
+await build({ ...common, entryPoints: [join(repo, "apps/core/src/addin/cli.ts")], outfile: join(addinOut, "install.mjs") });
+rmSync(join(addinOut, "install.mjs.LEGAL.txt"), { force: true });
+console.log(`Revit add-in ${addinVersion} for ${addinYears.join(", ") || "no Revit year"} is in ${addinOut}`);
 
 console.log(`Resources for ${target} are in ${out}`);

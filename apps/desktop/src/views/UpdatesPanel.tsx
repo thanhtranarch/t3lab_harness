@@ -214,8 +214,9 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
         </p>
       ) : null}
       <p className="t3-muted hint">
-        The add-in is a separate zip per Revit year on the download page, next to the installer; app updates do not replace it yet. Close Revit, unzip it into{" "}
-        <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> over the old files, then start Revit again. Revit keeps a loaded add-in locked until it closes.
+        Each update also updates the add-in in{" "}
+        <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> for every Revit year found. If Revit is open, the new add-in is put next to the old one and loads when you restart Revit.
+        The portable build installs or repairs it from Connections → Revit add-in.
       </p>
     </div>
   );

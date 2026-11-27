@@ -240,7 +240,7 @@ function size(bytes) {
  * A static download page in T3 Lattice styling (tokens inlined, no external requests).
  * `files`: [{ label, file, url, sha256, bytes, note }].
  */
-export function downloadPage({ version, pubDate, notes, files, tokensCss }) {
+export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false }) {
   const rows = files
     .map(
       (f) => `      <tr>
@@ -295,9 +295,14 @@ ${rows}
   </table>
   <h2>Before you install</h2>
   <ul class="muted">
-    <li>The files are not code-signed yet, so Windows SmartScreen shows a warning on the first run. Choose <b>More info</b>, then <b>Run anyway</b>, after you have checked the SHA-256 above (PowerShell: <span class="data">Get-FileHash &lt;file&gt;</span>).</li>
+    <li>${
+      signed
+        ? "The installer, the app and the Revit add-in are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
+        : 'The files are not code-signed yet, so Windows SmartScreen shows a warning on the first run. Choose <b>More info</b>, then <b>Run anyway</b>, after you have checked the SHA-256 above (PowerShell: <span class="data">Get-FileHash &lt;file&gt;</span>).'
+    }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
-    <li>The T3Lab Revit add-in is a separate zip per Revit year. Close Revit, unzip it into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span> (replace the old files), then start Revit again. Revit keeps a loaded add-in locked until it closes.</li>
+    <li>The installer also installs the T3Lab Revit add-in for you, for every Revit 2024–2027 it finds (no admin rights). If Revit is open, restart it afterwards. The portable build installs it from Settings → Connections → <b>Install / repair add-in</b>.</li>
+    <li>The add-in zips are for a manual install only: close Revit, unzip into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span>, start Revit again.</li>
   </ul>
   <h2>What is new</h2>
   <pre>${esc(notes || "See CHANGELOG.md.").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</pre>

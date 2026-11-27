@@ -177,7 +177,15 @@ describe("download page", () => {
     assert.match(html, /93\.5 MB/);
     assert.match(html, /&lt;b&gt;bold&lt;\/b&gt; &amp; more/);
     assert.doesNotMatch(html, /<script|<link|@import|fonts\.googleapis/);
-    assert.match(html, /SmartScreen/);
+    assert.match(html, /not code-signed yet/);
+    assert.match(html, /installs the T3Lab Revit add-in for you/);
+  });
+
+  it("says signed only for a signed build", () => {
+    const args = { version: "0.2.0", pubDate: "2026-12-01T10:00:00Z", notes: "", tokensCss: "", files: [] };
+    assert.doesNotMatch(downloadPage({ ...args, signed: true }), /not code-signed/);
+    assert.match(downloadPage({ ...args, signed: true }), /code-signed by T3Lab/);
+    assert.match(downloadPage(args), /not code-signed yet/);
   });
 });
 

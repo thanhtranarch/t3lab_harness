@@ -10,7 +10,7 @@
  * TAURI_SIGNING_PRIVATE_KEY), `T3Lab-Harness-portable-win-x64.zip`, `t3lab-revit-addin-<year>.zip`.
  *
  * Usage: node scripts/release-manifest.mjs --version 0.2.0 --base-url https://dl.example.com/harness \
- *          --in artifacts --out site [--notes-file notes.md] [--pub-date 2026-11-27T10:00:00Z]
+ *          --in artifacts --out site [--notes-file notes.md] [--pub-date 2026-11-27T10:00:00Z] [--signing unsigned|pfx|trusted-signing]
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -20,7 +20,7 @@ import { buildLatestJson, downloadPage, notesFromChangelog, releaseFileNames, RE
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({
-  options: { version: { type: "string" }, "base-url": { type: "string" }, in: { type: "string" }, out: { type: "string" }, "notes-file": { type: "string" }, "pub-date": { type: "string" } },
+  options: { version: { type: "string" }, "base-url": { type: "string" }, in: { type: "string" }, out: { type: "string" }, "notes-file": { type: "string" }, "pub-date": { type: "string" }, signing: { type: "string" } },
 });
 
 function walk(dir) {
@@ -75,11 +75,11 @@ try {
 
   const tokensCss = readFileSync(join(root, "design/design-system/tokens.css"), "utf8");
   const rows = [
-    { label: "Installer (recommended)", file: installer.file, url: latest.installer.url, sha256: installer.sha256, bytes: installer.bytes, note: "Per user, no admin rights. Updates itself from Settings → Updates." },
+    { label: "Installer (recommended)", file: installer.file, url: latest.installer.url, sha256: installer.sha256, bytes: installer.bytes, note: "Per user, no admin rights. Installs the Revit add-in for every Revit year found. Updates itself from Settings → Updates." },
     { label: "Portable zip", file: portable.file, url: latest.portable.url, sha256: portable.sha256, bytes: portable.bytes, note: "Unzip and run. Keeps data next to the exe. Download new versions here." },
-    ...addins.map((a, i) => ({ label: `Revit ${a.revit} add-in`, file: a.file, url: latest.addins[i].url, sha256: a.sha256, bytes: a.bytes, note: `Unzip into %APPDATA%\\Autodesk\\Revit\\Addins\\${a.revit}\\ with Revit closed.` })),
+    ...addins.map((a, i) => ({ label: `Revit ${a.revit} add-in`, file: a.file, url: latest.addins[i].url, sha256: a.sha256, bytes: a.bytes, note: `Manual install only (the installer does it for you): unzip into %APPDATA%\\Autodesk\\Revit\\Addins\\${a.revit}\\ with Revit closed.` })),
   ];
-  writeFileSync(join(out, "index.html"), downloadPage({ version, pubDate, notes, files: rows, tokensCss }));
+  writeFileSync(join(out, "index.html"), downloadPage({ version, pubDate, notes, files: rows, tokensCss, signed: values.signing === "pfx" || values.signing === "trusted-signing" }));
   console.log(`Release ${version} laid out in ${out}:`);
   for (const f of walk(out)) console.log(`  ${f.slice(out.length + 1)}`);
 } catch (err) {

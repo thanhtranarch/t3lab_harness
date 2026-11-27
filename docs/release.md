@@ -7,9 +7,13 @@ summary: README "Download and update".
 ## In short
 
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
-- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the per-user installer, the
-  portable zip and the Revit add-in for 2024–2027, signs the updater package, writes
-  `latest.json` and a download page, and uploads everything to an S3-compatible bucket.
+- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the Revit add-in for 2024–2027,
+  then the per-user installer (with the add-in inside), the portable zip and the add-in zips,
+  signs the updater package (and, when the secrets are set, Authenticode-signs the exe, installer
+  and add-in DLLs), writes `latest.json` and a download page, and uploads everything to an
+  S3-compatible bucket: Cloudflare R2 by default.
+- The installer installs the Revit add-in for the current user for every Revit year it finds
+  (see "Revit add-in" below).
 - The app checks `latest.json` only when the user presses **Check for updates** in Settings →
   About and updates, or once a day if the user turned on **Check once a day** (off by default).
   Installing always needs a click. The portable build shows a download link instead.
@@ -23,7 +27,7 @@ summary: README "Download and update".
 <base>/index.html                     download page: installer, portable zip, add-ins, SHA-256
 <base>/<version>/T3Lab-Harness-<version>-setup-win-x64.exe
 <base>/<version>/T3Lab-Harness-<version>-portable-win-x64.zip
-<base>/<version>/T3Lab-Revit-Addin-<version>-Revit<year>.zip   (2024, 2025, 2026, 2027)
+<base>/<version>/T3Lab-Revit-Addin-<version>-Revit<year>.zip   (2024–2027, for a manual install only)
 <base>/<version>/SHA256SUMS.txt
 <base>/<version>/latest.json          copy, used for a rollback
 ```
@@ -80,22 +84,63 @@ It asks for a password (use one), then writes `~/.tauri/t3lab-harness.key` (priv
 The app has `requireSignedVersion` on: the signature also covers the version number, so a
 tampered `latest.json` cannot offer an old, validly signed build as a new one.
 
-### 2. The web host (S3-compatible bucket)
+### 2. The web host: Cloudflare R2 (default)
 
-The publish job uploads with the AWS CLI to any S3-compatible service. Set these in GitHub →
-Settings → Secrets and variables → Actions. Each name is read from **Variables** first, then from
-**Secrets**, so either place works; keys belong in Secrets.
+The publish job uploads with the AWS CLI to any S3-compatible service; nothing in the code names a
+host. Cloudflare R2 is the documented default. Set the values below in GitHub → the repo →
+Settings → Secrets and variables → Actions. Each upload name is read from **Variables** first,
+then from **Secrets**, so either place works; keys belong in Secrets.
 
-| Name | Where | Example | What |
+**Step by step (R2):**
+
+1. **Bucket.** Cloudflare dashboard → R2 Object Storage → **Create bucket**, for example
+   `t3lab-downloads`. Location: automatic. (A bucket in a jurisdiction, EU or FedRAMP, has its own
+   S3 endpoint; use the default jurisdiction unless you need one.)
+2. **Public URL.** Bucket → **Settings**:
+   - **Custom Domains → Add** (recommended): a domain that is a zone in the same Cloudflare
+     account, for example `downloads.t3lab.example`. Status goes from Initializing to Active
+     within minutes. Caching, WAF and access rules only work on a custom domain.
+   - or **Public Development URL → Enable** (type `allow`): `https://pub-<hash>.r2.dev`. Cloudflare
+     rate-limits it and says it is for development only; fine for a first test.
+3. **API token.** R2 Object Storage overview → **Manage API tokens** (Account Details) → **Create
+   Account API token** → permission **Object Read & Write** → **Specify bucket(s)**: only
+   `t3lab-downloads` → Create. Copy the **Access Key ID** and **Secret Access Key** now: the secret
+   is shown once. Note your **account ID** (dashboard, R2 overview or the URL).
+4. **GitHub settings:**
+
+| Name | Where | R2 value | What |
 |---|---|---|---|
-| `T3LAB_UPLOAD_ENDPOINT` | Variable | `https://<account-id>.r2.cloudflarestorage.com` | S3 API endpoint |
+| `T3LAB_UPLOAD_ENDPOINT` | Variable | `https://<account_id>.r2.cloudflarestorage.com` | S3 API endpoint |
+| `T3LAB_UPLOAD_REGION` | Variable, optional | `auto` (the default) | R2 needs a region in the request but ignores it |
 | `T3LAB_UPLOAD_BUCKET` | Variable | `t3lab-downloads` | Bucket name |
-| `T3LAB_UPLOAD_ACCESS_KEY_ID` | **Secret** | | S3 access key id with write access to the bucket |
-| `T3LAB_UPLOAD_SECRET_ACCESS_KEY` | **Secret** | | Its secret |
-| `T3LAB_UPLOAD_PUBLIC_BASE_URL` | Variable | `https://downloads.t3lab.example/harness` | Public HTTPS URL of the folder that holds `latest.json` |
 | `T3LAB_UPLOAD_PREFIX` | Variable, optional | `harness` | Folder inside the bucket; must match the public URL |
-| `T3LAB_UPLOAD_REGION` | Variable, optional | `auto` (default), `ap-southeast-1` | Region the service expects |
+| `T3LAB_UPLOAD_PUBLIC_BASE_URL` | Variable | `https://downloads.t3lab.example/harness` (or `https://pub-<hash>.r2.dev/harness`) | Public HTTPS URL of the folder that holds `latest.json` |
+| `T3LAB_UPLOAD_ACCESS_KEY_ID` | **Secret** | the token's Access Key ID | |
+| `T3LAB_UPLOAD_SECRET_ACCESS_KEY` | **Secret** | the token's Secret Access Key | |
 | `T3LAB_UPDATE_URL` | Variable, optional | `https://downloads.t3lab.example/harness/latest.json` | The address built into the app. Default: `<T3LAB_UPLOAD_PUBLIC_BASE_URL>/latest.json` |
+
+5. **Check by hand** (optional, from your PC with the AWS CLI and the token):
+   `aws s3 ls s3://t3lab-downloads --endpoint-url https://<account_id>.r2.cloudflarestorage.com --region auto`.
+
+**CORS: not needed.** The app's updater downloads `latest.json` and the installer from the Rust side
+(`tauri-plugin-updater`, an HTTP client in the Shell), not with `fetch` from the web page, and the
+download page uses plain links. Browsers only apply CORS to scripts reading another origin. Add a
+CORS rule only if you later read `latest.json` from JavaScript on another site.
+
+**Cache headers** (set by the upload step, stored with each object and sent by R2 and Cloudflare's
+cache): versioned files under `<version>/` get `Cache-Control: public, max-age=31536000, immutable`
+(they never change); `latest.json` and `index.html` get `no-cache, max-age=0`, so every check sees
+a new release at once. Cloudflare's cache does not cache `.json` or `.html` by default anyway.
+
+**Checked against Cloudflare's docs (2026-11-27):** the S3 endpoint format
+`https://<ACCOUNT_ID>.r2.cloudflarestorage.com` and region `auto`, used with `--endpoint-url` on
+each AWS CLI command (developers.cloudflare.com/r2/examples/aws/aws-cli/); token permissions
+"Object Read & Write" with optional bucket scoping and the secret shown once
+(developers.cloudflare.com/r2/api/tokens/); the r2.dev rate limit and custom domains in the same
+account (developers.cloudflare.com/r2/buckets/public-buckets/). The upload sets
+`AWS_REQUEST_CHECKSUM_CALCULATION=when_required` and `AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`
+for S3-compatible services that do not take the newer default checksums of AWS CLI 2.23+; R2's AWS
+CLI page does not mention them, so this was not verified against R2 and is harmless if unneeded.
 
 Without the upload settings the release still builds and signs everything, attaches the whole
 site folder as the workflow artifact `t3lab-harness-<version>-site`, and the job says which
@@ -104,20 +149,7 @@ settings are missing. You can then upload that folder by hand, keeping its layou
 Without `T3LAB_UPDATE_URL` and `T3LAB_UPLOAD_PUBLIC_BASE_URL` the build has no update address:
 Settings says "Updates are off" and the app never calls out.
 
-#### Cloudflare R2
-
-1. Cloudflare dashboard → R2 → **Create bucket**, for example `t3lab-downloads`.
-2. Bucket → Settings → **Public access**: connect a custom domain (for example
-   `downloads.t3lab.example`) or allow the `r2.dev` subdomain (fine for tests; Cloudflare rate
-   limits it).
-3. R2 → **Manage R2 API tokens** → Create API token with **Object Read & Write** on that bucket.
-   It shows an Access Key ID, a Secret Access Key and the S3 endpoint
-   `https://<account-id>.r2.cloudflarestorage.com`.
-4. GitHub settings: `T3LAB_UPLOAD_ENDPOINT` = that endpoint, `T3LAB_UPLOAD_BUCKET` =
-   `t3lab-downloads`, `T3LAB_UPLOAD_PREFIX` = `harness`, `T3LAB_UPLOAD_PUBLIC_BASE_URL` =
-   `https://downloads.t3lab.example/harness`, region stays `auto`, and the two keys as secrets.
-
-#### Supabase Storage
+#### Other hosts: Supabase Storage, S3, B2, MinIO
 
 1. Supabase project → Storage → **New bucket**, for example `downloads`, and make it **Public**.
 2. Check the upload size limit (Storage → Settings): the installer is about 100 MB. On the Free
@@ -133,6 +165,76 @@ Settings says "Updates are off" and the app never calls out.
 
 AWS S3, Backblaze B2, MinIO and others work the same way: endpoint, bucket, region, keys and the
 public URL of the folder.
+
+### 3. Code signing (Authenticode), optional
+
+Without signing secrets the build works and is **unsigned**: the workflow summary says
+"unsigned: SmartScreen will warn", the download page tells users how to get past the warning, and
+nothing else changes. With one of the two set-ups below, CI signs, before anything is packaged:
+
+- the Revit add-in DLLs (`T3Lab.Revit.dll` for each year, before they go into the installer and the zips);
+- the app exe, the NSIS uninstaller and the NSIS installer (by Tauri, from the config that
+  `scripts/signing.mjs config` writes);
+
+and then checks with `Get-AuthenticodeSignature` that each one is `Valid`, or fails. The bundled
+Node and uv keep their own vendor signatures. Set **one** of the two; both, or half of one, fails the
+build at the start (`scripts/signing.mjs mode`, tests in `scripts/test/signing.test.mjs`).
+**Never commit a certificate** (`*.pfx` and `*.p12` are in `.gitignore`).
+
+**(a) A PFX certificate** (an OV certificate you can export as a .pfx; most CAs now issue OV and
+EV keys on hardware tokens or cloud HSMs only, so check that yours can be exported):
+
+| Name | Where | Value |
+|---|---|---|
+| `WINDOWS_CERTIFICATE` | **Secret** | base64 of the .pfx: `certutil -encode cert.pfx cert.txt` (on Windows), then the content of `cert.txt`; or `base64 -w0 cert.pfx` |
+| `WINDOWS_CERTIFICATE_PASSWORD` | **Secret** | the .pfx password |
+| `WINDOWS_TIMESTAMP_URL` | Variable, optional | your CA's RFC 3161 time-stamp server; default `http://timestamp.digicert.com` |
+
+CI decodes it into the runner's temp folder, imports it into `Cert:\CurrentUser\My`
+(`Import-PfxCertificate`, as in Tauri's Windows signing guide), deletes the file, and passes the
+thumbprint to Tauri as `bundle.windows.certificateThumbprint` with `digestAlgorithm: sha256`,
+`timestampUrl` and `tsp: true` (RFC 3161). The DLLs are signed with the Windows SDK's `signtool sign
+/sha1 <thumbprint> /fd sha256 /tr <url> /td sha256`.
+
+**(b) Azure Trusted Signing** (Microsoft's signing service, now called Azure Artifact Signing):
+create a Trusted Signing account and a certificate profile in Azure (identity validation for your
+organisation), an App Registration with a client secret, and give it the "Trusted Signing
+Certificate Profile Signer" role on the account. Then:
+
+| Name | Where | Value |
+|---|---|---|
+| `AZURE_CLIENT_ID` | **Secret** | the App Registration's client ID |
+| `AZURE_CLIENT_SECRET` | **Secret** | its client secret |
+| `AZURE_TENANT_ID` | **Secret** | your directory (tenant) ID |
+| `T3LAB_ARTIFACT_SIGNING_ENDPOINT` | Variable | the account's endpoint, for example `https://wus2.codesigning.azure.net` |
+| `T3LAB_ARTIFACT_SIGNING_ACCOUNT` | Variable | the account name |
+| `T3LAB_ARTIFACT_SIGNING_PROFILE` | Variable | the certificate profile name |
+
+CI installs `artifact-signing-cli` 0.12.0 (`cargo install --version 0.12.0 --locked`; crates.io,
+MIT, published 2026-10-18) and Tauri runs it through `bundle.windows.signCommand` in object
+notation: `artifact-signing-cli -e <endpoint> -a <account> -c <profile> -d "T3Lab Harness" %1`.
+The tool needs .NET, the Azure CLI and signtool, which the `windows-latest` runner has.
+
+**Checked against Tauri's guide (v2.tauri.app/distribute/sign/windows, 2026-11-27):** the keys
+`certificateThumbprint`, `digestAlgorithm`, `timestampUrl`; the PFX import into
+`Cert:\CurrentUser\My` with `certutil -decode` and `Import-PfxCertificate`; `signCommand` with `%1`
+for the file, and its Azure example with `artifact-signing-cli -e -a -c -d` and the three `AZURE_*`
+variables (the guide used to name the tool `trusted-signing-cli`; it is the same project, renamed).
+From the Tauri CLI 2.12 config schema: `tsp` and the object form `{ "cmd", "args" }` of
+`signCommand`. The guide does not say which files Tauri signs; the Tauri bundler signs the main
+exe, the uninstaller and the installer, which is why the add-in DLLs are signed by our own step.
+
+**SmartScreen and reputation (brief):** SmartScreen decides per file and publisher from reputation.
+Since 2024 an EV certificate no longer gets instant reputation; EV, OV and Trusted Signing are all
+treated the same way and a new certificate or a new file may still show a warning until enough
+users have run it. Signing still matters: the publisher name is shown instead of "Unknown
+publisher", reputation builds up per publisher instead of starting from zero with every release,
+and antivirus tools trust signed files more. Trusted Signing is only open to organisations (and
+individual developers) in some countries; check availability for a company in Vietnam before
+choosing it. Prices are not given here: they were not verified.
+
+The updater's Ed25519 signature (`TAURI_SIGNING_PRIVATE_KEY`, section 1) is separate and always
+used; it is what the app checks before it installs an update.
 
 ## How to release
 
@@ -152,15 +254,22 @@ What the workflow does:
 1. **check** — the tag matches every version field, the public key is not the placeholder, the
    update address is HTTPS, `TAURI_SIGNING_PRIVATE_KEY` is set; collects the release notes.
    Fails in seconds with a message that says what to fix.
-2. **revit-addin** — builds the add-in for Revit 2024, 2025, 2026 and 2027 and zips each one so
-   it unzips straight into `%APPDATA%\Autodesk\Revit\Addins\<year>\`.
-3. **windows** — the same build as CI (`.github/actions/windows-build`) with
-   `bundle.createUpdaterArtifacts` and the update address merged in
-   (`tauri.release.conf.json`, written by `release-check.mjs --write-config`): installer and its
-   `.sig`, portable zip, silent per-user install and a smoke test of the installed Core.
-4. **publish** — `latest.json`, `index.html`, `SHA256SUMS.txt`; attaches them as an artifact;
-   uploads the versioned files first, then `index.html` and `latest.json` (so `latest.json` never
-   points to a missing file); reads the public `latest.json` back.
+2. **revit-addin** — builds the add-in for Revit 2024, 2025, 2026 and 2027 (artifacts
+   `release-addin-build-<year>`).
+3. **windows** (after revit-addin) — the same build as CI (`.github/actions/windows-build`):
+   selects the signing mode from the secrets (fails fast when half set), Authenticode-signs the
+   add-in DLLs, `package-resources.mjs --addin-dir … --require-addin` puts them with
+   `install.mjs` into `resources/revit-addin/`, then `tauri build` with
+   `bundle.createUpdaterArtifacts`, the update address (`tauri.release.conf.json`, written by
+   `release-check.mjs --write-config`) and the signing config: installer and its `.sig`, portable
+   zip, one add-in zip per year (`install.mjs layout`), signature check, silent per-user install,
+   smoke test of the installed Core, check that the hook installed the add-in into a stand-in
+   Revit 2026 folder and that the uninstaller removed only our files.
+4. **publish** — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
+   attaches them as an artifact; uploads the versioned files first, then `index.html` and
+   `latest.json` (so `latest.json` never points to a missing file) with the cache headers above;
+   reads the public `latest.json` back. The workflow summary says signed or "unsigned:
+   SmartScreen will warn".
 
 Pre-release versions (`0.3.0-beta.1`) build the same way; there is no separate beta channel yet,
 so a published pre-release reaches everyone who checks.
@@ -172,7 +281,7 @@ copy over it:
 
 ```bash
 aws s3 cp s3://<bucket>/<prefix>/0.1.0/latest.json s3://<bucket>/<prefix>/latest.json \
-  --endpoint-url "$T3LAB_UPLOAD_ENDPOINT" --content-type application/json --cache-control no-cache
+  --endpoint-url "$T3LAB_UPLOAD_ENDPOINT" --region auto --content-type application/json --cache-control "no-cache, max-age=0"
 ```
 
 and restore `index.html` from the matching workflow artifact (`t3lab-harness-0.1.0-site`).
@@ -198,21 +307,48 @@ folder is kept).
   app and unzip the new version over the folder (the `data` folder next to the exe is kept).
 - **No update address in the build** (local builds, CI builds, the browser build): Settings says
   "Updates are off" and why, and nothing is called.
-- **Revit add-in**: the installer does not contain it yet. It is a separate zip per Revit year
-  next to the installer. Close Revit, unzip it into `%APPDATA%\Autodesk\Revit\Addins\<year>\`
-  over the old files, start Revit again (Revit keeps a loaded add-in locked until it closes).
-  When a connected add-in reports an older version than the app, Settings says "Revit add-in is
-  older than the app, restart Revit after updating".
+- **Revit add-in**: see the next section. When a connected add-in reports an older version
+  than the app, Settings says "Revit add-in is older than the app, restart Revit after updating".
+
+## Revit add-in
+
+The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one folder of DLLs per year,
+`addin.json`, and `install.mjs`) and installs it **per user, without admin**:
+
+- **Where:** `%APPDATA%\Autodesk\Revit\Addins\<year>\T3Lab.Revit.addin` (our manifest) and
+  `…\<year>\T3Lab\<version>\` (the DLLs, plus `.t3lab-files`, the list of files we wrote).
+- **Which years:** every year for which one of these exists: the per-user add-ins folder
+  `%APPDATA%\Autodesk\Revit\Addins\<year>`, Revit's per-user settings folder
+  `%APPDATA%\Autodesk\Revit\Autodesk Revit <year>`, the all-users add-ins folder
+  `%ProgramData%\Autodesk\Revit\Addins\<year>` (made by Revit's installer), or
+  `%ProgramFiles%\Autodesk\Revit <year>\Revit.exe`. The registry is not read. Before this, the
+  app had no year detection (the MCP catalogue only looks under `%APPDATA%`), so this is new code
+  that reuses the same `%APPDATA%`-based approach.
+- **When:** the NSIS hook (`apps/desktop/src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`)
+  runs `node.exe revit-addin\install.mjs install` after every install and update.
+  `NSIS_HOOK_PREUNINSTALL` runs `… uninstall`, except on the uninstall step of an update
+  (`/UPDATE`). A failure is printed in the installer log and never fails the install.
+- **In the app:** Connections → Revit add-in shows each year and **Install / repair add-in** /
+  **Remove add-in** (Core RPCs `revitAddin.status`, `.install`, `.uninstall`: UI token only, never
+  the CLI token or a paired device). This is the way for the portable build.
+- **Revit open:** Revit locks a loaded DLL. A new version goes into its own folder anyway; when the
+  folder of the same version holds a different, locked DLL (a repair), the files go to
+  `T3Lab\<version>-2\` and the manifest points there. Revit loads the new add-in at its next
+  start; the app and the installer say "restart Revit" and **never close Revit**. Old folders are
+  removed when they are no longer locked (on the next install, repair or uninstall).
+- **Stable id:** the manifest's `AddInId` (`82944e0d-0891-4db9-a2af-4f061cb0744d`) never changes,
+  so Revit keeps the user's "Always load" choice. Tests check it against
+  `apps/revit-addin/T3Lab.Revit.addin`.
+- **Uninstall** deletes our manifest (only if it has our `AddInId`) and the files listed in
+  `.t3lab-files`; other add-ins, unknown files and the year folders stay.
+- Code: `apps/core/src/addin/install.ts` (tests: `apps/core/test/addin.test.ts`, with temp folders
+  and a simulated locked DLL). Local builds: `dotnet build … -p:RevitVersion=<year>` before
+  `pnpm package:resources`, which picks up `apps/revit-addin/bin/Release/<year>`.
 
 ## Not done
 
-- **Authenticode code signing.** The installer and the exe are not signed with a Windows
-  code-signing certificate (that needs a paid OV/EV certificate or a signing service, see
-  architecture 10.3). **Windows SmartScreen will warn on the first install** ("Windows protected
-  your PC": More info → Run anyway) and some antivirus tools may distrust the files. The
-  download page says so and lists SHA-256 sums. The updater's Ed25519 signature is separate and
-  is checked on every update.
-- The add-in is not inside the installer (no NSIS hook copies it to the Revit add-ins folder).
 - No beta channel, no delta updates, no download in the background.
-- The Windows build, signing, upload and a real update from one version to the next have not been
-  run end to end yet; the first tagged release is that test.
+- Not yet run on Windows end to end: the signed build (either mode), the NSIS hook in a real
+  installer with Revit installed and running, the side-by-side update while Revit has the add-in
+  loaded, and a real update from one version to the next. CI runs the hook and the uninstaller on
+  a runner without Revit (a stand-in year folder); the first tagged release is the full test.

@@ -11,6 +11,11 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 # Written by scripts/release-check.mjs --write-config in the release workflow
 apps/desktop/src-tauri/tauri.release.conf.json
+# Written by scripts/signing.mjs config in CI (no secrets in it, but never committed)
+apps/desktop/src-tauri/tauri.signing.conf.json
+# Code-signing certificates are never committed (docs/release.md "Code signing")
+*.pfx
+*.p12
 # Local data when running the Core in dev
 .t3-data/
 # Packaged resources and downloaded runtimes

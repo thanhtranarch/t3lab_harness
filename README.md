@@ -88,11 +88,12 @@ Two tools propose model changes. They never change the model themselves (see "Re
 
 The other tools only read. Results are compact tables, paged at 100 rows. If Revit is busy (a dialog or command is open), the tool answers "Revit is busy" after 30 s instead of hanging.
 
-**Try it (until the app installs the add-in for you):** CI builds `T3Lab.Revit.dll` for Revit 2024, 2025, 2026 and 2027 (artifacts `t3lab-revit-addin-<year>`). For your Revit year, per user and without admin:
+**Install the add-in:** the installer does it for you. It copies the add-in into `%APPDATA%\Autodesk\Revit\Addins\<year>\` (the `T3Lab.Revit.addin` manifest and a `T3Lab\<version>\` folder) for every Revit 2024–2027 it finds for your Windows user, without admin rights, and every app update updates it too. Start Revit (allow the add-in once); Connections shows "Revit: Connected".
 
-1. Copy `T3Lab.Revit.addin` to `%APPDATA%\Autodesk\Revit\Addins\<year>\`.
-2. Copy `T3Lab.Revit.dll` to `%APPDATA%\Autodesk\Revit\Addins\<year>\T3Lab.Revit\`.
-3. Start T3Lab Harness, then Revit (allow the add-in once). Connections shows "Revit: Connected".
+- **Portable build, or to repair:** Connections → **Revit add-in** lists each Revit year, how it was found (the per-user or all-users add-ins folder, Revit's per-user settings folder, or `Revit.exe` under Program Files) and the add-in version installed; **Install / repair add-in** installs it, **Remove add-in** removes it. These are desktop-only actions (`revitAddin.*`): the CLI token and paired phones cannot call them.
+- **Revit open:** Revit keeps a loaded DLL locked. The new version goes into its own folder next to the old one and the manifest points to it, so the next Revit start loads it; the app tells you to restart Revit and never closes it. Old folders are removed once Revit has let go of them.
+- **Uninstall** removes our manifest and the files we wrote, nothing else in the add-ins folder. The add-in's `AddInId` never changes, so Revit remembers your "Always load" answer across versions.
+- **By hand:** the download page also has a zip per Revit year with the same layout; close Revit and unzip it into `%APPDATA%\Autodesk\Revit\Addins\<year>\`.
 
 Build it yourself: `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=2025` (.NET 8 SDK; .NET 10 SDK for 2027).
 
@@ -366,27 +367,30 @@ Follow chats, answer approvals, review change sets, send prompts and stop runs f
 
 ```bash
 pnpm install && pnpm build
-pnpm package:resources --target win-x64      # bundles Core + t3lab CLI, downloads the pinned Node (SHA-256 checked)
+for y in 2024 2025 2026 2027; do dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=$y; done   # the add-in first
+pnpm package:resources --target win-x64      # bundles Core + t3lab CLI + the add-in, downloads the pinned Node (SHA-256 checked)
 node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
 pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.json
 ```
 
 - **Per-user install, no admin:** the NSIS installer (`installMode: currentUser`) installs to `%LOCALAPPDATA%`, with no UAC prompt and no PATH change.
-- **Self-contained:** the app ships its own Node runtime (version and checksums pinned in `apps/desktop/src-tauri/runtime.json`), the Core as one file, the `t3lab` CLI, the built web app for phones (`ui/`), and `THIRD_PARTY_NOTICES.txt`. Nothing is downloaded at run time.
+- **Self-contained:** the app ships its own Node runtime (version and checksums pinned in `apps/desktop/src-tauri/runtime.json`), the Core as one file, the `t3lab` CLI, the built web app for phones (`ui/`), the Revit add-in for 2024–2027 with its installer command (`revit-addin/`), and `THIRD_PARTY_NOTICES.txt`. Nothing is downloaded at run time.
+- **Revit add-in:** an NSIS hook (`apps/desktop/src-tauri/windows/hooks.nsh`) runs `revit-addin/install.mjs` with the bundled Node after install and before uninstall (not on an update's uninstall step). Without add-in builds, `package:resources` warns and the installer ships without it.
 - **Portable:** CI also builds `T3Lab-Harness-portable-win-x64.zip`. Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
 - **Needs** Microsoft Edge WebView2, which Windows 10/11 normally have.
-- **CI** builds both on every push, installs the app silently for the current user and smoke-tests the installed Core and CLI. Get them from the run's artifacts.
-- **Not yet:** code signing (SmartScreen will warn) and a test on a locked-down company PC.
+- **CI** builds the add-in, then both on every push, installs the app silently for the current user, smoke-tests the installed Core and CLI, checks that the hook installed the add-in into a stand-in Revit 2026 folder and that the uninstaller removed only our files. Get them from the run's artifacts.
+- **Code signing (Authenticode):** optional, from CI secrets: a PFX certificate or Azure Trusted Signing (docs/release.md, "Code signing"). It signs the app exe, the installer, the uninstaller and the add-in DLLs. Without the secrets the build is unsigned and the workflow summary says "unsigned: SmartScreen will warn".
+- **Not yet:** a test on a locked-down company PC.
 
 ## Download and update
 
-Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The host is set in CI, not in the code; setup for Cloudflare R2 or Supabase Storage, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
+Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
 
-- **Download:** the download page (`<host>/index.html`) lists the installer, the portable zip and the Revit add-in for 2024–2027, each with its SHA-256. The files are not code-signed yet, so **Windows SmartScreen warns on the first install** (More info → Run anyway, after checking the SHA-256).
+- **Download:** the download page (`<host>/index.html`) lists the installer, the portable zip and the Revit add-in zips for 2024–2027 (for a manual install), each with its SHA-256. A release built without the code-signing secrets is unsigned, so **Windows SmartScreen warns on the first install** (More info → Run anyway, after checking the SHA-256); the page says which it is. Even a signed release can get a SmartScreen warning until it has built up reputation.
 - **Update the installed app:** Settings → About and updates → **Check for updates**. If a new version is there you see its notes and **Download and install**. The app checks the update's Ed25519 signature, makes sure no agent run is in progress (or asks you to wait or stop it), closes, installs for your Windows user and starts again. Nothing installs without your click.
 - **Check once a day** (off by default) lets the app ask the update address once a day. Without it, the app makes no update request at all; Settings → Network calls shows the setting.
 - **Portable zip:** it never updates itself. When a new version is there it shows a link to the new zip; unzip it over the folder (the `data` folder is kept).
-- **Revit add-in:** not inside the installer yet. Download the zip for your Revit year, close Revit, unzip it into `%APPDATA%\Autodesk\Revit\Addins\<year>\` over the old files, start Revit. Settings warns when a connected add-in is older than the app.
+- **Revit add-in:** the installer and every update install it for each Revit year found (see "Revit" above). If Revit is open, restart it to load the new add-in. Settings warns when a connected add-in is older than the app. The portable build installs it from Connections → Revit add-in.
 - Builds without an update address (local builds, CI test builds, the browser build) say "Updates are off" and never call out.
 
 ## Check it

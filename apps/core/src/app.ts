@@ -41,6 +41,7 @@ import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 import { Hub } from "./hub/hub.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
+import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
 
 export const VERSION = "0.1.0";
 
@@ -83,6 +84,8 @@ export interface CoreOptions {
   hubRelay?: { command: string; args: string[] } | null;
   /** Hub limits (tests). */
   hub?: { maxDepth?: number; askTimeoutMs?: number };
+  /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
+  addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -223,13 +226,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   hubListener = await startHubListener(hub, VERSION);
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
+  // Revit add-in, per user (6.7, 10.2): the same code as the installer hook. Revit counts as running
+  // when an add-in is connected or Revit.exe is in the process list; the app never closes it.
+  const addin = new AddinInstaller({
+    bundleDir: opts.addin?.bundleDir ?? cfg.addinDir,
+    env: addinEnvFrom(opts.addin?.env ?? process.env),
+    ...(opts.addin?.fs ? { fs: opts.addin.fs } : {}),
+    revitRunning: opts.addin?.revitRunning ?? (() => (bridge?.sessions().some((s) => s.app === "Revit") ?? false) || revitProcessRunning()),
+  });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   const server: RunningServer = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

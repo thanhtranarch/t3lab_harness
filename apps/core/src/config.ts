@@ -43,6 +43,8 @@ export interface CoreConfig {
   preferredPort?: number;
   /** The built web app (apps/desktop/dist, resources/ui in the installed app), served at `/`. */
   uiDir?: string | undefined;
+  /** The Revit add-in the app installs per user (resources/revit-addin with addin.json); undefined when not shipped. */
+  addinDir?: string | undefined;
   /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
   hubRelay: { command: string; args: string[] } | undefined;
 }
@@ -98,6 +100,13 @@ export function findUiDir(env: NodeJS.ProcessEnv = process.env): string | undefi
   return candidates.find((c) => c && existsSync(join(c, "index.html")));
 }
 
+/** The bundled Revit add-in: T3_ADDIN_DIR, resources/revit-addin next to the bundled Core, or the packaged resources in the repo. */
+export function findAddinDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_ADDIN_DIR, join(resourcesDir(), "revit-addin"), join(here, "..", "..", "desktop", "src-tauri", "resources", "revit-addin")];
+  return candidates.find((c) => c && existsSync(join(c, "addin.json")));
+}
+
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -125,5 +134,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     uvPath: findUv(env),
     ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
     uiDir: findUiDir(env),
+    addinDir: findAddinDir(env),
   };
 }
