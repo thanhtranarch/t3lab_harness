@@ -80,6 +80,8 @@ export interface RunSummary {
     dropped: number;
     added: number;
     removed: number;
+    /** Revit elements of the rows (Revit change sets). */
+    elements: number;
   };
   sources: RunSource[];
   checks: RunCheck[];
@@ -114,9 +116,10 @@ function revitWarnings(text: string): number | undefined {
 /**
  * Builds the summary of one run from its events, in store order.
  * `runId` picks the run when the list holds a whole conversation (default: the first run seen).
- * `latest` is the chat's current change set, so items applied after the run show as applied.
+ * `latest` is the chat's current change set (or sets, one per target), so items applied
+ * after the run show as applied.
  */
-export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string; latest?: ChangeSet } = {}): RunSummary | undefined {
+export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string; latest?: ChangeSet | readonly ChangeSet[] } = {}): RunSummary | undefined {
   const runId = opts.runId ?? events.find((e) => e.runId)?.runId;
   if (!runId) return undefined;
   const evs = events.filter((e) => e.runId === runId);
@@ -157,6 +160,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const warnings: number[] = [];
   const touched = new Set<string>();
   let set: ChangeSet | undefined;
+  // The last state of each set seen, since a chat has one open set per target.
+  const seen = new Map<string, ChangeSet>();
 
   const addSources = (kind: RunSource["kind"], refs: DrawingRef[] | undefined) => {
     for (const r of refs ?? []) {
@@ -267,11 +272,16 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
       case "changeset.discarded": {
         const cs = (e.payload as ChangeSetEventPayload).changeSet;
         // Items this run staged or wrote: new ones, or ones changed after the run started.
-        const before = new Map((set?.id === cs.id ? set.items : []).map((i) => [i.id, i.updatedAt]));
+        const before = new Map((seen.get(cs.id)?.items ?? []).map((i) => [i.id, i.updatedAt]));
+        let mine = false;
         for (const i of cs.items) {
-          if (!before.has(i.id) ? ms(i.updatedAt) >= t0 : before.get(i.id) !== i.updatedAt) touched.add(i.id);
+          if (!before.has(i.id) ? ms(i.updatedAt) >= t0 : before.get(i.id) !== i.updatedAt) {
+            touched.add(i.id);
+            mine = true;
+          }
         }
-        set = cs;
+        seen.set(cs.id, cs);
+        if (mine || set?.id === cs.id) set = cs;
         break;
       }
     }
@@ -304,20 +314,24 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
 
   let changes: RunSummary["changes"];
   if (set && touched.size) {
-    const cur = opts.latest?.id === set.id ? opts.latest : set;
+    const latest: readonly ChangeSet[] = !opts.latest ? [] : "id" in opts.latest ? [opts.latest as ChangeSet] : (opts.latest as readonly ChangeSet[]);
+    const cur = latest.find((l) => l.id === set!.id) ?? set;
     const items: ChangeItem[] = cur.items.filter((i) => touched.has(i.id));
     const live = items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+    const files = items.flatMap((i) => (i.kind === "file" ? [i] : []));
+    const liveFiles = live.flatMap((i) => (i.kind === "file" ? [i] : []));
     changes = {
       changeSetId: set.id,
       open: cur.state === "open",
-      files: new Set(items.map((i) => i.path)).size,
+      files: new Set(files.map((i) => i.path)).size,
       staged: items.filter((i) => i.mode === "staged").length,
       written: items.filter((i) => i.mode === "written").length,
       pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
       applied: items.filter((i) => i.status === "applied").length,
       dropped: items.length - live.length,
-      added: live.reduce((n, i) => n + i.added, 0),
-      removed: live.reduce((n, i) => n + i.removed, 0),
+      added: liveFiles.reduce((n, i) => n + i.added, 0),
+      removed: liveFiles.reduce((n, i) => n + i.removed, 0),
+      elements: new Set(items.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
     };
   }
 

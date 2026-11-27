@@ -1,7 +1,7 @@
-import type { AgentDescriptor, ContextSnapshot, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
+import type { AgentDescriptor, ChangeSet, ChangeSetTarget, ContextSnapshot, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { RunSummaryCard } from "./RunSummaryCard";
@@ -158,7 +158,8 @@ export function ChatView() {
   const agentPicker = useRef<HTMLSelectElement>(null);
   const [, setOpenChat] = useOpenChat();
   /** The change set review panel is open (screen 19). */
-  const [reviewing, setReviewing] = useState(false);
+  /** Which change set the review panel shows, if open. */
+  const [reviewing, setReviewing] = useState<ChangeSetTarget | null>(null);
   /** The Context Inspector is open (screen 3). */
   const [inspecting, setInspecting] = useState(false);
   const [snap, setSnap] = useState<ContextSnapshot>();
@@ -215,7 +216,7 @@ export function ChatView() {
 
   // Follow the selected conversation's events.
   useEffect(() => {
-    setReviewing(false);
+    setReviewing(null);
     setRemembering(undefined);
     if (!current) return;
     setThread(emptyThread);
@@ -350,8 +351,11 @@ export function ChatView() {
   const selectedModel = models.find((m) => m.id === model);
   const asking = pendingPermission(thread);
   const stopped = guardStop(thread);
-  const changes = openChangeSet(thread);
-  const changeSum = changes && changeSummary(changes);
+  const changes = openChangeSets(thread);
+  const reviewed = reviewing ? thread.changeSets?.[reviewing] : undefined;
+  /** Elements with a row still waiting for Apply. */
+  const elementsOf = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "revit" && i.status === "pending" && !i.excluded ? [i.elementId] : []))).size;
+  const targetOf = (changeSetId?: string): ChangeSetTarget => (Object.values(thread.changeSets ?? {}).find((c) => c.id === changeSetId)?.target ?? "files");
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread).map((c) => [c.afterMessageId, c.summary])), [thread]);
   const meter = contextMeter(snap, selectedModel?.contextWindow);
@@ -401,7 +405,7 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className={`chat t3-tile${(reviewing && thread.changeSet) || inspecting ? " chat--review" : ""}`} aria-label="Chat">
+      <main className={`chat t3-tile${reviewed || inspecting ? " chat--review" : ""}`} aria-label="Chat">
         <div className="msgs" ref={scroller}>
           {thread.messages.length === 0 && (
             <div className="empty-view">
@@ -475,7 +479,7 @@ export function ChatView() {
             </div>
             {cards.get(m.id) && (
               <div className="turn">
-                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={() => setReviewing(true)} />
+                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={() => setReviewing(targetOf(cards.get(m.id)!.changes?.changeSetId))} />
               </div>
             )}
             </Fragment>
@@ -512,20 +516,36 @@ export function ChatView() {
         </div>
 
         <div className="composer">
-          {changes && changeSum && (
-            <div className="change-bar" role="status">
-              <i className="codicon codicon-diff" aria-hidden="true" />
-              <span>
-                <b>{changeSum.files} {changeSum.files === 1 ? "file" : "files"} changed</b>{" "}
-                <span className="t3-data t3-faint">+{changeSum.added} −{changeSum.removed}</span>
-              </span>
-              <span className="t3-faint hint">
-                {changeSum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}
-              </span>
-              <span className="grow" />
-              <button className="t3-btn t3-btn--sm" aria-pressed={reviewing} onClick={() => (setInspecting(false), setReviewing((x) => !x))}>{reviewing ? "Hide review" : "Review"}</button>
-            </div>
-          )}
+          {changes.map((cs) => {
+            const sum = changeSummary(cs);
+            const on = reviewing === cs.target;
+            return (
+              <div key={cs.id} className="change-bar" role="status">
+                <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
+                {cs.target === "revit" ? (
+                  <>
+                    <span>
+                      <b>{sum.pending} {sum.pending === 1 ? "change" : "changes"} to {elementsOf(cs)} {elementsOf(cs) === 1 ? "element" : "elements"}</b>{" "}
+                      <span className="t3-data t3-faint">in {cs.document?.title ?? "Revit"}{cs.document?.version ? ` (Revit ${cs.document.version})` : ""}</span>
+                    </span>
+                    <span className="t3-faint hint">Staged, not in the model yet</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      <b>{sum.files} {sum.files === 1 ? "file" : "files"} changed</b>{" "}
+                      <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>
+                    </span>
+                    <span className="t3-faint hint">
+                      {sum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}
+                    </span>
+                  </>
+                )}
+                <span className="grow" />
+                <button className="t3-btn t3-btn--sm" aria-pressed={on} onClick={() => (setInspecting(false), setReviewing(on ? null : cs.target))}>{on ? "Hide review" : "Review"}</button>
+              </div>
+            );
+          })}
           <div className="box">
             {draft.images.length > 0 && (
               <div className="att-row att-row--draft">
@@ -578,7 +598,7 @@ export function ChatView() {
               )}
               <span className="grow" />
               {usesModel && meter && (
-                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} Click to see the blocks.`} aria-pressed={inspecting} onClick={() => (setReviewing(false), setInspecting((x) => !x))}>
+                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} Click to see the blocks.`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
                 </button>
@@ -591,8 +611,8 @@ export function ChatView() {
             </div>
           </div>
         </div>
-        {reviewing && thread.changeSet && <ChangeSetPanel changeSet={thread.changeSet} onClose={() => setReviewing(false)} />}
-        {inspecting && !reviewing && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
+        {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
+        {inspecting && !reviewed && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
       </main>
     </>
   );

@@ -1,4 +1,4 @@
-import type { BusEvent, ChangeSet, ChangeSetEventPayload, ChatRequest, PermissionRequestedPayload, ProviderAdapter, StreamEvent, ToolCallPayload } from "@t3lab/protocol";
+import type { BusEvent, ChangeSet, ChangeSetEventPayload, FileChangeItem, ChatRequest, PermissionRequestedPayload, ProviderAdapter, StreamEvent, ToolCallPayload } from "@t3lab/protocol";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,7 +98,7 @@ describe("file change sets (5.8)", () => {
     expect(call.staged).toBe(true);
 
     const set = changes.open(conv.id)!;
-    expect(set.items.map((i) => [i.path, i.op, i.mode, i.status, i.added, i.removed])).toEqual([
+    expect((set.items as FileChangeItem[]).map((i) => [i.path, i.op, i.mode, i.status, i.added, i.removed])).toEqual([
       ["spec.txt", "replace", "staged", "pending", 1, 1],
       ["out/new.txt", "create", "staged", "pending", 1, 0],
     ]);
@@ -193,7 +193,7 @@ describe("file change sets (5.8)", () => {
     const again = new ChangeSets({ dir, bus, rootFor });
     expect(again.settings()).toEqual({ stageWrites: true });
     const set = again.open(conv.id)!;
-    expect(set.items[0]!.path).toBe("a.txt");
+    expect((set.items[0] as FileChangeItem).path).toBe("a.txt");
     expect(again.content(set.id, set.items[0]!.id)).toEqual({ before: null, after: "A" });
     expect(existsSync(join(dir, conv.id, set.id, "files", set.items[0]!.id))).toBe(true);
     // A set can be found by id alone, as the RPCs do.

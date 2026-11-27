@@ -1,4 +1,5 @@
-import type { DrawingRef, JsonSchema, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { DrawingRef, JsonSchema, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { RevitRow } from "../changesets/changesets.js";
 
 export interface ToolDef {
   name: string;
@@ -24,6 +25,13 @@ export interface CallContext {
   signal?: AbortSignal;
   /** Set when writes must go to the conversation's change set instead of the folder (5.8). */
   staging?: Staging;
+  /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
+  revitStaging?: RevitStaging;
+}
+
+/** The Revit change set as a Revit write tool sees it. */
+export interface RevitStaging {
+  stage(document: RevitDocumentRef, rows: RevitRow[]): RevitChangeItem[];
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

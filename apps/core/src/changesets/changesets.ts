@@ -1,11 +1,15 @@
 /**
- * Change sets (docs/architecture.md 5.8). Each conversation has at most one open set.
+ * Change sets (docs/architecture.md 5.8). A conversation has at most one open set per
+ * target ("files", "revit").
  *
  * - Our Files tools stage writes: the text goes to the overlay in
  *   data/changesets/<conversationId>/<setId>/files/, never to the project folder,
  *   until the user presses Apply. Apply checks that the file did not change meanwhile.
  * - External agents write through ACP at once (after approval). Before the write we keep
  *   a snapshot of the old text (or "did not exist"), so the user can Undo it.
+ * - Revit write tools stage rows from the add-in's dry run (step 9). Apply sends the
+ *   operations to the add-in, which runs them in one transaction group (one item in
+ *   Revit's Undo list) and skips a row whose value changed since the dry run.
  *
  * Every change publishes changeset.updated / applied / discarded with the whole set
  * (without file text), so the chat and a reload show the state.
@@ -23,10 +27,15 @@ import {
   type ChangeSet,
   type ChangeSetEventPayload,
   type ChangeSetSettings,
+  type ChangeItem,
+  type ChangeSetTarget,
   type FileChangeItem,
+  type RevitChangeItem,
+  type RevitDocumentRef,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
+import { HostError, type HostBridge } from "../bridge/hostBridge.js";
 import { insideRoot } from "../tools/files.js";
 import type { Staging } from "../tools/types.js";
 
@@ -73,6 +82,20 @@ export interface ChangeSetsOptions {
   bus: EventBus;
   /** The project folder of a conversation. */
   rootFor: (conversationId: string) => string | null;
+  /** The Revit bridge, for Apply and "Select in Revit" of Revit sets. */
+  revit?: HostBridge;
+}
+
+/** A row of the add-in's dry run, ready to stage. */
+export type RevitRow = Pick<RevitChangeItem, "op" | "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings">;
+
+/** One row of the add-in's answer to changes.apply. */
+interface RevitApplyRow {
+  index: number;
+  status: "applied" | "conflict" | "failed";
+  after?: string | null;
+  message?: string;
+  warnings?: string[];
 }
 
 export class ChangeSets {
@@ -111,8 +134,8 @@ export class ChangeSets {
     return [...this.sets.values()].filter((s) => s.set.conversationId === conversationId).map((s) => s.set).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  open(conversationId: string): ChangeSet | undefined {
-    return this.list(conversationId).find((s) => s.state === "open");
+  open(conversationId: string, target: ChangeSetTarget = "files"): ChangeSet | undefined {
+    return this.list(conversationId).find((s) => s.state === "open" && s.target === target);
   }
 
   get(id: string): ChangeSet {
@@ -138,7 +161,7 @@ export class ChangeSets {
     const rel = slash(relative(root, file));
     const saved = this.openOrNew(conversationId);
     const set = saved.set;
-    let item = set.items.find((i) => i.path === rel && i.mode === "staged" && i.status === "pending");
+    let item = set.items.find((i): i is FileChangeItem => i.kind === "file" && i.path === rel && i.mode === "staged" && i.status === "pending");
     if (!item) {
       const id = `chg_${ulid()}`;
       const { snap, text: beforeText } = await this.snapshot(file);
@@ -184,10 +207,51 @@ export class ChangeSets {
     return { ...item };
   }
 
+  /**
+   * Puts rows of a Revit dry run in the chat's open Revit set. A later row for the same
+   * element and parameter replaces the earlier one. A set is for one document.
+   */
+  stageRevit(conversationId: string, document: RevitDocumentRef, rows: RevitRow[], from: Actor, runId?: string): RevitChangeItem[] {
+    const open = this.open(conversationId, "revit");
+    if (open?.document && !sameDocument(open.document, document)) {
+      throw new ChangeSetError("bad_request", `This chat already has Revit changes for "${open.document.title}" waiting for review. Apply or discard them first, or make "${open.document.title}" the active document in Revit.`);
+    }
+    const saved = this.openOrNew(conversationId, "revit");
+    saved.set.document ??= document;
+    const out: RevitChangeItem[] = [];
+    for (const row of rows) {
+      let item = saved.set.items.find((i): i is RevitChangeItem => i.kind === "revit" && i.status === "pending" && i.elementId === row.elementId && i.parameter === row.parameter);
+      if (!item) {
+        item = { id: `chg_${ulid()}`, kind: "revit", mode: "staged", status: "pending", excluded: false, from, ...row, updatedAt: now() };
+        saved.set.items.push(item);
+      } else {
+        Object.assign(item, row, { excluded: false, from, updatedAt: now() });
+      }
+      out.push({ ...item });
+    }
+    this.changed(saved, "changeset.updated", from, runId);
+    return out;
+  }
+
+  /** Selects the elements of a Revit set (or of some of its rows) in Revit and zooms to them. */
+  async select(changeSetId: string, itemIds?: string[]): Promise<{ selected: number; missing: number[] }> {
+    const set = this.saved(changeSetId).set;
+    if (set.target !== "revit") throw new ChangeSetError("bad_request", "Only Revit change sets can be selected in Revit.");
+    const rows = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && (!itemIds || itemIds.includes(i.id)));
+    const session = this.revitSession(set);
+    try {
+      const r = await this.o.revit!.request<{ selected: number; missing?: number[] }>("Revit", "selection.set", { ids: [...new Set(rows.map((i) => i.elementId))], zoom: true }, session);
+      return { selected: r.selected, missing: r.missing ?? [] };
+    } catch (err) {
+      throw new ChangeSetError("bad_request", err instanceof Error ? err.message : String(err));
+    }
+  }
+
   /** Both sides of one item for the diff. */
   content(changeSetId: string, itemId: string): ChangeItemContent {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
+    if (item.kind === "revit") return { before: item.before, after: item.after };
     const sec = saved.secrets[item.id]!;
     const before = sec.before.copied ? this.take(saved.set, item.id, "before") : null;
     const after = this.take(saved.set, item.id, "after");
@@ -199,7 +263,7 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     this.mustBeOpen(saved.set);
     const item = this.item(saved, itemId);
-    if (item.mode !== "staged") throw new ChangeSetError("bad_request", "Only staged changes can be left out. A file the agent already wrote can be undone instead.");
+    if (item.mode !== "staged" || item.status !== "pending") throw new ChangeSetError("bad_request", "Only staged changes can be left out. A file the agent already wrote can be undone instead.");
     item.excluded = excluded;
     item.updatedAt = now();
     this.changed(saved, "changeset.updated", USER);
@@ -214,9 +278,10 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
+    if (set.target === "revit") return this.applyRevit(saved);
     const root = this.root(set.conversationId);
     for (const item of set.items) {
-      if (item.mode !== "staged" || item.status !== "pending") continue;
+      if (item.kind !== "file" || item.mode !== "staged" || item.status !== "pending") continue;
       item.updatedAt = now();
       if (item.excluded) {
         item.status = "discarded";
@@ -255,7 +320,7 @@ export class ChangeSets {
       if (item.mode !== "staged" || item.status !== "pending") continue;
       item.status = "discarded";
       item.updatedAt = now();
-      this.drop(set, item.id, "after");
+      if (item.kind === "file") this.drop(set, item.id, "after");
     }
     set.state = "discarded";
     this.changed(saved, "changeset.discarded", USER);
@@ -266,7 +331,9 @@ export class ChangeSets {
   async undo(changeSetId: string, itemId: string): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
-    if (item.mode !== "written" || item.status !== "applied") throw new ChangeSetError("bad_request", "Only a file an agent already wrote can be undone.");
+    if (item.kind !== "file" || item.mode !== "written" || item.status !== "applied") {
+      throw new ChangeSetError("bad_request", item.kind === "revit" ? "Revit changes are undone in Revit: Apply made them one item in its Undo list." : "Only a file an agent already wrote can be undone.");
+    }
     const sec = saved.secrets[item.id]!;
     if (sec.before.exists && !sec.before.copied) throw new ChangeSetError("bad_request", "There is no copy of the old file, so this write cannot be undone.");
     const file = insideRoot(this.root(saved.set.conversationId), item.path);
@@ -287,8 +354,75 @@ export class ChangeSets {
 
   /* ---- internals ---- */
 
+  /**
+   * Sends the rows that are not left out to the add-in. It runs them in one transaction
+   * group named "T3Lab: N changes" and assimilates it (one Undo item), skipping a row whose
+   * value is no longer the dry run's "before". If Revit refuses or does not answer, the set
+   * stays open and nothing is changed: the add-in drops a request it gets after `notAfter`,
+   * so a busy Revit cannot change the model later behind the user's back.
+   */
+  private async applyRevit(saved: Saved): Promise<ChangeSet> {
+    const set = saved.set;
+    const rows = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "pending" && !i.excluded);
+    const session = rows.length ? this.revitSession(set) : undefined;
+    let answer: { rows: RevitApplyRow[]; undoName?: string } = { rows: [] };
+    if (rows.length) {
+      const bridge = this.o.revit!;
+      try {
+        answer = await bridge.request("Revit", "changes.apply", {
+          label: `T3Lab: ${rows.length} ${rows.length === 1 ? "change" : "changes"}`,
+          document: set.document,
+          notAfter: Date.now() + Math.floor(bridge.timeoutMs / 2),
+          ops: rows.map((r) => ({ ...r.op, expected: r.beforeRaw })),
+        }, session);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new ChangeSetError("bad_request", `${msg}${err instanceof HostError && err.code === "busy" ? " The add-in will not start this request later." : ""} Nothing was changed in the model.`);
+      }
+    }
+    const t = now();
+    for (const item of set.items) {
+      if (item.kind !== "revit" || item.status !== "pending") continue;
+      item.updatedAt = t;
+      if (item.excluded) {
+        item.status = "discarded";
+        continue;
+      }
+      const r = answer.rows.find((x) => x.index === rows.indexOf(item));
+      if (!r) {
+        item.status = "failed";
+        item.message = "Revit did not report this row.";
+        continue;
+      }
+      item.status = r.status;
+      if (r.status === "applied" && r.after !== undefined) item.after = r.after;
+      if (r.warnings?.length) item.warnings = r.warnings;
+      if (r.message) item.message = r.message;
+      else if (r.status === "conflict") item.message = "The value in the model changed after the dry run, so this row was skipped.";
+    }
+    const applied = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied");
+    if (applied.length && answer.undoName) set.undoName = answer.undoName;
+    set.state = "applied";
+    this.changed(saved, "changeset.applied", USER);
+    // Show what changed. This changes only the selection; a failure here is ignored.
+    if (applied.length) {
+      await this.o.revit!.request("Revit", "selection.set", { ids: [...new Set(applied.map((i) => i.elementId))], zoom: true }, session).catch(() => {});
+    }
+    return set;
+  }
+
+  /** The connected Revit window that has the set's document open. */
+  private revitSession(set: ChangeSet): string {
+    if (!this.o.revit) throw new ChangeSetError("bad_request", "The Revit bridge is not running.");
+    const doc = set.document;
+    if (!doc) throw new ChangeSetError("bad_request", "This change set has no Revit document.");
+    const s = this.o.revit.findDocument("Revit", doc);
+    if (!s) throw new ChangeSetError("bad_request", `No connected Revit window has "${doc.title}" open. Open it in Revit with the T3Lab add-in, then try again. Nothing was changed in the model.`);
+    return s.id;
+  }
+
   private stagedItems(conversationId: string): FileChangeItem[] {
-    return (this.open(conversationId)?.items ?? []).filter((i) => i.mode === "staged" && i.status === "pending" && !i.excluded);
+    return (this.open(conversationId)?.items ?? []).filter((i): i is FileChangeItem => i.kind === "file" && i.mode === "staged" && i.status === "pending" && !i.excluded);
   }
 
   private stagedText(conversationId: string, path: string): string | undefined {
@@ -319,7 +453,7 @@ export class ChangeSets {
     return s;
   }
 
-  private item(saved: Saved, itemId: string): FileChangeItem {
+  private item(saved: Saved, itemId: string): ChangeItem {
     const item = saved.set.items.find((i) => i.id === itemId);
     if (!item) throw new ChangeSetError("not_found", "Change not found");
     return item;
@@ -329,11 +463,11 @@ export class ChangeSets {
     if (set.state !== "open") throw new ChangeSetError("bad_request", `This change set was already ${set.state}.`);
   }
 
-  private openOrNew(conversationId: string): Saved {
-    const open = this.open(conversationId);
+  private openOrNew(conversationId: string, target: ChangeSetTarget = "files"): Saved {
+    const open = this.open(conversationId, target);
     if (open) return this.sets.get(open.id)!;
     const t = now();
-    const saved: Saved = { set: { id: `cs_${ulid()}`, conversationId, target: "files", state: "open", items: [], createdAt: t, updatedAt: t }, secrets: {} };
+    const saved: Saved = { set: { id: `cs_${ulid()}`, conversationId, target, state: "open", items: [], createdAt: t, updatedAt: t }, secrets: {} };
     this.sets.set(saved.set.id, saved);
     return saved;
   }
@@ -417,4 +551,9 @@ export class ChangeSets {
       }
     }
   }
+}
+
+/** Same Revit document: the same path when both have one, else the same title. */
+function sameDocument(a: RevitDocumentRef, b: RevitDocumentRef): boolean {
+  return a.path && b.path ? a.path === b.path : a.title === b.title;
 }

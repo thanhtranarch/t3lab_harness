@@ -100,10 +100,30 @@ describe("summarizeRun", () => {
     add(200, "changeset.updated", { changeSet: set([old, item("a", 120), item("b", 200, { op: "replace", added: 3, removed: 1 })]) });
     add(300, "run.finished", { finishReason: "stop" });
 
-    expect(summarizeRun(out)!.changes).toEqual({ changeSetId: "cs1", open: true, files: 2, staged: 2, written: 0, pending: 2, applied: 0, dropped: 0, added: 5, removed: 1 });
+    expect(summarizeRun(out)!.changes).toEqual({ changeSetId: "cs1", open: true, files: 2, staged: 2, written: 0, pending: 2, applied: 0, dropped: 0, added: 5, removed: 1, elements: 0 });
     // Later the user applies one item and drops the other.
     const latest = set([{ ...old, status: "applied" }, { ...item("a", 120), status: "applied" }, { ...item("b", 200), status: "discarded" }], "applied");
     expect(summarizeRun(out, { latest })!.changes).toMatchObject({ open: false, pending: 0, applied: 1, dropped: 1, added: 2, removed: 0 });
+  });
+
+  it("counts the elements of a Revit change set and the dry run warnings of a staging call", () => {
+    const { out, add } = recorder();
+    const row = (id: string, elementId: number) => ({
+      id, kind: "revit" as const, mode: "staged" as const, status: "pending" as const, excluded: false, from: MODEL,
+      op: { kind: "setParameter" as const, elementId, parameter: "Mark", value: "W1" }, elementId, category: "Walls", elementName: "W",
+      parameter: "Mark", before: null, after: "W1", beforeRaw: null, warnings: [], updatedAt: new Date(T0 + 120).toISOString(),
+    });
+    const files: ChangeSet = { ...set([item("f", 110)]) };
+    const revit: ChangeSet = { id: "cs2", conversationId: "c1", target: "revit", state: "open", document: { title: "ARC" }, items: [row("a", 1), row("b", 2)], createdAt: "", updatedAt: "" };
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(100, "tool.call", { callId: "t1", toolId: "revit__set_parameters", server: "revit", name: "set_parameters", args: {}, risk: "write", staged: true });
+    add(110, "changeset.updated", { changeSet: files });
+    add(120, "changeset.updated", { changeSet: revit });
+    add(130, "tool.result", { callId: "t1", toolId: "revit__set_parameters", text: JSON.stringify({ message: "Staged 2 changes", warnings: ["Duplicate Mark"] }), isError: false, durationMs: 30 });
+    add(200, "run.finished", { finishReason: "stop" });
+    const s = summarizeRun(out, { latest: [files, revit] })!;
+    expect(s.changes).toMatchObject({ changeSetId: "cs2", files: 0, staged: 2, pending: 2, elements: 2 });
+    expect(s.checks).toEqual([{ kind: "revit_warnings", before: 1, after: 1 }]);
   });
 
   it("reports a guard stop, stops open calls and reads Revit warning counts", () => {

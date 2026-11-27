@@ -138,20 +138,44 @@ export class HostBridge {
     }
   }
 
-  /** Sends one request to a host session and waits for its answer. */
-  request<T = unknown>(app: string, method: string, params: unknown, target?: string): Promise<T> {
+  /** How long a request waits for the host before it fails as busy. */
+  get timeoutMs(): number {
+    return this.opts.timeoutMs ?? 30_000;
+  }
+
+  /** The session a request with this target goes to. Throws the same errors as request. */
+  pick(app: string, target?: string): HostSession {
+    return this.conn(app, target).session!;
+  }
+
+  /** A connected session that has this document open, if any (by path, else by title). */
+  findDocument(app: string, doc: { title: string; path?: string }): HostSession | undefined {
+    const all = this.sessions().filter((s) => s.app === app && s.document);
+    return all.find((s) => !!doc.path && s.document!.path === doc.path) ?? all.find((s) => s.document!.title === doc.title);
+  }
+
+  private conn(app: string, target?: string): Conn {
     const all = [...this.conns].filter((c) => c.session?.app === app);
-    if (!all.length) return Promise.reject(new HostError("not_connected", `${app} is not connected. Open ${app} with the T3Lab add-in loaded.`));
-    let conn = all[0]!;
+    if (!all.length) throw new HostError("not_connected", `${app} is not connected. Open ${app} with the T3Lab add-in loaded.`);
     if (target) {
       const t = all.find((c) => c.session!.id === target || c.session!.document?.title === target);
-      if (!t) return Promise.reject(new HostError("target", `No ${app} session "${target}". Connected: ${all.map((c) => `${c.session!.id} (${c.session!.document?.title ?? "no document"})`).join(", ")}`));
-      conn = t;
-    } else if (all.length > 1) {
-      return Promise.reject(new HostError("target", `${all.length} ${app} windows are connected. Pass target: ${all.map((c) => `${c.session!.id} (${c.session!.document?.title ?? "no document"})`).join(", ")}`));
+      if (!t) throw new HostError("target", `No ${app} session "${target}". Connected: ${all.map((c) => `${c.session!.id} (${c.session!.document?.title ?? "no document"})`).join(", ")}`);
+      return t;
+    }
+    if (all.length > 1) throw new HostError("target", `${all.length} ${app} windows are connected. Pass target: ${all.map((c) => `${c.session!.id} (${c.session!.document?.title ?? "no document"})`).join(", ")}`);
+    return all[0]!;
+  }
+
+  /** Sends one request to a host session and waits for its answer. */
+  request<T = unknown>(app: string, method: string, params: unknown, target?: string): Promise<T> {
+    let conn: Conn;
+    try {
+      conn = this.conn(app, target);
+    } catch (err) {
+      return Promise.reject(err);
     }
     const id = this.nextId++;
-    const timeoutMs = this.opts.timeoutMs ?? 30_000;
+    const timeoutMs = this.timeoutMs;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);

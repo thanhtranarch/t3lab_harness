@@ -57,6 +57,8 @@ export interface CoreOptions {
   maxSteps?: number;
   /** Environment of the built-in MCP catalogue (APPDATA, PATH, platform); tests pass a fake one. */
   catalog?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; file?: string | null };
+  /** Revit bridge for Revit change sets when tests pass their own tools (with a RevitServer on it). */
+  bridge?: HostBridge;
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -85,7 +87,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
-  let bridge: HostBridge | undefined;
+  let bridge: HostBridge | undefined = opts.bridge;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   tools ??= new ToolHost();
@@ -159,6 +161,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const conv = store.getConversation(conversationId);
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
+    ...(bridge ? { revit: bridge } : {}),
   });
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);

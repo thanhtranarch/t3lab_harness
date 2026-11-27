@@ -11,8 +11,8 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, memories and context assembly with a simple compaction, tools (built-in project-folder files, PDF drawing sets, knowledge search, file change sets (staged writes with review, undo for external agents), Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), an inference queue per local server with per-request timing, offline mock |
-| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, embedding model, chunk table, test search); Memory view and "Remember this" on messages; context meter and Context Inspector in the chat; change bar and change set review with a text diff; a run summary card with a timeline after each run; a "waiting, N ahead" line and request timing under each answer; Connections view with providers, tool servers and tools; other views are placeholders |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, memories and context assembly with a simple compaction, tools (built-in project-folder files, PDF drawing sets, knowledge search, file change sets (staged writes with review, undo for external agents), Revit read tools and Revit change sets (staged parameter and name changes, applied as one undo item), MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), an inference queue per local server with per-request timing, offline mock |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, embedding model, chunk table, test search); Memory view and "Remember this" on messages; context meter and Context Inspector in the chat; change bar and change set review with a text diff, and a Revit review table (element, category, parameter, before → after, warnings) with Select in Revit; a run summary card with a timeline after each run; a "waiting, N ahead" line and request timing under each answer; Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
 Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
@@ -62,7 +62,7 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 - **Token cost, measured:** the guide is 755 characters (about 190 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
 
-## Revit (read tools, first version)
+## Revit (read tools, and changes you review first)
 
 The T3Lab add-in runs inside Revit and connects to the harness over a named pipe for your Windows user. Ask the chat things like "list the levels", "how many doors per type", "read the door schedule" or "show me the walls without a fire rating"; the assistant uses the `revit.*` read tools and can select and zoom to elements to show you.
 
@@ -74,7 +74,14 @@ The T3Lab add-in runs inside Revit and connects to the harness over a named pipe
 | `revit.sheets`, `revit.views`, `revit.schedule` | Sheets with revision and title block data, views with sheet placement, schedule contents |
 | `revit.selection`, `revit.select` | The current selection; select and zoom to elements (never changes the model) |
 
-All tools only read. Results are compact tables, paged at 100 rows. If Revit is busy (a dialog or command is open), the tool answers "Revit is busy" after 30 s instead of hanging.
+Two tools propose model changes. They never change the model themselves (see "Revit change sets" below):
+
+| Tool | What it proposes |
+|---|---|
+| `revit.set_parameters` | New values for instance parameters: one value for many elements, or a value per element. Numbers are in the project's units (mm); Yes/No takes true / false; id parameters take an element id |
+| `revit.rename` | New sheet numbers and names, and view names |
+
+The other tools only read. Results are compact tables, paged at 100 rows. If Revit is busy (a dialog or command is open), the tool answers "Revit is busy" after 30 s instead of hanging.
 
 **Try it (until the app installs the add-in for you):** CI builds `T3Lab.Revit.dll` for Revit 2024, 2025, 2026 and 2027 (artifacts `t3lab-revit-addin-<year>`). For your Revit year, per user and without admin:
 
@@ -171,9 +178,19 @@ A watchdog stops a run when a model loops, repeats itself, stops answering or ru
 - **Per account:** the model guards (tool loop, repeating text, no answer, idle, budget) can be turned off for one provider account or external agent, for an unusual server. Tool timeouts, run time and the step limit still apply.
 - **External agents** get only the idle (no `session/update` for the limit), tool timeout (an action open too long) and run time guards, because we do not see their model calls. A stop sends `session/cancel`.
 
+## Revit change sets (review before the model changes)
+
+`revit.set_parameters` and `revit.rename` stage changes; the model changes only when you press **Apply** (docs/architecture.md 5.8, step 9).
+
+- **Dry run:** the add-in runs each change in a transaction inside a transaction group, reads the value before and after and any Revit warnings, then rolls everything back. Unknown parameters, read-only parameters, type parameters (pass the type's id instead), wrong value types, duplicate sheet numbers and "already has this value" are refused and listed in the tool result; the other rows are staged. The tool result is JSON with a `warnings` list, so the run summary shows the Revit warnings.
+- **Change bar and review:** "3 changes to 3 elements in Riverside-ARC (Revit 2025)". **Review** shows a table: element id, category, name, parameter, before → after, warnings and state. Untick a row to leave it out. **Select in Revit** selects and zooms to the elements (a click on an element id selects that one).
+- **Apply:** one request to the add-in, which runs the ticked rows in one transaction group named "T3Lab: N changes" and assimilates it: **one item in Revit's Undo list**, so you undo it in Revit. A row whose value changed in Revit after the dry run is skipped ("changed in Revit"); the others are applied. Afterwards the changed elements are selected in Revit.
+- **Safety:** a chat has one open Revit set, for one document. Apply goes only to a Revit window with that document active; otherwise it stops with "Nothing was changed". If Revit is busy (dialog or command open), Apply says so and changes nothing: the add-in refuses a request that waited longer than half the timeout, so it cannot run later behind your back. Revit write tools always stage, also for external agents through the `t3lab` CLI and when file staging is off. Apply, Discard and Select are UI-token RPCs (`changeset.apply`, `changeset.discard`, `changeset.select`); the CLI token cannot call them.
+- **Not built yet:** "Apply to a copy", export as an issue report, more write tools (create sheets, place views), created / deleted elements in the table.
+
 ## Change sets (review before files are written)
 
-When the assistant writes a file with the built-in Files tools, the file is **staged**, not written. Each chat has at most one open change set (docs/architecture.md 5.8).
+When the assistant writes a file with the built-in Files tools, the file is **staged**, not written. Each chat has at most one open file change set (docs/architecture.md 5.8).
 
 - **Staging:** `files.write` puts the new text in the overlay (`changesets/<chat>/<set>/files/` in the data folder) and tells the model it is staged. It does not ask first: nothing reaches the project folder until you press **Apply**. Later reads in the chat see the staged text, and listings show staged new files.
 - **Change bar:** above the composer, with the number of files and lines. **Review** opens the panel on the right: the list of files (tick to include, untick to leave one out) and a text diff of the selected file. **Apply** writes the ticked files; **Discard** drops them.
@@ -181,7 +198,7 @@ When the assistant writes a file with the built-in Files tools, the file is **st
 - **External agents** (Codex, Claude Code…) write at once after you allow each write. Before the write the Core keeps a copy of the old text (or notes that the file did not exist). The change set lists these files with **Undo**, which puts the old text back (or deletes a new file) if nobody changed the file since. Old files over 2 MB and model files (`.rvt`, `.dwg`, `.ifc`…) are not copied, so they cannot be undone. This is a review after the write, not a preview.
 - **Events:** `changeset.updated`, `changeset.applied` and `changeset.discarded` carry the whole set, so the chat and a reload show the state.
 - **Turn it off** in **Settings, Change sets**: each write then asks and goes to the folder at once, as before. Apply, Discard and Undo are for the desktop UI only; the CLI token cannot call them.
-- **Not built yet:** Revit change sets (step 9), a folder snapshot for writes an external agent makes with its own tools outside ACP `fs/write_text_file`, "apply anyway" for a conflict, export as an issue report.
+- **Not built yet:** a folder snapshot for writes an external agent makes with its own tools outside ACP `fs/write_text_file`, "apply anyway" for a conflict, export as an issue report.
 
 ## Run summary and timeline
 

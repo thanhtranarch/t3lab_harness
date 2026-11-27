@@ -1,9 +1,10 @@
-import { diffHunks, lineDiff, type ChangeItem, type ChangeItemContent, type ChangeSet } from "@t3lab/protocol";
+import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem } from "@t3lab/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
+import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
 
-const STATUS: Record<ChangeItem["status"], [string, string]> = {
+const STATUS: Record<FileChangeItem["status"], [string, string]> = {
   pending: ["t3-status--warn", "Staged"],
   applied: ["t3-status--ok", "Applied"],
   conflict: ["t3-status--warn", "Not written: changed on disk"],
@@ -12,7 +13,7 @@ const STATUS: Record<ChangeItem["status"], [string, string]> = {
   undone: ["t3-status--ring", "Undone"],
 };
 
-function itemState(i: ChangeItem): [string, string] {
+function itemState(i: FileChangeItem): [string, string] {
   if (i.mode === "staged" && i.status === "pending" && i.excluded) return ["t3-status--ring", "Left out"];
   if (i.mode === "written" && i.status === "applied") return ["t3-status--ok", "Written by the agent"];
   return STATUS[i.status];
@@ -46,13 +47,18 @@ function Diff({ content }: { content: ChangeItemContent }) {
  * external agent already wrote can be undone.
  */
 export function ChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
+}
+
+function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
   const core = useCore();
+  const changeSet = { ...set, items: set.items.filter((i): i is FileChangeItem => i.kind === "file") };
   const [selected, setSelected] = useState(changeSet.items[0]?.id);
   const [content, setContent] = useState<ChangeItemContent>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const item = changeSet.items.find((i) => i.id === selected) ?? changeSet.items[0];
-  const sum = changeSummary(changeSet);
+  const sum = changeSummary(set);
   const open = changeSet.state === "open";
   const staged = changeSet.items.some((i) => i.mode === "staged");
   const agents = [...new Set(changeSet.items.filter((i) => i.mode === "written").map((i) => i.from.label ?? i.from.id))];
@@ -76,8 +82,8 @@ export function ChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; o
   };
   const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
-  const exclude = (i: ChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
-  const undo = (i: ChangeItem) => act(() => core.call("changeset.undo", { changeSetId: changeSet.id, itemId: i.id }));
+  const exclude = (i: FileChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
+  const undo = (i: FileChangeItem) => act(() => core.call("changeset.undo", { changeSetId: changeSet.id, itemId: i.id }));
 
   return (
     <section className="review" aria-label="Change set review">

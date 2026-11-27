@@ -167,6 +167,8 @@ export const RequestSchemas = {
   "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
   /** Restores the file as it was before an external agent wrote it. UI only. */
   "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
+  "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
   "changeset.settings": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
   /** Memories of a project and the global ones (screen 5). UI only. */
@@ -317,6 +319,7 @@ export interface Results {
   "changeset.discard": ChangeSet;
   "changeset.exclude": ChangeSet;
   "changeset.undo": ChangeSet;
+  "changeset.select": { selected: number; missing: number[] };
   "changeset.settings": ChangeSetSettings;
   "changeset.setSettings": ChangeSetSettings;
   "memory.list": Memory[];

@@ -14,6 +14,7 @@ import {
   type PermissionRequestedPayload,
   type PermissionResolvedPayload,
   type ReasoningLevel,
+  type RevitDocumentRef,
   type RunFailedPayload,
   type RunFinishedPayload,
   type RunStartedPayload,
@@ -29,7 +30,7 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
-import type { ChangeSets } from "../changesets/changesets.js";
+import type { ChangeSets, RevitRow } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
@@ -296,7 +297,9 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    const staged = stage && !!tool.staged && !!this.changes && !!rootFolder;
+    // Revit write tools always stage (also for CLI calls and with file staging off): the
+    // model never changes without the user's Apply.
+    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || (stage && !!rootFolder));
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}) },
@@ -332,7 +335,9 @@ export class Runner {
     try {
       // Reads see the overlay whenever staging is on; writes of staged tools go to it.
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(conversationId, model, base.runId) } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal, ...staging }), late]);
+      const changes = this.changes;
+      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(conversationId, doc, rows, model, base.runId) } } : {};
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal, ...staging, ...revit }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs);
       if (timedOut) this.guards.get(base.runId)?.stop("tool_timeout", out.text);
       return r;

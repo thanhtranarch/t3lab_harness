@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, runCards } from "./thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, reduceThread, runCards } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -138,12 +138,23 @@ describe("reduceThread", () => {
     s = reduceThread(s, ev("changeset.updated", set("open", [item("a"), item("b", { excluded: true }), item("c", { mode: "written", status: "applied" })])));
     const open = openChangeSet(s)!;
     expect(open.id).toBe("cs1");
-    expect(changeSummary(open)).toEqual({ files: 3, added: 6, removed: 3, pending: 1, written: 1 });
+    expect(changeSummary(open)).toEqual({ files: 3, added: 6, removed: 3, pending: 1, written: 1, elements: 0 });
     s = reduceThread(s, ev("changeset.applied", set("applied", [item("a", { status: "applied" })])));
     expect(openChangeSet(s)).toBeUndefined();
-    expect(s.changeSet?.state).toBe("applied");
+    expect(s.changeSets?.files?.state).toBe("applied");
     s = reduceThread(s, ev("changeset.updated", set("open", [])));
     expect(openChangeSet(s)).toBeUndefined();
+  });
+
+  it("keeps a Revit change set next to the file one and counts its elements", () => {
+    const row = (id: string, elementId: number, over: Record<string, unknown> = {}) => ({ id, kind: "revit", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" }, op: { kind: "setParameter", elementId, parameter: "Comments", value: "x" }, elementId, category: "Walls", elementName: "W", parameter: "Comments", before: null, after: "x", beforeRaw: null, warnings: [], updatedAt: "", ...over });
+    const file = { id: "f", kind: "file", path: "a.txt", op: "create", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" }, beforeSize: null, afterSize: 1, added: 1, removed: 0, updatedAt: "" };
+    let s = reduceThread(emptyThread, ev("changeset.updated", { changeSet: { id: "cs1", conversationId: "c", target: "files", state: "open", items: [file], createdAt: "", updatedAt: "" } }));
+    s = reduceThread(s, ev("changeset.updated", { changeSet: { id: "cs2", conversationId: "c", target: "revit", state: "open", document: { title: "ARC" }, items: [row("a", 1), row("b", 1, { parameter: "Mark" }), row("c", 2, { excluded: true })], createdAt: "", updatedAt: "" } }));
+    expect(openChangeSets(s).map((c) => c.id)).toEqual(["cs1", "cs2"]);
+    expect(changeSummary(openChangeSet(s, "revit")!)).toEqual({ files: 0, added: 0, removed: 0, pending: 2, written: 0, elements: 2 });
+    s = reduceThread(s, ev("changeset.applied", { changeSet: { id: "cs2", conversationId: "c", target: "revit", state: "applied", items: [], createdAt: "", updatedAt: "" } }));
+    expect(openChangeSets(s).map((c) => c.id)).toEqual(["cs1"]);
   });
 
   it("keeps run events and places a summary card after the last message of each ended run", () => {

@@ -8,8 +8,9 @@ using Autodesk.Revit.UI;
 namespace T3Lab.Revit
 {
     /// <summary>
-    /// Read requests from the Harness, run on Revit's UI thread. Every method only reads,
-    /// except selection.set, which changes the selection (never the model).
+    /// Requests from the Harness, run on Revit's UI thread. Every method only reads,
+    /// except selection.set, which changes the selection, and changes.apply, which changes
+    /// the model only when the user pressed Apply on a change set (see Changes.cs).
     /// Result shapes match apps/core/src/tools/revit.ts. Lengths are in millimetres.
     /// </summary>
     public static class Methods
@@ -31,6 +32,8 @@ namespace T3Lab.Revit
             ["schedule.read"] = ScheduleRead,
             ["selection.get"] = SelectionGet,
             ["selection.set"] = SelectionSet,
+            ["changes.preview"] = Changes.Preview,
+            ["changes.apply"] = Changes.Apply,
         };
 
         public static object Dispatch(UIApplication app, string method, Dictionary<string, object?> p)

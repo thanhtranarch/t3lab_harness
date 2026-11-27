@@ -47,7 +47,7 @@ export interface ServerDeps {
   kb: KnowledgeService;
   improve: ImproveService;
   guards: GuardStore;
-  /** Change sets. Apply, discard, exclude and undo are the user's actions: never in CLI_METHODS. */
+  /** Change sets. Apply, discard, exclude, undo and select are the user's actions: never in CLI_METHODS. */
   changes?: ChangeSets;
   /** Memories. Every change is the user's action: never in CLI_METHODS (7.5). */
   memories?: MemoryStore;
@@ -376,10 +376,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.discard":
         case "changeset.exclude":
         case "changeset.undo":
+        case "changeset.select":
         case "changeset.settings":
         case "changeset.setSettings": {
           if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
-          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; excluded: boolean; settings: { stageWrites: boolean } };
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean } };
           try {
             switch (method) {
               case "changeset.list":
@@ -394,6 +395,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
               case "changeset.undo":
                 return await d.changes.undo(q.changeSetId, q.itemId);
+              case "changeset.select":
+                return await d.changes.select(q.changeSetId, q.itemIds);
               case "changeset.settings":
                 return d.changes.settings();
               default:

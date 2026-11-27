@@ -9,8 +9,8 @@ using Autodesk.Revit.UI.Events;
 namespace T3Lab.Revit
 {
     /// <summary>
-    /// Starts with Revit, connects to T3Lab Harness and answers its read requests.
-    /// It adds no ribbon and changes nothing in the model.
+    /// Starts with Revit, connects to T3Lab Harness and answers its requests. It adds no
+    /// ribbon and changes the model only when the user applies a change set in the Harness.
     /// </summary>
     public sealed class App : IExternalApplication
     {

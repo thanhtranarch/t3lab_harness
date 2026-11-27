@@ -11,6 +11,9 @@ import { makePdf } from "./fixtures/makePdf.js";
 import { AcpAgent } from "../src/agents/acp.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { fileURLToPath } from "node:url";
+import { HostBridge } from "../src/bridge/hostBridge.js";
+import { RevitServer } from "../src/tools/revit.js";
+import { fakeModel, fakeRevit, until } from "./fakeRevit.js";
 
 let core: Core | undefined;
 afterEach(async () => {
@@ -18,11 +21,12 @@ afterEach(async () => {
   core = undefined;
 });
 
-async function boot(extra: { agents?: AgentRegistry } = {}) {
+async function boot(extra: { agents?: AgentRegistry; bridge?: HostBridge } = {}) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
+  if (extra.bridge) tools.add(new RevitServer(extra.bridge));
   core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...extra });
   return core;
 }
@@ -149,6 +153,47 @@ describe("Core API", () => {
     expect(readFileSync(join(root, "notes/mock-note.txt"), "utf8")).toBe(content.after);
     await client.until(() => events().some((e) => e.type === "changeset.applied"));
     await expect(client.call("changeset.apply", { changeSetId: "cs_NOPE" })).rejects.toThrow(/not found/);
+    client.ws.close();
+    cli.ws.close();
+  });
+
+  it("stages a Revit change from the chat and applies it only through the UI token", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const bridge = new HostBridge(join(mkdtempSync(join(tmpdir(), "t3-srv-br-")), "b.sock"));
+    await bridge.start();
+    const model = fakeModel({ 1001: { category: "Walls", name: "Basic Wall", params: { Comments: { value: null } } }, 1002: { category: "Walls", name: "Basic Wall", params: { Comments: { value: "old" } } } });
+    const revit = await fakeRevit(bridge.path, model.doc, model.answers);
+    await until(() => bridge.sessions().length === 1);
+    const c = await boot({ bridge });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    // The offline mock turns this into revit.set_parameters.
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set Comments of 1001, 1002 to Checked" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(events().some((e) => e.type === "permission.requested")).toBe(false);
+    const [set] = (await client.call("changeset.list", { conversationId: conv.id })) as { id: string; target: string; items: { id: string; after: string }[] }[];
+    expect(set).toMatchObject({ target: "revit", items: [{ after: "Checked" }, { after: "Checked" }] });
+    expect(revit.seen.map((x) => x.method)).toEqual(["changes.preview"]);
+
+    // The CLI token (external agents) can neither apply nor select.
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    for (const m of ["changeset.apply", "changeset.select", "changeset.exclude", "changeset.discard"]) {
+      await expect(cli.call(m, { changeSetId: set!.id, itemId: set!.items[0]!.id, excluded: true })).rejects.toThrow(/CLI token cannot/);
+    }
+    expect(revit.seen.map((x) => x.method)).toEqual(["changes.preview"]);
+
+    expect(await client.call("changeset.select", { changeSetId: set!.id, itemIds: [set!.items[1]!.id] })).toEqual({ selected: 1, missing: [] });
+    expect(revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1002], zoom: true } });
+    const applied = (await client.call("changeset.apply", { changeSetId: set!.id })) as { state: string; undoName: string };
+    expect(applied).toMatchObject({ state: "applied", undoName: "T3Lab: 2 changes" });
+    expect(model.elements[1001]!.params.Comments!.value).toBe("Checked");
+    await client.until(() => events().some((e) => e.type === "changeset.applied"));
     client.ws.close();
     cli.ws.close();
   });

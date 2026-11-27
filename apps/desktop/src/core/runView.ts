@@ -52,7 +52,8 @@ export function summaryRows(s: RunSummary): { label: string; value: string }[] {
   if (s.changes) {
     const c = s.changes;
     const state = c.pending ? `${c.pending} waiting for review` : c.applied ? `${c.applied} applied` : c.dropped ? "discarded" : c.written ? "written by the agent" : "";
-    rows.push({ label: "Changes", value: `${plural(c.files, "file")}, +${c.added} −${c.removed}${state ? `, ${state}` : ""}` });
+    const what = c.elements && !c.files ? plural(c.elements, "element") + " in Revit" : `${plural(c.files, "file")}, +${c.added} −${c.removed}`;
+    rows.push({ label: "Changes", value: `${what}${state ? `, ${state}` : ""}` });
   }
   for (const c of s.checks) {
     if (c.kind === "revit_warnings") rows.push({ label: "Revit warnings", value: c.before === c.after ? `${c.after}` : `${c.before} before, ${c.after} after` });

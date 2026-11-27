@@ -32,7 +32,11 @@ export class MockAdapter implements ProviderAdapter {
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
-    const plan = findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
+    // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
+    const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+    const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
+    const plan = setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
+      : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
       : undefined;

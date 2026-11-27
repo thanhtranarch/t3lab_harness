@@ -1,7 +1,8 @@
 /**
  * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
  * applies or discards. Each conversation has at most one open change set.
- * The target is "files" now; step 9 adds "revit" with its own item kind.
+ * There is at most one open set per target: "files" (project folder) and "revit"
+ * (one Revit document).
  */
 import type { Actor } from "./events.js";
 
@@ -39,7 +40,60 @@ export interface FileChangeItem {
   updatedAt: string;
 }
 
-export type ChangeItem = FileChangeItem;
+/**
+ * One proposed write to the Revit model, as the add-in runs it. Element ids are Revit
+ * element ids. A parameter value is a string, a number in the project's display units
+ * (the add-in converts it to Revit's internal units), true / false for Yes/No, an
+ * element id for an id parameter, or null to clear a text value.
+ */
+export type RevitOperation =
+  | { kind: "setParameter"; elementId: number; parameter: string; value: string | number | boolean | null }
+  /** Sheet number or name, or view name. */
+  | { kind: "rename"; elementId: number; field: "number" | "name"; value: string };
+
+/** A raw parameter value as Revit stores it (text, internal-unit number, integer or element id). */
+export type RevitRawValue = string | number | null;
+
+/**
+ * One row of a Revit change set: one parameter of one element, from the add-in's dry run
+ * (the operation ran in a transaction that was rolled back).
+ *
+ * Status: pending (waiting for Apply), applied, conflict (the value in the model is no
+ * longer the "before" value, so the row was skipped), failed, discarded.
+ */
+export interface RevitChangeItem {
+  id: string;
+  kind: "revit";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  op: RevitOperation;
+  elementId: number;
+  category: string | null;
+  elementName: string | null;
+  /** Parameter name as Revit shows it, e.g. "Comments" or "Sheet Number". */
+  parameter: string;
+  /** Values as Revit shows them, with units. */
+  before: string | null;
+  after: string | null;
+  /** Raw "before" value; Apply checks that the model still has it. */
+  beforeRaw: RevitRawValue;
+  /** Revit warnings the dry run (or the apply) raised for this row. */
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem;
+
+/** The Revit document a "revit" change set is for. */
+export interface RevitDocumentRef {
+  title: string;
+  path?: string;
+  /** Revit version of the window it was staged in, e.g. "2025". */
+  version?: string;
+}
 
 export interface ChangeSet {
   id: string;
@@ -47,6 +101,10 @@ export interface ChangeSet {
   target: ChangeSetTarget;
   state: ChangeSetState;
   items: ChangeItem[];
+  /** Set for target "revit". */
+  document?: RevitDocumentRef;
+  /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
+  undoName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -56,7 +114,7 @@ export interface ChangeSetEventPayload {
   changeSet: ChangeSet;
 }
 
-/** Both sides of one file change, for the review panel's diff. null means "did not exist". */
+/** Both sides of one change, for the review panel's diff. null means "did not exist" (files) or "no value" (Revit). */
 export interface ChangeItemContent {
   before: string | null;
   after: string | null;

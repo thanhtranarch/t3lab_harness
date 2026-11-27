@@ -268,6 +268,20 @@ td > .t3-status { white-space: nowrap; }
 .diff-line--del { background: var(--t3-surface-3); color: var(--t3-text-2); }
 .diff-line--del .diff-text { text-decoration: line-through; text-decoration-color: var(--t3-text-3); }
 .diff-skip { padding: 2px 12px; color: var(--t3-text-3); background: var(--t3-surface-2); font-size: var(--t3-fs-micro); }
+/* Revit change set review: element, parameter, before → after (5.8, step 9) */
+.review--revit { display: flex; flex-direction: column; }
+.rv-wrap { flex: 1; min-height: 0; overflow: auto; padding: 0 8px; }
+.rv-table th, .rv-table td { padding: 6px 8px; vertical-align: top; }
+.rv-table th { white-space: nowrap; }
+.rv-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-val { min-width: 14ch; overflow-wrap: anywhere; }
+.rv-before { color: var(--t3-text-2); text-decoration: line-through; text-decoration-color: var(--t3-text-3); }
+.rv-after { color: var(--t3-text); background: color-mix(in srgb, var(--t3-proposal) 16%, transparent); padding: 0 3px; border-radius: var(--t3-r-xs); }
+.rv-out td { color: var(--t3-text-3); }
+.rv-out .rv-after { background: none; }
+.rv-msg { display: block; margin-top: 2px; }
+.rv-id { border: 0; background: none; padding: 0; color: var(--t3-text); cursor: pointer; text-decoration: underline dotted var(--t3-text-3); }
+.rv-id:hover { color: var(--t3-proposal); }
 /* Knowledge view (screen 9) */
 .kb-main { grid-row: 2; }
 .kb-main > .empty-view { min-height: 60vh; }

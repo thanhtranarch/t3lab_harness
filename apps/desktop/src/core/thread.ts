@@ -4,6 +4,7 @@ import type {
   ChangeSet,
   ChangeSetEventPayload,
   ContextCompactedPayload,
+  ChangeSetTarget,
   DrawingRef,
   ImageAttachment,
   MessageCreatedPayload,
@@ -87,8 +88,8 @@ export interface ThreadState {
   lastUsage?: { inputTokens: number; outputTokens: number };
   /** Agent, account and model of the latest run, so Continue goes to the same one. */
   lastRun?: RunStartedPayload;
-  /** The latest change set of the chat (5.8), from its last changeset.* event. */
-  changeSet?: ChangeSet;
+  /** The latest change set of the chat per target (5.8), from the last changeset.* events. */
+  changeSets?: Partial<Record<ChangeSetTarget, ChangeSet>>;
   /** Stored events of each run, for the run summary card (step 14). */
   runEvents: Record<string, BusEvent[]>;
 }
@@ -103,7 +104,7 @@ export function runCards(state: ThreadState): { afterMessageId: string; summary:
   const out: { afterMessageId: string; summary: RunSummary }[] = [];
   for (const [runId, evs] of Object.entries(state.runEvents)) {
     if (!evs.some((e) => e.type === "run.started")) continue;
-    const summary = summarizeRun(evs, { runId, ...(state.changeSet ? { latest: state.changeSet } : {}) });
+    const summary = summarizeRun(evs, { runId, latest: Object.values(state.changeSets ?? {}) });
     if (!summary || summary.status === "running") continue;
     const last = [...state.messages].reverse().find((m) => m.runId === runId);
     if (last) out.push({ afterMessageId: last.id, summary });
@@ -134,22 +135,32 @@ export function continueRequest(state: ThreadState): { text: string; agentId?: s
   };
 }
 
-/** The change set the change bar shows: the open one, if it has anything to review. */
-export function openChangeSet(state: ThreadState): ChangeSet | undefined {
-  const cs = state.changeSet;
+/** The change set of one target that the change bar shows: the open one, if it has anything to review. */
+export function openChangeSet(state: ThreadState, target: ChangeSetTarget = "files"): ChangeSet | undefined {
+  const cs = state.changeSets?.[target];
   return cs?.state === "open" && cs.items.length > 0 ? cs : undefined;
 }
 
-/** Numbers for the change bar: files, lines, and how many are still waiting for Apply. */
-export function changeSummary(cs: ChangeSet): { files: number; added: number; removed: number; pending: number; written: number } {
+/** All open change sets with something to review: files first, then Revit. */
+export function openChangeSets(state: ThreadState): ChangeSet[] {
+  return (["files", "revit"] as const).flatMap((t) => openChangeSet(state, t) ?? []);
+}
+
+/**
+ * Numbers for the change bar: files and lines (files), elements (Revit), and how many
+ * rows are still waiting for Apply.
+ */
+export function changeSummary(cs: ChangeSet): { files: number; added: number; removed: number; pending: number; written: number; elements: number } {
   const live = cs.items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+  const files = live.flatMap((i) => (i.kind === "file" ? [i] : []));
   const pending = cs.items.filter((i) => i.mode === "staged" && i.status === "pending" && !i.excluded);
   return {
-    files: new Set(live.map((i) => i.path)).size,
-    added: live.reduce((n, i) => n + i.added, 0),
-    removed: live.reduce((n, i) => n + i.removed, 0),
+    files: new Set(files.map((i) => i.path)).size,
+    added: files.reduce((n, i) => n + i.added, 0),
+    removed: files.reduce((n, i) => n + i.removed, 0),
     pending: pending.length,
     written: cs.items.filter((i) => i.mode === "written" && i.status === "applied").length,
+    elements: new Set(live.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
   };
 }
 
@@ -287,7 +298,10 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "changeset.updated":
     case "changeset.applied":
     case "changeset.discarded":
-      return { ...state, changeSet: (e.payload as ChangeSetEventPayload).changeSet };
+    {
+      const cs = (e.payload as ChangeSetEventPayload).changeSet;
+      return { ...state, changeSets: { ...state.changeSets, [cs.target]: cs } };
+    }
     default:
       return state;
   }
