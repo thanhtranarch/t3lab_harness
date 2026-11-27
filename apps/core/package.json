@@ -18,6 +18,7 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@t3lab/protocol": "workspace:*",
+    "pdfjs-dist": "6.5.438",
     "ulid": "^2.3.0",
     "ws": "^8.18.0",
     "zod": "^3.24.1"

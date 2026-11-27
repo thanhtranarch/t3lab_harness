@@ -60,6 +60,8 @@
   --t3-running: var(--t3-data-7);
   --t3-live: #C9302C;
   --t3-selected: #FFFFFF;        /* selected element in sheet and model */
+  --t3-sheet-paper: #FFFFFF;     /* drawing sheets stay white in every theme */
+  --t3-sheet-select: #0B9DB8;    /* selection and highlights on the white sheet (teal) */
   --t3-proposal: var(--t3-data-4);
 
   /* ── Domain roles: agents ── */

@@ -2,6 +2,7 @@
  * Event envelope for the agent bus (docs/architecture.md section 5.3).
  * Every thing that happens becomes one append-only event.
  */
+import type { ImageAttachment } from "./drawings.js";
 
 export type ActorKind = "user" | "agent" | "model" | "tool" | "knowledge" | "memory" | "system";
 
@@ -73,6 +74,8 @@ export interface MessageCreatedPayload {
   messageId: string;
   role: "user" | "assistant";
   text: string;
+  /** Images the user attached (user messages only). */
+  images?: ImageAttachment[];
   model?: string;
   accountId?: string;
   /** Provider reasoning blocks kept for round trips; not shown as text. */

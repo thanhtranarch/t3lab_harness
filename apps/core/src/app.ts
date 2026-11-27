@@ -14,6 +14,8 @@ import { ToolHost } from "./tools/host.js";
 import { McpStdioServer } from "./tools/mcp.js";
 import { HostBridge } from "./bridge/hostBridge.js";
 import { RevitServer } from "./tools/revit.js";
+import { DrawingIndex } from "./drawings/index.js";
+import { DrawingsServer } from "./tools/drawings.js";
 import { PermissionEngine } from "./tools/permissions.js";
 
 export const VERSION = "0.2.0";
@@ -33,6 +35,7 @@ export interface CoreOptions {
   providers?: ProviderRegistry;
   secrets?: SecretSource;
   tools?: ToolHost;
+  drawings?: DrawingIndex;
   maxSteps?: number;
 }
 
@@ -44,12 +47,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const bus = new EventBus(store);
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, opts.secrets ?? envSecrets());
 
+  const drawings = opts.drawings ?? new DrawingIndex();
   let tools = opts.tools;
   let bridge: HostBridge | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   if (!tools) {
     tools = new ToolHost();
     tools.add(new FilesServer());
+    tools.add(new DrawingsServer(drawings));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
@@ -66,7 +71,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings });
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get

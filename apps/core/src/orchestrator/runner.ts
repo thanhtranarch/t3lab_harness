@@ -2,6 +2,8 @@ import type {
   Actor,
   BusEvent,
   ChatMessage,
+  DrawingRef,
+  ImageAttachment,
   MessageCreatedPayload,
   PermissionRequestedPayload,
   PermissionResolvedPayload,
@@ -24,6 +26,7 @@ export interface SendInput {
   accountId: string;
   model: string;
   text: string;
+  images?: ImageAttachment[];
   reasoning?: ReasoningLevel;
 }
 
@@ -112,6 +115,11 @@ export class Runner {
         const p = e.payload as MessageCreatedPayload;
         const parts: ChatMessage["parts"] = [];
         for (const r of p.reasoning ?? []) parts.push({ type: "reasoning", text: r.text, opaque: r.opaque });
+        // Images first, each followed by its label, then the question (what Claude and GPT read best).
+        (p.images ?? []).forEach((img, i) => {
+          parts.push({ type: "image", mediaType: img.mediaType, data: img.data });
+          if (img.label) parts.push({ type: "text", text: `[Image ${i + 1}: ${img.label}]` });
+        });
         if (p.text) parts.push({ type: "text", text: p.text });
         for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
         out.push({ role: p.role, parts });
@@ -139,7 +147,7 @@ export class Runner {
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: `msg_${ulid()}`, role: "user", text: input.text } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: `msg_${ulid()}`, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}) } });
     const started = this.bus.publish<RunStartedPayload>({ ...base, type: "run.started", from: USER, to: model, payload: { accountId: input.accountId, model: input.model } });
 
     const ac = new AbortController();
@@ -229,14 +237,15 @@ export class Runner {
     rootFolder: string | null,
     call: { id: string; name: string; args: unknown },
     signal: AbortSignal,
-  ): Promise<{ text: string; isError: boolean; durationMs: number }> {
+  ): Promise<{ text: string; isError: boolean; durationMs: number; refs?: DrawingRef[] }> {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[]) => {
       const durationMs = Date.now() - t0;
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs } });
-      return { text, isError, durationMs };
+      const r = refs?.length ? { refs: refs.slice(0, 100) } : {};
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r } });
+      return { text, isError, durationMs, ...r };
     };
 
     if (!tool || !this.tools) {
@@ -268,7 +277,7 @@ export class Runner {
     }
 
     const out = await this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal });
-    return result(out.text, out.isError, callEv.id);
+    return result(out.text, out.isError, callEv.id, out.refs);
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {

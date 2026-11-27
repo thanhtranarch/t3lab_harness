@@ -1,0 +1,61 @@
+/**
+ * PDF drawing sets (docs/architecture.md section 11, screen 21).
+ * Coordinates are PDF points on the page as shown: rotation applied,
+ * origin at the top left, y down. The Core and the viewer use the same space.
+ */
+
+export interface SheetBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Where a sheet number came from, best first. */
+export type SheetSource = "page-label" | "bookmark" | "title-block" | "none";
+
+export interface DrawingSheet {
+  /** 1-based page number in the PDF. */
+  page: number;
+  number?: string;
+  name?: string;
+  revision?: string;
+  source: SheetSource;
+  /** Page size in points, as shown. */
+  width: number;
+  height: number;
+}
+
+export interface DrawingFile {
+  /** Relative to the project folder, with forward slashes. */
+  path: string;
+  size: number;
+  modified: string;
+}
+
+export interface DrawingSet {
+  path: string;
+  pages: number;
+  sheets: DrawingSheet[];
+}
+
+/** A place in a drawing set that a tool result or answer points to. */
+export interface DrawingRef {
+  path: string;
+  page: number;
+  box?: SheetBox;
+  /** Short text for the button, e.g. "A-101". */
+  label?: string;
+}
+
+/** An image the user attaches to a chat message (for example a marked sheet region). */
+export interface ImageAttachment {
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  /** Base64 without the data: prefix. */
+  data: string;
+  /** Shown under the image and sent to the model as text, e.g. "A-101, page 3, region". */
+  label?: string;
+}
+
+/** HTTP route that serves a PDF of the project folder to the viewer (Bearer token, Range supported). */
+export const DRAWING_FILE_ROUTE = "/drawings/file";

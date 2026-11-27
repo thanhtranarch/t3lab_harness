@@ -6,7 +6,19 @@
 import { z } from "zod";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
+import type { DrawingFile, DrawingSet } from "./drawings.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
+
+/** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
+export const MAX_IMAGE_BASE64 = 5_000_000;
+export const MAX_IMAGES = 4;
+
+/** Images a user message may carry (a marked drawing region, a screenshot). */
+export const ImageAttachmentSchema = z.object({
+  mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+  data: z.string().min(1).max(MAX_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
+  label: z.string().max(300).optional(),
+});
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -23,6 +35,7 @@ export const RequestSchemas = {
     accountId: z.string(),
     model: z.string().min(1),
     text: z.string().min(1).max(200_000),
+    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES).optional(),
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
@@ -40,6 +53,10 @@ export const RequestSchemas = {
   /** Pushes permission events of every conversation to this client, so approvals show wherever the user is. */
   "approvals.subscribe": z.object({}),
   "tools.servers": z.object({}),
+  /** PDF files in the project folder (all subfolders). */
+  "drawings.list": z.object({ projectId: z.string() }),
+  /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
+  "drawings.open": z.object({ projectId: z.string(), path: z.string().min(1).max(1000) }),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
@@ -91,6 +108,8 @@ export interface Results {
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };
   "tools.servers": ToolServerInfo[];
+  "drawings.list": DrawingFile[];
+  "drawings.open": DrawingSet;
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;

@@ -11,11 +11,11 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), offline mock |
-| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows and an approval card; project picker with instructions and folder; Connections view with providers, tool servers and tools; other views are placeholders |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), offline mock |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: the Revit bridge, one-click MCP install, the drawing viewer, knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install, scanned drawings (OCR), knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -81,6 +81,18 @@ All tools only read. Results are compact tables, paged at 100 rows. If Revit is 
 3. Start T3Lab Harness, then Revit (allow the add-in once). Connections shows "Revit: Connected".
 
 Build it yourself: `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=2025` (.NET 8 SDK; .NET 10 SDK for 2027).
+
+## Drawings (PDF sheet viewer)
+
+Put the PDF drawing sets in the project folder. The **Drawings** view lists them, reads a sheet list for each set and shows one sheet at a time: drag to pan, wheel to zoom around the pointer, Page Up / Page Down for the previous or next sheet, `0` to fit. The sheet stays white with print colours in every theme.
+
+- **Sheet list:** sheet number, name and revision per page, from the PDF page labels, then the bookmarks, then the title block text (bottom right corner or right edge, with labels such as `DRAWING NO`, `SHEET TITLE`, `REV`). The properties card says where each value was found.
+- **Tools for the assistant** (all read): `drawings.sets`, `drawings.sheets`, `drawings.find` (text on the sheets, with the sheet number and position of each hit) and `drawings.page_text`. Results carry **open sheet** buttons; a search hit opens framed with a teal box.
+- **Ask about a region:** choose the mark tool (`M`), drag a box, then **Send to chat**. The region goes to the chat as an image (long edge 1568 px) with its sheet, page and file as a label. Use a model with vision.
+- **Try it offline:** with the mock model, ask `find D-104 on the drawings`.
+- **Limits now:** PDFs need a text layer (no OCR for scans yet); files up to 400 MB; the title block reading is a heuristic, so check sheets marked "Title block text".
+
+The Core serves the PDF to the viewer from the project folder only, on `127.0.0.1`, with the UI token and byte ranges.
 
 ## MCP servers
 

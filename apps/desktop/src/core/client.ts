@@ -1,4 +1,4 @@
-import type { BusEvent, Method, Params, Results, ServerMessage } from "@t3lab/protocol";
+import { DRAWING_FILE_ROUTE, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 
 export interface Endpoint {
   port: number;
@@ -58,6 +58,15 @@ export class CoreClient {
       this.setState("closed");
       if (!this.closedByUser) setTimeout(() => this.connect(), Math.min(5000, 250 * 2 ** this.retry++));
     };
+  }
+
+  /** URL of a project PDF for the viewer; send authHeaders() with it. */
+  drawingUrl(projectId: string, path: string): string {
+    return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+  }
+
+  authHeaders(): Record<string, string> {
+    return { Authorization: `Bearer ${this.endpoint.token}` };
   }
 
   close(): void {

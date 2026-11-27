@@ -25,6 +25,15 @@ describe("reduceThread", () => {
     expect(s.lastUsage).toEqual({ inputTokens: 2, outputTokens: 3 });
   });
 
+  it("keeps attached images and the sheet refs of tool results", () => {
+    let s = reduceThread(emptyThread, ev("message.created", { messageId: "u1", role: "user", text: "what is this", images: [{ mediaType: "image/png", data: "AAAA", label: "A-101" }] }));
+    expect(s.messages[0]!.images).toEqual([{ mediaType: "image/png", data: "AAAA", label: "A-101" }]);
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "drawings__find", args: { text: "D-104" } }] }));
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "drawings__find", server: "drawings", name: "find", args: { text: "D-104" }, risk: "read" }));
+    s = reduceThread(s, ev("tool.result", { callId: "t1", toolId: "drawings__find", text: "1 hit", isError: false, durationMs: 4, refs: [{ path: "a.pdf", page: 2, label: "A-102" }] }));
+    expect(s.tools.t1).toMatchObject({ status: "done", refs: [{ path: "a.pdf", page: 2, label: "A-102" }] });
+  });
+
   it("keeps the error of a failed run until the next run starts", () => {
     let s = reduceThread(emptyThread, ev("run.failed", { code: "auth", message: "bad key", retryable: false }));
     expect(s.lastError?.code).toBe("auth");

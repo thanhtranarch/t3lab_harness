@@ -1,4 +1,4 @@
-import type { JsonSchema, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { DrawingRef, JsonSchema, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 
 export interface ToolDef {
   name: string;
@@ -11,6 +11,8 @@ export interface ToolDef {
 export interface ToolOutput {
   text: string;
   isError: boolean;
+  /** Places in drawing sets the result is about. */
+  refs?: DrawingRef[];
 }
 
 export interface CallContext {

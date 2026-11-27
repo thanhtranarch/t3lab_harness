@@ -2,6 +2,7 @@
  * Tools agents can use. Built-in tools and MCP tools look the same to the
  * Orchestrator. Every call goes through the Permission Engine (section 9.3).
  */
+import type { DrawingRef } from "./drawings.js";
 import type { JsonSchema } from "./provider.js";
 
 /** read: never changes anything, runs without asking. write: changes files or models, asks first. */
@@ -45,6 +46,8 @@ export interface ToolResultPayload {
   text: string;
   isError: boolean;
   durationMs: number;
+  /** Places in drawing sets the result points to; the chat shows them as "open sheet" buttons. */
+  refs?: DrawingRef[];
 }
 
 export interface PermissionRequestedPayload {

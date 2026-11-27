@@ -37,7 +37,7 @@ body { overflow: hidden; }
 .chat { grid-row: 2; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
 .msgs { overflow: auto; padding: var(--t3-sp-8) var(--t3-sp-8) var(--t3-sp-5); }
 .turn { max-width: 75ch; margin: 0 auto var(--t3-sp-7); }
-.turn--user { display: flex; justify-content: flex-end; }
+.turn--user { display: flex; flex-direction: column; align-items: flex-end; }
 .u-bubble { padding: 9px 13px; border-radius: 12px 12px 4px 12px; background: var(--t3-surface-3); max-width: 60ch; white-space: pre-wrap; }
 .a-text { white-space: pre-wrap; line-height: 1.6; }
 .who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: var(--t3-fs-sm); }
@@ -111,3 +111,57 @@ body { overflow: hidden; }
 /* Settings */
 .rail { padding-bottom: 8px; }
 .scroll-view .note { margin-top: var(--t3-sp-4); }
+
+/* Image attachments in the composer and in messages */
+.att-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.att-row--end { justify-content: flex-end; }
+.att-row--draft { padding: 8px 8px 0; margin: 0; align-items: flex-start; }
+.att { position: relative; margin: 0; width: 160px; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); overflow: hidden; }
+.att img { display: block; width: 100%; height: 100px; object-fit: contain; background: var(--t3-sheet-paper); }
+.att figcaption { padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; background: var(--t3-overlay); }
+.composer-err { padding: 8px 12px 0; }
+
+/* Sheet buttons under a tool row */
+.refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.ref-btn { gap: 6px; }
+.ref-btn .codicon { font-size: 14px; }
+
+/* Drawings view: sidebar */
+.dwg-side { grid-template-rows: auto auto minmax(0, 1fr); }
+.dwg-sets { max-height: 30vh; padding-top: var(--t3-sp-3); }
+.item-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dwg-filter { width: 100%; margin-bottom: 6px; }
+.sheet-row { display: flex; align-items: baseline; gap: 10px; }
+.sheet-no { flex: none; min-width: 64px; color: var(--t3-text); }
+.sheet-row .item-title { color: var(--t3-text-2); }
+
+/* Drawings view: the viewer fills the tile; tools float at the corners (DESIGN.md "Viewer") */
+.dwg-main { grid-row: 2; position: relative; overflow: hidden; display: grid; }
+.viewer { position: absolute; inset: 0; overflow: hidden; border-radius: var(--t3-r-lg); background: var(--t3-canvas); touch-action: none; outline: none; }
+.viewer:focus-visible { box-shadow: inset 0 0 0 2px var(--t3-focus); }
+.viewer--pan { cursor: grab; }
+.viewer--pan:active { cursor: grabbing; }
+.viewer--mark { cursor: crosshair; }
+.viewer-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.viewer-overlay { position: absolute; top: 0; left: 0; pointer-events: none; }
+.viewer-hl { fill: color-mix(in srgb, var(--t3-sheet-select) 14%, transparent); stroke: var(--t3-sheet-select); stroke-width: 2; }
+.viewer-region { fill: color-mix(in srgb, var(--t3-sheet-select) 10%, transparent); stroke: var(--t3-sheet-select); stroke-width: 1.5; }
+.viewer-msg { position: absolute; inset: 0; display: grid; place-items: center; }
+.vf { position: absolute; z-index: 2; cursor: default; }
+.vf.t3-float, .vf > .t3-float { padding: 4px; }
+.vf-tl { top: 12px; left: 12px; }
+.vf-tr { top: 12px; right: 12px; }
+.vf-left { left: 12px; top: 50%; transform: translateY(-50%); display: grid; gap: 2px; }
+.vf-br { right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; }
+.vf-bc { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; white-space: nowrap; }
+.zoom-val { min-width: 52px; text-align: center; }
+.sheet-bar { display: flex; align-items: center; gap: 8px; max-width: min(520px, calc(100vw - 700px)); min-width: 240px; }
+.sheet-bar-title { display: flex; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.sheet-bar-title .t3-data { color: var(--t3-text); font-size: var(--t3-fs-body); }
+.props-card { width: 288px; padding: var(--t3-sp-5) !important; display: grid; gap: var(--t3-sp-4); }
+.props-card .t3-title { overflow-wrap: anywhere; }
+.props { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; align-items: baseline; }
+.props dd { margin: 0; overflow-wrap: anywhere; }
+.props-file { max-height: 3.2em; overflow: hidden; }
+@media (max-width: 1100px) { .vf-tr { display: none; } .sheet-bar { max-width: calc(100vw - 420px); } }

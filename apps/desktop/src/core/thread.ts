@@ -1,5 +1,7 @@
 import type {
   BusEvent,
+  DrawingRef,
+  ImageAttachment,
   MessageCreatedPayload,
   PermissionRequestedPayload,
   PermissionResolvedPayload,
@@ -27,6 +29,8 @@ export interface ThreadTool {
   requestId?: string;
   result?: string;
   durationMs?: number;
+  /** Sheets the result points to, shown as buttons that open the viewer. */
+  refs?: DrawingRef[];
 }
 
 export interface ThreadMessage {
@@ -34,6 +38,8 @@ export interface ThreadMessage {
   role: "user" | "assistant";
   text: string;
   reasoning: string;
+  /** Images the user attached. */
+  images?: ImageAttachment[];
   model?: string;
   streaming: boolean;
   tokensIn?: number;
@@ -75,6 +81,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const msg: ThreadMessage = {
         id: p.messageId, role: p.role, text: p.text, reasoning: (p.reasoning ?? []).map((r) => r.text).join("\n\n"), streaming: false,
         ...(p.model ? { model: p.model } : {}),
+        ...(p.images?.length ? { images: p.images } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
         ...(e.meta?.tokensOut !== undefined ? { tokensOut: e.meta.tokensOut } : {}),
         ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
@@ -110,7 +117,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {

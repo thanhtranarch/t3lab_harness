@@ -1,5 +1,6 @@
-import type { Conversation, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
+import type { Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useAppState } from "../core/appState";
 import { emptyThread, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 
@@ -28,10 +29,28 @@ function argSummary(args: unknown): string {
 }
 
 const toolLabel = (t: ThreadTool) => (t.server ? `${t.server} · ${t.name}` : t.name);
+const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
 
-function ToolRow({ tool }: { tool: ThreadTool }) {
+/** Buttons that open the sheets a tool result points to; the first few, then a count. */
+function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRef) => void }) {
+  const shown = refs.slice(0, 6);
+  return (
+    <div className="refs">
+      {shown.map((r, i) => (
+        <button key={`${r.path}:${r.page}:${i}`} className="t3-btn t3-btn--sm ref-btn" title={`${r.path}, page ${r.page}`} onClick={() => onOpen(r)}>
+          <i className="codicon codicon-file-pdf" aria-hidden="true" />
+          <span className="t3-data">{r.label ?? `Page ${r.page}`}</span>
+        </button>
+      ))}
+      {refs.length > shown.length && <span className="t3-faint t3-data">{refs.length - shown.length} more in the result</span>}
+    </div>
+  );
+}
+
+function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: DrawingRef) => void }) {
   const [cls, label] = TOOL_STATUS[tool.status];
   return (
+    <>
     <details className="tool-row">
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
@@ -51,6 +70,8 @@ function ToolRow({ tool }: { tool: ThreadTool }) {
         )}
       </div>
     </details>
+    {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
+    </>
   );
 }
 
@@ -107,10 +128,10 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
 export function ChatView() {
   const core = useCore();
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState<string>("");
+  const app = useAppState();
+  const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [editing, setEditing] = useState(false);
   const [convs, setConvs] = useState<Conversation[]>([]);
-  const [current, setCurrent] = useState<string>();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [accountId, setAccountId] = useState<string>("");
@@ -118,7 +139,9 @@ export function ChatView() {
   const [model, setModel] = useState<string>("");
   const [modelError, setModelError] = useState<string>();
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
-  const [text, setText] = useState("");
+  const [sendError, setSendError] = useState<string>();
+  const text = draft.text;
+  const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   const scroller = useRef<HTMLDivElement>(null);
   const [, setOpenChat] = useOpenChat();
 
@@ -134,11 +157,12 @@ export function ChatView() {
   );
 
   useEffect(() => {
-    core.call("project.list", {}).then((p) => {
-      setProjects(p);
-      setProjectId((cur) => cur || p[0]?.id || "");
-    }).catch(() => {});
+    core.call("project.list", {}).then(setProjects).catch(() => {});
   }, [core]);
+
+  useEffect(() => {
+    if (!projectId && projects[0]) setProjectId(projects[0].id);
+  }, [projects, projectId, setProjectId]);
 
   useEffect(() => {
     void refreshConvs();
@@ -217,7 +241,8 @@ export function ChatView() {
   };
 
   const send = async () => {
-    const body = text.trim();
+    const images = draft.images;
+    const body = text.trim() || (images.length ? "What is shown here?" : "");
     if (!body || !model || thread.activeRun) return;
     let conv = current;
     if (!conv) {
@@ -227,8 +252,15 @@ export function ChatView() {
       conv = c.id;
       await core.subscribe(c.id);
     }
-    setText("");
-    await core.call("chat.send", { conversationId: conv, accountId, model, text: body, ...(reasoning ? { reasoning } : {}) });
+    setDraft(() => ({ text: "", images: [] }));
+    setSendError(undefined);
+    try {
+      await core.call("chat.send", { conversationId: conv, accountId, model, text: body, ...(images.length ? { images } : {}), ...(reasoning ? { reasoning } : {}) });
+    } catch (err) {
+      // Give the draft back so nothing the user wrote or marked is lost.
+      setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images }));
+      setSendError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -310,11 +342,21 @@ export function ChatView() {
                   <p>{m.reasoning}</p>
                 </details>
               )}
+              {m.images && (
+                <div className={`att-row${m.role === "user" ? " att-row--end" : ""}`}>
+                  {m.images.map((img, i) => (
+                    <figure key={i} className="att">
+                      <img src={imageSrc(img)} alt={img.label ?? "Attached image"} />
+                      {img.label && <figcaption className="t3-data t3-faint">{img.label}</figcaption>}
+                    </figure>
+                  ))}
+                </div>
+              )}
               <div className={m.role === "user" ? "u-bubble" : "a-text"}>
                 {m.text}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
-              {m.toolCallIds?.map((id) => thread.tools[id] && <ToolRow key={id} tool={thread.tools[id]!} />)}
+              {m.toolCallIds?.map((id) => thread.tools[id] && <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />)}
               {m.role === "assistant" && !m.streaming && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
                 <div className="t3-faint t3-data meta">
                   {fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
@@ -337,6 +379,21 @@ export function ChatView() {
 
         <div className="composer">
           <div className="box">
+            {draft.images.length > 0 && (
+              <div className="att-row att-row--draft">
+                {draft.images.map((img, i) => (
+                  <figure key={i} className="att">
+                    <img src={imageSrc(img)} alt={img.label ?? "Attached image"} />
+                    <figcaption className="t3-data t3-faint">{img.label ?? "Image"}</figcaption>
+                    <button className="t3-icon-btn att-remove" title="Remove" onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((_, j) => j !== i) }))}>
+                      <i className="codicon codicon-close" aria-hidden="true" />
+                    </button>
+                  </figure>
+                ))}
+                {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">This model may not read images. Choose a model with vision if the answer ignores them.</p>}
+              </div>
+            )}
+            {sendError && <p className="hint err composer-err" role="alert">Not sent: {sendError}</p>}
             <label className="sr-only" htmlFor="prompt">Message</label>
             <textarea id="prompt" rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder="Ask about the drawings or the model. Enter sends, Shift+Enter adds a line." />
             <div className="foot">
@@ -364,7 +421,7 @@ export function ChatView() {
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>Stop</button>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void send()} disabled={!text.trim() || !model}>Send</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void send()} disabled={(!text.trim() && !draft.images.length) || !model}>Send</button>
               )}
             </div>
           </div>

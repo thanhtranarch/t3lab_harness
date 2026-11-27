@@ -7,6 +7,7 @@ import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
+import { makePdf } from "./fixtures/makePdf.js";
 
 let core: Core | undefined;
 afterEach(async () => {
@@ -19,7 +20,7 @@ async function boot() {
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
   return core;
 }
 
@@ -112,6 +113,70 @@ describe("Core API", () => {
     await client.open;
     await expect(client.call("chat.send", { conversationId: "x" })).rejects.toThrow(/accountId/);
     await expect(client.call("nope")).rejects.toThrow("Unknown method: nope");
+    client.ws.close();
+  });
+
+  it("serves project PDFs to the viewer, with ranges, and lists their sheets", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "t3-pdf-"));
+    mkdirSync(join(root, "Sets"));
+    const pdf = makePdf([{ width: 2384, height: 1684, texts: [{ x: 2000, y: 80, size: 24, text: "A-101" }] }]);
+    writeFileSync(join(root, "Sets", "A set.pdf"), pdf);
+    writeFileSync(join(root, "secret.txt"), "no");
+
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    await expect(client.call("drawings.list", { projectId: project!.id })).rejects.toThrow(/no folder/);
+    await client.call("project.update", { id: project!.id, rootFolder: root });
+    expect(await client.call("drawings.list", { projectId: project!.id })).toEqual([expect.objectContaining({ path: "Sets/A set.pdf", size: pdf.length })]);
+    const set = (await client.call("drawings.open", { projectId: project!.id, path: "Sets/A set.pdf" })) as { sheets: { number?: string }[] };
+    expect(set.sheets[0]!.number).toBe("A-101");
+    await expect(client.call("drawings.open", { projectId: project!.id, path: "../x.pdf" })).rejects.toThrow(/outside/);
+
+    const url = (path: string, project_ = project!.id) => `http://127.0.0.1:${c.port}/drawings/file?project=${project_}&path=${encodeURIComponent(path)}`;
+    const auth = { authorization: "Bearer secret-token" };
+    const full = await fetch(url("Sets/A set.pdf"), { headers: auth });
+    expect(full.status).toBe(200);
+    expect(full.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await full.arrayBuffer()).equals(pdf)).toBe(true);
+
+    const part = await fetch(url("Sets/A set.pdf"), { headers: { ...auth, range: "bytes=0-7" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe(`bytes 0-7/${pdf.length}`);
+    expect(await part.text()).toBe("%PDF-1.7");
+    expect((await fetch(url("Sets/A set.pdf"), { headers: { ...auth, range: `bytes=${pdf.length + 5}-` } })).status).toBe(416);
+
+    expect((await fetch(url("Sets/A set.pdf"))).status).toBe(401);
+    expect((await fetch(url("Sets/A set.pdf"), { headers: { authorization: "Bearer cli-token" } })).status).toBe(401);
+    expect((await fetch(url("secret.txt"), { headers: auth })).status).toBe(400);
+    expect((await fetch(url("../outside.pdf"), { headers: auth })).status).toBe(403);
+    expect((await fetch(url("missing.pdf"), { headers: auth })).status).toBe(404);
+    expect((await fetch(url("Sets/A set.pdf", "nope"), { headers: auth })).status).toBe(404);
+    const pre = await fetch(url("Sets/A set.pdf"), { method: "OPTIONS" });
+    expect(pre.status).toBe(204);
+    expect(pre.headers.get("access-control-allow-headers")).toContain("range");
+    client.ws.close();
+  });
+
+  it("accepts image attachments and refuses bad ones", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    const png = Buffer.from("fake png").toString("base64");
+    await expect(client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "x", images: [{ mediaType: "image/gif", data: png }] })).rejects.toThrow(/mediaType/);
+    await expect(client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "x", images: [{ mediaType: "image/png", data: "not base64!" }] })).rejects.toThrow(/base64/);
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "What is in this region?", images: [{ mediaType: "image/png", data: png, label: "A-101, page 1, region" }] });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    const [user, reply] = events().filter((e) => e.type === "message.created").map((e) => e.payload as { text: string; images?: unknown[] });
+    expect(user!.images).toEqual([{ mediaType: "image/png", data: png, label: "A-101, page 1, region" }]);
+    expect(reply!.text).toContain("attached 1 image");
     client.ws.close();
   });
 });

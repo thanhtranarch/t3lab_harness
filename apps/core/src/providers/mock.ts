@@ -27,10 +27,13 @@ export class MockAdapter implements ProviderAdapter {
       yield* this.say(`The tool returned:\n${summary}`, req);
       return;
     }
-    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools.
+    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools,
+    // "find D-104 on the drawings" calls the Drawings search.
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
-    const plan = /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
+    const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
+    const plan = findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
+      : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
       : undefined;
     if (plan) {
@@ -44,7 +47,8 @@ export class MockAdapter implements ProviderAdapter {
     }
     const last = [...req.messages].reverse().find((m) => m.role === "user");
     const said = last?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() ?? "";
-    yield* this.say(`You said: "${said}". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files" or "write a note" to see tools.`, req, said);
+    const images = last?.parts.filter((p) => p.type === "image").length ?? 0;
+    yield* this.say(`You said: "${said}"${images ? ` and attached ${images} image${images === 1 ? "" : "s"}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools.`, req, said);
   }
 
   private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {

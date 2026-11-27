@@ -1816,7 +1816,7 @@ JSON Schema, which the C# and Python sides use for checks.
 
 ### 12.2 Roadmap
 
-#### Status on 2026-11-26 — what is DONE
+#### Status on 2026-11-27 — what is DONE
 
 | Area | Done (in the repo, with tests) |
 |---|---|
@@ -1829,7 +1829,9 @@ JSON Schema, which the C# and Python sides use for checks.
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. (The other risk classes and stored rules of 9.3 are not built) |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
 | Projects | Projects with instructions and a project folder |
-| UI | Chat with streaming, tool rows and approval card; project picker; Connections view (providers, tool servers, tools) |
+| Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
+| Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** OCR for scanned sheets, citations inside answer text (step 10), revision compare |
+| UI | Chat with streaming, tool rows with "open sheet" buttons, image attachments and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
 
 #### Next steps, in order (each one is one small PR)
@@ -1837,8 +1839,8 @@ JSON Schema, which the C# and Python sides use for checks.
 | # | Step | Contents | Why here |
 |---|---|---|---|
 | 1 | **Installer packaging** (DONE, see above) | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
-| 2 | **Revit bridge, read** | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
-| 3 | **Drawing / PDF sheet viewer** | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
+| 2 | **Revit bridge, read** (DONE, see above) | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
+| 3 | **Drawing / PDF sheet viewer** (DONE, see above) | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
 | 4 | **Agent runtime seam** | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
 | 5 | **Generic ACP client** | Strict ACP over stdio (5.5). "Local ACP command" agents from a config file. Session updates → events; the agent's permission requests → our Permission Engine. A fake ACP agent and replay fixtures in CI | Small, and it opens all ACP agents at once |
 | 6 | **External agents in the UI** | Agents list in Connections: detect Codex and Claude Code, passive health, "uses your own plan" notice, off by default, kill switch per agent, Google warning for user-added Gemini CLI / Antigravity. Start agents with `T3_CORE_PORT` / `T3_CORE_TOKEN` so they can use the CLI. Pass our MCP tool servers in the ACP session | **Moved up from v1**: it is the owner's first request (use existing subscriptions). The agents are only **engines**; they come after the first BIM tools so that they have Revit and drawing tools to use from day one |

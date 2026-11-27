@@ -39,6 +39,9 @@ colors:
     exhaust: "#F08A33"
     structure: "#7B7EE6"
     architecture: "#D8D2C8"
+  sheet:
+    paper: "#FFFFFF"
+    select: "#0B9DB8"
   paper:
     canvas: "#E9E9EC"
     surface: "#FFFFFF"
@@ -524,7 +527,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - **`float-toolbar`**: overlay panels for tools.
 - **Properties card:** a float of 288 px with the element name in `{typography.title}`, a key/value list in label-caps and mono, and actions at the bottom.
 - **Clash marker:** a red sphere drawn on top of the model.
-- **Selection:** the selected element turns white with a box outline in 3D, and teal on the sheet.
+- **Selection:** the selected element turns white with a box outline in 3D, and teal ({colors.sheet.select}) on the sheet. A search hit or a cited place on a sheet gets the same teal box; a region the user marks has a teal outline and a light teal fill.
 
 ### Data visualisation patterns
 | Pattern | Where | Rules |

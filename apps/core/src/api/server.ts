@@ -1,13 +1,15 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
+import type { DrawingIndex } from "../drawings/index.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
+import { serveDrawingFile } from "./drawingFile.js";
 
 export interface ServerDeps {
   host: string;
@@ -25,6 +27,7 @@ export interface ServerDeps {
   providers: ProviderRegistry;
   tools: ToolHost;
   permissions: PermissionEngine;
+  drawings: DrawingIndex;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -62,9 +65,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
     }
+    if (new URL(req.url ?? "/", "http://localhost").pathname === DRAWING_FILE_ROUTE) {
+      // UI token only: the CLI token is for tool calls, which have their own checks.
+      void serveDrawingFile(req, res, {
+        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        rootFolder: (id) => {
+          const p = d.store.getProject(id);
+          return p ? p.rootFolder : undefined;
+        },
+      }).catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      return;
+    }
     res.writeHead(404).end();
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+  // Big enough for a message with MAX_IMAGES attachments.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -164,6 +182,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "tools.servers":
           return d.tools.serverInfo();
+        case "drawings.list":
+        case "drawings.open": {
+          const q = p as unknown as { projectId: string; path?: string };
+          const project = d.store.getProject(q.projectId);
+          if (!project) throw new RpcFailure("not_found", "Project not found");
+          if (!project.rootFolder) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
+          if (method === "drawings.list") return d.drawings.list(project.rootFolder);
+          try {
+            return (await d.drawings.open(project.rootFolder, q.path!)).set;
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
         case "providers.list":
           return d.providers.list();
         case "provider.models": {

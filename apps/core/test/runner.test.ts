@@ -59,6 +59,23 @@ describe("Runner", () => {
     ]);
   });
 
+  it("puts attached images before the question, each with its label", async () => {
+    let seen: unknown;
+    const adapter: ProviderAdapter = {
+      ...scripted([]),
+      async *chat(req) {
+        seen = req.messages;
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const { store, runner } = setup(adapter);
+    const c = store.createConversation();
+    await runner.send({ conversationId: c.id, accountId: "p", model: "m", text: "Which doors are fire rated?", images: [{ mediaType: "image/png", data: "AAAA", label: "A-101, page 3, region" }] }).done;
+    expect(seen).toEqual([
+      { role: "user", parts: [{ type: "image", mediaType: "image/png", data: "AAAA" }, { type: "text", text: "[Image 1: A-101, page 3, region]" }, { type: "text", text: "Which doors are fire rated?" }] },
+    ]);
+  });
+
   it("records a failed run with the provider error", async () => {
     const { store, runner } = setup(scripted([{ type: "error", code: "rate_limit", message: "slow down", retryable: true }]));
     const c = store.createConversation();
