@@ -1,8 +1,9 @@
-import { revitDocumentName, type BatchRun, type BusEvent, type ChangeSet, type Conversation, type MemoryProposedPayload, type PermissionDecision, type PermissionRequestedPayload, type QuestionAskedPayload } from "@t3lab/protocol";
+import { revitDocumentName, type BatchRun, type BusEvent, type ChangeSet, type ConsentDecision, type ConsentRequestedPayload, type Conversation, type MemoryProposedPayload, type PermissionDecision, type PermissionRequestedPayload, type QuestionAskedPayload } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { PermissionCard } from "../views/ChatView";
+import { ConsentCard } from "../views/LiveView";
 import { QuestionCard } from "../views/HubParts";
 import { ProposalCard } from "../views/Hub2Parts";
 import { BatchReview, RevitReview, useBatches } from "./RemoteRuns";
@@ -13,6 +14,8 @@ export interface RemoteApprovalsProps {
   questions?: BusEvent<QuestionAskedPayload>[];
   /** Memory proposals of agents: Accept, Edit or Reject (approve scope). */
   proposals?: BusEvent<MemoryProposedPayload>[];
+  /** "Send this chat to <cloud host>?" cards (4.5): answered with consent.respond (approve scope). */
+  consents?: BusEvent<ConsentRequestedPayload>[];
   canApprove: boolean;
   onResolved: (id: string) => void;
   onOpenChat: (id: string) => void;
@@ -32,7 +35,7 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
   const [revit, setRevit] = useState<ChangeSet[]>([]);
   const [error, setError] = useState<string>();
   const batches = useBatches(props.canApprove);
-  const count = props.waiting.length + (props.questions?.length ?? 0);
+  const count = props.waiting.length + (props.questions?.length ?? 0) + (props.consents?.length ?? 0);
 
   const loadRevit = useCallback(async (list: Conversation[]) => {
     const sets = await Promise.all(list.slice(0, REVIT_CHATS).map((c) => core.call("changeset.list", { conversationId: c.id }).catch(() => [] as ChangeSet[])));
@@ -58,6 +61,10 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
   const decide = (requestId: string, decision: PermissionDecision) => {
     setError(undefined);
     core.call("permission.respond", { requestId, decision }).then(() => props.onResolved(requestId), (e: Error) => setError(e.message));
+  };
+  const consent = (consentId: string, decision: ConsentDecision) => {
+    setError(undefined);
+    core.call("consent.respond", { consentId, decision }).then(() => props.onResolved(consentId), (e: Error) => setError(e.message));
   };
   const answer = (questionId: string, text: string) => {
     setError(undefined);
@@ -89,18 +96,19 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
     );
   }
   return (
-    <RemoteApprovalsView {...props} titleOf={(id) => convs.find((c) => c.id === id)?.title ?? "A chat"} error={error} onDecide={decide} onAnswer={answer}
+    <RemoteApprovalsView {...props} titleOf={(id) => convs.find((c) => c.id === id)?.title ?? "A chat"} error={error} onDecide={decide} onAnswer={answer} onConsent={consent}
       onAccept={memory.accept} onEdit={memory.edit} onReject={memory.reject}
       revit={waitingRevit} batches={review} onReview={(kind, id) => setOpen({ kind, id })} />
   );
 }
 
 /** The view, without the Core (tests). */
-export function RemoteApprovalsView({ waiting, questions = [], proposals = [], canApprove, onOpenChat, titleOf, error, onDecide, onAnswer, onAccept, onEdit, onReject, revit = [], batches = [], onReview }: RemoteApprovalsProps & {
+export function RemoteApprovalsView({ waiting, questions = [], proposals = [], consents = [], canApprove, onOpenChat, titleOf, error, onDecide, onAnswer, onConsent, onAccept, onEdit, onReject, revit = [], batches = [], onReview }: RemoteApprovalsProps & {
   titleOf: (conversationId: string) => string;
   error?: string | undefined;
   onDecide: (requestId: string, d: PermissionDecision) => void;
   onAnswer: (questionId: string, answer: string) => void;
+  onConsent?: (consentId: string, d: ConsentDecision) => void;
   onAccept?: (memoryId: string) => Promise<void>;
   onEdit?: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean) => Promise<void>;
   onReject?: (memoryId: string) => Promise<void>;
@@ -116,13 +124,24 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
     </button>
   );
   const noApprove = <p className="t3-muted hint">This device may not approve or answer. Answer at the PC, or allow it in Settings → Devices.</p>;
-  const nothing = waiting.length === 0 && questions.length === 0 && proposals.length === 0 && revit.length === 0 && batches.length === 0;
+  const nothing = waiting.length === 0 && questions.length === 0 && proposals.length === 0 && consents.length === 0 && revit.length === 0 && batches.length === 0;
   const done = async () => {};
   return (
     <main className="remote-page">
       <h1 className="t3-title">Waiting for you</h1>
       {error && <p className="hint err" role="alert">{error}</p>}
       {nothing && <p className="t3-muted">Nothing waits for your approval or answer.</p>}
+      {consents.map((e) => (
+        <div key={e.payload.consentId} className="remote-approval">
+          {chat(e.conversationId)}
+          {canApprove ? <ConsentCard c={e.payload} onDecide={(d) => onConsent?.(e.payload.consentId, d)} /> : (
+            <>
+              <ConsentCard c={e.payload} readOnly onDecide={() => {}} />
+              {noApprove}
+            </>
+          )}
+        </div>
+      ))}
       {questions.map((e) => (
         <div key={e.payload.questionId} className="remote-approval">
           {chat(e.conversationId)}

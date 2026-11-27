@@ -19,7 +19,7 @@ export const DEVICE_SCOPE_LABEL: Record<DeviceScope, string> = {
 
 export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
   read: "See conversations, their events, waiting approvals and change sets",
-  approve: "Answer permission requests, handoffs and agents' questions; accept memory proposals; apply file and Revit change sets and batch writes",
+  approve: "Answer permission requests, handoffs, agents' questions and cloud fallback cards; accept memory proposals; apply file and Revit change sets and batch writes",
   send: "Write prompts, pick the agent and model, run pipelines, parallel runs and batches, hand off a chat, stop a run",
 };
 
@@ -45,6 +45,9 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
+    // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
+    // A phone may answer it, "Always for this project" included; every answer is in the device audit.
+    "consent.respond", "consent.pending",
     "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select",
     // Memory proposals of agents: accept (with or without edits) and reject. Checked per call: proposals only.
     "memory.update", "memory.delete",

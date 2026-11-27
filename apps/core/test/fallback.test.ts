@@ -4,6 +4,7 @@
  * chat or "always for this project"; local → local and cloud → cloud do not ask.
  */
 import { mkdtempSync, readFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +12,8 @@ import {
   type BusEvent,
   type ChatRequest,
   type ConsentRequestedPayload,
+  type ConsentResolvedPayload,
+  type Device,
   type MessageCreatedPayload,
   type ModelFallbackPayload,
   type ProviderAdapter,
@@ -79,8 +82,8 @@ afterEach(async () => {
   core = undefined;
 });
 
-function connect(port: number, token: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`);
+function connect(port: number, token: string, query = `token=${token}`) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?${query}`);
   const inbox: ServerMessage[] = [];
   let next = 1;
   ws.on("message", (d) => inbox.push(JSON.parse(String(d))));
@@ -101,7 +104,31 @@ function connect(port: number, token: string) {
     ws.once("open", () => resolve());
     ws.once("error", reject);
   });
-  return { ws, call, open };
+  return { ws, call, open, inbox };
+}
+
+function post(port: number, path: string, body: unknown, headers: Record<string, string> = {}) {
+  return new Promise<string>((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = request({ host: "127.0.0.1", port, path, method: "POST", headers: { ...(data ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
+      let b = "";
+      res.on("data", (c) => (b += String(c)));
+      res.on("end", () => resolve(b));
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+/** A phone paired with the default scopes (read + approve + send), connected with a ticket. */
+async function pairPhone(c: Core, ui: ReturnType<typeof connect>, scopes?: string[]) {
+  const { code } = (await ui.call("devices.pairStart")) as { code: string };
+  const paired = JSON.parse(await post(c.port, "/api/pair", { code, name: "Site phone" })) as { token: string; device: Device };
+  if (scopes) await ui.call("devices.update", { id: paired.device.id, scopes });
+  const { ticket } = JSON.parse(await post(c.port, "/api/ticket", undefined, { authorization: `Bearer ${paired.token}` })) as { ticket: string };
+  const phone = connect(c.port, "", `ticket=${ticket}`);
+  await phone.open;
+  return { phone, device: paired.device };
 }
 
 async function boot(primary: ProviderAdapter) {
@@ -245,6 +272,72 @@ describe("fallback server (4.5)", () => {
     expect((end.payload as RunFailedPayload).message).toMatch(/^Ollama \(this PC\) is not available, and the fallback to Cloud gateway \(api\.example\.com\) was not allowed: it would send this chat off this PC/);
     expect(of(c, r5, "model.fallback")).toHaveLength(0);
     expect(of(c, r5, "consent.resolved")[0]!.payload).toMatchObject({ decision: "deny" });
+  });
+
+  it("a paired phone answers the consent card (9.7): audited, 'always for this project' stored, the CLI and a read-only phone refused", async () => {
+    const { c, ui, project, conv } = await boot(failing("network", true));
+    await ui.call("fallback.set", { accountId: "local", entry: { list: [{ accountId: "cloud", model: "cloud-model" }], queueWaitMs: null } });
+    const { phone, device } = await pairPhone(c, ui);
+    // The Approvals tab: open cards come with approvals.subscribe, new ones are pushed.
+    const sub = (await phone.call("approvals.subscribe")) as { consents?: unknown[] };
+    expect(sub.consents).toEqual([]);
+
+    const r1 = await send(ui, conv.id);
+    const card = await until(() => of<ConsentRequestedPayload>(c, r1, "consent.requested")[0]);
+    await until(() => phone.inbox.some((m) => "type" in m && m.type === "approval" && m.event.type === "consent.requested") || undefined);
+    expect(((await phone.call("consent.pending")) as BusEvent<ConsentRequestedPayload>[]).map((e) => e.payload.consentId)).toEqual([card.payload.consentId]);
+    expect(((await phone.call("approvals.subscribe")) as { consents: BusEvent<ConsentRequestedPayload>[] }).consents.map((e) => e.payload.consentId)).toEqual([card.payload.consentId]);
+
+    // The CLI token still answers nothing, and a phone without approve neither.
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    await expect(cli.call("consent.respond", { consentId: card.payload.consentId, decision: "allow_project" })).rejects.toThrow(/forbidden/);
+    await expect(cli.call("consent.pending")).rejects.toThrow(/forbidden/);
+    const { phone: reader } = await pairPhone(c, ui, ["read"]);
+    await expect(reader.call("consent.respond", { consentId: card.payload.consentId, decision: "allow_chat" })).rejects.toThrow(/forbidden/);
+    // Fallback lists and stored consents stay at the PC.
+    await expect(phone.call("fallback.get")).rejects.toThrow(/forbidden/);
+    await expect(phone.call("fallback.forget", { projectId: project.id })).rejects.toThrow(/forbidden/);
+
+    // The phone: "Always for this project".
+    expect(await phone.call("consent.respond", { consentId: card.payload.consentId, decision: "allow_project" })).toEqual({ ok: true });
+    expect((await until(() => ended(c, r1))).type).toBe("run.finished");
+    expect(of<ConsentResolvedPayload>(c, r1, "consent.resolved")[0]!.payload).toEqual({ consentId: card.payload.consentId, decision: "allow_project", byDevice: "Site phone" });
+    expect(of<ModelFallbackPayload>(c, r1, "model.fallback")[0]!.payload.consent).toBe("project");
+    expect(answer(c, r1)).toMatchObject({ accountId: "cloud" });
+    expect((await ui.call("fallback.get")) as { projectConsents: Record<string, string[]> }).toMatchObject({ projectConsents: { [project.id]: ["cloud"] } });
+    // Answered once: a second answer does nothing.
+    expect(await phone.call("consent.respond", { consentId: card.payload.consentId, decision: "deny" })).toEqual({ ok: false });
+
+    // The audit names the device, the card and the answer.
+    const audit = (await ui.call("devices.audit")) as { deviceId: string; action: string; detail?: Record<string, unknown> }[];
+    expect(audit.filter((a) => a.detail?.method === "consent.respond")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ deviceId: device.id, action: "device.action", detail: { method: "consent.respond", consentId: card.payload.consentId, decision: "allow_project" } }),
+      expect.objectContaining({ deviceId: device.id, detail: { method: "consent.respond", consentId: card.payload.consentId, decision: "deny" } }),
+    ]));
+    expect(audit.filter((a) => a.detail?.method === "consent.respond")).toHaveLength(2);
+
+    // Another chat of the project: no card, the stored consent is used.
+    const conv2 = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const r2 = await send(ui, conv2.id);
+    await until(() => ended(c, r2));
+    expect(of(c, r2, "consent.requested")).toHaveLength(0);
+    expect(of<ModelFallbackPayload>(c, r2, "model.fallback")[0]!.payload.consent).toBe("project");
+
+    // A phone's "Don't send" fails the run like the PC's.
+    await ui.call("fallback.forget", { projectId: project.id });
+    const conv3 = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const r3 = await send(ui, conv3.id);
+    const card3 = await until(() => of<ConsentRequestedPayload>(c, r3, "consent.requested")[0]);
+    await phone.call("consent.respond", { consentId: card3.payload.consentId, decision: "deny" });
+    expect((await until(() => ended(c, r3))).payload as RunFailedPayload).toMatchObject({ code: "fallback_refused" });
+    // The PC's answer carries no device name.
+    const conv4 = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const r4 = await send(ui, conv4.id);
+    const card4 = await until(() => of<ConsentRequestedPayload>(c, r4, "consent.requested")[0]);
+    await ui.call("consent.respond", { consentId: card4.payload.consentId, decision: "allow_chat" });
+    await until(() => ended(c, r4));
+    expect(of<ConsentResolvedPayload>(c, r4, "consent.resolved")[0]!.payload).toEqual({ consentId: card4.payload.consentId, decision: "allow_chat" });
   });
 
   it("cloud → cloud needs no consent; an account cannot be its own fallback; Stop while asking ends the run", async () => {

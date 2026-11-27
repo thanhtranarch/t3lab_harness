@@ -450,9 +450,9 @@ export const RequestSchemas = {
   "fallback.set": FallbackSetSchema,
   /** Forgets a project's "always" consent for one cloud account (or all of them). UI only. */
   "fallback.forget": z.object({ projectId: z.string().min(1), accountId: z.string().optional() }),
-  /** The answer to a "Send this chat to <cloud host>?" card. UI only: never a device or the CLI. */
+  /** The answer to a "Send this chat to <cloud host>?" card. The UI token, or a device with the approve scope (audited); never the CLI. */
   "consent.respond": ConsentRespondSchema,
-  /** Consent cards still open, for a UI that connects late. UI only. */
+  /** Consent cards still open, for a UI or a phone that connects late. The UI token or a device with approve; never the CLI. */
   "consent.pending": z.object({}),
   /** Adds or replaces a "process (JSON)" agent the user configured (process-agents.json). UI only. */
   "agents.saveProcess": z.object({ config: ProcessAgentConfigSchema }),
@@ -550,7 +550,7 @@ export interface Results extends ApsResults, ClashResults {
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   /** pending: permission requests; questions: ask_user questions still open (both from every chat). */
-  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[] };
+  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[]; /** Cloud fallback consent cards still open (4.5); answered with consent.respond. */ consents?: BusEvent<ConsentRequestedPayload>[] };
   "tools.servers": ToolServerInfo[];
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;

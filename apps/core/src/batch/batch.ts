@@ -13,16 +13,26 @@
  *   the user reviews. Apply opens each file again, applies its rows as one transaction
  *   group and saves a copy into a folder (default) or the file in place.
  *
+ * Workshared files (the owner's decision of 2026-11-27, the safe way only): they open DETACHED
+ * with worksets kept, for the dry run and again for Apply, and Apply saves them as a NEW central
+ * model in the copy folder (SaveAs with WorksharingSaveAsOptions.SaveAsCentral). The original
+ * central model is never written to or synchronised with, and "Save in place" stays refused for them.
+ *
+ * Revit dialogs while a file opens, runs or saves are answered by the add-in (BatchDialogs.cs) with
+ * the safe answer; batch.dialogs hands the log over and it goes into the file's report. A dialog the
+ * add-in had to cancel (an unknown one, or an error that would delete elements) fails that file.
+ *
  * Rules: a batch never starts without the user's click (batch.start is a user-only RPC; an
- * agent can only propose one), never writes to a workshared model, refuses a file from an
- * older Revit (it would upgrade) unless the user allowed it, and then writes only a saved
- * copy. A file that fails or times out never stops the others. Reports are JSON and CSV in
- * data/batches.
+ * agent can only propose one), never writes to an original workshared model, refuses a file from an
+ * older Revit (it would upgrade) unless the user allowed it (for read-only checks too), and then
+ * writes only a saved copy. A file that fails or times out never stops the others. Reports are
+ * JSON and CSV in data/batches.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import {
   BATCH_CHECK_LABELS,
+  type BatchDialog,
   BatchOptionsSchema,
   batchCsv,
   type BatchCheckId,
@@ -297,6 +307,7 @@ export class BatchService {
       } finally {
         if (handle.id) await this.close(b, handle.id).catch(() => {});
       }
+      await this.afterFile(b, f);
       f.durationMs = Date.now() - t0;
       this.changed(b);
     }
@@ -318,7 +329,7 @@ export class BatchService {
     this.policy(b, f, info, write);
     const opened = await this.open(b, handle, {
       path: f.path,
-      // Read-only checks open a workshared file detached, keeping worksets, so the central model is never touched.
+      // A workshared file always opens detached, keeping worksets, so the central model is never touched.
       detach: info.workshared,
       forWrite: write,
       allowUpgrade: b.options.allowUpgrade,
@@ -326,8 +337,10 @@ export class BatchService {
     });
     f.detached = info.workshared;
     f.upgraded = !info.currentVersion;
+    await this.dialogs(b, f);
     if (b.task.kind === "check") await this.check(b, f, opened.handle, call);
     else await this.stage(b, f, opened.handle, b.task.rules, call);
+    await this.dialogs(b, f);
     await call("batch.close", { handle: opened.handle, save: "none" });
     delete handle.id;
     f.status = "done";
@@ -351,15 +364,41 @@ export class BatchService {
     };
   }
 
-  /** What may be opened: never a newer file; an older one only when allowed; never a workshared file for writes. */
-  private policy(b: BatchRun, f: BatchFile, info: BatchFileInfo, write: boolean): void {
+  /**
+   * What may be opened: never a newer file; an older one only when allowed (read-only checks too:
+   * opening upgrades it in memory). A workshared file opens detached; its writes go to a new central copy.
+   */
+  private policy(b: BatchRun, _f: BatchFile, info: BatchFileInfo, _write: boolean): void {
     if (info.laterVersion) throw new Refused(`Saved in Revit ${info.format ?? "?"}, which is newer than this Revit (${b.revitVersion}). It cannot be opened here.`);
     if (!info.currentVersion && !b.options.allowUpgrade) {
       throw new Refused(`Saved in Revit ${info.format ?? "an older version"}. Opening it in Revit ${b.revitVersion} upgrades it, so it was not opened. Tick "Allow upgrade (saved copy only)" to include it.`);
     }
-    if (write && info.workshared) {
-      throw new Refused(`${info.central ? "Central model" : "Workshared model"}: batch writes never change a workshared model. A read-only check opens it detached instead.`);
+  }
+
+  /**
+   * Takes the add-in's dialog log for this file (batch.dialogs) into the report. A dialog the add-in
+   * cancelled fails the file: it throws, so nothing after it runs or is saved. An add-in without
+   * batch.dialogs (older) reports nothing.
+   */
+  private async dialogs(b: BatchRun, f: BatchFile): Promise<void> {
+    const r = await this.req<{ dialogs?: BatchDialog[] }>(b, "batch.dialogs", { path: f.path }).catch(() => ({ dialogs: [] as BatchDialog[] }));
+    const got = r.dialogs ?? [];
+    if (got.length) (f.dialogs ??= []).push(...got);
+    const bad = got.find((d) => d.outcome === "cancelled");
+    if (bad) throw new DialogCancelled(bad);
+  }
+
+  /** After a file: the rest of its dialog log; a cancelled dialog turns the file into a failure with its id and text. */
+  private async afterFile(b: BatchRun, f: BatchFile): Promise<void> {
+    try {
+      await this.dialogs(b, f);
+    } catch {
+      // handled below from the whole log
     }
+    const bad = f.dialogs?.find((d) => d.outcome === "cancelled");
+    if (!bad || f.status === "refused" || f.status === "applied" || f.status === "skipped") return;
+    f.status = "failed";
+    f.message = new DialogCancelled(bad).message;
   }
 
   private async check(b: BatchRun, f: BatchFile, doc: string, call: Call): Promise<void> {
@@ -499,6 +538,7 @@ export class BatchService {
       } finally {
         if (handle.id) await this.close(b, handle.id).catch(() => {});
       }
+      await this.afterFile(b, f);
       f.durationMs = Date.now() - t0;
       this.changed(b);
     }
@@ -513,12 +553,16 @@ export class BatchService {
   private async applyFile(b: BatchRun, f: BatchFile, rows: BatchRow[], save: BatchSave, handle: Handle): Promise<void> {
     const call = this.caller(b, handle);
     if (save.mode === "inPlace" && f.upgraded) throw new Refused("This file was upgraded when it opened. Saving it in place would upgrade the original, so it was not changed. Save a copy instead.");
+    if (save.mode === "inPlace" && f.info?.workshared) throw new Refused(`${f.info.central ? "Central model" : "Workshared model"}: a batch never saves a workshared model in place. Save a copy instead: it becomes a new central model and the original central is not touched.`);
     const copyTo = save.mode === "copy" ? join(save.folder, basename(f.path)) : undefined;
     if (copyTo && existsSync(copyTo)) throw new Refused(`${copyTo} already exists. Nothing was overwritten.`);
     // The file may have changed since the dry run: check again what it is.
     const info = await call<BatchFileInfo>("batch.inspect", { path: f.path });
     this.policy(b, f, info, true);
-    const opened = await this.open(b, handle, { path: f.path, detach: false, forWrite: true, allowUpgrade: b.options.allowUpgrade, notAfter: Date.now() + b.options.fileTimeoutSec * 1000 });
+    if (save.mode === "inPlace" && info.workshared) throw new Refused("This file is now workshared: a batch never saves a workshared model in place. Save a copy instead.");
+    const opened = await this.open(b, handle, { path: f.path, detach: info.workshared, forWrite: true, allowUpgrade: b.options.allowUpgrade, notAfter: Date.now() + b.options.fileTimeoutSec * 1000 });
+    f.detached = info.workshared;
+    await this.dialogs(b, f);
     const label = `T3Lab batch: ${rows.length} ${rows.length === 1 ? "change" : "changes"}`;
     const answer = await call<{ rows: { index: number; status: "applied" | "conflict" | "failed"; after?: string | null; message?: string; warnings?: string[] }[]; applied: number }>(
       "changes.apply",
@@ -538,6 +582,8 @@ export class BatchService {
       if (a.message) r.message = a.message;
     });
     const applied = rows.filter((r) => r.status === "applied").length;
+    // A dialog cancelled while applying (an error that would delete elements, an unknown one) fails the file before it is saved.
+    await this.dialogs(b, f);
     if (!applied) {
       await call("batch.close", { handle: opened.handle, save: "none" });
       delete handle.id;
@@ -545,11 +591,20 @@ export class BatchService {
       f.message = "No row could be applied, so the file was not saved.";
       return;
     }
-    const closed = await call<{ savedTo?: string }>("batch.close", { handle: opened.handle, save: save.mode === "copy" ? "copy" : "inPlace", ...(copyTo ? { path: copyTo } : {}) }, b.options.fileTimeoutSec * 1000);
+    // A workshared file (open detached) is saved as a new central model in the copy folder, never back to its central.
+    const asCentral = info.workshared;
+    const closed = await call<{ savedTo?: string; savedAs?: BatchFile["savedAs"] }>(
+      "batch.close",
+      { handle: opened.handle, save: save.mode === "copy" ? "copy" : "inPlace", ...(copyTo ? { path: copyTo } : {}), ...(asCentral ? { asCentral: true } : {}) },
+      b.options.fileTimeoutSec * 1000,
+    );
     delete handle.id;
     f.status = "applied";
     f.savedTo = closed.savedTo ?? copyTo ?? f.path;
-    f.message = `${applied} of ${rows.length} applied, saved ${save.mode === "copy" ? `as ${f.savedTo}` : "in place"}.`;
+    f.savedAs = asCentral ? "newCentral" : save.mode === "copy" ? "copy" : "inPlace";
+    f.message = asCentral
+      ? `${applied} of ${rows.length} applied, saved as a new central model ${f.savedTo}. The original central model was not touched.`
+      : `${applied} of ${rows.length} applied, saved ${save.mode === "copy" ? `as ${f.savedTo}` : "in place"}.`;
   }
 
   /* ---- helpers ---- */
@@ -658,6 +713,13 @@ export class BatchService {
 
 /** A file the policy did not open (status refused, not failed). */
 class Refused extends Error {}
+
+/** A Revit dialog the add-in had to cancel: the file fails, with the dialog's id and text. */
+class DialogCancelled extends Error {
+  constructor(d: BatchDialog) {
+    super(`Revit showed ${d.kind === "failure" ? "the error" : "the dialog"} ${d.id}: "${d.text.slice(0, 300)}". ${d.answer}`);
+  }
+}
 
 function regex(source: string, flags = ""): RegExp {
   try {

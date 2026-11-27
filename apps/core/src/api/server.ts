@@ -110,7 +110,7 @@ export interface ServerDeps {
   /** Clash sets and the issues made from them. */
   clashes?: ClashService;
   issues?: IssueStore;
-  /** Fallback lists and project consents (4.5). Editing and consent answers are for the UI token only. */
+  /** Fallback lists and project consents (4.5). Editing is for the UI token only; consent cards also for a device with approve. */
   fallback?: FallbackStore;
   /** Process (JSON) agents added in the app (5.5). UI token only. */
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
@@ -133,8 +133,9 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
-  // Sending a chat off this PC (4.5) and adding a program to run are the user's decisions at the desktop.
-  "consent.respond", "consent.pending", "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
+  // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
+  "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
@@ -145,7 +146,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
  * questions, and memory proposals (a phone with approve accepts, edits or rejects them).
  */
-const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected"]);
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -220,6 +221,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
   "pipeline.run", "parallel.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+  "consent.respond",
 ]);
 
 /** A provider account as a device sees it: no server address or key reference (they can hold secrets). */
@@ -641,7 +643,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "consent.respond": {
           const q = p as unknown as { consentId: string; decision: "allow_chat" | "allow_project" | "deny" };
-          return { ok: d.runner.respondConsent(q.consentId, q.decision) };
+          // A phone's answer names the device on the consent.resolved event; the audit row is written in handle().
+          return { ok: d.runner.respondConsent(q.consentId, q.decision, scope === "device" ? device?.name : undefined) };
         }
         case "consent.pending":
           return d.runner.pendingConsents();
@@ -781,7 +784,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           approvalsOff ??= d.bus.subscribeAll((event) => {
             if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
           });
-          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals() };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents() };
         }
         case "tools.servers":
           return d.tools.serverInfo();
@@ -1360,6 +1363,8 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("requestId", "decision") };
     case "question.respond":
       return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+    case "consent.respond":
+      return { method, ...pick("consentId", "decision") };
     case "run.cancel":
       return { method, ...pick("runId") };
     case "conversation.create":

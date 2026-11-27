@@ -226,6 +226,20 @@ describe("device scopes (allow-list per method)", () => {
     expect([...DEFAULT_DEVICE_SCOPES]).toEqual(["read", "approve", "send"]);
   });
 
+  it("the owner's decisions of 2026-11-27 (b): approve answers the consent card; read browses Autodesk Docs; the CLI gains nothing", () => {
+    for (const m of ["consent.respond", "consent.pending"] as Method[]) {
+      expect(deviceMayCall(["approve"], m), m).toBe(true);
+      expect(deviceMayCall(["read", "send"], m), m).toBe(false);
+      expect(CLI_METHODS.has(m), m).toBe(false);
+    }
+    // The fallback lists and stored project consents stay at the PC.
+    for (const m of ["fallback.get", "fallback.set", "fallback.forget"] as Method[]) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
+    // Autodesk Docs: browse and search only; sign-in, downloads and the viewer token stay at the PC.
+    for (const m of ["aps.status", "aps.browse", "aps.search"] as Method[]) expect(deviceMayCall(["read"], m), m).toBe(true);
+    for (const m of ["aps.signIn", "aps.download", "aps.downloadInfo", "aps.viewerToken", "aps.setClient"] as Method[]) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
+    expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+  });
+
   it("each scope allows only its list", () => {
     for (const m of all) {
       for (const s of ["read", "approve", "send"] as const) expect(deviceMayCall([s], m), `${s} ${m}`).toBe(DEVICE_SCOPE_METHODS[s].includes(m));

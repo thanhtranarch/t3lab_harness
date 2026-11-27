@@ -91,7 +91,7 @@ export type BatchState = "proposed" | "running" | "review" | "applying" | "done"
 
 /**
  * waiting: not reached yet. running: open in Revit now. done: checked (or staged, for writes).
- * refused: not opened, for a reason (newer version, upgrade not allowed, workshared write).
+ * refused: not opened or not saved, for a reason (newer version, upgrade not allowed, a workshared file saved in place).
  * failed: an error or a time-out; the next file still runs. cancelled: the batch stopped first.
  * applied: Apply saved it. skipped: left out of Apply.
  */
@@ -107,6 +107,41 @@ export interface BatchFileInfo {
   currentVersion: boolean;
   /** Saved in a newer Revit: it cannot be opened. */
   laterVersion: boolean;
+}
+
+/**
+ * A Revit dialog or failure message that came up while a batch file opened, ran or saved, and how
+ * the add-in answered it (Batch.cs, BatchDialogs.cs). Only during batch requests; the answers are
+ * the safe ones: links that cannot be found are ignored (not loaded), warnings are dismissed, an
+ * error that would delete elements is cancelled (never "Delete elements"), and anything unknown is
+ * cancelled. A cancelled one fails its file, with the dialog id and text in the report.
+ */
+export interface BatchDialog {
+  /** Revit's DialogId (e.g. TaskDialog_Unresolved_References), or the failure definition id for a failure message. */
+  id: string;
+  kind: "dialog" | "failure";
+  text: string;
+  /** What was pressed, e.g. "Ignore and continue opening the project", "Dismissed (warning)", "Cancelled". */
+  answer: string;
+  /** continued / dismissed: the file went on. cancelled: the file failed. */
+  outcome: "continued" | "dismissed" | "cancelled";
+  /** When it came up. */
+  stage: "open" | "run" | "save";
+}
+
+/** The note in the review step of a write batch with a workshared file. */
+export const BATCH_WORKSHARED_NOTE = "Workshared: saved as a new central copy; the original central is not touched.";
+
+/** The safe answer to a Revit dialog during a batch (the same rules as BatchDialogs.cs; the fake add-in in the tests uses this). */
+export function batchDialogAnswer(d: { id: string; kind: "dialog" | "failure"; severity?: "warning" | "error"; deletesElements?: boolean }): Pick<BatchDialog, "answer" | "outcome"> {
+  if (d.kind === "failure") {
+    if (d.severity === "warning") return { answer: "Dismissed (warning)", outcome: "dismissed" };
+    return d.deletesElements
+      ? { answer: "Cancelled: Revit offered to delete elements. Nothing was deleted; this file failed.", outcome: "cancelled" }
+      : { answer: "Cancelled: an error. The change was rolled back; this file failed.", outcome: "cancelled" };
+  }
+  if (d.id === "TaskDialog_Unresolved_References") return { answer: "Ignore and continue opening the project", outcome: "continued" };
+  return { answer: "Cancelled: an unknown dialog. This file failed.", outcome: "cancelled" };
 }
 
 /** One measured value of a check, e.g. { check: "warnings", metric: "count", value: 12 }. */
@@ -136,7 +171,7 @@ export interface BatchFile {
   name: string;
   status: BatchFileStatus;
   info?: BatchFileInfo;
-  /** Opened detached from central (workshared files, checks only). */
+  /** Opened detached from central, worksets kept (every workshared file, for checks and writes). */
   detached?: boolean;
   /** Opened from an older version, so it was upgraded in memory. */
   upgraded?: boolean;
@@ -154,6 +189,10 @@ export interface BatchFile {
   excluded?: boolean;
   /** Where Apply saved it. */
   savedTo?: string;
+  /** How Apply saved it: a copy, in place, or (a workshared file) a new central model in the copy folder. */
+  savedAs?: "copy" | "inPlace" | "newCentral";
+  /** Revit dialogs and failure messages while the file opened, ran and saved, with the answers. */
+  dialogs?: BatchDialog[];
 }
 
 export type BatchSave = { mode: "copy"; folder: string } | { mode: "inPlace" };
@@ -213,12 +252,14 @@ export function batchCsv(b: BatchRun): string {
       const vals = [...(f.values ?? []).map((v) => [v.check, v.metric, v.value] as const), ...(f.details ?? []).map((d) => [d.check, d.item, d.value] as const)];
       if (!vals.length) lines.push([f.name, f.path, f.status, "", "", "", f.message ?? ""]);
       for (const [c, m, v] of vals) lines.push([f.name, f.path, f.status, c, m, String(v), f.message ?? ""]);
+      for (const d of f.dialogs ?? []) lines.push([f.name, f.path, f.status, "dialog", d.id, d.answer, d.text]);
     }
   } else {
     lines.push(["file", "path", "status", "element", "category", "name", "parameter", "before", "after", "row status", "message"]);
     for (const f of b.files) {
       if (!f.rows?.length) lines.push([f.name, f.path, f.status, "", "", "", "", "", "", "", f.message ?? ""]);
       for (const r of f.rows ?? []) lines.push([f.name, f.path, f.status, String(r.elementId), r.category ?? "", r.elementName ?? "", r.parameter, r.before ?? "", r.after ?? "", r.status, r.message ?? f.message ?? ""]);
+      for (const d of f.dialogs ?? []) lines.push([f.name, f.path, f.status, "", "dialog", d.id, "", "", "", d.answer, d.text]);
     }
   }
   return lines.map((l) => l.map(csvCell).join(",")).join("\r\n") + "\r\n";

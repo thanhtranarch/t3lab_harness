@@ -73,7 +73,7 @@ describe("batch runs over closed Revit files", () => {
     expect(s.revit.saved).toEqual([]);
     expect(s.revit.background.size).toBe(0);
     // One request at a time: every batch.open comes after the previous file's close (or failure).
-    const order = s.revit.methods().filter((m) => m.startsWith("batch."));
+    const order = s.revit.methods().filter((m) => m.startsWith("batch.") && m !== "batch.dialogs");
     expect(order).toEqual(["batch.inspect", "batch.open", "batch.close", "batch.inspect", "batch.open", "batch.inspect", "batch.open", "batch.close", "batch.closeAll"]);
 
     // Progress was pushed: running, then each file.
@@ -128,8 +128,8 @@ describe("batch runs over closed Revit files", () => {
     expect(s.revit.methods().at(-1)).toBe("batch.closeAll");
   });
 
-  it("stages writes per file as a dry run, never in a workshared model, and saves copies on Apply", async () => {
-    const s = await setup({ "A.rvt": {}, "B.rvt": {}, "W.rvt": { workshared: true, central: true } });
+  it("stages writes per file as a dry run and saves copies on Apply", async () => {
+    const s = await setup({ "A.rvt": {}, "B.rvt": {} });
     const task = {
       kind: "write" as const,
       rules: [
@@ -139,10 +139,9 @@ describe("batch runs over closed Revit files", () => {
     };
     const b = await s.batches.idle(s.batches.start({ folder: s.folder, task }).id);
     expect(b.state).toBe("review");
-    expect(b.files.map((f) => [f.name, f.status])).toEqual([["A.rvt", "done"], ["B.rvt", "done"], ["W.rvt", "refused"]]);
-    expect(b.files[2]!.message).toBe("Central model: batch writes never change a workshared model. A read-only check opens it detached instead.");
+    expect(b.files.map((f) => [f.name, f.status])).toEqual([["A.rvt", "done"], ["B.rvt", "done"]]);
     expect(b.files[0]!.rows!.map((r) => [r.elementId, r.parameter, r.before, r.after, r.status])).toEqual([[12, "Comments", "x", "Checked", "pending"], [21, "Sheet Number", "A101", "A-101", "pending"]]);
-    // Only the dry run ran; nothing was saved and no workshared file was opened.
+    // Only the dry run ran; nothing was saved.
     expect(s.revit.saved).toEqual([]);
     expect(s.revit.seen.filter((x) => x.method === "batch.open").map((x) => String(x.params.path).split(/[\\/]/).pop())).toEqual(["A.rvt", "B.rvt"]);
 
@@ -153,7 +152,8 @@ describe("batch runs over closed Revit files", () => {
     s.batches.apply(b.id, { mode: "copy", folder: out });
     const applied = await s.batches.idle(b.id);
     expect(applied.state).toBe("applied");
-    expect(applied.files.map((f) => [f.name, f.status])).toEqual([["A.rvt", "applied"], ["B.rvt", "skipped"], ["W.rvt", "refused"]]);
+    expect(applied.files.map((f) => [f.name, f.status])).toEqual([["A.rvt", "applied"], ["B.rvt", "skipped"]]);
+    expect(applied.files[0]!.savedAs).toBe("copy");
     expect(applied.files[0]!.savedTo).toBe(join(out, "A.rvt"));
     expect(applied.files[0]!.rows!.map((r) => r.status)).toEqual(["applied", "applied"]);
     const apply = s.revit.seen.find((x) => x.method === "changes.apply")!;
@@ -177,6 +177,79 @@ describe("batch runs over closed Revit files", () => {
     expect(s.revit.saved.map((x) => [x.mode, x.from === x.to])).toEqual([["inPlace", true]]);
     expect(s.fake[s.path("A.rvt")]!.elements[13]!.params.Comments!.value).toBe("Done");
     expect(s.fake[s.path("Old.rvt")]!.elements[13]!.params.Comments!.value).toBeNull();
+  });
+
+  it("writes to a workshared model the safe way only: detached, saved as a new central copy, the original untouched", async () => {
+    const s = await setup({ "A.rvt": {}, "W.rvt": { workshared: true, central: true } });
+    const task = { kind: "write" as const, rules: [{ kind: "setParameter" as const, category: "Walls", parameter: "Comments", value: "Done" }] };
+    const b = await s.batches.idle(s.batches.start({ folder: s.folder, task }).id);
+    expect(b.state).toBe("review");
+    expect(b.files.map((f) => [f.name, f.status, f.detached])).toEqual([["A.rvt", "done", false], ["W.rvt", "done", true]]);
+    expect(b.files[1]!.rows!.map((r) => [r.elementId, r.after])).toEqual([[13, "Done"]]);
+    // The dry run opened the workshared file detached (worksets kept), for a write.
+    const open = () => s.revit.seen.filter((x) => x.method === "batch.open" && String(x.params.path).endsWith("W.rvt")).map((x) => [x.params.detach, x.params.forWrite]);
+    expect(open()).toEqual([[true, true]]);
+
+    // Save in place stays refused for the workshared file (the other file is saved in place).
+    const keep = structuredClone(s.fake[s.path("W.rvt")]!.elements);
+    s.batches.apply(b.id, { mode: "inPlace" });
+    const inPlace = await s.batches.idle(b.id);
+    expect(inPlace.files.map((f) => [f.name, f.status])).toEqual([["A.rvt", "applied"], ["W.rvt", "refused"]]);
+    expect(inPlace.files[1]!.message).toBe("Central model: a batch never saves a workshared model in place. Save a copy instead: it becomes a new central model and the original central is not touched.");
+    expect(s.revit.saved.map((x) => x.mode)).toEqual(["inPlace"]);
+    expect(s.fake[s.path("W.rvt")]!.elements).toEqual(keep);
+
+    // A second batch saves copies: the workshared file becomes a new central model in the copy folder.
+    const b2 = await s.batches.idle(s.batches.start({ files: [s.path("W.rvt")], task }).id);
+    const copies = join(s.folder, "T3Lab copies");
+    s.batches.apply(b2.id, { mode: "copy", folder: copies });
+    const done = await s.batches.idle(b2.id);
+    const w = done.files[0]!;
+    expect(w).toMatchObject({ status: "applied", savedAs: "newCentral", savedTo: join(copies, "W.rvt"), detached: true });
+    expect(w.message).toBe(`1 of 1 applied, saved as a new central model ${join(copies, "W.rvt")}. The original central model was not touched.`);
+    expect(open().at(-1)).toEqual([true, true]);
+    const close = s.revit.seen.filter((x) => x.method === "batch.close" && x.params.save === "copy").at(-1)!;
+    expect(close.params).toMatchObject({ save: "copy", asCentral: true, path: join(copies, "W.rvt") });
+    expect(s.revit.saved.at(-1)).toMatchObject({ mode: "newCentral", from: s.path("W.rvt"), to: join(copies, "W.rvt") });
+    expect(s.revit.saved.at(-1)!.elements[13]!.params.Comments!.value).toBe("Done");
+    // The original central model is never written to.
+    expect(s.fake[s.path("W.rvt")]!.elements).toEqual(keep);
+    expect(s.revit.saved.filter((x) => x.to === s.path("W.rvt"))).toEqual([]);
+  });
+
+  it("records Revit dialogs in the per-file report: a link is ignored, an unknown dialog fails the file, an error that would delete elements is cancelled", async () => {
+    const s = await setup({
+      "Links.rvt": {
+        dialogs: [
+          { id: "TaskDialog_Unresolved_References", text: "Revit could not find or read 2 references." },
+          { id: "f-warn", kind: "failure", severity: "warning", text: "Room is not enclosed." },
+        ],
+      },
+      "Odd.rvt": { dialogs: [{ id: "TaskDialog_Something_New", text: "Do you want to do something new?" }] },
+      "Delete.rvt": { dialogs: [{ id: "f-del", kind: "failure", severity: "error", deletesElements: true, text: "Elements have no host.", stage: "run" }] },
+    });
+    // A check: Links opens (the link is ignored, the warning dismissed); Odd fails with the dialog id and text.
+    const c = await s.batches.idle(s.batches.start({ files: [s.path("Links.rvt"), s.path("Odd.rvt")], task: { kind: "check", checks: ["counts"] } }).id);
+    expect(c.files.map((f) => [f.name, f.status])).toEqual([["Links.rvt", "done"], ["Odd.rvt", "failed"]]);
+    expect(c.files[0]!.dialogs).toEqual([
+      { id: "TaskDialog_Unresolved_References", kind: "dialog", text: "Revit could not find or read 2 references.", stage: "open", answer: "Ignore and continue opening the project", outcome: "continued" },
+      { id: "f-warn", kind: "failure", text: "Room is not enclosed.", stage: "open", answer: "Dismissed (warning)", outcome: "dismissed" },
+    ]);
+    expect(c.files[1]!.dialogs).toEqual([{ id: "TaskDialog_Something_New", kind: "dialog", text: "Do you want to do something new?", stage: "open", answer: "Cancelled: an unknown dialog. This file failed.", outcome: "cancelled" }]);
+    expect(c.files[1]!.message).toBe('Revit showed the dialog TaskDialog_Something_New: "Do you want to do something new?". Cancelled: an unknown dialog. This file failed.');
+    expect(batchCsv(c)).toContain("Odd.rvt,");
+    expect(batchCsv(c)).toContain(",dialog,TaskDialog_Something_New,Cancelled: an unknown dialog. This file failed.,Do you want to do something new?");
+
+    // A write: the error that would delete elements is cancelled while applying, so the file fails and is not saved.
+    const w = await s.batches.idle(s.batches.start({ files: [s.path("Delete.rvt")], task: { kind: "write", rules: [{ kind: "setParameter", category: "Walls", parameter: "Comments", value: "Done" }] } }).id);
+    expect(w.state).toBe("review");
+    s.batches.apply(w.id, { mode: "copy", folder: join(s.dir, "out") });
+    const d = await s.batches.idle(w.id);
+    expect(d.files[0]!.status).toBe("failed");
+    expect(d.files[0]!.message).toBe('Revit showed the error f-del: "Elements have no host.". Cancelled: Revit offered to delete elements. Nothing was deleted; this file failed.');
+    expect(d.files[0]!.dialogs!.map((x) => [x.stage, x.outcome])).toEqual([["run", "cancelled"]]);
+    expect(s.revit.saved).toEqual([]);
+    expect(s.revit.background.size).toBe(0);
   });
 
   it("keeps an agent's proposal until the user starts it", async () => {

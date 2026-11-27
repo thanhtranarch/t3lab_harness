@@ -1,5 +1,5 @@
 import type {
-  AgentDescriptor, AttachmentRef, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
@@ -8,6 +8,7 @@ import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermi
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
 import { PermissionCard } from "../views/ChatView";
+import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
 import { ComposerMenu, type MenuItem } from "../views/ComposerParts";
 import { HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
@@ -15,6 +16,9 @@ import { ChatActionsView, ModelPickerView, RemoteSheet, pickLabel, type ModelPic
 import { RevitReview } from "./RemoteRuns";
 
 const CitedSheet = lazy(() => import("./CitedSheet"));
+
+/** Events the chat's consent cards are worked out from (fallbackState). */
+const FALLBACK_EVENTS: ReadonlySet<string> = new Set(["consent.requested", "consent.resolved", "run.finished", "run.failed", "run.cancelled"]);
 
 const TOOL_STATE: Record<ThreadTool["status"], [string, string]> = {
   queued: ["t3-status--ring", "Waiting"],
@@ -65,14 +69,19 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const scroller = useRef<HTMLDivElement>(null);
   const canSend = scopes.includes("send");
   const canApprove = scopes.includes("approve");
+  /** Consent cards and run ends of this chat (4.5): the phone may answer "Send this chat to <host>?". */
+  const [fbEvents, setFbEvents] = useState<BusEvent[]>([]);
 
   useEffect(() => {
     setThread(emptyThread);
     setReviewing(null);
     setPick(undefined);
     setAtts([]);
+    setFbEvents([]);
     const off = core.onEvent((e) => {
-      if (e.conversationId === conversationId) setThread((s) => reduceThread(s, e));
+      if (e.conversationId !== conversationId) return;
+      setThread((s) => reduceThread(s, e));
+      if (FALLBACK_EVENTS.has(e.type)) setFbEvents((l) => (l.some((x) => x.id === e.id) ? l : [...l, e]));
     });
     void core.subscribe(conversationId).catch((e: Error) => setError(e.message));
     core.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
@@ -220,6 +229,10 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   };
 
   const asking = pendingPermission(thread);
+  const consents = fallbackState(fbEvents).pending;
+  const answerConsent = (consentId: string, decision: ConsentDecision) => {
+    core.call("consent.respond", { consentId, decision }).catch((e: Error) => setError(e.message));
+  };
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
 
@@ -313,6 +326,12 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             </div>
           ),
         )}
+        {consents.map((c) => (
+          <div key={c.consentId} className="turn">
+            <ConsentCard c={c} readOnly={!canApprove} onDecide={(d) => answerConsent(c.consentId, d)} />
+            {!canApprove && <p className="t3-muted hint">Waiting for an answer at the PC.</p>}
+          </div>
+        ))}
         {asking && (
           <div className="turn">
             {canApprove ? (

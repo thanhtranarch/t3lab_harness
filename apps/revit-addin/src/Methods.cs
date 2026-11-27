@@ -52,6 +52,7 @@ namespace T3Lab.Revit
             ["batch.open"] = Batch.OpenFile,
             ["batch.close"] = Batch.Close,
             ["batch.closeAll"] = Batch.CloseAll,
+            ["batch.dialogs"] = BatchDialogs.Drain,
         };
 
         public static object Dispatch(UIApplication app, string method, Dictionary<string, object?> p)
@@ -60,7 +61,13 @@ namespace T3Lab.Revit
             if (!Table.TryGetValue(method, out Handler? handler)) throw new InvalidOperationException("Unknown request: " + method + ". Update the T3Lab add-in.");
             Document doc = Docs.Resolve(app, p);
             if (Writes.Contains(method)) Docs.CheckWritable(doc, p);
-            return handler(app, doc, p);
+            // A request on a batch document ("batch:N"): its dialogs are answered and logged (BatchDialogs).
+            string? file = Str(p, "document") is string h && h.StartsWith("batch:", StringComparison.Ordinal) ? Batch.PathOfHandle(h) : null;
+            if (file == null) return handler(app, doc, p);
+            using (BatchDialogs.Watch(app, file, "run"))
+            {
+                return handler(app, doc, p);
+            }
         }
 
         // ---------- helpers ----------
