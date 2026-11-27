@@ -4,6 +4,7 @@
  * The Core also pushes { type: "event", event } for subscribed conversations.
  */
 import { z } from "zod";
+import type { AgentDescriptor } from "./agents.js";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
@@ -32,14 +33,19 @@ export const RequestSchemas = {
   "events.unsubscribe": z.object({ conversationId: z.string() }),
   "chat.send": z.object({
     conversationId: z.string(),
-    accountId: z.string(),
-    model: z.string().min(1),
+    /** The agent that answers; the native agent when left out. */
+    agentId: z.string().min(1).max(100).optional(),
+    /** Provider account and model: required by agents that let the user choose (the native agent). */
+    accountId: z.string().optional(),
+    model: z.string().min(1).optional(),
     text: z.string().min(1).max(200_000),
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES).optional(),
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
+  /** Agents that can answer in a chat: the native agent and, later, external agents. */
+  "agents.list": z.object({}),
   "tools.list": z.object({}),
   /** Runs one tool outside a model turn, for the `t3` CLI. Write tools still ask the user. */
   "tools.call": z.object({
@@ -109,6 +115,7 @@ export interface Results {
   "chat.send": { runId: string; messageId: string };
   "run.cancel": { ok: boolean };
   "permission.respond": { ok: boolean };
+  "agents.list": AgentDescriptor[];
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };

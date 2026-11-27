@@ -99,6 +99,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       await server.close();
+      await runner.closeSessions();
       await tools.stopAll();
       await bridge?.stop();
       await knowledge.stop();

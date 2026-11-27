@@ -1,0 +1,89 @@
+/**
+ * The seam every agent goes through (docs/architecture.md 5.2). The Runner owns the
+ * run: it records the user message, run.started and how the run ended. An agent's
+ * session only does the turn, through a context that publishes its events and runs
+ * tools with the same Permission Engine for every kind of agent.
+ */
+import type { Actor, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
+
+export interface AgentStartOptions {
+  conversationId: string;
+  /** The project folder, where an external agent works; null when the project has none. */
+  cwd: string | null;
+}
+
+export interface AgentPrompt {
+  text: string;
+  images?: ImageAttachment[];
+  /** Set for agents whose caps.choosesModel is true. */
+  accountId?: string;
+  model?: string;
+  reasoning?: ReasoningLevel;
+}
+
+export interface EmitInput<P = unknown> {
+  type: EventType;
+  from: Actor;
+  to?: Actor;
+  causedBy?: string;
+  payload: P;
+  meta?: EventMeta;
+}
+
+export interface ToolRunResult {
+  text: string;
+  isError: boolean;
+  durationMs: number;
+  refs?: DrawingRef[];
+}
+
+export interface TurnContext {
+  runId: string;
+  conversationId: string;
+  /** The run.started event; events of the turn point to it. */
+  startedId: string;
+  signal: AbortSignal;
+  /** Publishes one event of this run on the bus (stored unless it is a delta). */
+  emit<P>(e: EmitInput<P>): BusEvent<P>;
+  /** The conversation so far as model messages, with project instructions first. */
+  history(): ChatMessage[];
+  /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
+  runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
+}
+
+/** How a turn ended; the Runner turns it into run.finished or run.failed. */
+export interface TurnOutcome {
+  finishReason: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  failed?: RunFailedPayload;
+}
+
+export interface AgentSession {
+  prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome>;
+  close(): Promise<void>;
+}
+
+export interface AgentRuntime {
+  readonly descriptor: AgentDescriptor;
+  /** One session per conversation; external agents keep their process and session here. */
+  start(opts: AgentStartOptions): Promise<AgentSession>;
+}
+
+/** The agents the Core knows, by id. */
+export class AgentRegistry {
+  private readonly agents = new Map<string, AgentRuntime>();
+
+  add(agent: AgentRuntime): this {
+    this.agents.set(agent.descriptor.id, agent);
+    return this;
+  }
+
+  get(id: string): AgentRuntime | undefined {
+    return this.agents.get(id);
+  }
+
+  list(): AgentDescriptor[] {
+    return [...this.agents.values()].map((a) => a.descriptor);
+  }
+}

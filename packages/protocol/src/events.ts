@@ -88,8 +88,11 @@ export interface MessageDeltaPayload {
   text: string;
 }
 export interface RunStartedPayload {
-  accountId: string;
-  model: string;
+  /** The agent that runs this request. Older events have none: the native agent. */
+  agentId?: string;
+  /** Provider account and model, when the agent uses the user's choice. */
+  accountId?: string;
+  model?: string;
 }
 export interface RunFinishedPayload {
   finishReason: string;

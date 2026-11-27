@@ -6,7 +6,7 @@ import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
-import type { Runner } from "../orchestrator/runner.js";
+import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
@@ -159,11 +159,18 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "chat.send": {
           const q = p as unknown as Parameters<Runner["send"]>[0];
-          if (!d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
+          if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
           if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
-          const { runId, messageId } = d.runner.send(q);
-          return { runId, messageId };
+          try {
+            const { runId, messageId } = d.runner.send(q);
+            return { runId, messageId };
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
+        case "agents.list":
+          return d.runner.agents.list();
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
         case "permission.respond": {

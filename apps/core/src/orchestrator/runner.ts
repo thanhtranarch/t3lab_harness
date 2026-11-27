@@ -1,20 +1,24 @@
-import type {
-  Actor,
-  BusEvent,
-  ChatMessage,
-  DrawingRef,
-  ImageAttachment,
-  MessageCreatedPayload,
-  PermissionRequestedPayload,
-  PermissionResolvedPayload,
-  ReasoningLevel,
-  RunFailedPayload,
-  RunFinishedPayload,
-  RunStartedPayload,
-  ToolCallPayload,
-  ToolResultPayload,
+import {
+  NATIVE_AGENT_ID,
+  type Actor,
+  type AgentDescriptor,
+  type BusEvent,
+  type ChatMessage,
+  type DrawingRef,
+  type ImageAttachment,
+  type MessageCreatedPayload,
+  type PermissionRequestedPayload,
+  type PermissionResolvedPayload,
+  type ReasoningLevel,
+  type RunFailedPayload,
+  type RunFinishedPayload,
+  type RunStartedPayload,
+  type ToolCallPayload,
+  type ToolResultPayload,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
+import { NativeAgent } from "../agents/native.js";
+import { AgentRegistry, type AgentSession, type EmitInput, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
@@ -23,8 +27,10 @@ import type { PermissionEngine } from "../tools/permissions.js";
 
 export interface SendInput {
   conversationId: string;
-  accountId: string;
-  model: string;
+  /** The native agent when left out. */
+  agentId?: string;
+  accountId?: string;
+  model?: string;
   text: string;
   images?: ImageAttachment[];
   reasoning?: ReasoningLevel;
@@ -40,8 +46,17 @@ export interface DirectCallInput {
 }
 
 export interface RunnerOptions {
-  /** Model turns per run before stopping, so a tool loop cannot run forever. */
+  /** Model turns per run of the native agent, so a tool loop cannot run forever. */
   maxSteps?: number;
+  /** Agents besides the native one (tests, and external agents from step 5). */
+  agents?: AgentRegistry;
+}
+
+/** A request the Runner refuses before it starts (unknown agent, missing model). */
+export class SendError extends Error {
+  constructor(readonly code: "not_found" | "bad_request", message: string) {
+    super(message);
+  }
 }
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
@@ -82,25 +97,27 @@ export const CLI_CHAT = "Agent CLI";
 const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" };
 
 /**
- * Runs one user request: model turn -> tool calls (with permission checks) ->
- * results back to the model -> ... until the model stops (section 4.2: adapters
- * stream tool calls, the Orchestrator runs them).
+ * Runs one user request with the agent the chat names: records the user message,
+ * run.started and how the run ended, keeps one agent session per conversation,
+ * and runs every tool call through the Permission Engine, whichever agent asks.
  */
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
   private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
-  private readonly maxSteps: number;
+  readonly agents: AgentRegistry;
+  private readonly sessions = new Map<string, Promise<AgentSession>>();
 
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
-    private readonly providers: ProviderRegistry,
+    providers: ProviderRegistry,
     private readonly tools?: ToolHost,
     private readonly permissions?: PermissionEngine,
     opts: RunnerOptions = {},
   ) {
-    this.maxSteps = opts.maxSteps ?? 16;
+    this.agents = opts.agents ?? new AgentRegistry();
+    if (!this.agents.get(NATIVE_AGENT_ID)) this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], opts.maxSteps ? { maxSteps: opts.maxSteps } : {}));
   }
 
   /** Rebuilds the model history from stored events: messages, tool calls and tool results, in order. */
@@ -131,103 +148,84 @@ export class Runner {
     return closeOpenToolCalls(out);
   }
 
-  /** Starts a run and returns at once; progress arrives as bus events. */
+  /** Checks the request, starts the run and returns at once; progress arrives as bus events. */
   send(input: SendInput): { runId: string; messageId: string; done: Promise<void> } {
-    const adapter = this.providers.get(input.accountId);
-    if (!adapter) throw new Error(`Unknown provider account: ${input.accountId}`);
+    const agentId = input.agentId ?? NATIVE_AGENT_ID;
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new SendError("not_found", `Unknown agent: ${agentId}`);
+    const d: AgentDescriptor = agent.descriptor;
+    if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
+    if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
     const conv = this.store.getConversation(input.conversationId);
-    if (!conv) throw new Error(`Unknown conversation: ${input.conversationId}`);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
 
     const runId = `run_${ulid()}`;
-    const firstMessageId = `msg_${ulid()}`;
-    const model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
+    const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
+    const target: Actor = d.caps.choosesModel ? { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! } : { kind: "agent", id: agentId, label: d.name };
 
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: `msg_${ulid()}`, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}) } });
-    const started = this.bus.publish<RunStartedPayload>({ ...base, type: "run.started", from: USER, to: model, payload: { accountId: input.accountId, model: input.model } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}) } });
+    const started = this.bus.publish<RunStartedPayload>({
+      ...base, type: "run.started", from: USER, to: target,
+      payload: { ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}) },
+    });
 
     const ac = new AbortController();
     this.active.set(runId, ac);
     const t0 = Date.now();
+    const rootFolder = project?.rootFolder ?? null;
 
     const done = (async () => {
-      let usage = { inputTokens: 0, outputTokens: 0 };
-      let finishReason = "stop";
-      let failed: RunFailedPayload | undefined;
-      const specs = this.tools?.specs() ?? [];
-
+      let outcome: { finishReason: string; inputTokens?: number; outputTokens?: number; failed?: RunFailedPayload };
       try {
-        for (let step = 0; step < this.maxSteps && !ac.signal.aborted; step++) {
-          const messageId = step === 0 ? firstMessageId : `msg_${ulid()}`;
-          let text = "";
-          const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
-          const names = new Map<string, string>();
-          const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
-          const stepStart = Date.now();
-
-          const stream = adapter.chat({
-            model: input.model,
-            messages: this.history(input.conversationId),
-            signal: ac.signal,
-            ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
-            ...(input.reasoning ? { reasoning: input.reasoning } : {}),
-          });
-          for await (const ev of stream) {
-            if (ev.type === "text_delta") {
-              text += ev.text;
-              this.bus.publish({ ...base, type: "message.delta", from: model, payload: { messageId, text: ev.text } });
-            } else if (ev.type === "reasoning_delta") {
-              this.bus.publish({ ...base, type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
-            } else if (ev.type === "reasoning_block") {
-              reasoning.push({ text: ev.text, opaque: ev.opaque });
-            } else if (ev.type === "tool_call_start") {
-              names.set(ev.id, ev.name);
-            } else if (ev.type === "tool_call_end") {
-              calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
-            } else if (ev.type === "usage") {
-              usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-            } else if (ev.type === "finish") {
-              finishReason = ev.reason;
-            } else if (ev.type === "error") {
-              failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
-            }
-          }
-
-          if (text || reasoning.length || calls.length) {
-            this.bus.publish<MessageCreatedPayload>({
-              ...base, type: "message.created", from: model, causedBy: started.id,
-              payload: { messageId, role: "assistant", text, model: input.model, accountId: input.accountId, ...(reasoning.length ? { reasoning } : {}), ...(calls.length ? { toolCalls: calls } : {}) },
-              meta: { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, durationMs: Date.now() - stepStart },
-            });
-          }
-          if (failed || ac.signal.aborted || calls.length === 0) break;
-
-          // Run every tool call of this turn, then give all results back in one go.
-          for (const call of calls) await this.runTool(base, model, input.conversationId, project?.rootFolder ?? null, call, ac.signal);
-          if (step === this.maxSteps - 1) {
-            failed = { code: "max_steps", message: `Stopped after ${this.maxSteps} model turns. Ask again to continue.`, retryable: true };
-          }
+        const key = `${input.conversationId}|${agentId}`;
+        let session = this.sessions.get(key);
+        if (!session) {
+          session = agent.start({ conversationId: input.conversationId, cwd: rootFolder });
+          this.sessions.set(key, session);
+          session.catch(() => this.sessions.delete(key)); // a failed start is tried again next time
         }
+        outcome = await (await session).prompt(
+          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}) },
+          {
+            runId,
+            conversationId: input.conversationId,
+            startedId: started.id,
+            signal: ac.signal,
+            emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
+            history: () => this.history(input.conversationId),
+            runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal),
+          },
+        );
       } catch (err) {
-        failed = { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false };
+        outcome = { finishReason: "error", failed: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false } };
       } finally {
         this.active.delete(runId);
       }
 
+      const usage = { inputTokens: outcome.inputTokens ?? 0, outputTokens: outcome.outputTokens ?? 0 };
       if (ac.signal.aborted) {
         this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
-      } else if (failed) {
-        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: model, causedBy: started.id, payload: failed });
+      } else if (outcome.failed) {
+        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: outcome.failed });
       } else {
-        this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: model, causedBy: started.id, payload: { finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
+        this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: target, causedBy: started.id, payload: { finishReason: outcome.finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
       }
     })();
 
-    return { runId, messageId: firstMessageId, done };
+    return { runId, messageId: userMessageId, done };
+  }
+
+  /** Ends every agent session (on shutdown). */
+  async closeSessions(): Promise<void> {
+    const all = [...this.sessions.values()];
+    this.sessions.clear();
+    await Promise.all(all.map((s) => s.then((x) => x.close()).catch(() => {})));
   }
 
   private async runTool(
@@ -237,7 +235,7 @@ export class Runner {
     rootFolder: string | null,
     call: { id: string; name: string; args: unknown },
     signal: AbortSignal,
-  ): Promise<{ text: string; isError: boolean; durationMs: number; refs?: DrawingRef[] }> {
+  ): Promise<ToolRunResult> {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();

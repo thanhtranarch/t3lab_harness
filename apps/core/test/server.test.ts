@@ -67,6 +67,7 @@ describe("Core API", () => {
     const c = await boot();
     const client = connect(c.port, "secret-token");
     await client.open;
+    expect(((await client.call("agents.list")) as { id: string; status: string }[]).map((a) => [a.id, a.status])).toEqual([["native", "ready"]]);
     const providers = (await client.call("providers.list")) as { id: string }[];
     expect(providers.map((p) => p.id)).toEqual(["mock"]);
     const conv = (await client.call("conversation.create")) as { id: string };
@@ -111,7 +112,10 @@ describe("Core API", () => {
     const c = await boot();
     const client = connect(c.port, "secret-token");
     await client.open;
-    await expect(client.call("chat.send", { conversationId: "x" })).rejects.toThrow(/accountId/);
+    await expect(client.call("chat.send", { text: "hi" })).rejects.toThrow(/conversationId/);
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await expect(client.call("chat.send", { conversationId: conv.id, text: "hi" })).rejects.toThrow("Assistant needs a provider account and a model");
+    await expect(client.call("chat.send", { conversationId: conv.id, agentId: "nope", text: "hi" })).rejects.toThrow("Unknown agent: nope");
     await expect(client.call("nope")).rejects.toThrow("Unknown method: nope");
     client.ws.close();
   });

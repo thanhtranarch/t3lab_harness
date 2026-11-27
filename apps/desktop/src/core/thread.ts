@@ -134,7 +134,8 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
     case "run.started": {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model } };
+      // An external agent has no model of ours: label the run with the agent's name.
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" } };
     }
     case "run.finished":
     case "run.failed":

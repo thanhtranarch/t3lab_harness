@@ -1,0 +1,34 @@
+/**
+ * Agents (docs/architecture.md 5.2). The native agent runs in the Core with the
+ * provider and model the user picks; external agents (ACP, step 5) bring their own.
+ */
+
+export type AgentKind = "native" | "acp" | "process" | "remote";
+
+export interface AgentCaps {
+  /** The user picks the provider and model for each message (native agents). */
+  choosesModel: boolean;
+  /** Can use the harness tools (files, drawings, Revit, MCP servers). */
+  tools: boolean;
+  /** Accepts image attachments. */
+  images: boolean;
+  /** Reports its reasoning. */
+  reasoning: boolean;
+}
+
+export interface AgentDescriptor {
+  /** "native" for the built-in agent. */
+  id: string;
+  name: string;
+  kind: AgentKind;
+  /** Who makes it, for external agents ("OpenAI", "Anthropic"). */
+  vendor?: string;
+  description?: string;
+  caps: AgentCaps;
+  /** ready: can take a message now. unavailable: installed but off, missing or failing (see detail). */
+  status: "ready" | "unavailable";
+  detail?: string;
+}
+
+/** The agent a chat uses when chat.send names none. */
+export const NATIVE_AGENT_ID = "native";

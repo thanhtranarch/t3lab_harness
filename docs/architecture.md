@@ -612,20 +612,35 @@ it. We do not invent a new wire protocol between vendors.
 | **Custom process agent** | User's program | Anything | A Python agent that speaks ACP, or a simple "stdin prompt → stdout JSON lines" contract |
 | **Remote agent (v2)** | Other machine | — | A2A endpoint |
 
-All four implement one interface inside the Core:
+All four implement one interface inside the Core (`apps/core/src/agents/runtime.ts`, built in
+step 4):
 
 ```ts
 export interface AgentRuntime {
-  readonly descriptor: AgentDescriptor;   // id, name, vendor, kind, capabilities, icon
-  start(opts: { cwd: string; mcpServers: McpServerRef[]; env: Record<string,string> }): Promise<AgentSession>;
+  readonly descriptor: AgentDescriptor;   // id, name, kind, vendor, caps, status (packages/protocol)
+  start(opts: { conversationId: string; cwd: string | null }): Promise<AgentSession>; // one per conversation
 }
 export interface AgentSession {
-  prompt(parts: ContentPart[], signal?: AbortSignal): AsyncIterable<BusEvent>;
-  respondPermission(requestId: string, decision: PermissionDecision): Promise<void>;
-  cancel(): Promise<void>;
+  prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome>;
   close(): Promise<void>;
 }
+// What the Runner gives each turn; cancel is ctx.signal.
+interface TurnContext {
+  runId: string; conversationId: string; startedId: string; signal: AbortSignal;
+  emit(e): BusEvent;            // publish an event of this run (deltas are not stored)
+  history(): ChatMessage[];     // the conversation as model messages
+  runTool(call, from): Promise<ToolRunResult>; // tool.call, Permission Engine, tool.result
+}
 ```
+
+Two changes from the first sketch: the session receives a context instead of returning a stream
+of events, and there is no `respondPermission` on the session. Every agent asks through
+`ctx.runTool`, so approvals always go through the one Permission Engine, and an ACP agent's
+permission request (step 5) becomes the same `permission.requested` event. The Runner owns the
+run: user message, `run.started` (with `agentId` for non-native agents), and exactly one of
+`run.finished` / `run.failed` / `run.cancelled`, also when the agent throws. `chat.send` takes an
+optional `agentId`; `accountId` and `model` are required only for agents with
+`caps.choosesModel` (the native agent). `agents.list` returns the descriptors.
 
 ### 5.3 Event envelope (the bus message schema)
 
@@ -1838,6 +1853,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
 | Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** citations inside answer text (step 10), revision compare |
 | OCR (2.7, step 2 of the ladder) | Python knowledge worker `apps/knowledge-py` (RapidOCR 3.10, PP-OCRv6 small, onnxruntime, pypdfium2), installed only on request by the bundled, pinned `uv` into the data folder; started on demand, low priority, idle stop. Tiled detection at 200 dpi, lines read at full size, boxes in text-layer coordinates. `drawings.ocr` tool and RPC, OCR text cached per file version. Search ignores diacritics. Measured: about 8 s and 800 MB per A1 sheet on 4 cores. **Not done:** vision-model OCR (ladder step 3), a larger model for Vietnamese |
+| Agent runtime (step 4) | `AgentRuntime` / `AgentSession` seam (5.2); the native tool loop is now `NativeAgent`; the Runner keeps the run lifecycle, one session per conversation and agent, and the shared tool and permission path. `chat.send` takes `agentId`; `agents.list`. No change for users |
 | UI | Chat with streaming, tool rows with "open sheet" buttons, image attachments and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
 
@@ -1848,7 +1864,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | 1 | **Installer packaging** (DONE, see above) | Bundle Node and the Core, per-user installer + portable zip, test on a standard (non-admin) Windows account. CI test "no outbound connection without a user action" and the Settings page "Network calls" (9.6) | First, because no BIM engineer can try anything next to Revit without an installable build |
 | 2 | **Revit bridge, read** (DONE, see above) | Add-in + named pipe + built-in Revit tool server with read tools on two Revit versions: levels and grids, categories, families and types, element parameters, sheets and views with title block data, schedules, current selection; "select / isolate in Revit" | The reason to install the app. Read tools first because they are safe |
 | 3 | **Drawing / PDF sheet viewer** (DONE, see above) | Open a PDF drawing set from the project folder: sheet list from page labels and title block text, zoom and pan, jump from a citation or a tool row to the page and region, send a marked region to the chat as an image (DESIGN.md "Viewer") | Drawings are the daily material of AEC work; answers must point to a sheet, not only to text |
-| 4 | **Agent runtime seam** | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
+| 4 | **Agent runtime seam** (DONE, see above) | Put the native loop behind the `AgentRuntime` interface (5.2). `chat.send` can name an agent. `agents.list` API. No change for users | Needed by every later agent step |
 | 5 | **Generic ACP client** | Strict ACP over stdio (5.5). "Local ACP command" agents from a config file. Session updates → events; the agent's permission requests → our Permission Engine. A fake ACP agent and replay fixtures in CI | Small, and it opens all ACP agents at once |
 | 6 | **External agents in the UI** | Agents list in Connections: detect Codex and Claude Code, passive health, "uses your own plan" notice, off by default, kill switch per agent, Google warning for user-added Gemini CLI / Antigravity. Start agents with `T3_CORE_PORT` / `T3_CORE_TOKEN` so they can use the CLI. Pass our MCP tool servers in the ACP session | **Moved up from v1**: it is the owner's first request (use existing subscriptions). The agents are only **engines**; they come after the first BIM tools so that they have Revit and drawing tools to use from day one |
 | 7 | **Run guards (watchdog)** | Tool-loop detection, repeating-output and no-answer detection, idle-stream and tool timeouts, optional token / cost budget per run, clear stop messages with Continue / Choose another model (5.6) | Small, and it protects money and the GPU before agents get more tools. External agents get the idle and wall-clock guards |
