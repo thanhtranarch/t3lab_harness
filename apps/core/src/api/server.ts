@@ -4,6 +4,7 @@ import { DEFAULT_GUARDS, DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
+import { KnowledgeError, type KnowledgeService } from "../knowledge/service.js";
 import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -40,6 +41,8 @@ export interface ServerDeps {
   permissions: PermissionEngine;
   drawings: DrawingIndex;
   knowledge: KnowledgeWorker;
+  /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
+  kb: KnowledgeService;
   improve: ImproveService;
   guards: GuardStore;
   /** Change sets. Apply, discard, exclude and undo are the user's actions: never in CLI_METHODS. */
@@ -239,6 +242,41 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return method === "mcpCatalog.connect" ? await d.catalog.connect(q.id, q.bridgePath) : await d.catalog.disconnect(q.id);
           } catch (err) {
             if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "knowledge.list":
+        case "knowledge.files":
+        case "knowledge.create":
+        case "knowledge.addSources":
+        case "knowledge.reindex":
+        case "knowledge.removeDocument":
+        case "knowledge.delete":
+        case "knowledge.search": {
+          const q = p as unknown as { projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number };
+          try {
+            switch (method) {
+              case "knowledge.list":
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return d.kb.list(q.projectId);
+              case "knowledge.files":
+                return await d.kb.files(q.projectId);
+              case "knowledge.create":
+                return d.kb.create(q.projectId, q.name);
+              case "knowledge.addSources":
+                return await d.kb.addSources(q.kbId, q.paths);
+              case "knowledge.reindex":
+                return await d.kb.reindex(q.kbId, q.force ?? false);
+              case "knowledge.removeDocument":
+                return d.kb.removeDocument(q.kbId, q.documentId);
+              case "knowledge.delete":
+                return { ok: d.kb.delete(q.kbId) };
+              default:
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return d.kb.search(q.projectId, q.query, { limit: q.limit, ...(q.kbId ? { kbId: q.kbId } : {}) });
+            }
+          } catch (err) {
+            if (err instanceof KnowledgeError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
         }

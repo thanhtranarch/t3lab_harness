@@ -264,3 +264,33 @@ td > .t3-status { white-space: nowrap; }
 .diff-line--del { background: var(--t3-surface-3); color: var(--t3-text-2); }
 .diff-line--del .diff-text { text-decoration: line-through; text-decoration-color: var(--t3-text-3); }
 .diff-skip { padding: 2px 12px; color: var(--t3-text-3); background: var(--t3-surface-2); font-size: var(--t3-fs-micro); }
+/* Knowledge view (screen 9) */
+.kb-main { grid-row: 2; }
+.kb-main > .empty-view { min-height: 60vh; }
+.kb-meta { margin: var(--t3-sp-3) 0 var(--t3-sp-6); max-width: 90ch; }
+.kb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); max-width: 120ch; }
+.kb-new { display: flex; gap: var(--t3-sp-3); }
+.kb-new .t3-input { flex: 1; min-width: 0; }
+.kb-picker { margin-top: var(--t3-sp-5); padding: var(--t3-sp-5) var(--t3-sp-6); display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
+.kb-filter { width: 240px; }
+.kb-files { max-height: 320px; overflow: auto; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); padding: 4px 0; }
+.kb-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-right: 10px; cursor: pointer; }
+.kb-file:hover { background: var(--t3-surface-3); }
+.kb-file .codicon { font-size: 15px; color: var(--t3-text-3); }
+.kb-file .item-title { flex: 1; min-width: 0; }
+.kb-docs { max-width: 140ch; }
+.kb-doc-name { display: block; }
+.kb-doc-folder { display: block; font-size: var(--t3-fs-sm); }
+.kb-note { max-width: 48ch; }
+.kb-note.err { color: var(--t3-error); }
+.kb-search { display: flex; gap: var(--t3-sp-4); max-width: 80ch; }
+.kb-search .t3-input { flex: 1; }
+.kb-count { margin-top: var(--t3-sp-5); }
+.kb-hits { list-style: none; margin: var(--t3-sp-4) 0 0; padding: 0; display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
+.kb-hit { padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.kb-hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.kb-cite { color: var(--t3-text); }
+.kb-heading { font-size: var(--t3-fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }
+.kb-snippet { margin: 6px 0 0; color: var(--t3-text-2); line-height: 1.55; }
+.kb-snippet b { color: var(--t3-text); font-weight: 600; }
+.kb-chunk { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 280px; overflow: auto; }

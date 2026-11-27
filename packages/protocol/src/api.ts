@@ -12,6 +12,7 @@ import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
+import type { KnowledgeBase, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
 import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
@@ -89,6 +90,20 @@ export const RequestSchemas = {
   "drawings.open": z.object({ projectId: z.string(), path: z.string().min(1).max(1000) }),
   /** Reads the text of scanned pages with OCR, caches it, and returns the updated sheet index. */
   "drawings.ocr": z.object({ projectId: z.string(), path: z.string().min(1).max(1000), pages: z.array(z.number().int().min(1)).min(1).max(50) }),
+  /** Knowledge bases of a project, with their documents and status (8, screen 9). */
+  "knowledge.list": z.object({ projectId: z.string() }),
+  /** PDFs, text files and folders in the project folder that a knowledge base can read. */
+  "knowledge.files": z.object({ projectId: z.string() }),
+  "knowledge.create": z.object({ projectId: z.string(), name: z.string().trim().min(1).max(120) }),
+  /** Adds files or folders of the project folder and reads them in the background. UI only. */
+  "knowledge.addSources": z.object({ kbId: z.string(), paths: z.array(z.string().min(1).max(1000)).min(1).max(200) }),
+  /** Reads the sources again: new and changed files are indexed, unchanged ones skipped (unless force), gone ones removed. */
+  "knowledge.reindex": z.object({ kbId: z.string(), force: z.boolean().optional() }),
+  /** Removes one document; it is not read again on re-index. */
+  "knowledge.removeDocument": z.object({ kbId: z.string(), documentId: z.string() }),
+  "knowledge.delete": z.object({ kbId: z.string() }),
+  /** Keyword search (FTS5, bm25) over the project's knowledge bases; diacritics are ignored. */
+  "knowledge.search": z.object({ projectId: z.string(), query: z.string().min(1).max(500), kbId: z.string().optional(), limit: z.number().int().min(1).max(50).default(10) }),
   "ocr.status": z.object({}),
   /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
   "ocr.install": z.object({}),
@@ -214,6 +229,14 @@ export interface Results {
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
   "drawings.ocr": DrawingSet;
+  "knowledge.list": KnowledgeBase[];
+  "knowledge.files": KnowledgeFile[];
+  "knowledge.create": KnowledgeBase;
+  "knowledge.addSources": KnowledgeBase;
+  "knowledge.reindex": KnowledgeBase;
+  "knowledge.removeDocument": KnowledgeBase;
+  "knowledge.delete": { ok: boolean };
+  "knowledge.search": KnowledgeHit[];
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
   "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };

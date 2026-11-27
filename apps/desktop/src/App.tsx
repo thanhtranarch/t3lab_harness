@@ -7,6 +7,7 @@ import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
 import { ImproveView } from "./views/ImproveView";
+import { KnowledgeView } from "./views/KnowledgeView";
 import { SettingsView } from "./views/SettingsView";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
@@ -99,7 +100,7 @@ export function App() {
                 <DrawingsView />
               </Suspense>
             )}
-            {view === "knowledge" && <Placeholder title="Knowledge" text="Upload PDFs and search them with citations. It arrives after the chat and providers are stable." />}
+            {view === "knowledge" && <KnowledgeView />}
             {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
             <ApprovalsDock />
           </>

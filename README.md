@@ -11,11 +11,11 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), file change sets (staged writes with review, undo for external agents), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
-| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; change bar and change set review with a text diff; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, knowledge search, file change sets (staged writes with review, undo for external agents), Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, test search); change bar and change set review with a text diff; Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), knowledge search, memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -107,6 +107,16 @@ Put the PDF drawing sets in the project folder. The **Drawings** view lists them
 | Develop | `cd apps/knowledge-py && uv sync && uv run pytest`; `T3_TEST_OCR=1 pnpm --filter @t3lab/core exec vitest run test/ocr.test.ts` tests the Core against it |
 
 The Core serves the PDF to the viewer from the project folder only, on `127.0.0.1`, with the UI token and byte ranges.
+
+## Knowledge (keyword search with citations)
+
+The **Knowledge** view holds the knowledge bases of the current project: the specification, codes and standards, the BIM execution plan. Create one, then **Add files or folder** from the project folder. A folder brings every PDF and text file in it (`txt`, `md`, `csv`, `tsv`, `json`, `xml`, `yaml`, `ini`, `log`, `rst`); files added to it later come in on **Re-index**.
+
+- **Reading:** files are read in the background, one at a time; each document shows its status, pages, chunks and any error. PDFs use their text layer, plus OCR text already read in the Drawings view; scanned pages without text are counted so you can read them with OCR, then re-index. Re-index skips files whose content (SHA-256) did not change and removes files that are gone.
+- **Chunks:** structure first (Markdown `#` headings, numbered headings such as `3.2 Wall types`, `Điều 5`, larger type in PDFs, bookmarks), then paragraphs, up to about 800 tokens with 12% overlap when a long section is cut. Each chunk keeps its section path, its page and the boxes of its lines (PDF) or its line number (text). CSV rows are grouped with the header repeated.
+- **Search:** SQLite FTS5 with bm25 ranking. Case and Vietnamese diacritics (dấu, also đ) are ignored, so `phong chay` finds `phòng cháy`. All words must match; if no passage has all of them, any word counts. Words of 3 letters or more also find longer words (`wall` finds `walls`); put a phrase in double quotes.
+- **Agents:** the `knowledge.search` read tool (native agent and `t3lab call knowledge.search query=...`) returns passages with their citation, e.g. `[Fire spec.pdf, p. 14]` or `[BEP.md, line 12]`, and the section path. PDF hits carry sheet refs, so the chat shows **open sheet** buttons that open the page in the Drawings view with the matched lines highlighted. The test search in the Knowledge view shows the same hits.
+- **Not yet:** embeddings and hybrid search (step 11), DOCX/XLSX, a chunk browser.
 
 ## External agents (ACP)
 

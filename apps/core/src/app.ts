@@ -20,6 +20,8 @@ import { RevitServer } from "./tools/revit.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
+import { KnowledgeService } from "./knowledge/service.js";
+import { KnowledgeServer } from "./tools/knowledge.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -75,6 +77,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
+  const kb = new KnowledgeService(db, store, drawings);
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
@@ -95,6 +98,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
+    tools.add(new KnowledgeServer(kb, store));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
@@ -153,7 +157,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
   });
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, improve, guards, changes });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -183,6 +187,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       await tools.stopAll();
       await bridge?.stop();
       await knowledge.stop();
+      await kb.close();
       db.close();
     },
   };

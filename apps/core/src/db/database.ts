@@ -38,6 +38,49 @@ const MIGRATIONS: string[] = [
    CREATE INDEX conversation_project ON conversation(project_id);`,
   // Performance stats read events of one type across all chats.
   `CREATE INDEX event_type_ts ON event(type, ts);`,
+  // Knowledge 1 (step 10): knowledge bases, documents, chunks and a keyword index.
+  // The index holds folded text (no diacritics, đ as d), so "phong chay" finds "phòng cháy".
+  `CREATE TABLE kb (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     name TEXT NOT NULL,
+     sources_json TEXT NOT NULL DEFAULT '[]',
+     excluded_json TEXT NOT NULL DEFAULT '[]',
+     chunking_json TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX kb_project ON kb(project_id);
+   CREATE TABLE kb_document (
+     id TEXT PRIMARY KEY,
+     kb_id TEXT NOT NULL REFERENCES kb(id) ON DELETE CASCADE,
+     path TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     title TEXT NOT NULL,
+     sha256 TEXT,
+     size INTEGER NOT NULL DEFAULT 0,
+     mtime_ms REAL NOT NULL DEFAULT 0,
+     status TEXT NOT NULL,
+     pages INTEGER,
+     chunks INTEGER NOT NULL DEFAULT 0,
+     scanned_pages INTEGER NOT NULL DEFAULT 0,
+     error TEXT,
+     indexed_at TEXT,
+     UNIQUE (kb_id, path)
+   );
+   CREATE TABLE kb_chunk (
+     id INTEGER PRIMARY KEY,
+     document_id TEXT NOT NULL REFERENCES kb_document(id) ON DELETE CASCADE,
+     ordinal INTEGER NOT NULL,
+     page INTEGER,
+     line INTEGER,
+     heading_path TEXT NOT NULL DEFAULT '',
+     text TEXT NOT NULL,
+     tokens INTEGER NOT NULL,
+     bbox_json TEXT,
+     lines_json TEXT
+   );
+   CREATE INDEX kb_chunk_document ON kb_chunk(document_id, ordinal);
+   CREATE VIRTUAL TABLE kb_chunk_fts USING fts5(title, heading, body, tokenize = "unicode61 remove_diacritics 2");`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

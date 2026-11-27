@@ -11,3 +11,4 @@ export * from "./guards.js";
 export * from "./mcpCatalog.js";
 export * from "./changesets.js";
 export * from "./diff.js";
+export * from "./knowledge.js";
