@@ -13,6 +13,7 @@ import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
 import type { KnowledgeBase, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
+import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
@@ -147,6 +148,10 @@ export const RequestSchemas = {
   "changeset.settings": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
   "providers.list": z.object({}),
+  /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
+  "queue.list": z.object({}),
+  /** Max concurrent requests of one local account, saved in queue.json. UI only. */
+  "queue.set": QueueSetSchema,
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
   /** Adds an OpenAI-compatible server by base URL (4.5). Makes no network call. */
@@ -263,6 +268,8 @@ export interface Results {
   "changeset.settings": ChangeSetSettings;
   "changeset.setSettings": ChangeSetSettings;
   "providers.list": ProviderAccount[];
+  "queue.list": QueueInfo[];
+  "queue.set": QueueInfo;
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;
   "provider.addServer": ProviderAccount;

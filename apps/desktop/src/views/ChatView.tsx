@@ -411,6 +411,9 @@ export function ChatView() {
               {m.role === "assistant" && !m.streaming && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
                 <div className="t3-faint t3-data meta">
                   {fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
+                  {m.timing?.ttftMs != null && ` · first token ${(m.timing.ttftMs / 1000).toFixed(1)} s`}
+                  {m.timing?.tokensPerSec != null && ` · ${m.timing.tokensPerSec} tokens/s`}
+                  {!!m.timing?.queuedMs && ` · waited ${(m.timing.queuedMs / 1000).toFixed(1)} s in queue`}
                 </div>
               )}
             </div>
@@ -421,6 +424,15 @@ export function ChatView() {
             )}
             </Fragment>
           ))}
+          {thread.activeRun?.queued && (
+            <div className="queue-wait" role="status">
+              <span className="t3-status t3-status--ring" aria-hidden="true" />
+              <span>
+                Waiting for <b>{thread.activeRun.queued.server}</b> · {thread.activeRun.queued.ahead} ahead
+              </span>
+              <span className="t3-faint">The run starts when the server is free. Stop removes it from the queue.</span>
+            </div>
+          )}
           {asking && (
             <div className="turn">
               <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />

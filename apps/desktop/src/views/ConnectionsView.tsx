@@ -1,5 +1,5 @@
-import type { HealthResult, ModelInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
-import { AGENT_CLI_GUIDE, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
+import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { McpCatalogPanel } from "./McpCatalogPanel";
@@ -142,6 +142,31 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, string]> = {
   stopped: ["t3-status--ring", "Stopped"],
 };
 
+/** Queue of a local server (4.5): what runs and waits now, and the editable max concurrent requests. */
+function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n: number) => void }) {
+  const [draft, setDraft] = useState(String(q.maxConcurrent));
+  useEffect(() => setDraft(String(q.maxConcurrent)), [q.maxConcurrent]);
+  const save = () => {
+    const n = Math.round(Number(draft));
+    if (n >= 1 && n <= MAX_CONCURRENT_LIMIT && n !== q.maxConcurrent) onSet(n);
+    else setDraft(String(q.maxConcurrent));
+  };
+  return (
+    <span className="queue-cell">
+      <span className={`t3-status ${q.running ? "t3-status--run" : "t3-status--ring"}`}>
+        {q.running} running{q.waiting ? `, ${q.waiting} waiting` : ""}
+      </span>
+      <span className="guard-num">
+        <input
+          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={`Max concurrent requests for ${label}`} title="Max concurrent requests"
+          value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()}
+        />
+        <span className="t3-faint">at once</span>
+      </span>
+    </span>
+  );
+}
+
 /** Providers, tool servers and tools in one place: everything the agents can connect to. */
 export function ConnectionsView() {
   const core = useCore();
@@ -154,6 +179,16 @@ export function ConnectionsView() {
   const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string>();
+  const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
+  // The queues change while chats run; a local call, so polling while the page is open is cheap.
+  useEffect(() => {
+    const load = () => core.call("queue.list", {}).then((l) => setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])))).catch(() => {});
+    load();
+    const t = setInterval(load, 1500);
+    return () => clearInterval(t);
+  }, [core]);
+  const setMax = (accountId: string, maxConcurrent: number) =>
+    void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
   const remove = async (id: string) => {
     setConfirmRemove(undefined);
     await core.call("provider.removeServer", { accountId: id }).catch(() => {});
@@ -186,7 +221,7 @@ export function ConnectionsView() {
     <main className="main-span t3-tile scroll-view">
       <h1 className="t3-display">Connections</h1>
       <h2 className="t3-title section">Providers</h2>
-      <p className="t3-muted lead">Each agent can use a different provider. Models are listed by the provider itself. To add a key in dev, set it in <span className="t3-data">.env</span>; the desktop app will store keys in Windows Credential Manager. Local means the model runs on this PC or the office network.</p>
+      <p className="t3-muted lead">Each agent can use a different provider. Models are listed by the provider itself. To add a key in dev, set it in <span className="t3-data">.env</span>; the desktop app will store keys in Windows Credential Manager. Local means the model runs on this PC or the office network. Local servers take requests in turns: chats first, then agents, then background jobs. Set how many they run at once.</p>
       <table className="t3-table">
         <thead>
           <tr>
@@ -194,6 +229,7 @@ export function ConnectionsView() {
             <th>Runs on</th>
             <th>Sign-in</th>
             <th>Status</th>
+            <th>Queue</th>
             <th className="n">Models</th>
             <th />
           </tr>
@@ -211,6 +247,7 @@ export function ConnectionsView() {
                     <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`}>{h.detail ?? (h.ok ? "Connected" : "Failed")}</span>
                   )}
                 </td>
+                <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">No queue</span>}</td>
                 <td className="n">{models[a.id]?.length ?? ""}</td>
                 <td className="row-actions">
                   <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>Check connection</button>

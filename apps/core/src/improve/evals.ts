@@ -85,7 +85,7 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(deps.drawings ?? new DrawingIndex()));
     const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
-    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings });
+    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background" });
     const project = store.createProject("Eval sample", "", root);
     const conv = store.createConversation("Eval", project.id);
     const run = runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt });

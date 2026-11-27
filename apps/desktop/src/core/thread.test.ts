@@ -25,6 +25,32 @@ describe("reduceThread", () => {
     expect(s.lastUsage).toEqual({ inputTokens: 2, outputTokens: 3 });
   });
 
+  it("shows 'Waiting for <server>, N ahead' while queued and the request numbers on the reply", () => {
+    const model = { kind: "model" as const, id: "gpu:m", label: "m" };
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "gpu", model: "m" }, { runId: "r1" }));
+    const q = { requestId: "q1", accountId: "gpu", model: "m", server: "Office GPU", priority: "chat" };
+    s = reduceThread(s, ev("model.queued", { ...q, ahead: 2 }, { runId: "r1", from: model }));
+    expect(s.activeRun?.queued).toEqual({ server: "Office GPU", ahead: 2 });
+    s = reduceThread(s, ev("model.queued", { ...q, ahead: 1 }, { runId: "r1", from: model }));
+    expect(s.activeRun?.queued).toEqual({ server: "Office GPU", ahead: 1 });
+    // Queue events of another run do not touch this one.
+    expect(reduceThread(s, ev("model.queued", { ...q, ahead: 5 }, { runId: "r2", from: model })).activeRun?.queued?.ahead).toBe(1);
+    s = reduceThread(s, ev("model.request", { requestId: "q1", accountId: "gpu", model: "m", priority: "chat", queuedMs: 1500 }, { runId: "r1", from: model }));
+    expect(s.activeRun?.queued).toBeUndefined();
+    s = reduceThread(s, ev("model.response", { requestId: "q1", accountId: "gpu", model: "m", priority: "chat", queuedMs: 1500, ttftMs: 300, durationMs: 2000, inputTokens: 5, outputTokens: 40, tokensPerSec: 23.5, finishReason: "stop" }, { runId: "r1", from: model }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "Hi", model: "m" }, { runId: "r1", from: model }));
+    expect(s.messages[0]!.timing).toEqual({ queuedMs: 1500, ttftMs: 300, tokensPerSec: 23.5 });
+    expect(s.pendingTiming).toBeUndefined();
+  });
+
+  it("a run stopped while queued ends the waiting state", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "gpu", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("model.queued", { requestId: "q1", accountId: "gpu", model: "m", server: "GPU", priority: "chat", ahead: 1 }, { runId: "r1" }));
+    expect(s.activeRun?.queued?.ahead).toBe(1);
+    s = reduceThread(s, ev("run.cancelled", {}, { runId: "r1" }));
+    expect(s.activeRun).toBeUndefined();
+  });
+
   it("keeps attached images and the sheet refs of tool results", () => {
     let s = reduceThread(emptyThread, ev("message.created", { messageId: "u1", role: "user", text: "what is this", images: [{ mediaType: "image/png", data: "AAAA", label: "A-101" }] }));
     expect(s.messages[0]!.images).toEqual([{ mediaType: "image/png", data: "AAAA", label: "A-101" }]);

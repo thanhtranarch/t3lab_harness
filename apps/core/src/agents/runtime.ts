@@ -5,7 +5,7 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { Actor, AgentCheck, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
 
 export interface AgentStartOptions {
   conversationId: string;
@@ -56,6 +56,8 @@ export interface TurnContext {
    * the tool.call event it belongs to.
    */
   askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
+  /** Place of this run's model requests in a local server's queue (4.5): chat, agent or background. */
+  priority: InferencePriority;
   /** The run guards (5.6): limits for this run, and stop() to end it with a guard code. */
   guards: RunGuards;
   /**

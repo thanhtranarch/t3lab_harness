@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, ModelInfo, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import { DrawingIndex } from "../drawings/index.js";
@@ -175,9 +175,9 @@ export class ImproveService {
 
   /** One plain request to the optimizer model; the answer text. */
   private async ask(o: { accountId: string; model: string }, prompt: string, signal: AbortSignal): Promise<string> {
-    const adapter = this.providers.get(o.accountId)!;
     let text = "";
-    for await (const ev of adapter.chat({ model: o.model, messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }], signal })) {
+    // A background job: it waits behind chats on a local server (4.5).
+    for await (const ev of this.providers.chat(o.accountId, { model: o.model, messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }], signal }, "background")) {
       if (ev.type === "text_delta") text += ev.text;
       if (ev.type === "error") throw new Error(`Optimizer model: ${ev.message}`);
     }
@@ -220,10 +220,12 @@ export class ImproveService {
   /** Real use, from the event store: time and tokens per model, time and errors per tool. */
   stats(days: number): PerfStats {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error"], since);
+    const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error", "model.response"], since);
     const started = new Map<string, { key: string; ts: number }>();
     const models = new Map<string, { ms: number[]; tin: number; tout: number; errors: number }>();
     const tools = new Map<string, { ms: number[]; errors: number }>();
+    // Per-request numbers of the inference queue (4.5), per model.
+    const requests = new Map<string, { queued: number[]; ttft: number[]; tps: number[] }>();
     const row = <T>(m: Map<string, T>, k: string, init: () => T) => m.get(k) ?? (m.set(k, init()), m.get(k)!);
     let runs = 0;
     for (const e of events) {
@@ -242,6 +244,12 @@ export class ImproveService {
           r.tin += f.inputTokens ?? 0;
           r.tout += f.outputTokens ?? 0;
         }
+      } else if (e.type === "model.response") {
+        const p = e.payload as ModelResponsePayload;
+        const r = row(requests, p.model, () => ({ queued: [], ttft: [], tps: [] }));
+        r.queued.push(p.queuedMs);
+        if (p.ttftMs !== null) r.ttft.push(p.ttftMs);
+        if (p.tokensPerSec !== null) r.tps.push(p.tokensPerSec);
       } else {
         const p = e.payload as ToolResultPayload;
         const r = row(tools, p.toolId, () => ({ ms: [], errors: 0 }));
@@ -257,7 +265,16 @@ export class ImproveService {
     return {
       since,
       runs,
-      models: [...models].map(([k, v]) => toRow(k, v.ms, v.errors, v.tin, v.tout)).sort((a, b) => b.runs - a.runs),
+      models: [...models]
+        .map(([k, v]) => {
+          const r = toRow(k, v.ms, v.errors, v.tin, v.tout);
+          const q = requests.get(k);
+          if (q?.queued.length) r.queuedMs = avg(q.queued);
+          if (q?.ttft.length) r.ttftMs = avg(q.ttft);
+          if (q?.tps.length) r.tokensPerSec = Math.round((q.tps.reduce((s, v) => s + v, 0) / q.tps.length) * 10) / 10;
+          return r;
+        })
+        .sort((a, b) => b.runs - a.runs),
       tools: [...tools].map(([k, v]) => toRow(k, v.ms, v.errors)).sort((a, b) => b.avgMs * b.runs - a.avgMs * a.runs),
     };
   }

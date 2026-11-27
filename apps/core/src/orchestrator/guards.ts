@@ -67,8 +67,11 @@ export interface RunGuards {
   readonly limits: GuardLimits;
   /** Stops the run with this code. The first stop wins; a run the user stopped stays cancelled. */
   stop(code: GuardCode, message: string): void;
-  /** True while the run waits for the user's approval. */
+  /** True while the run waits for the user's approval or for a model server's queue. */
   readonly waiting: boolean;
+  /** The run waits (approval, server queue): the wall clock pauses until waitEnd(). Calls nest. */
+  waitStart(): void;
+  waitEnd(): void;
   /**
    * Fires `onIdle` when no kick() comes for the limit: `firstMs` until the first kick,
    * `nextMs` after it (0 = off). While `holdWhile()` is true (for example a tool call
@@ -109,11 +112,11 @@ export class RunGuard implements RunGuards {
 
   private arm(): void {
     this.clockFrom = Date.now();
-    this.clock = setTimeout(() => this.stop("run_timeout", `Stopped: the run took longer than ${fmtDuration(this.limits.runTimeoutMs)}. Time spent waiting for your approval is not counted.`), this.clockLeft);
+    this.clock = setTimeout(() => this.stop("run_timeout", `Stopped: the run took longer than ${fmtDuration(this.limits.runTimeoutMs)}. Time spent waiting for your approval or in a server queue is not counted.`), this.clockLeft);
     this.clock.unref?.();
   }
 
-  /** The run waits for the user: the wall clock pauses until waitEnd(). */
+  /** The run waits for the user or a server queue: the wall clock pauses until waitEnd(). */
   waitStart(): void {
     if (this.waits++ > 0 || !this.clock) return;
     clearTimeout(this.clock);

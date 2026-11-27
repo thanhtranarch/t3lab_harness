@@ -383,6 +383,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "providers.list":
           return d.providers.list();
+        case "queue.list":
+          return d.providers.list().flatMap((a) => (d.providers.queue.has(a.id) ? [d.providers.queue.info(a.id)] : []));
+        case "queue.set": {
+          const q = RequestSchemas["queue.set"].parse(raw);
+          if (!d.providers.account(q.accountId)) throw new RpcFailure("not_found", "Unknown provider account");
+          if (!d.providers.queue.has(q.accountId)) throw new RpcFailure("bad_request", "Only model servers on this PC or the office network have a queue");
+          return d.providers.queue.setMax(q.accountId, q.maxConcurrent);
+        }
         case "provider.models": {
           const a = d.providers.get((p as unknown as { accountId: string }).accountId);
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");

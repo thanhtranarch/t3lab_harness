@@ -3,9 +3,21 @@
  * the user picks (section 4.2: adapters stream tool calls, the agent runs them).
  * model turn -> tool calls (with permission checks) -> results back to the model -> ...
  */
-import { NATIVE_AGENT_ID, type Actor, type AgentDescriptor, type AgentProfile, type ChatMessage, type MessageCreatedPayload, type RunFailedPayload, type ToolSpec } from "@t3lab/protocol";
+import {
+  NATIVE_AGENT_ID,
+  type Actor,
+  type AgentDescriptor,
+  type AgentProfile,
+  type ChatMessage,
+  type MessageCreatedPayload,
+  type ModelQueuedPayload,
+  type ModelRequestPayload,
+  type ModelResponsePayload,
+  type RunFailedPayload,
+  type ToolSpec,
+} from "@t3lab/protocol";
 import { ulid } from "ulid";
-import { ToolLoopTracker, fmtDuration, repeatingTail } from "../orchestrator/guards.js";
+import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
 
@@ -99,6 +111,7 @@ export class NativeAgent implements AgentRuntime {
 
   private async turn(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
     const adapter = input.accountId ? this.providers.get(input.accountId) : undefined;
+    const accountId = input.accountId!;
     if (!adapter || !input.model) return { finishReason: "error", failed: { code: "bad_request", message: "Pick a provider and a model.", retryable: false } };
     const model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
     let usage = { inputTokens: 0, outputTokens: 0 };
@@ -129,19 +142,55 @@ export class NativeAgent implements AgentRuntime {
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
-      const stepStart = Date.now();
-      const idle = g.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => g.stop("stream_idle", `Stopped: no data from the model for ${fmtDuration(ms)}.`));
+      let stepStart = Date.now();
+      // The idle guard starts when the request goes to the server, not while it waits in the queue.
+      let idle = undefined as IdleTimer | undefined;
+      let paused = false;
 
-      const stream = adapter.chat({
-        model: input.model,
-        messages: history(),
-        signal: ctx.signal,
-        ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
-        ...(effort ? { reasoning: effort } : {}),
-      });
+      // Through the account's queue (4.5): model.queued while it waits, then model.request and model.response with the numbers.
+      const requestId = `req_${ulid()}`;
+      const req = { requestId, accountId, model: input.model, priority: ctx.priority };
+      const server = this.providers.account(accountId)?.label ?? accountId;
+      const stream = this.providers.chat(
+        accountId,
+        {
+          model: input.model,
+          messages: history(),
+          signal: ctx.signal,
+          ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
+          ...(effort ? { reasoning: effort } : {}),
+        },
+        {
+          priority: ctx.priority,
+          onQueued: (ahead) => {
+            // Waiting in the queue does not count for the wall clock (5.6).
+            if (!paused) {
+              paused = true;
+              g.waitStart();
+            }
+            ctx.emit<ModelQueuedPayload>({ type: "model.queued", from: model, causedBy: ctx.startedId, payload: { ...req, server, ahead } });
+          },
+          onWaitEnd: () => {
+            if (paused) g.waitEnd();
+            paused = false;
+          },
+          onRequest: (queuedMs) => {
+            stepStart = Date.now();
+            idle = g.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => g.stop("stream_idle", `Stopped: no data from the model for ${fmtDuration(ms)}.`));
+            ctx.emit<ModelRequestPayload>({ type: "model.request", from: model, causedBy: ctx.startedId, payload: { ...req, queuedMs } });
+          },
+          onResponse: (n) => {
+            ctx.emit<ModelResponsePayload>({
+              type: "model.response", from: model, causedBy: ctx.startedId,
+              payload: { ...req, ...n },
+              meta: { tokensIn: n.inputTokens, tokensOut: n.outputTokens, durationMs: n.durationMs },
+            });
+          },
+        },
+      );
       try {
         for await (const ev of untilAborted(stream, ctx.signal)) {
-          idle.kick();
+          idle?.kick();
           if (ev.type === "text_delta") {
             text += ev.text;
             ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
@@ -183,7 +232,7 @@ export class NativeAgent implements AgentRuntime {
         // A stopped request may end with an abort error; anything else is a real failure.
         if (!ctx.signal.aborted) throw err;
       } finally {
-        idle.stop();
+        idle?.stop();
       }
 
       if (text || reasoning.length || calls.length) {

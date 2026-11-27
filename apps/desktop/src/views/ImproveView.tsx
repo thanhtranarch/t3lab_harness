@@ -192,10 +192,10 @@ function PerfTables({ stats }: { stats: PerfStats }) {
     <>
       <p className="t3-muted hint">{stats.runs} runs since {new Date(stats.since).toLocaleDateString()}.</p>
       <table className="t3-table">
-        <thead><tr><th>Model or agent</th><th className="n">Runs</th><th className="n">Avg time</th><th className="n">p95</th><th className="n">Tokens in per run</th><th className="n">Tokens out per run</th><th className="n">Failed</th></tr></thead>
+        <thead><tr><th>Model or agent</th><th className="n">Runs</th><th className="n">Avg time</th><th className="n">p95</th><th className="n">Tokens in per run</th><th className="n">Tokens out per run</th><th className="n">Queue wait</th><th className="n">First token</th><th className="n">Tokens/s</th><th className="n">Failed</th></tr></thead>
         <tbody>
           {stats.models.map((r) => (
-            <tr key={r.key}><td className="t3-data">{r.key}</td><td className="n">{r.runs}</td><td className="n">{secs(r.avgMs)}</td><td className="n">{secs(r.p95Ms)}</td><td className="n">{k(r.tokensIn)}</td><td className="n">{k(r.tokensOut)}</td><td className="n">{r.errors}</td></tr>
+            <tr key={r.key}><td className="t3-data">{r.key}</td><td className="n">{r.runs}</td><td className="n">{secs(r.avgMs)}</td><td className="n">{secs(r.p95Ms)}</td><td className="n">{k(r.tokensIn)}</td><td className="n">{k(r.tokensOut)}</td><td className="n">{r.queuedMs !== undefined ? secs(r.queuedMs) : "–"}</td><td className="n">{r.ttftMs !== undefined ? secs(r.ttftMs) : "–"}</td><td className="n">{r.tokensPerSec ?? "–"}</td><td className="n">{r.errors}</td></tr>
           ))}
         </tbody>
       </table>

@@ -87,7 +87,7 @@ export function RunGuardsSettings() {
         </span>
       ),
     },
-    { name: "Run time", rule: "The whole run. Time spent waiting for your approval is not counted", control: <MsField label="Run time" unit="min" value={draft.runTimeoutMs} onChange={(v) => set({ runTimeoutMs: v })} /> },
+    { name: "Run time", rule: "The whole run. Time spent waiting for your approval or in a server queue is not counted", control: <MsField label="Run time" unit="min" value={draft.runTimeoutMs} onChange={(v) => set({ runTimeoutMs: v })} /> },
   ];
 
   const targets = [...accounts.map((a) => ({ id: a.id, label: a.label, kind: "Provider account" })), ...agents.map((a) => ({ id: a.id, label: a.name, kind: "External agent" }))];

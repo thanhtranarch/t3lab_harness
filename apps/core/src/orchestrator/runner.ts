@@ -8,6 +8,7 @@ import {
   type DrawingRef,
   type GuardSettings,
   type ImageAttachment,
+  type InferencePriority,
   type MessageCreatedPayload,
   type PermissionDecision,
   type PermissionRequestedPayload,
@@ -40,6 +41,8 @@ export interface SendInput {
   text: string;
   images?: ImageAttachment[];
   reasoning?: ReasoningLevel;
+  /** Place in a local server's queue (4.5). The Runner's default when left out. */
+  priority?: InferencePriority;
 }
 
 export interface DirectCallInput {
@@ -62,6 +65,8 @@ export interface RunnerOptions {
   guards?: () => GuardSettings;
   /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
   changes?: ChangeSets;
+  /** Queue priority of this Runner's runs: "chat" (default) for the user's chats, "background" for evals. */
+  priority?: InferencePriority;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -125,6 +130,7 @@ export class Runner {
   private readonly guards = new Map<string, RunGuard>();
   private readonly guardSettings: () => GuardSettings;
   private readonly changes: ChangeSets | undefined;
+  private readonly priority: InferencePriority;
 
   constructor(
     private readonly store: Store,
@@ -137,6 +143,7 @@ export class Runner {
     this.agents = opts.agents ?? new AgentRegistry();
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
     this.changes = opts.changes;
+    this.priority = opts.priority ?? "chat";
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
     }
@@ -233,6 +240,7 @@ export class Runner {
             runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal, this.changes?.settings().stageWrites ?? false),
             askPermission: (req, causedBy) => this.agentPermission(base, req, causedBy, ac.signal),
             guards: guard,
+            priority: input.priority ?? this.priority,
             ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => this.changes!.writeWithUndo(input.conversationId, path, text, from, runId).then(() => {}) } : {}),
           },
         );

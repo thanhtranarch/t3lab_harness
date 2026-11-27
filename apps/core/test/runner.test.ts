@@ -30,8 +30,8 @@ describe("Runner", () => {
     const c = store.createConversation();
     await runner.send({ conversationId: c.id, accountId: "p", model: "mock-echo", text: "Check level 3" }).done;
     const types = store.events(c.id).map((e) => e.type);
-    expect(types).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
-    const reply = store.events(c.id)[2]!.payload as { text: string; role: string };
+    expect(types).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "run.finished"]);
+    const reply = store.events(c.id)[4]!.payload as { text: string; role: string };
     expect(reply.role).toBe("assistant");
     expect(reply.text).toContain("Check level 3");
     expect(store.getConversation(c.id)!.title).toBe("Check level 3");

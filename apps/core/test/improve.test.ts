@@ -245,5 +245,9 @@ describe("real-use stats", () => {
     expect(s.runs).toBe(2);
     expect(s.models).toEqual([expect.objectContaining({ key: "mock-echo", runs: 2, errors: 0 })]);
     expect(s.models[0]!.tokensOut).toBeGreaterThan(0);
+    // Per-request numbers from model.response (4.5).
+    expect(s.models[0]!.queuedMs).toBe(0);
+    expect(s.models[0]!.ttftMs).toBeGreaterThanOrEqual(0);
+    expect(s.models[0]!.tokensPerSec).toBeGreaterThan(0);
   });
 });

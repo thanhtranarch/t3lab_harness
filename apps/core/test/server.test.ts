@@ -83,7 +83,7 @@ describe("Core API", () => {
     expect(types).toContain("message.delta");
     expect(types.at(-1)).toBe("run.finished");
     const replay = (await client.call("conversation.events", { conversationId: conv.id })) as BusEvent[];
-    expect(replay.map((e) => e.type)).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
+    expect(replay.map((e) => e.type)).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "run.finished"]);
     client.ws.close();
   });
 

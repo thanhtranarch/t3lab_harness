@@ -1,9 +1,10 @@
-import { classifyHost, type ProviderAccount, type ProviderAdapter } from "@t3lab/protocol";
+import { classifyHost, isLocalWhere, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import type { CoreConfig } from "../config.js";
 import { AnthropicAdapter } from "./anthropic.js";
 import { GeminiAdapter } from "./gemini.js";
 import { MockAdapter } from "./mock.js";
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
+import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
 export interface SecretSource {
@@ -19,6 +20,11 @@ interface Entry {
 
 export class ProviderRegistry {
   private readonly entries = new Map<string, Entry>();
+  /** One queue per local model server (4.5). The offline mock is not a server and is not queued. */
+  readonly queue = new InferenceQueue((id) => {
+    const a = this.entries.get(id)?.account;
+    return !!a && a.kind !== "mock" && isLocalWhere(a.where);
+  });
 
   add(account: ProviderAccount, adapter: ProviderAdapter): void {
     this.entries.set(account.id, { account, adapter });
@@ -38,6 +44,16 @@ export class ProviderRegistry {
 
   get(accountId: string): ProviderAdapter | undefined {
     return this.entries.get(accountId)?.adapter;
+  }
+
+  /**
+   * adapter.chat() through the account's queue. Every caller that sends a model
+   * request goes through here, with its priority: chat, agent or background.
+   */
+  chat(accountId: string, req: ChatRequest, hooks: InferencePriority | QueuedChatHooks): AsyncIterable<StreamEvent> {
+    const adapter = this.get(accountId);
+    if (!adapter) throw new Error(`Unknown provider account: ${accountId}`);
+    return queuedChat(this.queue, accountId, adapter, req, typeof hooks === "string" ? { priority: hooks } : hooks);
   }
 
   /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */

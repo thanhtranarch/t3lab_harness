@@ -135,7 +135,7 @@ describe("agent runtime seam", () => {
     const c = store.createConversation("C", project.id);
     await runner.send({ conversationId: c.id, accountId: "mock", model: "mock-echo", text: "hello" }).done;
     const ev = store.events(c.id);
-    expect(types(ev)).toEqual(["message.created", "run.started", "message.created", "run.finished"]);
+    expect(types(ev)).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "run.finished"]);
     expect(ev[1]!.payload).toEqual({ accountId: "mock", model: "mock-echo" });
     expect(ev[1]!.to).toEqual({ kind: "model", id: "mock:mock-echo", label: "mock-echo" });
   });

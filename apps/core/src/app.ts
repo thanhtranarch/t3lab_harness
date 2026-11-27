@@ -74,6 +74,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const servers = new CustomServers(providers, secrets, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "accounts.json"));
   servers.load();
   if (servers.loadError) console.error(`[core] ${servers.loadError}`);
+  // Inference queue settings (4.5): max concurrent requests per local account, in queue.json.
+  if (!opts.db && cfg.dataDir !== ":memory:") providers.queue.load(join(cfg.dataDir, "queue.json"));
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });

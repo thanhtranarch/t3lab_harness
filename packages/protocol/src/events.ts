@@ -21,6 +21,7 @@ export const EVENT_TYPES = [
   "message.delta",
   "reasoning.delta",
   "reasoning.summary",
+  "model.queued",
   "model.request",
   "model.response",
   "tool.call",

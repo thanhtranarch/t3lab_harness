@@ -109,6 +109,10 @@ export interface PerfRow {
   tokensIn: number;
   tokensOut: number;
   errors: number;
+  /** Models only, from model.response events (4.5): average queue wait, time to first token, output tokens per second. */
+  queuedMs?: number;
+  ttftMs?: number;
+  tokensPerSec?: number;
 }
 
 /** Numbers from real use, read from the event store. */

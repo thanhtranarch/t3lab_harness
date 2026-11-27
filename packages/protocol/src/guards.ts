@@ -23,7 +23,7 @@ export const GuardSettingsSchema = z.object({
   revitToolTimeoutMs: ms,
   /** Tokens (in + out) of one run. null turns it off. */
   budgetTokens: z.number().int().min(1).nullable(),
-  /** Longest run, not counting time spent waiting for your approval. 0 turns it off. */
+  /** Longest run, not counting time spent waiting for your approval or in a server queue. 0 turns it off. */
   runTimeoutMs: ms,
   /**
    * Provider accounts (or external agent ids) where the model guards are off, for

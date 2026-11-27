@@ -66,7 +66,7 @@ describe("tool loop", () => {
       { role: "assistant", parts: [{ type: "tool_call", id: "t1", name: "files__read", args: { path: "spec.txt" } }] },
       { role: "tool", parts: [{ type: "tool_result", callId: "t1", content: [{ type: "text", text: "Clear height 2.6 m" }], isError: false }] },
     ]);
-    expect(store.events(conv.id).map((e) => e.type)).toEqual(["message.created", "run.started", "message.created", "tool.call", "tool.result", "message.created", "run.finished"]);
+    expect(store.events(conv.id).map((e) => e.type)).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "tool.call", "tool.result", "model.request", "model.response", "message.created", "run.finished"]);
   });
 
   it("keeps the drawing refs of a tool result on the event, not in the model's text", async () => {
@@ -87,7 +87,7 @@ describe("tool loop", () => {
     });
     await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "Save it" }).done;
     const types = store.events(conv.id).map((e) => e.type);
-    expect(types).toEqual(["message.created", "run.started", "message.created", "tool.call", "permission.requested", "permission.resolved", "tool.error", "message.created", "run.finished"]);
+    expect(types).toEqual(["message.created", "run.started", "model.request", "model.response", "message.created", "tool.call", "permission.requested", "permission.resolved", "tool.error", "model.request", "model.response", "message.created", "run.finished"]);
     const result = seen[1]!.messages.at(-1)!.parts[0] as { isError: boolean; content: { text: string }[] };
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toMatch(/did not allow/);

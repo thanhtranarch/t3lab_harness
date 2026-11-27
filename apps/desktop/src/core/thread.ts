@@ -6,6 +6,8 @@ import type {
   DrawingRef,
   ImageAttachment,
   MessageCreatedPayload,
+  ModelQueuedPayload,
+  ModelResponsePayload,
   PermissionRequestedPayload,
   PermissionResolvedPayload,
   RunFailedPayload,
@@ -57,13 +59,23 @@ export interface ThreadMessage {
   toolCallIds?: string[];
   /** The run this message belongs to. */
   runId?: string;
+  /** Numbers of the model request behind this message (4.5). */
+  timing?: Pick<ModelResponsePayload, "queuedMs" | "ttftMs" | "tokensPerSec">;
 }
 
 export interface ThreadState {
   messages: ThreadMessage[];
   tools: Record<string, ThreadTool>;
   /** Run in progress, if any. */
-  activeRun?: { runId: string; model: string; messageId?: string };
+  activeRun?: {
+    runId: string;
+    model: string;
+    messageId?: string;
+    /** Set while the run's model request waits in a local server's queue (4.5). */
+    queued?: { server: string; ahead: number };
+  };
+  /** The last model.response, until the assistant message it belongs to arrives. */
+  pendingTiming?: ThreadMessage["timing"];
   lastError?: RunFailedPayload;
   lastUsage?: { inputTokens: number; outputTokens: number };
   /** Agent, account and model of the latest run, so Continue goes to the same one. */
@@ -162,6 +174,12 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(p.toolCalls?.length ? { toolCallIds: p.toolCalls.map((c) => c.id) } : {}),
         ...(e.runId ? { runId: e.runId } : {}),
       };
+      // The model.response of the request comes just before its message.
+      const { pendingTiming, ...without } = state;
+      if (p.role === "assistant" && e.from.kind === "model" && pendingTiming) {
+        msg.timing = pendingTiming;
+        state = without;
+      }
       let tools = state.tools;
       for (const c of p.toolCalls ?? []) {
         if (!tools[c.id]) tools = { ...tools, [c.id]: { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" } };
@@ -221,7 +239,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "run.finished":
     case "run.failed":
     case "run.cancelled": {
-      const { activeRun: _a, ...rest } = state;
+      const { activeRun: _a, pendingTiming: _t, ...rest } = state;
       // A call still waiting when the run ends will never run.
       const tools = Object.fromEntries(
         Object.entries(state.tools).map(([id, t]) => [id, t.status === "queued" || t.status === "asking" || t.status === "running" ? { ...t, status: "stopped" as const } : t]),
@@ -233,6 +251,20 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         next.lastUsage = { inputTokens: p.inputTokens ?? 0, outputTokens: p.outputTokens ?? 0 };
       }
       return next;
+    }
+    case "model.queued": {
+      const p = e.payload as ModelQueuedPayload;
+      if (!state.activeRun || e.runId !== state.activeRun.runId) return state;
+      return { ...state, activeRun: { ...state.activeRun, queued: { server: p.server, ahead: p.ahead } } };
+    }
+    case "model.request": {
+      if (!state.activeRun?.queued || e.runId !== state.activeRun.runId) return state;
+      const { queued: _q, ...run } = state.activeRun;
+      return { ...state, activeRun: run };
+    }
+    case "model.response": {
+      const p = e.payload as ModelResponsePayload;
+      return { ...state, pendingTiming: { queuedMs: p.queuedMs, ttftMs: p.ttftMs, tokensPerSec: p.tokensPerSec } };
     }
     case "changeset.updated":
     case "changeset.applied":
