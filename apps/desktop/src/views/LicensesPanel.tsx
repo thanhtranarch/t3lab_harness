@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useT } from "../i18n";
 
 /** The list written at build time by scripts/third-party.mjs (served next to index.html, never fetched from elsewhere). */
 export interface ThirdPartyNotices {
@@ -13,6 +14,7 @@ export const NOTICES_FILE = "third-party-licenses.json";
 const match = (q: string, ...xs: (string | undefined)[]) => !q || xs.some((x) => x?.toLowerCase().includes(q));
 
 export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPartyNotices; initialQuery?: string }) {
+  const t = useT();
   const [query, setQuery] = useState(initialQuery);
   const q = query.trim().toLowerCase();
   const shipped = useMemo(() => notices.shipped.filter((p) => match(q, p.name, p.license, p.parts.join(" "))), [notices, q]);
@@ -21,12 +23,12 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
   return (
     <div className="licenses" data-testid="licenses">
       <div className="licenses-search">
-        <input className="t3-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or licence (MIT, MPL-2.0, LGPL…)" aria-label="Search licences" spellCheck={false} />
+        <input className="t3-input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("lic.searchPh")} aria-label={t("lic.searchAria")} spellCheck={false} />
         <span className="t3-data t3-faint">{shipped.length + downloaded.length} / {notices.shipped.length + notices.downloaded.length}</span>
       </div>
 
-      <h3 className="t3-label updates-sub">Shipped with the app ({shipped.length})</h3>
-      <p className="t3-faint hint">In the installer: the Core, the t3lab CLI, the UI, the bundled Node.js and uv, and the report fonts. Open one to read its licence.</p>
+      <h3 className="t3-label updates-sub">{t("lic.shipped", { n: shipped.length })}</h3>
+      <p className="t3-faint hint">{t("lic.shippedHint")}</p>
       <ul className="licenses-list">
         {shipped.map((p) => (
           <li key={`${p.name}@${p.version}`}>
@@ -36,10 +38,10 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
                 <span className="licenses-meta"><span className="t3-faint">{p.parts.join(", ")}</span> <span className="t3-data">{p.license}</span></span>
               </summary>
               {p.homepage ? <p className="t3-data t3-faint licenses-home">{p.homepage}</p> : null}
-              {p.texts.map((t, i) => (
+              {p.texts.map((tx, i) => (
                 <div key={i}>
-                  <p className="t3-label licenses-file">{t.file}</p>
-                  <pre className="licenses-text t3-data">{notices.texts[t.text]}</pre>
+                  <p className="t3-label licenses-file">{tx.file}</p>
+                  <pre className="licenses-text t3-data">{notices.texts[tx.text]}</pre>
                 </div>
               ))}
             </details>
@@ -47,8 +49,8 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
         ))}
       </ul>
 
-      <h3 className="t3-label updates-sub">Downloaded on your click ({downloaded.length})</h3>
-      <p className="t3-faint hint">Not in the installer. Fetched only when you turn on a part, install a model or a server, or open a cloud model; each keeps its own licence files.</p>
+      <h3 className="t3-label updates-sub">{t("lic.downloaded", { n: downloaded.length })}</h3>
+      <p className="t3-faint hint">{t("lic.dlHint")}</p>
       {groups.map((g) => (
         <div key={g}>
           <p className="t3-muted licenses-group">{g}</p>
@@ -64,13 +66,14 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
           </ul>
         </div>
       ))}
-      {!shipped.length && !downloaded.length ? <p className="t3-faint">Nothing matches “{query}”.</p> : null}
+      {!shipped.length && !downloaded.length ? <p className="t3-faint">{t("lic.noMatch", { query })}</p> : null}
     </div>
   );
 }
 
 /** Settings → About → Licences. Loads the list from the app's own files when opened. */
 export function LicensesPanel() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [notices, setNotices] = useState<ThirdPartyNotices | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,20 +82,20 @@ export function LicensesPanel() {
     fetch(`${import.meta.env.BASE_URL}${NOTICES_FILE}`)
       .then((r) => (r.ok ? (r.json() as Promise<ThirdPartyNotices>) : Promise.reject(new Error(`${r.status}`))))
       .then(setNotices)
-      .catch((e: unknown) => setError(`The licence list is not in this build (${e instanceof Error ? e.message : String(e)}). THIRD_PARTY_NOTICES.txt in the install folder has the same text.`));
-  }, [open, notices]);
+      .catch((e: unknown) => setError(t("lic.missing", { error: e instanceof Error ? e.message : String(e) })));
+  }, [open, notices]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="licenses-panel" id="licences">
-      <h3 className="t3-label updates-sub">Licences</h3>
-      <p className="t3-muted hint">Third-party software in T3Lab Harness and the parts it downloads when you ask, with their licences.</p>
+      <h3 className="t3-label updates-sub">{t("lic.licences")}</h3>
+      <p className="t3-muted hint">{t("lic.lead")}</p>
       {!open ? (
-        <button type="button" className="t3-btn t3-btn--sm" onClick={() => setOpen(true)}>Show licences</button>
+        <button type="button" className="t3-btn t3-btn--sm" onClick={() => setOpen(true)}>{t("lic.show")}</button>
       ) : error ? (
         <p className="hint err" role="alert">{error}</p>
       ) : notices ? (
         <LicensesList notices={notices} />
       ) : (
-        <p className="t3-faint">Loading…</p>
+        <p className="t3-faint">{t("common.loading")}</p>
       )}
     </div>
   );

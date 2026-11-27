@@ -190,14 +190,99 @@ def render(path: str, page: int, dpi: int = DEFAULT_DPI) -> tuple[np.ndarray, fl
         pdf.close()
 
 
-def ocr_page(path: str, page: int, dpi: int = DEFAULT_DPI, min_score: float = 0.5) -> dict[str, Any]:
+def read_crop(crop: np.ndarray, cls: bool = False) -> list[Any]:
+    """Every line of a small crop (a table cell, a turned table): detection, angle and reading in one call."""
+    from .scan_tables import TextBox
+
+    if crop.size == 0:
+        return []
+    pad = 12
+    framed = np.full((crop.shape[0] + 2 * pad, crop.shape[1] + 2 * pad, *crop.shape[2:]), 255, dtype=crop.dtype)
+    framed[pad : pad + crop.shape[0], pad : pad + crop.shape[1]] = crop
+    r = engine()(framed, use_det=True, use_cls=cls, use_rec=True)
+    out = []
+    for quad, txt, score in zip(r.boxes if r.boxes is not None else [], r.txts or (), r.scores or ()):
+        if not str(txt).strip():
+            continue
+        q = np.asarray(quad, dtype=float) - pad
+        out.append(TextBox(q[:, 0].min(), q[:, 1].min(), q[:, 0].max(), q[:, 1].max(), str(txt).strip(), float(score)))
+    return out
+
+
+#: Lines below this score are left out of the page text, but table cells keep them (with their low score).
+TABLE_MIN_SCORE = 0.3
+
+
+def ocr_page(path: str, page: int, dpi: int = DEFAULT_DPI, min_score: float = 0.5, tables: bool = True) -> dict[str, Any]:
     t0 = time.perf_counter()
     img, width, height, scale = render(path, page, dpi)
     items = []
+    lines = []
     for b in detect(img):
         text, score = recognize(img, b)
+        if text and score >= TABLE_MIN_SCORE:
+            lines.append((b, text, score))
         if not text or score < min_score:
             continue
         r = lambda v: round(v / scale, 2)  # noqa: E731
         items.append({"str": text, "x": r(b.x0), "y": r(b.y0), "w": r(b.w), "h": r(b.h), "conf": round(score, 3)})
-    return {"page": page, "width": round(width, 2), "height": round(height, 2), "dpi": round(scale * 72), "items": items, "ms": int((time.perf_counter() - t0) * 1000)}
+    out: dict[str, Any] = {"page": page, "width": round(width, 2), "height": round(height, 2), "dpi": round(scale * 72), "items": items}
+    if tables:
+        t1 = time.perf_counter()
+        out["tables"] = page_tables(img, [(b.x0, b.y0, b.x1, b.y1, text, score) for b, text, score in lines], scale)
+        out["tablesMs"] = int((time.perf_counter() - t1) * 1000)
+    out["ms"] = int((time.perf_counter() - t0) * 1000)
+    return out
+
+
+def page_tables(img: np.ndarray, lines: list[tuple[float, float, float, float, str, float]], scale: float) -> list[dict[str, Any]]:
+    """Stage 1 of scanned tables (scan_tables.py) on a rendered page; boxes in pixels, result in points."""
+    from .scan_tables import TextBox, find_tables, to_json
+
+    boxes = [TextBox(x0, y0, x1, y1, text, score) for x0, y0, x1, y1, text, score in lines]
+    return [to_json(t, i + 1, scale) for i, t in enumerate(find_tables(img, boxes, scale * 72, read_crop))]
+
+
+def scan_tables(path: str, page: int, items: list[dict[str, Any]] | None = None, dpi: int = DEFAULT_DPI) -> dict[str, Any]:
+    """Tables of one page. With `items` (OCR lines in points, from an earlier ocr_page) the page is not read again."""
+    if items is None:
+        r = ocr_page(path, page, dpi)
+        return {"page": page, "tables": r.get("tables", []), "ms": r["ms"]}
+    t0 = time.perf_counter()
+    img, _w, _h, scale = render(path, page, dpi)
+    lines = [(i["x"] * scale, i["y"] * scale, (i["x"] + i["w"]) * scale, (i["y"] + i["h"]) * scale, str(i["str"]), float(i.get("conf", 1.0))) for i in items]
+    return {"page": page, "tables": page_tables(img, lines, scale), "ms": int((time.perf_counter() - t0) * 1000)}
+
+
+def table_crop(path: str, page: int, box: dict[str, float], max_side: int = 1568, max_bytes: int = 4_000_000, pad: float = 6.0) -> dict[str, Any]:
+    """A table's area of the page as an image for a vision model: at most `max_side` pixels on the
+    long side (the provider's limit) and `max_bytes` (PNG, else JPEG at falling quality)."""
+    import base64
+    import io
+
+    pdf = pdfium.PdfDocument(path)
+    try:
+        if page < 1 or page > len(pdf):
+            raise ValueError(f"page {page} is outside 1..{len(pdf)}")
+        p = pdf[page - 1]
+        w, h = p.get_size()
+        x0, y0 = max(0.0, box["x"] - pad), max(0.0, box["y"] - pad)
+        x1, y1 = min(w, box["x"] + box["w"] + pad), min(h, box["y"] + box["h"] + pad)
+        # 200 dpi is enough to read; smaller when the long side would pass the limit.
+        scale = min(DEFAULT_DPI / 72, max_side / max(1.0, max(x1 - x0, y1 - y0)))
+        full = p.render(scale=scale).to_pil().convert("RGB")
+    finally:
+        pdf.close()
+    img = full.crop((int(x0 * scale), int(y0 * scale), int(x1 * scale), int(y1 * scale)))
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    media = "image/png"
+    quality = 90
+    while buf.tell() > max_bytes and quality >= 40:
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=quality)
+        media = "image/jpeg"
+        quality -= 15
+    if buf.tell() > max_bytes:
+        raise ValueError(f"The table image is larger than {max_bytes} bytes even as JPEG")
+    return {"mediaType": media, "data": base64.b64encode(buf.getvalue()).decode("ascii"), "width": img.width, "height": img.height}

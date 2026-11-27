@@ -11,19 +11,23 @@ import { RevitAddinPanel } from "./RevitAddinPanel";
 import { AutocadAddinPanel } from "./AutocadAddinPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
+import type { MessageKey } from "../i18n";
+import { whereLabel } from "../i18n/labels";
+import { inShell, keychain, serverKeyHint } from "../core/secrets";
+import { useT, t } from "../i18n";
 
-const CRED: Record<ProviderAccount["credential"], string> = {
-  env: "Key from the environment",
-  keychain: "Key in Windows Credential Manager",
-  local: "No key needed",
-  none: "No key",
-  session: "Key kept until the app closes",
+const CRED: Record<ProviderAccount["credential"], MessageKey> = {
+  env: "conn.credEnv",
+  keychain: "conn.credKeychain",
+  local: "conn.credLocal",
+  none: "conn.credNone",
+  session: "conn.credSession",
 };
 
 function signIn(a: ProviderAccount): string {
-  if (a.custom && a.credential === "env") return `Key from ${a.keyRef}`;
-  if (a.kind === "mock") return "Built in, no key";
-  return CRED[a.credential];
+  if (a.custom && a.credential === "env") return t("conn.keyFrom", { ref: a.keyRef ?? "" });
+  if (a.kind === "mock") return t("conn.builtInNoKey");
+  return t(CRED[a.credential]);
 }
 
 function hostOf(url: string | undefined): string {
@@ -36,12 +40,13 @@ function hostOf(url: string | undefined): string {
 
 /** Local or cloud, where it runs and the host, so the user sees where prompts go. */
 function RunsOn({ a }: { a: ProviderAccount }) {
+  const t = useT();
   if (!a.where) return null;
   const host = hostOf(a.baseUrl);
   return (
     <span className="runs-on">
-      <span className="t3-tag">{isLocalWhere(a.where) ? "Local" : "Cloud"}</span>
-      <span className="t3-muted">{WHERE_LABEL[a.where]}</span>
+      <span className="t3-tag">{isLocalWhere(a.where) ? t("common.local") : t("common.cloud")}</span>
+      <span className="t3-muted">{whereLabel(a.where)}</span>
       {host && <span className="t3-data t3-faint">{host}</span>}
     </span>
   );
@@ -49,6 +54,7 @@ function RunsOn({ a }: { a: ProviderAccount }) {
 
 /** "Add a model server" form (docs/architecture.md 4.5). Nothing is called until the user presses Test. */
 function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: ProviderAccount) => void; onClose: () => void }) {
+  const t = useT();
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
@@ -71,6 +77,17 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
     setError(undefined);
     try {
       const a = await core.call("provider.addServer", { label: label.trim() || parsed.value.host, baseUrl: url, ...apiKey, ...(override && where !== "this-pc" ? { where: override } : {}) });
+      // In the desktop app the key also goes to the OS keychain, so it is there after a restart.
+      const kc = keychain();
+      if (kc && key.trim() && a.keyRef) {
+        try {
+          await kc.set(a.keyRef, key.trim());
+        } catch (e) {
+          setError(t("conn.keychainFail", { error: e instanceof Error ? e.message : String(e) }));
+          setBusy(false);
+          return;
+        }
+      }
       onAdded(a);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -80,14 +97,14 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
 
   return (
     <div className="server-form t3-card">
-      <h3 className="t3-title">Add a model server</h3>
-      <p className="t3-muted hint">Any server that speaks the OpenAI API: llama.cpp, vLLM, LM Studio, Ollama on another PC, an office GPU server or a company gateway.</p>
+      <h3 className="t3-title">{t("conn.addServer")}</h3>
+      <p className="t3-muted hint">{t("conn.addLead")}</p>
       <label className="t3-field">
-        <span className="t3-label">Name</span>
-        <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Office GPU server" maxLength={80} />
+        <span className="t3-label">{t("common.name")}</span>
+        <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
       </label>
       <label className="t3-field">
-        <span className="t3-label">Address</span>
+        <span className="t3-label">{t("conn.address")}</span>
         <input
           className="t3-input t3-data"
           value={url}
@@ -101,54 +118,55 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
         {parsed && !parsed.ok && <span className="hint err" role="alert">{parsed.error}</span>}
         {parsed?.ok && where && (
           <span className="t3-faint hint">
-            Runs on: {WHERE_LABEL[where]} ({parsed.value.host}). {isLocalWhere(where) ? "Counts as local: prompts stay on this PC or the office network." : "Counts as cloud: prompts leave the office."}
+            {t("conn.runsOnLine", { where: whereLabel(where), host: parsed.value.host })} {isLocalWhere(where) ? t("conn.countsLocal") : t("conn.countsCloud")}
           </span>
         )}
-        {!parsed && <span className="t3-faint hint">The base URL, usually ending in /v1. Models are listed from GET /models.</span>}
+        {!parsed && <span className="t3-faint hint">{t("conn.baseUrlHint")}</span>}
       </label>
       {parsed?.ok && parsed.value.where !== "this-pc" && (
         <label className="t3-field">
-          <span className="t3-label">Where it runs</span>
+          <span className="t3-label">{t("conn.whereRuns")}</span>
           <select className="t3-select" value={override} onChange={(e) => setOverride(e.target.value as "" | "lan" | "cloud")}>
-            <option value="">From the address ({WHERE_LABEL[parsed.value.where]})</option>
-            <option value="lan">Office network (local)</option>
-            <option value="cloud">Cloud</option>
+            <option value="">{t("conn.fromAddress", { where: whereLabel(parsed.value.where) })}</option>
+            <option value="lan">{t("conn.officeLocal")}</option>
+            <option value="cloud">{t("common.cloud")}</option>
           </select>
         </label>
       )}
       <label className="t3-field">
-        <span className="t3-label">Key (optional)</span>
-        <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Leave empty if the server needs no key" />
-        <span className="t3-faint hint">Kept in memory until the app closes. It is never written to disk.</span>
+        <span className="t3-label">{t("conn.keyOpt")}</span>
+        <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("conn.keyPh")} />
+        <span className="t3-faint hint">{serverKeyHint(inShell())}</span>
       </label>
       {test && (
         <div>
           {test === "checking" ? (
-            <span className="t3-status t3-status--run">Testing</span>
+            <span className="t3-status t3-status--run">{t("conn.testing")}</span>
           ) : (
-            <span className={`t3-status ${test.ok ? "t3-status--ok" : "t3-status--err"}`}>{test.detail ?? (test.ok ? "Connected" : "Failed")}</span>
+            <span className={`t3-status ${test.ok ? "t3-status--ok" : "t3-status--err"}`}>{test.detail ?? (test.ok ? t("conn.connected") : t("common.failed"))}</span>
           )}
         </div>
       )}
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void add()} disabled={!parsed?.ok || busy}>Add server</button>
-        <button className="t3-btn t3-btn--sm" onClick={() => void runTest()} disabled={!parsed?.ok || test === "checking"}>Test</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Cancel</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void add()} disabled={!parsed?.ok || busy}>{t("conn.addServerBtn")}</button>
+        <button className="t3-btn t3-btn--sm" onClick={() => void runTest()} disabled={!parsed?.ok || test === "checking"}>{t("common.test")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
       </div>
     </div>
   );
 }
 
-const SERVER_STATUS: Record<ToolServerInfo["status"], [string, string]> = {
-  ready: ["t3-status--ok", "Ready"],
-  starting: ["t3-status--run", "Starting"],
-  error: ["t3-status--err", "Failed to start"],
-  stopped: ["t3-status--ring", "Stopped"],
+const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
+  ready: ["t3-status--ok", "conn.ready"],
+  starting: ["t3-status--run", "conn.starting"],
+  error: ["t3-status--err", "conn.failedStart"],
+  stopped: ["t3-status--ring", "common.stopped"],
 };
 
 /** Queue of a local server (4.5): what runs and waits now, and the editable max concurrent requests. */
 function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n: number) => void }) {
+  const t = useT();
   const [draft, setDraft] = useState(String(q.maxConcurrent));
   useEffect(() => setDraft(String(q.maxConcurrent)), [q.maxConcurrent]);
   const save = () => {
@@ -159,14 +177,14 @@ function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n
   return (
     <span className="queue-cell">
       <span className={`t3-status ${q.running ? "t3-status--run" : "t3-status--ring"}`}>
-        {q.running} running{q.waiting ? `, ${q.waiting} waiting` : ""}
+        {t("conn.qRunning", { n: q.running })}{q.waiting ? `, ${t("conn.qWaiting", { n: q.waiting })}` : ""}
       </span>
       <span className="guard-num">
         <input
-          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={`Max concurrent requests for ${label}`} title="Max concurrent requests"
+          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={t("conn.maxFor", { label })} title={t("conn.max")}
           value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()}
         />
-        <span className="t3-faint">at once</span>
+        <span className="t3-faint">{t("conn.atOnce")}</span>
       </span>
     </span>
   );
@@ -174,6 +192,7 @@ function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n
 
 /** Providers, tool servers and tools in one place: everything the agents can connect to. */
 export function ConnectionsView() {
+  const t = useT();
   const core = useCore();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [health, setHealth] = useState<Record<string, HealthResult | "checking">>({});
@@ -201,7 +220,10 @@ export function ConnectionsView() {
     void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
   const remove = async (id: string) => {
     setConfirmRemove(undefined);
+    const keyRef = accounts.find((a) => a.id === id)?.keyRef;
     await core.call("provider.removeServer", { accountId: id }).catch(() => {});
+    // Its key leaves the keychain with it.
+    if (keyRef) await keychain()?.remove(keyRef).catch(() => {});
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
   };
   const copyGuide = () =>
@@ -229,19 +251,19 @@ export function ConnectionsView() {
 
   return (
     <main className="main-span t3-tile scroll-view">
-      <h1 className="t3-display">Connections</h1>
-      <h2 className="t3-title section">Providers</h2>
-      <p className="t3-muted lead">Each agent can use a different provider. Models are listed by the provider itself. To add a key in dev, set it in <span className="t3-data">.env</span>; the desktop app will store keys in Windows Credential Manager. Local means the model runs on this PC or the office network. Local servers take requests in turns: chats first, then agents, then background jobs. Set how many they run at once.</p>
+      <h1 className="t3-display">{t("app.railConnections")}</h1>
+      <h2 className="t3-title section">{t("conn.providers")}</h2>
+      <p className="t3-muted lead">{t.rich("conn.lead", { env: <span className="t3-data">.env</span> })}</p>
       <table className="t3-table">
         <thead>
           <tr>
-            <th>Provider</th>
-            <th>Runs on</th>
-            <th>Sign-in</th>
-            <th>Status</th>
-            <th>Queue</th>
-            <th title="Where requests go when this account is down (4.5)">Fallback</th>
-            <th className="n">Models</th>
+            <th>{t("common.provider")}</th>
+            <th>{t("conn.runsOn")}</th>
+            <th>{t("conn.signIn")}</th>
+            <th>{t("common.status")}</th>
+            <th>{t("conn.queue")}</th>
+            <th title={t("conn.fbTitle")}>{t("run.fallback")}</th>
+            <th className="n">{t("models.models")}</th>
             <th />
           </tr>
         </thead>
@@ -254,27 +276,27 @@ export function ConnectionsView() {
                 <td><RunsOn a={a} /></td>
                 <td className="t3-muted">{signIn(a)}</td>
                 <td>
-                  {h === undefined ? <span className="t3-status t3-status--ring">Not checked</span> : h === "checking" ? <span className="t3-status t3-status--run">Checking</span> : (
-                    <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`}>{h.detail ?? (h.ok ? "Connected" : "Failed")}</span>
+                  {h === undefined ? <span className="t3-status t3-status--ring">{t("conn.notChecked")}</span> : h === "checking" ? <span className="t3-status t3-status--run">{t("ocr.checking")}</span> : (
+                    <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
                   )}
                 </td>
-                <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">No queue</span>}</td>
+                <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">{t("conn.noQueue")}</span>}</td>
                 <td><div className="fallback-cell">
                   <span className={fallback.accounts[a.id]?.list.length ? "" : "t3-faint"}>{fallbackSummary(fallback.accounts[a.id], accounts)}</span>
-                  {!!fallback.accounts[a.id]?.queueWaitMs && <span className="t3-faint t3-data">after {Math.round(fallback.accounts[a.id]!.queueWaitMs! / 1000)} s in the queue</span>}
-                  <span><button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>Set fallback</button></span>
+                  {!!fallback.accounts[a.id]?.queueWaitMs && <span className="t3-faint t3-data">{t("conn.afterQueue", { s: Math.round(fallback.accounts[a.id]!.queueWaitMs! / 1000) })}</span>}
+                  <span><button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>{t("conn.setFallback")}</button></span>
                 </div></td>
                 <td className="n">{models[a.id]?.length ?? ""}</td>
                 <td className="row-actions">
-                  <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>Check connection</button>
+                  <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
                   {a.custom &&
                     (confirmRemove === a.id ? (
                       <>
-                        <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>Remove {a.label}</button>
-                        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>Keep</button>
+                        <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>{t("composer.removeName", { name: a.label })}</button>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
                       </>
                     ) : (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>Remove</button>
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
                     ))}
                 </td>
               </tr>
@@ -292,7 +314,7 @@ export function ConnectionsView() {
       )}
       <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
       {info?.accountsError && (
-        <div className="run-error notice server-notice" role="alert"><b>Model servers were not loaded.</b> {info.accountsError}</div>
+        <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
       {adding ? (
         <AddServer
@@ -305,111 +327,103 @@ export function ConnectionsView() {
         />
       ) : (
         <div className="add-server">
-          <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>Add a model server</button>
+          <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>{t("conn.addServer")}</button>
         </div>
       )}
 
-      <h2 className="t3-title section">Agents</h2>
+      <h2 className="t3-title section">{t("conn.agents")}</h2>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
 
       <h2 className="t3-title section">Autodesk</h2>
-      <h3 className="t3-label subsection">Revit add-in</h3>
+      <h3 className="t3-label subsection">{t("conn.revitAddin")}</h3>
       <p className="t3-muted lead">
-        The T3Lab add-in lets the assistant read and change the model open in Revit. The installer puts it into each Revit 2024–2027 found for your Windows user, without admin rights.
-        Use this to install it from the portable build or to repair it. If Revit is open, restart Revit afterwards; the app never closes it.
+        {t("conn.revitLead")}
       </p>
       <RevitAddinPanel />
-      <h3 className="t3-label subsection">AutoCAD plug-in</h3>
+      <h3 className="t3-label subsection">{t("conn.acadPlugin")}</h3>
       <p className="t3-muted lead">
-        The T3Lab plug-in lets the assistant read the drawing open in AutoCAD or Civil 3D 2024–2027 (layers, blocks and title block attributes, text, layouts, xrefs) and stage
-        title block and layer changes you review. It is the way to read DWG files. The installer puts it in your per-user ApplicationPlugins folder; use this for the portable build or a repair.
+        {t("conn.acadLead")}
       </p>
       <AutocadAddinPanel />
 
       <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
       <p className="t3-muted lead">
-        Sign in with your own Autodesk Platform Services app to browse Autodesk Docs (ACC / BIM 360), open cloud models in the Autodesk Viewer and download files into the project.
-        Read only. Nothing is sent to Autodesk until you press Sign in, and every call is listed in Settings → Network calls.
+        {t("conn.apsLead")}
       </p>
       <AutodeskPanel />
 
-      <h2 className="t3-title section">MCP catalogue</h2>
+      <h2 className="t3-title section">{t("conn.mcpCat")}</h2>
       <p className="t3-muted lead">
-        Known MCP servers. T3Lab's own servers come with their own installer. The others run with the bundled Python (uv) or Node: <b>Install</b> shows the exact commands first and
-        downloads the pinned version and its hash-pinned dependencies into the app's data folder, only when you click. Project servers run in the project folder.
-        Tools that only read run at once; the others ask you first, and every tool of a server that uses the internet asks.
+        {t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })}
       </p>
       <McpCatalogPanel onChange={loadTools} />
 
-      <h2 className="t3-title section">Tool servers</h2>
+      <h2 className="t3-title section">{t("conn.toolServers")}</h2>
       <p className="t3-muted lead">
-        Tools come from built-in modules and from MCP servers. Add MCP servers in{" "}
-        <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> and restart the app. Tools that only read run at once; tools that change data ask you first.
+        {t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })}
       </p>
       {info?.mcpConfigError && (
-        <div className="run-error notice" role="alert"><b>mcp.json was not loaded.</b> {info.mcpConfigError}</div>
+        <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
       )}
       <table className="t3-table">
         <thead>
           <tr>
-            <th>Server</th>
-            <th>Type</th>
-            <th>Status</th>
-            <th className="n">Tools</th>
+            <th>{t("emb.serverShort")}</th>
+            <th>{t("aps.type")}</th>
+            <th>{t("common.status")}</th>
+            <th className="n">{t("run.tools")}</th>
           </tr>
         </thead>
         <tbody>
           {servers.map((s) => (
             <tr key={s.id}>
               <td>{s.label} <span className="t3-data t3-faint">{s.id}</span></td>
-              <td className="t3-muted">{s.kind === "builtin" ? "Built in" : "MCP, local process"}</td>
-              <td><span className={`t3-status ${SERVER_STATUS[s.status][0]}`}>{s.detail ?? SERVER_STATUS[s.status][1]}</span></td>
+              <td className="t3-muted">{s.kind === "builtin" ? t("conn.builtIn") : t("conn.mcpLocal")}</td>
+              <td><span className={`t3-status ${SERVER_STATUS[s.status][0]}`}>{s.detail ?? t(SERVER_STATUS[s.status][1])}</span></td>
               <td className="n">{s.toolCount}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <h2 className="t3-title section">Knowledge worker</h2>
-      <p className="t3-muted lead">OCR for scanned drawings, the built-in embedding model, and on request DXF, IFC and PDF tables. Drawings exported from Revit or AutoCAD have a text layer and need no OCR; scans and image-only PDFs need it before the assistant can search them.</p>
+      <h2 className="t3-title section">{t("ocr.worker")}</h2>
+      <p className="t3-muted lead">{t("conn.workerLead")}</p>
       <OcrEngine />
 
-      <h2 className="t3-title section">Agent CLI</h2>
+      <h2 className="t3-title section">{t("conn.cli")}</h2>
       <p className="t3-muted lead">
-        Optional. Agents that run in a shell (Claude Code, Codex, Gemini CLI) can use these tools through the <span className="t3-data">t3lab</span> command
-        instead of loading every tool schema, which saves tokens. Calls go through the same approvals and appear in the project's
-        <span className="t3-data"> Agent CLI</span> chat.
+        {t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })}
       </p>
       <div className="cli-state">
         {info?.cli.enabled ? (
-          <span className="t3-status t3-status--ok">On. Agents find the Core through <span className="t3-data">{info.cli.discoveryFile}</span></span>
+          <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
         ) : (
-          <span className="t3-status t3-status--ring">Off. Start the Core with <span className="t3-data">T3_CLI_ACCESS=1</span> to let agents outside the app connect.</span>
+          <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
         )}
       </div>
       <div className="guide t3-card">
         <div className="guide-head">
-          <span className="t3-label">Note for the agent's CLAUDE.md or AGENTS.md</span>
-          <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? "Copied" : "Copy"}</button>
+          <span className="t3-label">{t("conn.noteFor")}</span>
+          <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
         </div>
         <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
       </div>
 
-      <h2 className="t3-title section">Tools</h2>
+      <h2 className="t3-title section">{t("run.tools")}</h2>
       <table className="t3-table">
         <thead>
           <tr>
-            <th>Tool</th>
-            <th>Access</th>
-            <th>What it does</th>
+            <th>{t("imp.tool")}</th>
+            <th>{t("conn.access")}</th>
+            <th>{t("conn.whatItDoes")}</th>
           </tr>
         </thead>
         <tbody>
-          {tools.map((t) => (
-            <tr key={t.id}>
-              <td className="t3-data nowrap">{t.server} · {t.name}</td>
-              <td>{t.risk === "read" ? <span className="t3-tag">Read</span> : <span className="t3-tag tag-write">Asks first</span>}</td>
-              <td className="t3-muted">{t.description}</td>
+          {tools.map((tl) => (
+            <tr key={tl.id}>
+              <td className="t3-data nowrap">{tl.server} · {tl.name}</td>
+              <td>{tl.risk === "read" ? <span className="t3-tag">{t("labels.riskRead")}</span> : <span className="t3-tag tag-write">{t("conn.asksFirst")}</span>}</td>
+              <td className="t3-muted">{tl.description}</td>
             </tr>
           ))}
         </tbody>

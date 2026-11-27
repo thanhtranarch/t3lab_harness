@@ -6,6 +6,9 @@
     -> {"id": 3, "method": "embed", "params": {"model_dir": "...", "onnx": "model.onnx", "texts": ["..."], "kind": "query"}}
     <- {"id": 3, "result": {"vectors": [[...384 floats...]], "dims": 384}}
 
+ocr_page also returns the tables found on the page ("tables", stage 1 of scanned tables);
+scan_tables finds them again from OCR lines read earlier ({"path", "page", "items"}).
+
 Long requests (dxf_extract, ifc_extract, tables_extract, vecmap) also write progress lines
 before their reply: {"id": 4, "progress": {"stage": "reading properties", "done": 250, "total": 900}}.
 
@@ -84,7 +87,22 @@ def handle(method: str, params: dict[str, Any], progress: Callable[[dict[str, An
             raise ValueError("path (string) and page (integer) are required")
         if not os.path.isfile(path):
             raise FileNotFoundError(f"file not found: {path}")
-        return ocr_page(path, page, int(params.get("dpi") or DEFAULT_DPI))
+        return ocr_page(path, page, int(params.get("dpi") or DEFAULT_DPI), tables=params.get("tables") is not False)
+    if method == "scan_tables":
+        from .ocr import DEFAULT_DPI, scan_tables
+
+        page = params.get("page")
+        if not isinstance(page, int):
+            raise ValueError("page (integer) is required")
+        items = params.get("items")
+        return scan_tables(_file(params), page, items if isinstance(items, list) else None, int(params.get("dpi") or DEFAULT_DPI))
+    if method == "table_crop":
+        from .ocr import table_crop
+
+        page, box = params.get("page"), params.get("box")
+        if not isinstance(page, int) or not isinstance(box, dict):
+            raise ValueError("page (integer) and box ({x, y, w, h} in points) are required")
+        return table_crop(_file(params), page, {k: float(box[k]) for k in ("x", "y", "w", "h")}, int(params.get("max_side") or 1568), int(params.get("max_bytes") or 4_000_000))
     if method == "embed":
         from .embed import embed
 

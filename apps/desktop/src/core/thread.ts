@@ -40,6 +40,7 @@ import type {
   ToolResultPayload,
   ToolRisk,
 } from "@t3lab/protocol";
+import { t } from "../i18n";
 
 /**
  * One tool call as the chat shows it.
@@ -232,7 +233,7 @@ export function pendingProposals(state: ThreadState): ThreadProposal[] {
 export function handoffTarget(tool: { server?: string; name: string; args: unknown }): { label: string; note?: string } | undefined {
   if (tool.server !== "hub" || tool.name !== "handoff") return undefined;
   const a = (tool.args ?? {}) as { agentId?: string; agentLabel?: string; note?: string };
-  return { label: a.agentLabel ?? a.agentId ?? "another agent", ...(a.note ? { note: a.note } : {}) };
+  return { label: a.agentLabel ?? a.agentId ?? t("hub.anotherAgent"), ...(a.note ? { note: a.note } : {}) };
 }
 
 /** The question card to show: the first ask_user question still open. */
@@ -502,7 +503,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const agents = pipeline ? (p as PipelineStartedPayload).steps : (p as ParallelStartedPayload).agents;
       const par = p as ParallelStartedPayload;
       const o: ThreadOrchestration = {
-        id: p.orchestrationId, kind: pipeline ? "pipeline" : "parallel", name: pipeline ? (p as PipelineStartedPayload).name : "Parallel + judge", task: p.task, by: p.by,
+        id: p.orchestrationId, kind: pipeline ? "pipeline" : "parallel", name: pipeline ? (p as PipelineStartedPayload).name : t("run.parallelJudge"), task: p.task, by: p.by,
         ...(e.runId ? { runId: e.runId } : {}), status: "running",
         parts: agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "waiting" })),
         ...(!pipeline ? { judge: { label: par.judge.label, choice: null, merged: false, reason: "" }, ...(par.rubric ? { rubric: par.rubric } : {}), ...(par.budgetShare !== undefined ? { budgetShare: par.budgetShare } : {}) } : {}),

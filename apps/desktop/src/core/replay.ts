@@ -4,6 +4,7 @@
  * nothing is sent to the Core and nothing runs again.
  */
 import { orderEvents, type BusEvent, type RunStartedPayload } from "@t3lab/protocol";
+import { t } from "../i18n";
 
 export const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8] as const;
 export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
@@ -34,7 +35,7 @@ export function finishedRuns(events: readonly BusEvent[], conversationId: string
   const ends = new Set(events.filter((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled").map((e) => e.runId));
   return events
     .filter((e) => e.type === "run.started" && e.conversationId === conversationId && !(e.payload as RunStartedPayload).parent && e.runId && ends.has(e.runId))
-    .map((e, i) => ({ runId: e.runId!, label: `Run ${i + 1}: ${e.to?.label ?? "agent"}`, at: e.ts }));
+    .map((e, i) => ({ runId: e.runId!, label: t("run.replayLabel", { n: i + 1, agent: e.to?.label ?? t("run.agentWord") }), at: e.ts }));
 }
 
 /** The runs a run started, found through their run.started parent links. */

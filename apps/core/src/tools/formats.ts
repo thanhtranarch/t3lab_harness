@@ -6,7 +6,7 @@
  */
 import type { DrawingRef, ToolServerInfo } from "@t3lab/protocol";
 import { fold } from "../drawings/sheets.js";
-import { csvTable, DWG_NOTE, isDwg, type DxfExtract, type Formats, type IfcElement, type IfcExtract, type IfcNode } from "../knowledge/formats.js";
+import { DWG_NOTE, isDwg, type DxfExtract, type Formats, type IfcElement, type IfcExtract, type IfcNode } from "../knowledge/formats.js";
 import { insideRoot } from "./files.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
@@ -234,43 +234,5 @@ export function ifcQuery(x: IfcExtract, rel: string, a: Record<string, unknown>)
   return [head, `GlobalId | class | name | type | storey${prop || value || a.properties === true ? " | properties" : ""}`, ...rows].join("\n");
 }
 
-/* ── Tables ── */
 
-export class TablesServer extends FormatServer {
-  readonly id = "tables";
-  readonly label = "PDF tables";
-  readonly detail = "Tables in PDFs with a text layer, as CSV";
-
-  listTools(): ToolDef[] {
-    return [
-      {
-        name: "extract",
-        title: "Extract tables from a PDF",
-        description:
-          "Find ruled tables (schedules, legends, door and finish schedules) in a PDF with a text layer and return each as CSV with its page. Give `page` for one page, `table` for one table (numbered through the document). Scanned pages are not read: say so to the user.",
-        inputSchema: {
-          type: "object",
-          properties: { path: pathProp("PDF"), page: { type: "integer", minimum: 1 }, table: { type: "integer", minimum: 1, description: "Table number, as in an earlier answer" } },
-          required: ["path"],
-          additionalProperties: false,
-        },
-        risk: "read",
-      },
-    ];
-  }
-
-  protected async run(_name: string, file: string, rel: string, a: Record<string, unknown>, ctx: CallContext): Promise<ToolOutput> {
-    if (!/\.pdf$/i.test(rel)) return fail("tables.extract reads PDF files");
-    const t = await this.formats.tables(file, ctx.signal);
-    const numbered = t.tables.map((x, i) => ({ ...x, n: i + 1 }));
-    const page = Number(a.page) || undefined;
-    const want = numbered.filter((x) => (!page || x.page === page) && (!a.table || x.n === Number(a.table)));
-    const scanNote = t.scanned.length ? `\n${t.scanned.length} scanned page${t.scanned.length === 1 ? "" : "s"} (${t.scanned.slice(0, 20).join(", ")}${t.scanned.length > 20 ? ", …" : ""}) without a text layer: tables there are not read.` : "";
-    if (!want.length) return ok(`No ruled tables found in ${rel}${page ? ` on page ${page}` : ""} (${t.read} of ${t.pages} pages read).${scanNote}`);
-    const name = rel.split("/").pop() ?? rel;
-    const parts = want.map((x) => `# Table ${x.n}, page ${x.page} (${x.rows.length} rows x ${x.rows[0]?.length ?? 0} columns)${x.truncated ? ", cut" : ""}\n${csvTable(x.rows)}`);
-    const refs = want.slice(0, 20).map((x) => ({ path: rel, page: x.page, box: x.box, label: `${name}, p. ${x.page}, table ${x.n}` }));
-    return ok(cut(`${want.length} table${want.length === 1 ? "" : "s"} in ${rel}${scanNote}\n\n${parts.join("\n\n")}`), refs);
-  }
-}
-
+export { TablesServer } from "./tables.js";

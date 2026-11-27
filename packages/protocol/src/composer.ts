@@ -10,10 +10,13 @@
 import { z } from "zod";
 import type { DrawingRef } from "./drawings.js";
 
-/** Characters of one attachment given to the model; the rest is cut, and the model is told so. */
+/**
+ * Characters of one attachment when no model is known (the default window of a small local
+ * server). With a model, the cap comes from its window (limits.ts, attachmentLimits).
+ */
 export const MAX_ATTACHMENT_CHARS = 20_000;
-/** Attachments (besides images) on one message. */
-export const MAX_ATTACHMENTS = 8;
+/** Attachments (besides images) on one message at most; the model's window may allow fewer (limits.ts). */
+export const MAX_ATTACHMENTS = 16;
 /** Project text files larger than this are refused, not read. */
 export const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 /** Text files picked from disk or dropped: larger ones are refused. */
@@ -53,6 +56,8 @@ export const AttachmentRefSchema = z.discriminatedUnion("kind", [
     scannedPages: z.number().int().min(0).optional(),
     /** Sheets the text points to (search hits), so the run summary lists them as sources. */
     refs: z.array(DrawingRefSchema).max(50).optional(),
+    /** A PDF from disk kept by the Core (sha-256 of its bytes), so a model that reads PDFs gets the file itself. */
+    blob: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   }),
 ]);
 export type AttachmentRef = z.input<typeof AttachmentRefSchema>;
@@ -92,8 +97,14 @@ export interface MessageAttachment {
   truncated: boolean;
   /** A short line for the user and the model, e.g. "No text layer: read it with OCR in the Drawings view." */
   note?: string;
-  /** Estimated tokens of the model text (about 4 characters per token). */
+  /** Estimated tokens of the model text (about 4 characters per token), or of the native PDF. */
   tokens: number;
+  /** Estimated tokens of the whole text before it was cut. */
+  fullTokens?: number;
+  /** Tokens one attachment could take for the model it was resolved for (limits.ts). */
+  limitTokens?: number;
+  /** The PDF itself goes to the model (document block), with `text` as the fallback for other models. */
+  native?: { mediaType: "application/pdf"; blob: string; bytes: number; pages: number; tokens: number };
   /** Sheets to open: the first page of a PDF, or the hits of a search. */
   refs?: DrawingRef[];
 }
@@ -119,7 +130,7 @@ export function attachmentModelText(a: MessageAttachment): string {
   const lines = [`${ATTACHMENT_TAG} ${attrs.join(" ")}>`];
   if (a.note) lines.push(`(${a.note})`);
   if (a.text) lines.push(a.text);
-  if (a.truncated) lines.push(`(Cut at ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} of ${a.chars.toLocaleString("en-US")} characters.${a.path ? " Read the rest with the files or drawings tools." : ""})`);
+  if (a.truncated) lines.push(`(Cut at ${a.text.length.toLocaleString("en-US")} of ${a.chars.toLocaleString("en-US")} characters.${a.path ? " Read the rest with the files or drawings tools." : ""})`);
   lines.push("</attachment>");
   return lines.join("\n");
 }

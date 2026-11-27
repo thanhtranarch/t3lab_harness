@@ -229,7 +229,11 @@ describe("context engine in a run", () => {
     const t = setup(r.adapter, { compactAt: 0.1, keepTurns: 1 });
     for (let i = 1; i <= 3; i++) await t.send(`Question ${i} ${"q".repeat(400)}`);
     expect(t.store.events(t.conv.id).some((e) => e.type === "context.compacted")).toBe(false);
-    expect(t.context.last(t.conv.id)!.window).toBeUndefined();
+    // An unknown window is assumed (conservative, per provider) for limits, never for compaction.
+    const last = t.context.last(t.conv.id)!;
+    expect(last).toMatchObject({ window: 8192, windowSource: "assumed" });
+    expect(last.compactAt).toBeUndefined();
+    expect(last.warnings?.map((w) => w.code)).toContain("window_assumed");
   });
 
   it("inspects the next request from the model list the UI loaded, without calling the provider", async () => {
@@ -237,7 +241,7 @@ describe("context engine in a run", () => {
     const t = setup(r.adapter);
     t.memories.create({ projectId: null, kind: "fact", body: "Global fact.", status: "active" });
     const before = await t.context.inspect({ projectId: t.project.id, accountId: "p", model: "m" });
-    expect(before.window).toBeUndefined();
+    expect(before).toMatchObject({ window: 8192, windowSource: "assumed" });
     expect(r.listed()).toBe(0);
     t.context.rememberModels("p", await r.adapter.listModels());
     const snap = await t.context.inspect({ projectId: t.project.id, accountId: "p", model: "m" });

@@ -252,7 +252,8 @@ Notes:
    **[VERIFY Vietnamese quality on real scanned drawings]**.
 3. **Vision model OCR (optional, per knowledge base).** Send the page image to a vision model
    (cloud or local) for hard pages: tables, handwriting, title blocks. Costs tokens and may send
-   data to the cloud, so it is opt-in.
+   data to the cloud, so it is opt-in. **Built for tables** (8.1 "scanned tables"): the OCR
+   grid of step 2 is checked against the table crop by a "Table reader model".
 
 **Built (2026-11-27):** step 2 with RapidOCR 3.10 and the PP-OCRv6 *small* multilingual models
 that ship inside the package. First measurement of Vietnamese on rendered text: plain accents
@@ -533,6 +534,24 @@ Design rules:
 - **Capabilities are data.** The UI hides "attach image" if `vision` is false. For local servers
   capabilities are often unknown, so we probe once (tiny test call) and let the user override.
 - **Model lists come from the provider's API at run time.** No model ids in source code.
+- **[DECISION 2026-11-27] Model capabilities come with the model list** (`ModelInfo`:
+  `contextWindow`, `maxOutput`, `inputModalities`, `caps.vision` / `caps.pdfInput`, `maxImages`,
+  `pdfLimits`), read from the same `listModels` call, never a call of its own
+  (`network.test.ts`): Anthropic Models API `max_input_tokens`, `max_tokens`,
+  `capabilities.image_input` / `pdf_input`; Gemini Model resource `inputTokenLimit`,
+  `outputTokenLimit`, `supportedGenerationMethods`, `thinking`; OpenAI-compatible `GET /models`
+  extras where a server adds them: llama.cpp `meta.n_ctx_train`, the router's
+  `memory.effective.n_ctx` and `architecture.input_modalities`, vLLM `max_model_len`, OpenRouter
+  `context_length` / `top_provider.max_completion_tokens` / `architecture.input_modalities`,
+  Groq `context_window`, Mistral `max_context_length` / `capabilities.vision`, LM Studio
+  `loaded_context_length`. The OpenAI API reports none of these, so nothing is invented for it.
+  What the list does not say comes from the provider's docs per provider kind, never per model
+  id (`packages/protocol/src/limits.ts`, with the sources): images per request (Anthropic 600,
+  Gemini 3,600, OpenAI 1,500), PDF pages and bytes (Anthropic 100 pages, 600 with a 1M window;
+  Gemini 1,000 pages and about 20 MB inline; OpenAI 50 MB). An unknown window is **assumed**
+  conservatively per provider kind (8K for local servers) for the attachment limits only, with
+  a note in the Context Inspector; it never triggers a summary. The user can set a window,
+  a max attachment share and the PDF choice per model in the Context Inspector.
 - **Keep provider-specific data** (`opaque`) when the provider needs it back (for example
   reasoning blocks that must be returned unchanged during a tool loop).
 
@@ -1970,6 +1989,32 @@ Details:
   maps the boundary to the provider's caching feature when it has one.
 - **Token counting:** use the provider's count endpoint if it exists; else a tokenizer estimate
   with a 10% margin.
+- **[DECISION 2026-11-27] Model-aware limits instead of fixed ones** ("open everything according
+  to the limits of the model"). All attachments of one message may use about 50% of the window
+  left after the instructions, tool definitions and history; one file about 25% of the window
+  (never more than the total, at least 512 tokens); the number of attachments is the total over
+  1,000 tokens, at most 16 (the WebSocket frame). The composer resolves a chip for the chosen
+  model, and when a file is cut the chip says "Spec.md is about 50K tokens; this model allows
+  about 2K per file, so the model gets the first 2K". `chat.send` enforces the count and the
+  total (the last files are cut first). Without a model the old fixed 20,000 characters apply.
+  The share is a setting (Memory → Context, and per model).
+- **[DECISION 2026-11-27] Native PDF input.** A PDF goes to the model itself when the model list
+  says it reads PDFs (Anthropic `pdf_input`, Gemini generateContent models; OpenAI only when the
+  user turns it on for a model, since its list does not say) and it fits the provider's page and
+  byte limits and the per-file budget (estimate per page: Anthropic 2,300 text + 1,568 image
+  tokens, Gemini 560, OpenAI 2,300 + 1,105). The bytes are kept once by sha-256 in
+  `<data>/blobs` (a PDF from disk too); the message stores the hash and the text layer as the
+  fallback. The context engine fills the bytes only for a model that takes them, within the
+  per-request page and byte limits, newest first: Anthropic document block
+  (`source.type: base64`, `media_type: application/pdf`), Gemini `inlineData` with
+  `application/pdf`, OpenAI Chat Completions `{ type: "file", file: { filename, file_data } }`.
+  Every other case, and any adapter that gets no bytes, sends the text layer as before. Images
+  over the model's per-request limit are left out oldest first, with a one-line note.
+- **[DECISION 2026-11-27] Tool definitions keep counting** (they are real tokens). For a window
+  under 16K the Context Inspector warns how much of every request they take and suggests
+  turning off servers or tools. Deferred tool definitions (loaded on demand) are **not** built:
+  the native agent sends one fixed tool list per run and has no load-on-demand step, so a
+  warning is the simple option the decision allows.
 - **Context Inspector (UI):** for any assistant message the user can see exactly which blocks
   were sent, how many tokens each took, and why something was left out. This is the
   "harness/context management" feature that makes the app different from a simple chat UI.
@@ -1980,6 +2025,10 @@ Details:
 
 - **Trigger:** estimated context is above about 75% of the budget, or the user clicks
   "Compact".
+- **[DECISION 2026-11-27] The threshold stays a share (80%) of the window, but the turns kept
+  adapt:** as many recent turns as fit in about 30% of the window (`keepShare`), at least
+  `keepTurns` (2), and at least one turn summarised. A large window keeps many turns whole; a
+  small local model keeps two. An assumed window never triggers a summary.
 - **Step 1 (cheap):** replace old, large tool results with a one-line stub ("result of
   `get_elements`: 126 walls — stored, ask again if needed").
 - **Step 2:** summarise the oldest part of the conversation with a cheap model into a
@@ -2060,9 +2109,10 @@ What is realistic per file type:
 - **Tables in PDFs** (`tables_extract`, pdfplumber's ruled-table finder): only pages with a text
   layer. Each table is stored as markdown chunks after the page text (long tables are cut into
   parts that repeat the header), with the page, the table's box (the hit opens the page with the
-  table outlined) and `range` "table n". Scanned pages are listed, not read: OCR boxes alone do
-  not show where the cells of a table are on a drawing sheet, so we do not guess. camelot was
-  not used: its lattice mode needs Ghostscript or another external renderer.
+  table outlined) and `range` "table n". Scanned pages are listed here; their tables come from
+  the scanned-tables pipeline below, which finds cells from the ruling lines in the image, not
+  from OCR boxes alone. camelot was not used: its lattice mode needs Ghostscript or another
+  external renderer.
 - Results are cached in `<data>/formats/<sha256>.<kind>.json`, so a file is read once for the
   knowledge base and the tools. A PDF indexed before the part was installed gets its tables on
   the next re-index.
@@ -2073,6 +2123,90 @@ What is realistic per file type:
   its page and a ref that opens it). Without the part they say how to install it.
 - **No migration**: the citation of a DXF/IFC chunk uses the existing `cell_range` column, and
   the per-element reference lives in `lines_json`.
+
+**[DECISION, scanned tables] OCR grid + AI vision verification** (the owner's decision: text-layer
+PDFs had tables, scanned pages were only listed). Three stages, each stored with its method and
+confidence:
+
+1. **Local detection and draft (`ocr`, free, offline).** `ocr_page` in the worker
+   (`apps/knowledge-py/src/t3lab_knowledge/scan_tables.py`) also returns the page's tables, so
+   they come with every OCR'd page. OpenCV (already in the lock through RapidOCR; no new
+   package): adaptive threshold; ruling lines by morphological opening with a 5 mm horizontal
+   and vertical kernel; the areas the lines close off are the cells (a merged cell is one area);
+   touching cells form a table; their clustered edges are the grid lines and each cell's row and
+   column span follows. Before that the page is turned straight by the weighted median angle of
+   its long horizontal lines (fitLine per line). A grid whose cells mostly have no text is line
+   art (walls, frames) and is dropped. Without lines: OCR lines grouped into rows, a run of three
+   or more rows with two or more boxes, columns where no box covers x (whitespace gaps), a line
+   much closer than the usual spacing continues the row (multi-line cells), a box over two
+   columns is a merged cell. RapidOCR boxes go to the cell they overlap most; a box less than
+   75% inside one cell, a cell with ink but no text, and a cell read below 0.9 are read again
+   from the cell crop alone (the better reading is kept). Vertical text is read turned; a table
+   whose text is mostly vertical was scanned sideways and is read again turned 90 degrees (both
+   ways tried, the better OCR score wins). Header rows: the first row, the rows a merged first-row
+   cell reaches, then rows printed bolder than the body (ink per text box). Cell confidence = OCR
+   score x share of the box inside the cell (1.0 for an empty cell without ink, 0.2 for ink that
+   could not be read); table confidence = mean over cells with text (x 0.9 for borderless).
+   Pages OCR'd before this version get their tables with `scan_tables`, from the cached OCR
+   lines (no new OCR). On a page with a text layer only the scanned areas count: OCR lines on top
+   of layer text are dropped, and a table whose cells sit on layer text is left to pdfplumber.
+2. **AI verification (`ocr+ai`, on the user's choice).** A "Table reader model" per knowledge base
+   or per document (the document's own setting wins), picked from the live model lists filtered
+   to image input (`supportsImages`: the model's `caps.vision` or `inputModalities`; for
+   OpenAI-compatible servers the `/models` hints `architecture.input_modalities`, `modalities`,
+   `capabilities`, LM Studio's `type: "vlm"`, and Ollama's `POST /api/show` capabilities when
+   the list is opened). No model id in the code. The worker renders the table crop
+   (`table_crop`), clamped per provider kind (Anthropic 1568 px long side, OpenAI 2048, Gemini
+   3072, local servers 1344; PNG, else JPEG under the size cap). The request: instructions with
+   the strict JSON schema (rows, cols, cells with r, c, rs, cs, text, `changed`, `reason`), the
+   draft as Markdown and as JSON, then the image; through `providers.chat` at **background**
+   priority (the 4.5 queue). The answer must be one JSON object of the schema with every cell in
+   the grid and no overlaps (a code fence is tolerated); otherwise the draft is kept with a note.
+   Merge: agreement raises the cell's confidence (`1 - (1 - c) x 0.3`); disagreement keeps the
+   model's text, marks the cell AI-corrected (confidence 0.85) and keeps the OCR text in `alt`
+   with the model's reason; cells the user edited are never changed; another grid from the model
+   replaces the draft's, with a note. **Privacy:** nothing is sent before the user turns the reader
+   on for that base or document; a reader on this PC or the office network runs without asking;
+   a cloud reader (the existing local-to-cloud rule, `isLocalWhere`) needs the user's consent
+   when it is turned on, "Page images leave this PC" with the host named; the consent is stored
+   with that host and is void when the account's host changes. **Cost guard:** page and table
+   limits per run (default 10 and 20) and the plan shown before the run: "N tables on M pages;
+   estimated tokens X" (image about w x h / 750 tokens, plus the draft, the answer and the
+   instructions).
+3. **Review.** Drawings (sheet properties, **Scanned tables**) and Knowledge (the document's
+   tables) show each table with the page crop (pdf.js in the UI) beside the grid; cells below 80%
+   confidence get the `--t3-warn` tint (not error), AI-corrected cells an `AI` tag with the OCR text
+   and reason in the tooltip. The user edits a cell, accepts, rejects or exports CSV (with a BOM
+   so Excel reads Vietnamese; no XLSX writer is in the dependencies, so no XLSX). Chunks:
+   accepted tables and drafts at or above the threshold (default 0.9) become table chunks after
+   the text-layer tables (`range` "table K", K counted through the document, text tables first;
+   heading "Table K (p. N, scanned, OCR + AI)"); drafts below it only when "search drafts too" is
+   on, prefixed `[draft]`; rejected tables never. A review or a check re-reads the document in
+   every base of the project that holds it.
+
+- **Storage, no migration:** `<data>/scan-tables/<sha256>.json` (by the file's content hash, then
+  page: drafts, checks and review state) and `<data>/scan-tables/settings.json` (per base and
+  per document). The OpenSet now carries the content hash (`DrawingIndex` already reads the file).
+- **Agent tools:** `tables.extract` (read) returns text-layer and scanned tables with `method`
+  (`text-layer` / `ocr` / `ocr+ai`), confidence, review status and the citation
+  `[file, p. N, table K]`; rejected tables are left out. `tables.verify` (risk `network`) runs
+  stage 2 on chosen tables within the limits; in a chat it goes through the permission engine;
+  the CLI token may call it (`cliAsk`), but every CLI call waits for the user's approval in the
+  app, and stored allow rules do not skip that. All `tables.scan.*` RPCs are refused to the CLI
+  token; settings, detection and runs are USER_ONLY; a paired device may list (read), accept and
+  reject (approve), never edit cells or run the reader.
+- **Measured (2026-11-27, `apps/knowledge-py/tests/scan_eval.py`, four synthetic A4 scans at
+  200 dpi: a ruled room schedule in Vietnamese with merged headers, a door schedule with noise,
+  blur and a 1.5 degree skew, a borderless window schedule with units and a bold header, a load
+  table scanned sideways):** all four tables found, grids, spans and header rows right; stage 1
+  cells exact 72/97 (74%), 77/97 ignoring case, diacritics and spaces (79%); borderless table
+  25/25. Misses: horn letters and some tone marks (`Rộng` → `Rông`, `Bếp` → `Bp`), `900 x 2100`
+  read as `900×2100`, a lone `-` not found. Stage 2 with a fake vision model that applies the
+  known corrections: 95/97 (the two empty `-` cells have no OCR text to correct in that fake);
+  when the model misses one cell per table, 92/97. These are synthetic pages, not T3Lab scans:
+  **[VERIFY on real scanned schedules]**. Stage 1 adds a few seconds per page with tables (cell
+  re-reads); the confidence does not catch wrong-but-confident diacritics, so review or stage 2
+  still matters for Vietnamese.
 | **RVT** | Not parsed from disk. | Use the Revit add-in to export schedules/parameters from the **open** model into the knowledge base. |
 
 Ingestion runs in a background job queue with progress, pause, retry and per-document error
@@ -2091,7 +2225,7 @@ so re-adding the same file does nothing.
 - **Metadata stored per chunk:** document id, page, heading path, bounding box, language, type
   (text/table/titleblock/cad), sheet number if found.
 - Chunking settings are saved per knowledge base, so results can be reproduced.
-- **[DECISION, Knowledge 3] DOCX and XLSX are read in the Core**, not in the Python worker: a
+- **[DECISION, Knowledge 3; confirmed 2026-11-27] DOCX, XLSX and web pages are read in the Core**, not in the Python worker: a
   ZIP reader on `node:zlib` (size limits against ZIP bombs, no ZIP64) and a small XML scanner
   (`apps/core/src/knowledge/office.ts`), no new package. Reason: 2.4 keeps text documents working
   without Python, and installing the worker (about 150 MB) to read a Word file is too much.
@@ -2151,6 +2285,8 @@ knowledge base in `kb.settings_json`):
   characters in one prompt that must answer `{"scores": [...]}` (strictly checked), at
   background priority. (c) otherwise no rerank. A failed rerank keeps the fused order, with a
   note. The rerank call itself does not go through the inference queue (only chat does).
+  **[Confirmed 2026-11-27]** Rerank stays outside the queue: it is one short call per search,
+  and queueing it behind a long chat would stall the search the chat is waiting for.
 - **Score floors:** reranked passages below the minimum relevance (default 0.2) are dropped;
   without rerank, a hit found only by meaning is dropped when its cosine is below 0.75 × the best
   one (both per base; 0 turns the cutoff off). The dropped count is reported. Note that e5
@@ -2168,7 +2304,8 @@ knowledge base in `kb.settings_json`):
   `message.created` so the toggle survives a reload; a base can make it the default for new
   chats): the native agent gets grounding rules first in its system instructions, runs
   `knowledge.search` with the question before its first model turn, and answers "Not found in
-  the sources." without a model call when nothing passed the floors. The UI marks answer
+  the sources." without a model call when nothing passed the floors (**confirmed 2026-11-27**:
+  the answer comes at once, no model call). The UI marks answer
   sentences without a valid marker as "no source" (a cheap check on markers only, not on
   meaning). External ACP agents get the rules as text in the prompt only.
 
@@ -2218,6 +2355,16 @@ Projection:
 - **UI.** An SVG scatter (no chart library) with equal axis scales, coloured by document, type or
   cluster with a legend; outliers hollow; hover shows the citation and the passage; click opens
   the chunk with "Show in chunk table" and, for PDFs, the page. Hints are listed under the map.
+- **[DECISION 2026-11-27] PCA without the worker.** When the knowledge worker is not installed,
+  PCA runs in the Core in TypeScript (`apps/core/src/knowledge/pca.ts`): subspace iteration on
+  products with the centred unit vectors (the covariance is never formed, so 3072 dims are fine),
+  a Rayleigh-Ritz step, and for large sets (n × dims above 4M) six randomised power iterations
+  with oversampling; the worker's sign rule, k-means (fitted on a sample for large sets) and the
+  same duplicate and outlier rules (skipped above a work budget, with a note: the worker finds
+  them). The result has the worker's shape and the same cache file (`<hash>-pca.json`), so the
+  cache is shared by vector-set hash either way. With the worker installed it still does PCA
+  (numpy); UMAP stays an optional worker part. A test compares the TypeScript PCA with numpy's
+  (the worker's own `pca`) on a 48 × 384 fixture, up to sign.
 - **Query probe.** The query is embedded with the base's own model (it goes where that model is,
   as a search does), projected with the stored PCA mean and axes (in the Core) or UMAP's
   `transform` (worker), and drawn as a cross. Its top-k nearest chunks (`n1`…, cosine) and the
@@ -2683,7 +2830,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Knowledge 2 (step 11) | Optional embedding model per knowledge base (provider account + model id from the provider's list, kept in `kb.embedding_json`; migration 5), chosen at creation or later; existing bases stay keyword-only until the user picks one. `embed()` on the provider adapters: OpenAI-compatible `POST /embeddings` (OpenAI, Ollama, LM Studio, custom servers) and Gemini `batchEmbedContents` (100 per call; Gemini lists embedding models by method). Background embedding after reading, 32 chunks per request, status `embedding` / `embedded`, vectors count per document, errors keep the document keyword searchable; another model drops all vectors and embeds again. Vectors behind a `VectorStore` interface: float32 BLOBs in SQLite (`kb_vector`) with brute-force cosine search (see 2.5). Hybrid search: keyword top 30 + vector top 30, reciprocal rank fusion (k = 60), hits marked keyword / meaning / both; `knowledge.search` tool and RPC use it when a base has vectors, keyword only if the query cannot be embedded. Chunk table (8.4 MVP) with text, page and vector filters (`knowledge.chunks`). RPCs `knowledge.embeddingModels` / `setEmbedding` / `embed` / `chunks`, UI token only. The UI says where text goes (this PC / office network / internet). **Not done:** local ONNX embeddings in the Python worker (local means Ollama, LM Studio or a custom server for now), reranker, 2D map and query probe, quality hints, a similarity floor for weak vector hits, the inference queue (step 13) |
 | Memory and context (step 16) | Memories in SQLite (`memory`, migration 6): kind (fact, preference, decision, term), status (proposed, active, archived), scope (project or global), link to the source message. The user adds, edits, archives and deletes them in the Memory view, or confirms "Remember this" on a chat message (`memory.write` event); nothing is saved without the user, and the memory RPCs are for the UI token only. Context assembly of 7.3 in one module (`apps/core/src/context`) for the native agent: harness instructions, project instructions, active memories, summary, then the chat; token estimate per block (about 4 characters per token, 1000 per image) and the window from `ModelInfo.contextWindow` (cached from the model list, or a user override in `context.json`). Composer context meter (used / window, %, yellow near the threshold, red over the window) and a light Context Inspector (blocks and tokens of the next request, `context.inspect`, no provider call). Compaction (7.4) at 80% of the window: older turns (cut only between turns, so tool calls keep their results) are replaced by a summary from the same model, or a plain extract for the offline mock or when the call fails; used only when it makes the request smaller; `context.compacted` event with the summary and covered seq; the chat shows the one-line note with the summary and greys the summarised messages; nothing is deleted. **Not done:** agent-proposed memories (`memory_save` tool, the `proposed` status is ready), pinned memories and similarity retrieval, Markdown export, provider token counting and the 10% margin, the "Compact" button, trimming old tool results first (step 1 of 7.4), the cache boundary, message pinning |
 | Composer (step 17) | `/` commands as data in one list (`apps/desktop/src/core/composer.ts`): `/new`, `/search <query>` (runs `knowledge.search` and attaches the passages with their citations and sheet refs), `/attach` (file picker), `/remember <text>` (opens the memory form; saved only on Save), `/context` (Context Inspector), `/stop`, `/help`; they run in the UI or through existing RPCs and never reach the model. Keyboard list: arrow keys, Enter or Tab to pick, Esc to close. `@` mentions anywhere in the text: `composer.suggest` lists project files (same path rules and ignore list as the files tool: dot names and `node_modules` skipped; text types and PDFs) and the knowledge documents of the project; a pick adds a chip and `@name` to the text. The UI sends attachments as references (`AttachmentRef`: `file`, `knowledge`, `text`); the Core resolves them in `apps/core/src/composer` on `chat.send` and refuses a path outside the project folder (also through a link) whatever the UI sent. Text files: content cut at 20,000 characters with a note (files over 5 MB and binary files refused). PDFs in the project folder: text layer through the drawing index (OCR text included), one header per page; scans get a note pointing to OCR in the Drawings view. Knowledge documents: a reference with the base name, page count and citation form, and a pointer to `knowledge.search`. From disk (picker or drop): images as before, text files up to 2 MB, PDFs up to 10 MB (their text layer, read by `composer.resolve` without the drawing index); larger files are refused with a message; chips show name, size and estimated tokens. The resolved attachments are stored in `message.created` (`attachments`), so the history, compaction (summaries skip attachment blocks), the thread view after a reload and the run summary sources (attached PDFs and search hits) all use them. Context assembly puts each attachment as a tagged text block before the question and counts sent ones as an "Attachments" block; `context.inspect` takes the draft attachments and counts them as "Attachments, not sent yet", so the meter moves before sending. External ACP agents get a project file as an embedded `resource` block (file URI and text) when the agent reports `promptCapabilities.embeddedContext`, otherwise the same tagged text block; knowledge references and disk files always go as text. `composer.suggest` and `composer.resolve` are UI token only (not in `CLI_METHODS`). The offline mock names the attachments it got. **Not done:** (`$` skills: built in v1, see the last row) `@` sheets, Revit selection, agents or models (11, screen 2), user-defined commands from Markdown files (12.1 `commands/`), mentions do not see staged change-set text (they read the folder), DOCX/XLSX, PDF uploads are text only (no PDF input to providers that take PDFs), no OCR for PDFs dropped from disk, attachments are not editable after sending, the composer draft is lost on reload |
-| Custom model servers (step 12) | Add any OpenAI-compatible server by base URL (+ optional key) in Connections: `provider.addServer` / `removeServer` / `testServer`, listed by `providers.list` with `baseUrl` and `where` (this PC / office network / cloud, from the address; a name we cannot place counts as cloud; the user can mark it office network). Local = this PC or office network. Saved in `accounts.json` without keys; adding calls nothing, Test and Check connection call `GET /models`; models always come from the server. Built-in accounts carry `where` too. Settings → Network calls lists each server and its address. The CLI token cannot add or remove servers. **Not done:** keys across restarts in the desktop app (a typed key is kept in memory only; the Shell passes only fixed key names from Credential Manager to the Core, so it needs to allow `T3_SERVER_KEY_*` names and read them from `accounts.json`); the queue (step 13) |
+| Custom model servers (step 12) | Add any OpenAI-compatible server by base URL (+ optional key) in Connections: `provider.addServer` / `removeServer` / `testServer`, listed by `providers.list` with `baseUrl` and `where` (this PC / office network / cloud, from the address; a name we cannot place counts as cloud; the user can mark it office network). Local = this PC or office network. Saved in `accounts.json` without keys; adding calls nothing, Test and Check connection call `GET /models`; models always come from the server. Built-in accounts carry `where` too. Settings → Network calls lists each server and its address. The CLI token cannot add or remove servers. Keys across restarts: see the row "Decisions: model-aware limits…" (OS keychain). **Not done:** the queue (step 13) |
 | UI | Chat with streaming, tool rows with "open sheet" buttons, image, file and knowledge attachments, `/` commands and `@` mentions, and approval card; project picker; Drawings view; Connections view (providers, tool servers, tools) |
 | Agent CLI | Opt-in CLI in `apps/cli` for external agents: `guide`, `tools`, `help <tool>`, `call <tool> key=value…`. Same Core and Permission Engine; output cut by default (`--max-chars`), `--json`; finds the Core from `T3_CORE_PORT` / `T3_CORE_TOKEN` or from `core.json` when CLI access is on (5.5) |
 | Phone and installable app (remote clients, 9.7) | Settings → Devices: one-time pairing code and QR (10 minutes, single use, rate-limited), device token kept by the phone, only its SHA-256 in SQLite (migration 7: `device`, `device_audit`); rename, scopes (default read + approve + send), revoke (closes sockets), 30-day expiry, audit trail (`device.paired`, `device.revoked`, …, and every device action). Allow-list per scope (`DEVICE_SCOPE_METHODS`) checked on every call; settings, providers, keys, accounts, tool servers, catalogue, guards, Improve, memory, knowledge and drawings refused; Revit change sets applied only at the PC; the CLI token unchanged. Routes: browser on this PC (preferred port 47381), Wi-Fi / LAN listener (off by default, chosen address, port 47382, Firewall note, UI token refused), Tailscale (`tailscale serve` shown and run only on click). Core serves the built UI at `/` with a strict CSP, `Host` and `Origin` checks, 30-second WebSocket tickets. PWA: manifest, icons from the mark, a service worker that caches only hashed files and the app page, registered only in a secure context. Phone layout: chat list, chat with Stop, approvals tab, file change set review, device tab; the desktop rail becomes a bottom bar under 640 px. Browser check with Playwright (iPhone 13 profile in Chromium). **Not done:** IT policy switch, device id on chat events, https on the LAN, per-device "allow destructive" switch, a test on a real phone |
@@ -2701,6 +2848,9 @@ JSON Schema, which the C# and Python sides use for checks.
 | v1: MCP catalogue uvx/npx, AutoCAD plug-in, skills, beta channel and offline pack | **MCP catalogue (6.2):** package entries `uvx` (bundled uv, private venv, `uv pip install --require-hashes`) and `npx` (bundled Node and its npm, `npm ci --ignore-scripts`), validated JSON in `apps/core/src/tools/catalog/builtin.json`: Filesystem (`@modelcontextprotocol/server-filesystem` 1.0.0), Fetch (`mcp-server-fetch` 2026.11.11, network internet) and Git (`mcp-server-git` 2026.11.11), each with exact version, package hash and a lock with a hash for every dependency (`scripts/catalog-lock.mjs`); Install only on a click after showing the exact commands (`mcpCatalog.install`, user only), into `<data>/runtimes/mcp`; project servers run in the project folder; read-only tools of an internet server are risk class `network`. Signed catalogue files in `<data>/catalogs` (Ed25519 over the bytes, keys in the app or `catalog-keys.json`, `scripts/catalog-sign.mjs`), built-in fallback. **AutoCAD plug-in (6.7):** `apps/autocad-addin` (testable bridge core + thin host for AutoCAD 2024–2027 against Autodesk's `AutoCAD.NET` reference packages, built on Linux in CI), same pipe and hello as Revit; `autocad.*` read tools and staged `set_attributes` / `rename_layers` (change set target `autocad`, dry run, one undo group, conflicts skipped); per-user `ApplicationPlugins` bundle installed by the NSIS hook and Connections → Autodesk (`autocadAddin.*`). **Skills (`$`):** Markdown skills in `.t3lab/skills/`, `<data>/skills/` and 3 built-in BIM examples; `$` picker and argument form; sent as a tagged skill attachment through context assembly; Skills view to create and edit (user only); phones list and send. **Updates (10.2):** Stable / Beta switch (`<base>/beta/latest.json`, release.yml by tag suffix, never a downgrade); offline pack (installer, add-ins, uv cache, Python, e5 model, signed SHA256SUMS) and Install from offline pack in the Shell. Tests: Core (catalogue validation and signatures, uvx/npx install with stub uv/npm, fake AutoCAD bridge, installer, skills), C# bridge tests, release-script tests, Rust offline-pack and channel tests. Not run inside AutoCAD or on Windows end to end yet |
 | Decisions: phone consent, workshared batch copies, batch dialog handling | The owner's decisions of 2026-11-27 (b). **Phone consent (4.5, 9.7):** `consent.respond` / `consent.pending` moved from `USER_ONLY_METHODS` into the device `approve` scope; open cards come with `approvals.subscribe` (`consents`) and are pushed with the approval events; the card shows in the phone chat and the Approvals tab (count included); "Always for this project" from a phone is stored like the PC's; each answer is a `device.action` audit row (`consentId`, `decision`) and `consent.resolved.byDevice` names the device; `fallback.*` stays UI only; the CLI token gains nothing. **Workshared batch writes (6.7):** staged and applied in a document opened detached with worksets kept; Apply saves a new central model in the copy folder (`WorksharingSaveAsOptions.SaveAsCentral`, then `RelinquishOwnership` on the new central), `savedAs: "newCentral"` and the path in the report; save in place refused in the Core and the add-in; review note `BATCH_WORKSHARED_NOTE` on the PC and the phone. **Batch dialogs:** `BatchDialogs.cs` (`UIApplication.DialogBoxShowing`, `Application.FailuresProcessing`, hooked per batch request only): unresolved references ignored (CommandLink2), warnings dismissed, delete-elements errors rolled back and the file failed, unknown dialogs cancelled and the file failed with id and text; new add-in method `batch.dialogs`; `BatchFile.dialogs` in the report, details table and CSV. **Confirmed, unchanged:** phones browse Autodesk Docs (`aps.browse` / `aps.search` in `read`), loopback port 47381, Wi-Fi access stays on across restarts, "allow upgrade" also for read-only checks of older files, and "apply to a copy" keeps refusing Revit documents with unsaved changes. Tests: device consent flow (device answer, audit, stored project consent, read-only device and CLI refused), scope lists, workshared fake (detached open, new central path, original untouched, in place refused), dialog log from fake dialogs (link ignored, unknown → failed, delete elements → cancelled), phone consent card and workshared review views; browser check with Playwright (iPhone 13 profile: the phone answers a consent card); the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (detached open and `SaveAs` central, `RelinquishOwnership`, which dialogs reach `DialogBoxShowing` during `OpenDocumentFile`, the exact dialog ids and button order), more dialog ids with a known safe answer (for example missing third-party updaters), a Docs browser screen on the phone |
 | Decisions: uninstall asks, registry detection, licences, Vietnamese PDF font, BCF XSD | **Uninstall** (10.1): an interactive uninstall asks before it removes the Revit and AutoCAD add-ins (MessageBox in `NSIS_HOOK_PREUNINSTALL`, default Yes); `/S` and `/P` remove them; an update never does; compiled with makensis. **Registry detection:** `apps/core/src/addin/registry.ts` reads HKLM and HKCU with `reg query` only (reg.exe without a shell, Windows only, cached a minute): `SOFTWARE\Autodesk\Revit\<year>\REVIT-…`, `SOFTWARE\Autodesk\AutoCAD\R24.3|R25.0|R25.1|R26.0\ACAD-…` (HKCU: `CurVer`) and the uninstall entries' `DisplayName` (Autodesk Revit / AutoCAD / Civil 3D <year>), after the folder checks of `detectRevit` / `detectAutocad`; a pure parser tested on reg.exe-shaped fixtures; never writes. **Licences:** `scripts/third-party.mjs` walks the production dependency trees of the Core, the CLI and the UI (web-ifc MPL-2.0, three MIT, pdfjs-dist Apache-2.0, qrcode-generator MIT…) with their licence texts, adds Node.js, uv and the fonts, and lists the parts downloaded on a click (every non-dev package of `apps/knowledge-py/uv.lock` with its licence from `scripts/third-party/downloaded.json`, ifcopenshell LGPL-3.0 with how to replace it, CPython, the e5 model MIT, the MCP catalogue, the APS Viewer under Autodesk's terms from Autodesk's CDN); `THIRD_PARTY_NOTICES.txt` and Settings → About → Licences (searchable, full texts, loaded from the app's own `third-party-licenses.json`); CI fails on a missing licence, GPL/AGPL, LGPL shipped, or LGPL downloaded in-process. **PDF:** Noto Sans Regular and Bold (OFL 1.1) subsets embedded as CIDFontType2 with ToUnicode; Vietnamese round-trips through pdf.js. **BCF XSD:** not vendored (licence unclear: no LICENSE on `release_2_1`, CC BY-ND 4.0 on `main`); CI fetches them at a pinned commit and validates the export with xmllint. **Signing:** docs only (Trusted Signing not open to Vietnam; OV PFX or cloud HSM); PR CI stays unsigned. **Not done:** the uninstall question and registry detection on a real Windows PC with Revit and AutoCAD |
+| Decisions: model-aware limits, native PDF input, keychain keys for custom servers, PCA without the worker | Owner's decisions of 2026-11-27 ("open everything according to the limits of the model / AI client"). **Capabilities** (4.2): `ModelInfo` gains `inputModalities`, `maxImages`, `pdfLimits` and `windowFrom`, filled from the existing model list only: Anthropic Models API, Gemini Model resource, and the extra fields llama.cpp (`meta.n_ctx_train`, router `memory.effective.n_ctx`, `architecture.input_modalities`), vLLM (`max_model_len`), OpenRouter, Groq, Mistral and LM Studio add to `GET /models`; provider-documented defaults per kind in `packages/protocol/src/limits.ts` with the doc links; an unknown window is assumed (8K for local servers) for limits only. **Limits** (7.3, 7.4): attachments about 50% of the free window together, 25% of the window per file, count from the window (at most 16), enforced in `chat.send`, shown on the chip ("this file is about N tokens; this model allows M") and in the Context Inspector with a per-model editor (window, max attachment share, PDF choice) and a global "Max attachment share" in Memory → Context; compaction at 80% keeps as many recent turns as fit in 30% of the window (at least 2); tool definitions counted, with a Context Inspector warning under 16K (no deferred tools: the native loop has no load-on-demand step). **Native PDF** (7.3): Anthropic document blocks, Gemini `inlineData` `application/pdf`, OpenAI file parts (user opt-in per model), bytes kept by sha-256 in `<data>/blobs`, text layer as the fallback for every other model and adapter; images over the model's per-request limit left out oldest first. **Keychain** (4.5): custom server keys are saved by the UI in the OS keychain as `T3_SERVER_KEY_<ID>` (secrets.rs allows that pattern only, never read back), removed with the server, and passed by the Shell at start from the ids in `accounts.json`; never written to `accounts.json`; browser/dev mode keeps them in memory with a note; such a server shows "Key in Windows Credential Manager". **PCA without the worker** (8.4): TypeScript PCA, k-means and quality hints in the Core with the worker's output and cache file. **Confirmed, no change:** rerank outside the queue, DOCX / XLSX / web in the Core, grounded mode answers "Not found in the sources." at once. **Not built:** tables on scanned pages (item 21; explained to the owner). CLI and device tokens gain nothing (no new methods). Tests: capability parsing per provider from recorded shapes, derived limits for small and large windows, keepTurns, native PDF blocks per provider with the text fallback, blob storage for project and dropped PDFs, PCA vs numpy (fixture from the worker's `pca`) and a randomised 3072-dim case, `cargo test` for the server key pattern and the `accounts.json` names, UI tests for the chip note and the inspector warning. **Not done:** chips resolved before a model change keep the old limit until sent (the send re-checks); provider token counting; OpenAI PDF input is opt-in per model because its model list does not say; llama.cpp's runtime context outside router mode is only in `/props`, which is not called (the training context is used, the user can set the real one) |
+| Scanned tables: OCR grid + AI vision verification | **Stage 1 (local, offline, `ocr`):** `ocr_page` also returns the page's tables (`scan_tables.py`, OpenCV from the existing lock): ruling lines by morphology, cells from the areas they close (merged cells), deskew by the angle of long lines, line art without text dropped; borderless tables from whitespace columns of the OCR rows; OCR boxes to cells by overlap with crop re-reads for straddling, inky-but-empty and low-score cells; vertical text and tables scanned sideways; header rows (first row, merged header, bold); confidence per cell (OCR score x overlap). `scan_tables` finds them from cached OCR lines for pages read earlier; on mixed pages only the scanned area counts. **Stage 2 (`ocr+ai`, the user's choice):** a Table reader model per base or document from the live lists filtered to image input (`supportsImages`, `/models` hints, Ollama `/api/show`), crop by the worker clamped per provider, strict JSON schema, background priority, merge (agree raises confidence, disagree keeps the model's cell as AI-corrected with the OCR text in `alt`, invalid JSON keeps the draft with a note), page and table limits with the "N tables on M pages; estimated tokens X" plan; local readers run without asking, cloud readers need consent with the host named ("Page images leave this PC"), void when the host changes. **Stage 3:** review panel in Drawings and Knowledge (crop beside grid, warn tint for cells below 80%, AI tag, edit, accept, reject, CSV); accepted tables and drafts above the threshold become chunks, drafts below only when searchable (`[draft]`). `tables.extract` returns scanned tables with method, confidence and `[file, p. N, table K]`; `tables.verify` (network; the CLI only after the user approves each call). `tables.scan.*` RPCs: settings and runs USER_ONLY, devices list, accept and reject. JSON by content hash in `<data>/scan-tables`, no migration. Measured on four synthetic scans: stage 1 74% of cells exact (79% folded), all spans; stage 2 with a fake vision model 95/97. Tests: worker (grid, skew, borderless, assignment, header, sideways, crop, accuracy floor, protocol), Core (merge rules, strict JSON, pipeline, consent, queue priority, cost guard, chunk threshold, detect, tools, CLI approval and device scopes over the API, network test), desktop (review panel), browser check with a fake OpenAI-compatible vision server. **[VERIFY on real T3Lab scanned schedules]** |
+| v1: Vietnamese UI | **i18n decision:** no library. A typed catalogue in `apps/desktop/src/i18n/`: `en.ts` is the source of truth, `vi.ts` is typed against it (`Catalogue`), so a missing or extra key fails typecheck; keys are `namespace.key` literals. `t()` / `useT()` (re-renders on a change through `useSyncExternalStore`, no reload), `t.rich()` for values that are React nodes, `{name}` interpolation, plurals `{ one, other }` picked with `Intl.PluralRules` (Vietnamese has one form). `Intl` formatting for `en` / `vi-VN`: numbers, dates, durations ("1,2 giây", "3 phút 05 giây"), relative times. Protocol enums (`RISK_LABEL`, `WHERE_LABEL`, device scopes, modes, check kinds, fallback reasons) keep their English maps for the Core and the CLI and get UI labels in `i18n/labels.ts`; the English labels that `summarizeRun`, `buildGraph` and `buildSequence` build are mapped to the UI language in `i18n/flow.ts` (timeline, live graph, sequence SVG and its Mermaid export). **Settings → Language:** English / Tiếng Việt / Follow the system, kept by the Core for the user in `ui.json` (`ui.settings` / `ui.setSettings`, UI token only: not in `CLI_METHODS`, in `DEVICE_NEVER_METHODS`) and remembered in the browser for the first paint; a paired phone picks its own language in its Device tab, kept in its browser only (no new device method). **Agent answers in:** same as my message (default) / Vietnamese / English, a separate setting in `ui.json`; Vietnamese or English adds one line to the native agent's harness instructions; the UI language never changes it; external agents are not changed. **Translated:** every view, dialog, empty state and UI-made error of the desktop and the phone, the `/` command descriptions (keywords stay), approval cards, run summary, change set panels, Settings, Connections, Knowledge, Memory, Batch, Models / Clashes, Skills, Devices, Updates, Licences, Scanned tables; terms kept in English per `i18n/GLOSSARY.md`. Fonts: Inter, Barlow Condensed and JetBrains Mono from @fontsource already ship the `vietnamese` subset (U+1EA0–1EF9). Layout: rows of buttons wrap, tags and side labels end in an ellipsis, the phone's buttons wrap at 480 px; no type below the scale. Tests: every key used in the code exists, `vi` has every key with the same placeholders and plural shape (also at run time), NFC diacritics, formatting, five components rendered in Vietnamese; the Core keeps `ui.json` and adds the answer line only when picked. **Not done:** error texts the Core sends (RPC errors, permission reasons, check and add-in messages) stay English, as does text that goes to the model; no error codes → messages map yet. |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2788,14 +2938,18 @@ tools; they are not a goal of their own.
 - Full risk classes and stored permission rules (9.3); checks that run after each change set (DONE, see above).
 - Change sets: "apply to a copy", issue report export (CSV / PDF, then BCF) (DONE, see above).
 - Auto-update, beta channel, offline pack.
-- Vietnamese UI.
+- Vietnamese UI (DONE, see above).
+
+v1 is complete except for one bullet: the **offline BIM eval set as `evals/bim/` with a runner command and a
+results table, eval badges in Providers and the measured hardware guide (4.6)** are not in the repo (the 10-case eval
+set of Improve exists).
 
 #### v2 — "builder and beyond one machine"
 
 - Tool Builder (HTTP and script tools) and agent wizard, pipeline editor.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
-- Reranker, vision OCR, title-block extractor, Revit model export to knowledge.
+- Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
 - Bedrock / Vertex / Azure adapters.
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.

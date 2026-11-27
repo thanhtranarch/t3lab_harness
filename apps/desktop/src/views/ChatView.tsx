@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, modelKeyOf, offersRemember, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -21,22 +21,24 @@ import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
 import { ChatTabs, ConsentCard, ReplayBar, RunViews, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
+import { formatDuration, formatNumber, type MessageKey, useT } from "../i18n";
+import { riskLabel } from "../i18n/labels";
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
 
 /** Events after which the context estimate is asked for again. */
 const CONTEXT_EVENTS = new Set(["message.created", "tool.result", "tool.error", "run.finished", "run.failed", "run.cancelled", "context.compacted", "memory.write"]);
-const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+const fmtMs = (ms: number) => formatDuration(ms);
 
-const TOOL_STATUS: Record<ThreadTool["status"], [string, string]> = {
-  queued: ["t3-status--ring", "Waiting"],
-  asking: ["t3-status--warn", "Needs approval"],
-  running: ["t3-status--run", "Running"],
-  done: ["t3-status--ok", "Done"],
-  error: ["t3-status--err", "Failed"],
-  denied: ["t3-status--err", "Not allowed"],
-  stopped: ["t3-status--ring", "Stopped"],
+const TOOL_STATUS: Record<ThreadTool["status"], [string, MessageKey]> = {
+  queued: ["t3-status--ring", "common.waiting"],
+  asking: ["t3-status--warn", "chat.toolAsking"],
+  running: ["t3-status--run", "common.running"],
+  done: ["t3-status--ok", "common.done"],
+  error: ["t3-status--err", "common.failed"],
+  denied: ["t3-status--err", "chat.toolDenied"],
+  stopped: ["t3-status--ring", "common.stopped"],
 };
 
 /** A short, readable summary of tool arguments: the path if there is one, else compact JSON. */
@@ -55,22 +57,25 @@ const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
 
 /** Buttons that open the sheets a tool result points to; the first few, then a count. */
 function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRef) => void }) {
+  const t = useT();
   const shown = refs.slice(0, 6);
   return (
     <div className="refs">
       {shown.map((r, i) => (
-        <button key={`${r.path}:${r.page}:${i}`} className="t3-btn t3-btn--sm ref-btn" title={`${r.path}, page ${r.page}`} onClick={() => onOpen(r)}>
+        <button key={`${r.path}:${r.page}:${i}`} className="t3-btn t3-btn--sm ref-btn" title={t("chat.refTitle", { path: r.path, page: r.page })} onClick={() => onOpen(r)}>
           <i className="codicon codicon-file-pdf" aria-hidden="true" />
-          <span className="t3-data">{r.label ?? `Page ${r.page}`}</span>
+          <span className="t3-data">{r.label ?? t("common.page", { page: r.page })}</span>
         </button>
       ))}
-      {refs.length > shown.length && <span className="t3-faint t3-data">{refs.length - shown.length} more in the result</span>}
+      {refs.length > shown.length && <span className="t3-faint t3-data">{t("chat.moreInResult", { count: refs.length - shown.length })}</span>}
     </div>
   );
 }
 
 function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: DrawingRef) => void }) {
-  const [cls, label] = tool.staged && tool.status === "done" ? ["t3-status--warn", "Staged for review"] : TOOL_STATUS[tool.status];
+  const t = useT();
+  const [cls, labelKey] = tool.staged && tool.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATUS[tool.status];
+  const label = t(labelKey);
   return (
     <>
     <details className="tool-row">
@@ -84,14 +89,14 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
       <div className="tool-body">
         {tool.permission && (
           <p className="t3-muted hint tool-why">
-            <span className="t3-label">Permission</span> {tool.risk ? `${RISK_LABEL[tool.risk]} · ` : ""}{tool.permission.decision === "allow" ? "Ran" : tool.permission.decision === "ask" ? "Asked you" : "Denied"}: {tool.permission.reason}
+            <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)} · ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
           </p>
         )}
-        <div className="t3-label">Input</div>
+        <div className="t3-label">{t("chat.input")}</div>
         <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
         {tool.result !== undefined && (
           <>
-            <div className="t3-label">{tool.status === "done" ? "Result" : "Message"}</div>
+            <div className="t3-label">{tool.status === "done" ? t("chat.result") : t("chat.message")}</div>
             <pre className="t3-data">{tool.result}</pre>
           </>
         )}
@@ -104,21 +109,22 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
 }
 
 export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+  const t = useT();
   const handoff = handoffTarget(tool);
   if (handoff) {
     // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
     return (
       <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
         <div className="perm-head">
-          <span className="t3-label">Hand off this chat?</span>
-          <span className="t3-tag">Handoff</span>
+          <span className="t3-label">{t("chat.handoffTitle")}</span>
+          <span className="t3-tag">{t("chat.handoffTag")}</span>
         </div>
-        <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to hand this chat to <b>{handoff.label}</b>. It continues here with a summary of the chat.</p>
-        {handoff.note && <p className="t3-muted">Note: {handoff.note}</p>}
+        <p id="perm-title" className="perm-title">{t.rich("chat.handoffText", { who: where ?? t("common.theAssistant"), agent: <b>{handoff.label}</b> })}</p>
+        {handoff.note && <p className="t3-muted">{t("chat.note", { note: handoff.note })}</p>}
         <div className="perm-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Hand off</button>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.handOff")}</button>
           <span className="grow" />
-          <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Keep it here</button>
+          <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("chat.keepHere")}</button>
         </div>
       </section>
     );
@@ -126,26 +132,27 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
   return (
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
-        <span className="t3-label">Approval needed</span>
-        <span className="t3-tag">{tool.risk && tool.risk !== "write" ? RISK_LABEL[tool.risk] : "Changes data"}</span>
-        {tool.via && <span className="t3-tag tag-via">via {typeof tool.via === "string" ? tool.via : tool.via.label}</span>}
+        <span className="t3-label">{t("chat.approvalNeeded")}</span>
+        <span className="t3-tag">{tool.risk && tool.risk !== "write" ? riskLabel(tool.risk) : t("chat.changesData")}</span>
+        {tool.via && <span className="t3-tag tag-via">{t("chat.via", { name: typeof tool.via === "string" ? tool.via : tool.via.label })}</span>}
       </div>
-      <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to run <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span></p>
+      <p id="perm-title" className="perm-title">{t.rich("chat.wantsToRun", { who: where ?? t("common.theAssistant"), tool: <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span> })}</p>
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Allow once</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.allowOnce")}</button>
         {/* Destructive and execute tools ask every time (9.3): nothing to remember. */}
-        {offersRemember(tool.risk ?? "write") && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>}
-        {offersRemember(tool.risk ?? "write") && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>Always allow in this project</button>}
+        {offersRemember(tool.risk ?? "write") && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
+        {offersRemember(tool.risk ?? "write") && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
         <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Deny</button>
+        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("common.deny")}</button>
       </div>
     </section>
   );
 }
 
 function ProjectSettings({ project, onSave, onClose }: { project: Project; onSave: (p: { name: string; instructions: string; rootFolder: string | null }) => Promise<void>; onClose: () => void }) {
+  const t = useT();
   const [name, setName] = useState(project.name);
   const [instructions, setInstructions] = useState(project.instructions);
   const [folder, setFolder] = useState(project.rootFolder ?? "");
@@ -155,29 +162,30 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
   return (
     <div className="proj-edit">
       <label className="t3-field">
-        <span className="t3-label">Name</span>
+        <span className="t3-label">{t("common.name")}</span>
         <input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <label className="t3-field">
-        <span className="t3-label">Instructions</span>
-        <textarea className="t3-textarea" rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Sent to the model at the start of every chat in this project. For example: the project uses metric units and the ISO 19650 naming rules." />
+        <span className="t3-label">{t("chat.instructions")}</span>
+        <textarea className="t3-textarea" rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("chat.instructionsPh")} />
       </label>
       <label className="t3-field">
-        <span className="t3-label">Project folder</span>
+        <span className="t3-label">{t("chat.projectFolder")}</span>
         <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\Projects\Riverside" />
-        <span className="t3-faint hint">The file tools can only read and write inside this folder.</span>
+        <span className="t3-faint hint">{t("chat.folderHint")}</span>
       </label>
       <ProjectChecks projectId={project.id} />
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>Save</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Cancel</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>{t("common.save")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
       </div>
     </div>
   );
 }
 
 export function ChatView() {
+  const t = useT();
   const core = useCore();
   /** Events of delegates' chats (Hub), so the run summary shows them as nested lanes. */
   const [childEvents, setChildEvents] = useState<Record<string, BusEvent[]>>({});
@@ -289,6 +297,8 @@ export function ChatView() {
     };
   }, [core, projectId, mentionQuery]);
 
+  /** The chat and model an attachment is resolved for: its limits come from that model (limits.ts). */
+  const resolveFor = { ...(current ? { conversationId: current } : {}), ...(usesModel && accountId && model ? { accountId, model } : {}) };
   const setAttachment = (key: string, patch: Partial<DraftAttachment>) =>
     setDraft((d) => ({ ...d, attachments: d.attachments.map((a) => (a.key === key ? { ...a, ...patch } : a)) }));
 
@@ -296,11 +306,13 @@ export function ChatView() {
   const addAttachment = (ref: AttachmentRef, resolved?: DraftAttachment["resolved"]) => {
     const key = refKey(ref);
     if (draft.attachments.some((a) => a.key === key)) return;
-    if (draft.attachments.length >= MAX_ATTACHMENTS) return setComposerNote({ text: `At most ${MAX_ATTACHMENTS} files and documents per message.`, error: true });
+    // How many fit comes from the model's window (the Context Inspector shows the limits).
+    const maxAtt = snap?.limits?.maxAttachments ?? MAX_ATTACHMENTS;
+    if (draft.attachments.length >= maxAtt) return setComposerNote({ text: snap?.limits ? maxAtt === 1 ? t("chat.modelOneFile") : t("chat.modelMaxFiles", { count: maxAtt }) : t("chat.maxAttachments", { count: maxAtt }), error: true });
     setDraft((d) => ({ ...d, attachments: [...d.attachments, { key, ref, ...(resolved ? { resolved } : {}) }] }));
     if (resolved) return;
-    core.call("composer.resolve", { ...(projectId ? { projectId } : {}), attachments: [ref] }).then(
-      (r) => setAttachment(key, r.attachments[0]?.attachment ? { resolved: r.attachments[0].attachment } : { error: r.attachments[0]?.error ?? "Not attached" }),
+    core.call("composer.resolve", { ...(projectId ? { projectId } : {}), ...resolveFor, attachments: [ref] }).then(
+      (r) => setAttachment(key, r.attachments[0]?.attachment ? { resolved: r.attachments[0].attachment } : { error: r.attachments[0]?.error ?? t("chat.notAttached") }),
       (e: Error) => setAttachment(key, { error: e.message }),
     );
   };
@@ -328,11 +340,11 @@ export function ChatView() {
           setDraft((d) => ({ ...d, images: [...d.images, image].slice(-MAX_IMAGES) }));
         } else if (kind === "text") {
           const body = await f.text();
-          if (body.slice(0, 8000).includes("\u0000")) throw new Error(`${f.name} looks like a binary file. Only text files and PDFs can be attached.`);
+          if (body.slice(0, 8000).includes("\u0000")) throw new Error(t("chat.binaryFile", { name: f.name }));
           addAttachment({ kind: "text", name: f.name, origin: "upload", text: body, size: f.size });
         } else {
-          const r = await core.call("composer.resolve", { attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
-          if (!r.pdf?.attachment || !r.pdf.ref) throw new Error(r.pdf?.error ?? `${f.name} could not be read`);
+          const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
+          if (!r.pdf?.attachment || !r.pdf.ref) throw new Error(r.pdf?.error ?? t("chat.unreadable", { name: f.name }));
           addAttachment(r.pdf.ref, r.pdf.attachment);
         }
       } catch (err) {
@@ -377,7 +389,7 @@ export function ChatView() {
       case "stop":
         clear();
         if (thread.activeRun) await core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
-        else setComposerNote({ text: "Nothing is running." });
+        else setComposerNote({ text: t("chat.nothingRunning") });
         return;
       case "help":
         clear();
@@ -392,14 +404,14 @@ export function ChatView() {
         if (!arg) {
           setText("/search ");
           focusAt(8);
-          return setComposerNote({ text: "Type what to search for after /search, then press Enter." });
+          return setComposerNote({ text: t("chat.searchWhat") });
         }
-        if (!projectId) return setComposerNote({ text: "Choose a project first. Knowledge bases belong to a project.", error: true });
+        if (!projectId) return setComposerNote({ text: t("chat.projectFirst"), error: true });
         try {
           const hits = await core.call("knowledge.search", { projectId, query: arg, limit: 8 });
           clear();
           addAttachment(searchAttachment(arg, hits));
-          if (!hits.length) setComposerNote({ text: `No passages found for "${arg}". The empty result is attached; remove it or try other words.` });
+          if (!hits.length) setComposerNote({ text: t("chat.noPassages", { query: arg }) });
         } catch (err) {
           setComposerNote({ text: err instanceof Error ? err.message : String(err), error: true });
         }
@@ -572,7 +584,7 @@ export function ChatView() {
     if (messageId !== COMPOSER_MEMORY && !current) return;
     await core.call("memory.create", { projectId: d.inProject ? projectId || null : null, kind: d.kind, body: d.body, ...source });
     setRemembering(undefined);
-    if (messageId === COMPOSER_MEMORY) setComposerNote({ text: "Saved to memory." });
+    if (messageId === COMPOSER_MEMORY) setComposerNote({ text: t("chat.savedMemory") });
   };
 
   const project = projects.find((p) => p.id === projectId);
@@ -615,9 +627,9 @@ export function ChatView() {
   const send = async () => {
     const images = draft.images;
     const atts = draft.attachments;
-    if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: "Still reading an attachment. Send again in a moment." });
-    if (atts.some((a) => a.error)) return setComposerNote({ text: "Remove the attachments marked Not attached, then send.", error: true });
-    const body = text.trim() || (images.length ? "What is shown here?" : atts.length ? "Read the attached files." : "");
+    if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
+    if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
+    const body = text.trim() || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
     if (!conv) {
@@ -667,7 +679,7 @@ export function ChatView() {
     setHubDialog(undefined);
   };
   const handOff = async (to: string, note: string) => {
-    if (!current) throw new Error("Start the chat first: there is nothing to hand off yet.");
+    if (!current) throw new Error(t("chat.startFirst"));
     const target = agents.find((a) => a.id === to);
     await core.call("chat.handoff", { conversationId: current, agentId: to, ...(note ? { note } : {}), ...(target?.caps.choosesModel ? chatModel() : {}) });
     setAgentId(to);
@@ -748,41 +760,41 @@ export function ChatView() {
 
   return (
     <>
-      <aside className="side t3-tile" aria-label="Project and conversations">
+      <aside className="side t3-tile" aria-label={t("chat.projectAndChats")}>
         <div className="proj">
           <div className="side-head">
-            <span className="t3-label">Project</span>
+            <span className="t3-label">{t("chat.project")}</span>
             <span>
-              <button className="t3-icon-btn" title="Project settings" aria-pressed={editing} onClick={() => setEditing((x) => !x)} disabled={!project}>
+              <button className="t3-icon-btn" title={t("chat.projectSettings")} aria-pressed={editing} onClick={() => setEditing((x) => !x)} disabled={!project}>
                 <i className="codicon codicon-settings-gear" aria-hidden="true" />
               </button>
-              <button className="t3-icon-btn" title="New project" onClick={() => void newProject()}>
+              <button className="t3-icon-btn" title={t("chat.newProject")} onClick={() => void newProject()}>
                 <i className="codicon codicon-new-folder" aria-hidden="true" />
               </button>
             </span>
           </div>
           <div className="proj-body">
-            <select className="t3-select" aria-label="Project" value={projectId} onChange={(e) => switchProject(e.target.value)}>
+            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => switchProject(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
             {project && !editing && (
               <p className="t3-faint t3-data proj-folder" title={project.rootFolder ?? undefined}>
-                {project.rootFolder ?? "No project folder. File tools are off."}
+                {project.rootFolder ?? t("chat.noFolder")}
               </p>
             )}
             {project && editing && <ProjectSettings key={project.id} project={project} onSave={saveProject} onClose={() => setEditing(false)} />}
           </div>
         </div>
         <div className="side-head">
-          <span className="t3-label">Chats</span>
-          <button className="t3-icon-btn" title="New chat" onClick={() => void newChat()}>
+          <span className="t3-label">{t("chat.chats")}</span>
+          <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
             <i className="codicon codicon-add" aria-hidden="true" />
           </button>
         </div>
         <div className="side-body">
-          {convs.length === 0 && <p className="t3-muted side-empty">No chats yet. Type a message to start one.</p>}
+          {convs.length === 0 && <p className="t3-muted side-empty">{t("chat.noChats")}</p>}
           {convs.map((c) => (
             <button key={c.id} className="item" aria-current={c.id === current} onClick={() => setCurrent(c.id)}>
               <span className="item-title">{c.title}</span>
@@ -791,38 +803,38 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label="Chat">
+      <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label={t("app.railChat")}>
         <div className="chat-top">
         <div className="chat-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
           <span className="grow" />
           {!replay && runsToReplay.length > 0 && (
-            <select className="replay-pick" aria-label="Replay a run" value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
-              <option value="">Replay a run…</option>
+            <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+              <option value="">{t("chat.replayPick")}</option>
               {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
             </select>
           )}
         </div>
-        {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? "Run"} />}
+        {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
         {tab !== "chat" && current && (
           <div className="msgs msgs--views">
-            <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? "chat"} live={live} />
+            <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
           </div>
         )}
         <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
-              <span>A delegated chat: <b>{thread.parent.label}</b> gave this agent its task.</span>
-              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setCurrent(thread.parent!.conversationId)}>Open the chat that asked</button>
+              <span>{t.rich("chat.delegated", { agent: <b>{thread.parent.label}</b> })}</span>
+              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setCurrent(thread.parent!.conversationId)}>{t("chat.openAsker")}</button>
             </div>
           )}
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
-                <h1 className="t3-display">Ask about your project</h1>
-                <p className="t3-muted">Pick a provider and model below. The offline mock works without any key.</p>
+                <h1 className="t3-display">{t("chat.emptyTitle")}</h1>
+                <p className="t3-muted">{t("chat.emptyText")}</p>
               </div>
             </div>
           )}
@@ -838,25 +850,25 @@ export function ChatView() {
               </div>
             ) : m.compaction ? (
             <div key={m.id} className="turn compact-note" role="note">
-              <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> Earlier messages were summarised to fit the model's context.</p>
+              <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> {t("chat.summarised")}</p>
               <details>
-                <summary className="t3-faint">Show the summary ({m.compaction.turns} {m.compaction.turns === 1 ? "turn" : "turns"}, {m.compaction.method === "model" ? "written by the model" : "plain extract"}, {fmtTokens(m.compaction.tokensBefore)} to {fmtTokens(m.compaction.tokensAfter)} tokens)</summary>
+                <summary className="t3-faint">{t("chat.showSummary", { turns: t("chat.turns", { count: m.compaction.turns }), method: m.compaction.method === "model" ? t("chat.byModel") : t("chat.plainExtract"), before: fmtTokens(m.compaction.tokensBefore), after: fmtTokens(m.compaction.tokensAfter) })}</summary>
                 <pre className="compact-summary">{m.compaction.summary}</pre>
               </details>
             </div>
           ) : (
             <Fragment key={m.id}>
             {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
-            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? "Summarised: the model gets the summary, not this message" : undefined}>
+            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}>
               {m.role === "assistant" && (
                 <div className="who">
-                  <b>{m.who ?? "Assistant"}</b>
+                  <b>{m.who ?? t("common.assistant")}</b>
                   {m.model && <span className="t3-data t3-faint">{m.model}</span>}
                 </div>
               )}
               {m.reasoning && (
                 <details className="reasoning">
-                  <summary>Reasoning</summary>
+                  <summary>{t("chat.reasoning")}</summary>
                   <p>{m.reasoning}</p>
                 </details>
               )}
@@ -864,7 +876,7 @@ export function ChatView() {
                 <div className={`att-row${m.role === "user" ? " att-row--end" : ""}`}>
                   {m.images.map((img, i) => (
                     <figure key={i} className="att">
-                      <img src={imageSrc(img)} alt={img.label ?? "Attached image"} />
+                      <img src={imageSrc(img)} alt={img.label ?? t("chat.attachedImage")} />
                       {img.label && <figcaption className="t3-data t3-faint">{img.label}</figcaption>}
                     </figure>
                   ))}
@@ -887,23 +899,23 @@ export function ChatView() {
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
                   {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
-                    <span className="t3-data">{fmtTokens(m.tokensIn ?? 0)} in, {fmtTokens(m.tokensOut ?? 0)} out{m.durationMs !== undefined ? `, ${(m.durationMs / 1000).toFixed(1)} s` : ""}
-                      {m.timing?.ttftMs != null && ` · first token ${(m.timing.ttftMs / 1000).toFixed(1)} s`}
-                      {m.timing?.tokensPerSec != null && ` · ${m.timing.tokensPerSec} tokens/s`}
-                      {!!m.timing?.queuedMs && ` · waited ${(m.timing.queuedMs / 1000).toFixed(1)} s in queue`}
+                    <span className="t3-data">{t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
+                      {m.timing?.ttftMs != null && ` · ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
+                      {m.timing?.tokensPerSec != null && ` · ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
+                      {!!m.timing?.queuedMs && ` · ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
                     </span>
                   )}
                   {m.text && current && !m.id.startsWith("call:") && (
                     <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
-                      <i className="codicon codicon-bookmark" aria-hidden="true" /> Remember this
+                      <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
                     </button>
                   )}
                 </div>
               )}
               {remembering === m.id && (
                 <div className="t3-card remember">
-                  <p className="t3-faint hint">Saved only when you press Save. Keep it to one short fact; the assistant gets it in every chat of {project ? "this project" : "every project"}.</p>
-                  <MemoryForm initial={{ body: rememberDraft(m.text), kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel="Save memory"
+                  <p className="t3-faint hint">{project ? t("chat.memoryHintProject") : t("chat.memoryHintAll")}</p>
+                  <MemoryForm initial={{ body: rememberDraft(m.text), kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel={t("chat.saveMemory")}
                     onCancel={() => setRemembering(undefined)} onSave={(d) => remember(m.id, d)} />
                 </div>
               )}
@@ -923,9 +935,9 @@ export function ChatView() {
             <div className="queue-wait" role="status">
               <span className="t3-status t3-status--ring" aria-hidden="true" />
               <span>
-                Waiting for <b>{thread.activeRun.queued.server}</b> · {thread.activeRun.queued.ahead} ahead
+                {t.rich("chat.queueWait", { server: <b>{thread.activeRun.queued.server}</b>, ahead: thread.activeRun.queued.ahead })}
               </span>
-              <span className="t3-faint">The run starts when the server is free. Stop removes it from the queue.</span>
+              <span className="t3-faint">{t("chat.queueHint")}</span>
             </div>
           )}
           {fb.notes.filter((n) => !n.runId || !noteAt.has(n.runId)).map(noteRow)}
@@ -946,17 +958,17 @@ export function ChatView() {
           )}
           {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
-              <p className="run-error-text"><b>The run was stopped.</b> {stopped.message}</p>
+              <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message}</p>
               <div className="perm-actions">
-                <button className="t3-btn t3-btn--sm" onClick={() => void continueRun()}>Continue</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={chooseModel}>Choose another model</button>
+                <button className="t3-btn t3-btn--sm" onClick={() => void continueRun()}>{t("chat.continue")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={chooseModel}>{t("chat.chooseModel")}</button>
               </div>
             </div>
           )}
           {thread.lastError && !stopped && (
             <div className="run-error" role="alert">
-              <b>The run failed.</b> {thread.lastError.message}
-              {thread.lastError.retryable && <span className="t3-muted"> You can send the message again.</span>}
+              <b>{t("chat.runFailed")}</b> {thread.lastError.message}
+              {thread.lastError.retryable && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
             </div>
           )}
         </div>
@@ -969,8 +981,8 @@ export function ChatView() {
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
-              <p className="t3-faint hint">Saved only when you press Save. Keep it to one short fact; the assistant gets it in every chat of {project ? "this project" : "every project"}.</p>
-              <MemoryForm initial={{ body: rememberText, kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel="Save memory"
+              <p className="t3-faint hint">{project ? t("chat.memoryHintProject") : t("chat.memoryHintAll")}</p>
+              <MemoryForm initial={{ body: rememberText, kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel={t("chat.saveMemory")}
                 onCancel={() => setRemembering(undefined)} onSave={(d) => remember(COMPOSER_MEMORY, d)} />
             </div>
           )}
@@ -985,31 +997,31 @@ export function ChatView() {
               <ComposerMenu id="composer-menu" items={menuItems} index={menu.index} onPick={pick} onHover={(i) => menuDo({ type: "hover", index: i })} />
             )}
             {trigger?.kind === "skill" && menuItems.length === 0 && (
-              <div className="cmenu"><p className="t3-faint cmenu-empty">No skill matches "{trigger.query}". Add skills in the Skills view.</p></div>
+              <div className="cmenu"><p className="t3-faint cmenu-empty">{t("chat.noSkill", { query: trigger.query })}</p></div>
             )}
             {trigger?.kind === "mention" && menuItems.length === 0 && suggestLoaded === mentionQuery && (
-              <div className="cmenu"><p className="t3-faint cmenu-empty">{project?.rootFolder ? `No project file or knowledge document matches "${mentionQuery}".` : "Set a project folder to mention its files."}</p></div>
+              <div className="cmenu"><p className="t3-faint cmenu-empty">{project?.rootFolder ? t("chat.noMention", { query: mentionQuery ?? "" }) : t("chat.setFolderMention")}</p></div>
             )}
             <DraftChips items={draft.attachments} onRemove={removeAttachment} />
             {draft.images.length > 0 && (
               <div className="att-row att-row--draft">
                 {draft.images.map((img, i) => (
                   <figure key={i} className="att">
-                    <img src={imageSrc(img)} alt={img.label ?? "Attached image"} />
-                    <figcaption className="t3-data t3-faint">{img.label ?? "Image"}</figcaption>
-                    <button className="t3-icon-btn att-remove" title="Remove" onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((_, j) => j !== i) }))}>
+                    <img src={imageSrc(img)} alt={img.label ?? t("chat.attachedImage")} />
+                    <figcaption className="t3-data t3-faint">{img.label ?? t("chat.image")}</figcaption>
+                    <button className="t3-icon-btn att-remove" title={t("common.remove")} onClick={() => setDraft((d) => ({ ...d, images: d.images.filter((_, j) => j !== i) }))}>
                       <i className="codicon codicon-close" aria-hidden="true" />
                     </button>
                   </figure>
                 ))}
-                {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">This model may not read images. Choose a model with vision if the answer ignores them.</p>}
+                {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">{t("chat.noVision")}</p>}
               </div>
             )}
-            {sendError && <p className="hint err composer-err" role="alert">Not sent: {sendError}</p>}
+            {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
-            <label className="sr-only" htmlFor="prompt">Message</label>
+            <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
             <textarea id="prompt" ref={prompt} rows={2} value={text}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined); }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -1017,10 +1029,10 @@ export function ChatView() {
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder="Ask about the drawings or the model. / for commands, @ for files, $ for skills. Enter sends, Shift+Enter adds a line." />
+              placeholder={t("chat.promptPh")} />
             <div className="foot">
               {agents.length > 1 && (
-                <select ref={agentPicker} aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
+                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
@@ -1028,13 +1040,13 @@ export function ChatView() {
               )}
               {usesModel && (
                 <>
-                  <select aria-label="Provider" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>{a.label}</option>
                     ))}
                   </select>
-                  <select ref={modelPicker} aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-                    {models.length === 0 && <option value="">{modelError ? "Not reachable" : "Loading models"}</option>}
+                  <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                    {models.length === 0 && <option value="">{modelError ? t("chat.notReachable") : t("chat.loadingModels")}</option>}
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>{m.displayName}</option>
                     ))}
@@ -1042,47 +1054,56 @@ export function ChatView() {
                 </>
               )}
               {current && thread.messages.length > 0 && (
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" title="Another agent continues this chat, with a summary" aria-pressed={hubDialog?.kind === "handoff"} disabled={!!thread.activeRun}
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("chat.handoffBtnTitle")} aria-pressed={hubDialog?.kind === "handoff"} disabled={!!thread.activeRun}
                   onClick={() => setHubDialog((d) => (d?.kind === "handoff" ? undefined : { kind: "handoff" }))}>
-                  <i className="codicon codicon-arrow-swap" aria-hidden="true" /> Hand off to…
+                  <i className="codicon codicon-arrow-swap" aria-hidden="true" /> {t("chat.handOffTo")}
                 </button>
               )}
-              {!usesModel && agent && <span className="t3-faint hint agent-note">Uses {agent.name}'s own sign-in and model</span>}
-              {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>Limited: no harness tools or approvals</span>}
+              {!usesModel && agent && <span className="t3-faint hint agent-note">{t("chat.ownSignIn", { name: agent.name })}</span>}
+              {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>{t("chat.limitedTag")}</span>}
               {usesModel && selectedModel?.caps.reasoning && (
-                <select aria-label="Effort" value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
-                  <option value="">Default effort</option>
-                  <option value="low">Low effort</option>
-                  <option value="medium">Medium effort</option>
-                  <option value="high">High effort</option>
+                <select aria-label={t("chat.effort")} value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
+                  <option value="">{t("chat.effortDefault")}</option>
+                  <option value="low">{t("chat.effortLow")}</option>
+                  <option value="medium">{t("chat.effortMedium")}</option>
+                  <option value="high">{t("chat.effortHigh")}</option>
                 </select>
               )}
               {(hasKnowledge || grounded) && (
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost ground-toggle" aria-pressed={grounded}
-                  title={usesModel ? "Answer only from the knowledge bases: search first, cite every fact, say when the sources do not answer" : `${agent?.name ?? "This agent"} gets this rule as text only; the harness cannot force its search or check its answer`}
+                  title={usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") })}
                   onClick={() => setGroundedPick((g) => ({ ...g, [current ?? ""]: !grounded }))}>
-                  <i className="codicon codicon-book" aria-hidden="true" /> Only from sources
+                  <i className="codicon codicon-book" aria-hidden="true" /> {t("chat.onlySources")}
                 </button>
               )}
-              {grounded && !usesModel && <span className="t3-faint hint agent-note">Sent as text only</span>}
+              {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
               <span className="grow" />
               {usesModel && meter && (
-                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} Click to see the blocks.`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
+                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
                 </button>
               )}
               {thread.activeRun ? (
-                <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>Stop</button>
+                <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={(!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model) || (!!agent && agent.status !== "ready")}>Send</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={(!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
             </div>
           </div>
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
         {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
-        {inspecting && !reviewed && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
+        {inspecting && !reviewed && (
+          <ContextPanel
+            snap={snap}
+            {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})}
+            onClose={() => setInspecting(false)}
+            core={core}
+            {...(usesModel && accountId && model ? { model: { key: modelKeyOf(accountId, model), label: selectedModel?.displayName ?? model } } : {})}
+            onChanged={() => setCtxTick((t) => t + 1)}
+          />
+        )}
       </main>
     </>
   );

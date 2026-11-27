@@ -104,6 +104,8 @@ export interface RunnerOptions {
   agents?: AgentRegistry;
   /** The active profile of the native agent (self-improvement). */
   nativeSettings?: () => NativeSettings | undefined;
+  /** The line on the answer language for the native agent's harness instructions (12.2); none for "same as my message". */
+  answerLanguage?: () => string | undefined;
   /** The run guard settings (5.6), read at the start of every run and tool call. */
   guards?: () => GuardSettings;
   /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
@@ -269,7 +271,7 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
   }
 
@@ -565,10 +567,12 @@ export class Runner {
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
-    if (tool.risk === "network" && !tc.run) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
+    // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, but every call asks the user.
+    if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
+    const cliMustAsk = !!tool.cliAsk && !tc.run;
 
     if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
-    if (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read") {
+    if (cliMustAsk || (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read")) {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }

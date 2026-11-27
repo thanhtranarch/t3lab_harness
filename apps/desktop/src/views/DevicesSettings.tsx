@@ -1,44 +1,47 @@
 import { DEVICE_RUN_EVERYTHING_NOTE, DEVICE_SCOPES, DEVICE_SCOPE_HINT, DEVICE_SCOPE_LABEL, ROUTE_LABEL, pairingUrl, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { formatDate, type MessageKey, useT, t } from "../i18n";
+import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
 import { QrCode } from "./QrCode";
 
 type Route = "this-pc" | "lan" | "tailscale";
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) => formatDate(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
 
-const AUDIT_LABEL: Record<DeviceAuditEntry["action"], string> = {
-  "device.paired": "Paired",
-  "device.revoked": "Revoked",
-  "device.renamed": "Renamed",
-  "device.scopes": "Access changed",
-  "device.expired": "Expired (30 days unused)",
-  "device.action": "Action",
+const AUDIT_LABEL: Record<DeviceAuditEntry["action"], MessageKey> = {
+  "device.paired": "dev.aPaired",
+  "device.revoked": "dev.aRevoked",
+  "device.renamed": "dev.aRenamed",
+  "device.scopes": "dev.aScopes",
+  "device.expired": "dev.aExpired",
+  "device.action": "dev.aAction",
 };
 
-const ACTION_LABEL: Record<string, string> = {
-  "chat.send": "Sent a message",
-  "run.cancel": "Stopped a run",
-  "permission.respond": "Answered an approval",
-  "changeset.apply": "Applied a change set",
-  "changeset.discard": "Discarded a change set",
-  "changeset.exclude": "Left a file out of a change set",
-  "changeset.undo": "Undid a file change",
-  "conversation.create": "Started a chat",
+const ACTION_LABEL: Record<string, MessageKey> = {
+  "chat.send": "dev.acSend",
+  "run.cancel": "dev.acCancel",
+  "permission.respond": "dev.acPerm",
+  "changeset.apply": "dev.acApply",
+  "changeset.discard": "dev.acDiscard",
+  "changeset.exclude": "dev.acExclude",
+  "changeset.undo": "dev.acUndo",
+  "conversation.create": "dev.acCreate",
 };
 
 function auditText(a: DeviceAuditEntry): string {
   if (a.action === "device.action") {
     const m = String(a.detail?.method ?? "");
     const decision = a.detail?.decision ? ` (${String(a.detail.decision).replace("_", " ")})` : "";
-    return `${ACTION_LABEL[m] ?? m}${decision}`;
+    return `${ACTION_LABEL[m] ? t(ACTION_LABEL[m]!) : m}${decision}`;
   }
-  if (a.action === "device.scopes") return `Access: ${((a.detail?.to as DeviceScope[] | undefined) ?? []).map((s) => DEVICE_SCOPE_LABEL[s]).join(", ") || "none"}`;
-  if (a.action === "device.renamed") return `Renamed from ${String(a.detail?.from ?? "")}`;
-  return AUDIT_LABEL[a.action];
+  if (a.action === "device.scopes") return t("dev.accessTo", { list: ((a.detail?.to as DeviceScope[] | undefined) ?? []).map((s) => scopeLabel(s)).join(", ") || t("dev.noneLower") });
+  if (a.action === "device.renamed") return t("dev.renamedFrom", { name: String(a.detail?.from ?? "") });
+  return t(AUDIT_LABEL[a.action]);
 }
 
 function DeviceRow({ d, onChange }: { d: Device; onChange: () => void }) {
+  const t = useT();
   const core = useCore();
   const [name, setName] = useState(d.name);
   const [error, setError] = useState<string>();
@@ -50,29 +53,29 @@ function DeviceRow({ d, onChange }: { d: Device; onChange: () => void }) {
   return (
     <tr>
       <td>
-        <input className="t3-input device-name" aria-label="Device name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)}
+        <input className="t3-input device-name" aria-label={t("dev.deviceName")} value={name} maxLength={60} onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name.trim() !== d.name && void update({ name: name.trim() })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
         {error && <p className="hint err" role="alert">{error}</p>}
       </td>
       <td>
         <div className="device-scopes">
           {DEVICE_SCOPES.map((s) => (
-            <label key={s} className="device-scope" title={DEVICE_SCOPE_HINT[s]}>
-              <input type="checkbox" checked={d.scopes.includes(s)} onChange={(e) => void toggle(s, e.target.checked)} /> {DEVICE_SCOPE_LABEL[s]}
+            <label key={s} className="device-scope" title={scopeHint(s)}>
+              <input type="checkbox" checked={d.scopes.includes(s)} onChange={(e) => void toggle(s, e.target.checked)} /> {scopeLabel(s)}
             </label>
           ))}
         </div>
       </td>
-      <td className="t3-muted">{d.lastRoute ? ROUTE_LABEL[d.lastRoute] : "—"}</td>
-      <td className="t3-muted nowrap" title={`Paired ${when(d.createdAt)}. Stops working ${when(d.expiresAt)} if not used.`}>{when(d.lastSeenAt)}</td>
+      <td className="t3-muted">{d.lastRoute ? routeLabel(d.lastRoute) : "—"}</td>
+      <td className="t3-muted nowrap" title={t("dev.pairedTitle", { paired: when(d.createdAt), expires: when(d.expiresAt) })}>{when(d.lastSeenAt)}</td>
       <td className="nowrap">
         {confirm ? (
           <span className="device-confirm">
-            <button className="t3-btn t3-btn--sm" onClick={() => void core.call("devices.revoke", { id: d.id }).then(onChange)}>Revoke now</button>
-            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirm(false)}>Keep</button>
+            <button className="t3-btn t3-btn--sm" onClick={() => void core.call("devices.revoke", { id: d.id }).then(onChange)}>{t("dev.revokeNow")}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirm(false)}>{t("conn.keep")}</button>
           </span>
         ) : (
-          <button className="t3-btn t3-btn--sm" onClick={() => setConfirm(true)}>Revoke</button>
+          <button className="t3-btn t3-btn--sm" onClick={() => setConfirm(true)}>{t("dev.revoke")}</button>
         )}
       </td>
     </tr>
@@ -85,6 +88,7 @@ function DeviceRow({ d, onChange }: { d: Device; onChange: () => void }) {
  */
 /** Said once: devices paired before the owner's decision keep their scopes, so they gained the new methods. */
 export function RunEverythingNote({ seen: seenProp, onDismiss }: { seen?: boolean; onDismiss?: () => void } = {}) {
+  const t = useT();
   const KEY = "t3lab.devices.runEverythingNote";
   const [seen, setSeen] = useState(() => {
     if (seenProp !== undefined) return seenProp;
@@ -107,13 +111,14 @@ export function RunEverythingNote({ seen: seenProp, onDismiss }: { seen?: boolea
   return (
     <div className="device-note t3-card" role="note">
       <i className="codicon codicon-info" aria-hidden="true" />
-      <span><b>{DEVICE_RUN_EVERYTHING_NOTE}.</b> Devices you paired before keep their access, so with Send and Approve they can now do this too. Change or revoke them below.</span>
-      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={dismiss}>OK, hide this</button>
+      <span><b>{t("dev.runEverything")}.</b> {t("dev.runEverythingMore")}</span>
+      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={dismiss}>{t("dev.hide")}</button>
     </div>
   );
 }
 
 export function DevicesSettings() {
+  const t = useT();
   const core = useCore();
   const [status, setStatus] = useState<RemoteStatus>();
   const [devices, setDevices] = useState<Device[]>([]);
@@ -175,78 +180,75 @@ export function DevicesSettings() {
   return (
     <div className="devices">
       <p className="t3-muted lead">
-        Answer approvals, review changes and follow chats from your phone or another browser. The phone talks only to this PC: no account, no T3Lab server and nothing
-        stored about you. The PC must stay on with the app open.
+        {t("dev.lead")}
       </p>
 
       <div className="device-pair t3-card">
         {pairing && link ? (
           <>
             <div className="device-pair-qr">
-              <QrCode text={link} label={`Pairing link ${link}`} />
+              <QrCode text={link} label={t("dev.pairingLink", { link })} />
             </div>
             <div className="device-pair-text">
-              <span className="t3-label">Pairing code</span>
+              <span className="t3-label">{t("dev.pairingCode")}</span>
               <p className="device-code t3-data" aria-live="polite">{pairing.code}</p>
-              <p className="t3-muted hint">Valid {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} more, once. Scan the QR code, or open the address and type the code.</p>
-              <div className="device-routes" role="radiogroup" aria-label="Route for this code">
+              <p className="t3-muted hint">{t("dev.valid", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}</p>
+              <div className="device-routes" role="radiogroup" aria-label={t("dev.routeAria")}>
                 {(["this-pc", "lan", "tailscale"] as Route[]).map((r) => (
                   <label key={r} className={`device-route${urls[r] ? "" : " device-route--off"}`}>
-                    <input type="radio" name="route" checked={route === r} disabled={!urls[r]} onChange={() => setRoute(r)} /> {ROUTE_LABEL[r]}
+                    <input type="radio" name="route" checked={route === r} disabled={!urls[r]} onChange={() => setRoute(r)} /> {routeLabel(r)}
                   </label>
                 ))}
               </div>
               <p className="t3-data device-link">{link}</p>
-              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("devices.pairCancel", {}).then(() => setPairing(undefined))}>Cancel code</button>
+              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("devices.pairCancel", {}).then(() => setPairing(undefined))}>{t("dev.cancelCode")}</button>
             </div>
           </>
         ) : (
           <div className="device-pair-text">
-            <p className="t3-muted">A code is valid for 10 minutes and once. A new device may read chats, approve and send. You can change that below.</p>
+            <p className="t3-muted">{t("dev.codeHint")}</p>
             <button className="t3-btn t3-btn--primary" onClick={() => void startPairing()}>
-              Pair a device
+              {t("dev.pair")}
             </button>
           </div>
         )}
       </div>
 
-      <h3 className="t3-title section">How the phone reaches this PC</h3>
+      <h3 className="t3-title section">{t("dev.how")}</h3>
       <table className="t3-table device-routes-table">
         <tbody>
           <tr>
             <td>
-              <b>Browser on this PC</b>
-              <p className="t3-faint hint">Always on, this PC only.</p>
+              <b>{t("labels.routeThisPc")}</b>
+              <p className="t3-faint hint">{t("dev.alwaysOn")}</p>
             </td>
             <td>
               <p className="t3-data">{status?.loopbackUrl ?? "…"}</p>
-              <p className="t3-muted hint">Open it in Chrome or Edge, pair, then use Install app in the browser menu to get a window of its own.</p>
+              <p className="t3-muted hint">{t("dev.openChrome")}</p>
             </td>
           </tr>
           <tr>
             <td>
               <b>Wi-Fi / LAN</b>
-              <p className="t3-faint hint">Off by default. Phones on the same network.</p>
+              <p className="t3-faint hint">{t("dev.lanOff")}</p>
             </td>
             <td>
               {lan?.enabled ? (
                 <>
-                  <p><span className="t3-status t3-status--ok">On</span> <span className="t3-data">{lan.url}</span></p>
+                  <p><span className="t3-status t3-status--ok">{t("common.on")}</span> <span className="t3-data">{lan.url}</span></p>
                   <p className="t3-muted hint">
-                    Plain http on your network: the phone can add a Home Screen shortcut but cannot install the app or keep it offline. Anyone on this network can
-                    reach the page; only paired devices get data, and the app's own token never works here.
+                    {t("dev.plainHttp")}
                   </p>
-                  <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => core.call("remote.setLan", { enabled: false }))}>Turn off</button>
+                  <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => core.call("remote.setLan", { enabled: false }))}>{t("dev.turnOff")}</button>
                 </>
               ) : lanAsk ? (
                 <div className="device-lan-ask">
                   <p className="t3-muted">
-                    The Core will also listen on this PC's network address, port {lan?.port}. <b>Windows may show a Firewall prompt</b> for Node.js / T3Lab Harness:
-                    allow it on <b>Private networks</b> only. On an office network, ask IT first; the firewall may block it anyway.
+                    {t.rich("dev.lanAsk", { port: lan?.port ?? "", fw: <b>{t("dev.fwPrompt")}</b>, priv: <b>{t("dev.privNets")}</b> })}
                   </p>
                   {lan && lan.addresses.length > 0 ? (
                     <label className="t3-field">
-                      <span className="t3-label">Address</span>
+                      <span className="t3-label">{t("conn.address")}</span>
                       <select className="t3-select" value={lanHost || lan.host || lan.addresses[0]} onChange={(e) => setLanHost(e.target.value)}>
                         {lan.addresses.map((a) => (
                           <option key={a} value={a}>{a}</option>
@@ -254,19 +256,19 @@ export function DevicesSettings() {
                       </select>
                     </label>
                   ) : (
-                    <p className="hint err">This PC has no Wi-Fi or LAN address.</p>
+                    <p className="hint err">{t("dev.noAddr")}</p>
                   )}
                   <div className="perm-actions">
                     <button className="t3-btn t3-btn--sm" disabled={busy || !lan?.addresses.length} onClick={() => void act(() => core.call("remote.setLan", { enabled: true, host: lanHost || lan?.host || lan?.addresses[0] })).then(() => setLanAsk(false))}>
-                      Turn on Wi-Fi access
+                      {t("dev.turnOnWifi")}
                     </button>
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setLanAsk(false)}>Cancel</button>
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setLanAsk(false)}>{t("common.cancel")}</button>
                   </div>
                 </div>
               ) : (
                 <>
-                  <p><span className="t3-status t3-status--ring">Off</span></p>
-                  <button className="t3-btn t3-btn--sm" onClick={() => setLanAsk(true)}>Turn on…</button>
+                  <p><span className="t3-status t3-status--ring">{t("common.off")}</span></p>
+                  <button className="t3-btn t3-btn--sm" onClick={() => setLanAsk(true)}>{t("dev.turnOn")}</button>
                 </>
               )}
               {lan?.error && <p className="hint err" role="alert">{lan.error}</p>}
@@ -275,23 +277,23 @@ export function DevicesSettings() {
           <tr>
             <td>
               <b>Tailscale</b>
-              <p className="t3-faint hint">Your own tailnet: https, from anywhere.</p>
+              <p className="t3-faint hint">{t("dev.tsHint")}</p>
             </td>
             <td>
               {!ts?.found ? (
-                <p className="t3-muted hint">Tailscale is not installed on this PC. If you use it, install it and sign in with your own account, then come back here.</p>
+                <p className="t3-muted hint">{t("dev.tsMissing")}</p>
               ) : (
                 <>
-                  <p className="t3-muted hint">The Core stays on 127.0.0.1. This command lets the devices in your tailnet reach it over https, with no Firewall prompt:</p>
+                  <p className="t3-muted hint">{t("dev.tsCmd")}</p>
                   <pre className="t3-data device-cmd">{ts.command}</pre>
-                  {ts.url && <p><span className="t3-status t3-status--ok">Served</span> <span className="t3-data">{ts.url}</span></p>}
+                  {ts.url && <p><span className="t3-status t3-status--ok">{t("dev.served")}</span> <span className="t3-data">{ts.url}</span></p>}
                   <div className="perm-actions">
-                    <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleServe", {}))}>Run tailscale serve</button>
-                    {ts.url && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleStop", {}))}>Stop serving</button>}
+                    <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleServe", {}))}>{t("dev.runServe")}</button>
+                    {ts.url && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleStop", {}))}>{t("dev.stopServe")}</button>}
                   </div>
                   {ts.output && <pre className="t3-data device-cmd t3-muted">{ts.output}</pre>}
                   {ts.error && <p className="hint err" role="alert">{ts.error}</p>}
-                  <p className="t3-faint hint">The Tailscale account is yours; T3Lab stores only this PC's Tailscale name, to accept requests for it.</p>
+                  <p className="t3-faint hint">{t("dev.tsAccount")}</p>
                 </>
               )}
             </td>
@@ -299,18 +301,18 @@ export function DevicesSettings() {
         </tbody>
       </table>
 
-      <h3 className="t3-title section">Paired devices</h3>
+      <h3 className="t3-title section">{t("dev.paired")}</h3>
       {devices.length > 0 && <RunEverythingNote />}
       {devices.length === 0 ? (
-        <p className="t3-muted">No devices yet.</p>
+        <p className="t3-muted">{t("dev.noDevices")}</p>
       ) : (
         <table className="t3-table">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Access</th>
-              <th>Last route</th>
-              <th>Last used</th>
+              <th>{t("common.name")}</th>
+              <th>{t("conn.access")}</th>
+              <th>{t("dev.lastRoute")}</th>
+              <th>{t("dev.lastUsed")}</th>
               <th />
             </tr>
           </thead>
@@ -322,15 +324,12 @@ export function DevicesSettings() {
         </table>
       )}
       <p className="t3-faint hint note">
-        With send, a device writes prompts, picks the agent and model, runs pipelines, parallel runs and batches (saved or recent ones), and hands off a chat. With
-        approve, it answers approvals and questions, accepts memory proposals and applies file and Revit change sets and batch writes. It never gets settings,
-        provider keys or accounts, tool servers, the MCP catalogue, run guards, Improve, pairing, the updater or the add-in install, pipeline editing, knowledge
-        base management, or memory editing outside proposals. Devices unused for 30 days must pair again. Revoke cuts a device off at once.
+        {t("dev.scopesNote")}
       </p>
 
       {audit.length > 0 && (
         <details className="device-audit">
-          <summary className="t3-muted">Device activity ({audit.length})</summary>
+          <summary className="t3-muted">{t("dev.activity", { n: audit.length })}</summary>
           <table className="t3-table">
             <tbody>
               {audit.map((a) => (

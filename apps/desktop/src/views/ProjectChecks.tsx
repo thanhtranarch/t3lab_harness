@@ -1,16 +1,18 @@
 import { CHECK_KIND_LABEL, type CheckDef, type CheckKind } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { checkKindLabel } from "../i18n/labels";
+import { useT, t } from "../i18n";
 
 /** One line about what a check looks at. */
 export function checkSummary(c: CheckDef): string {
   switch (c.kind) {
     case "revit_warnings":
-      return c.maxNew ? `at most ${c.maxNew} new` : "no new warnings";
+      return c.maxNew ? t("checks.atMostNew", { n: c.maxNew }) : t("checks.noNew");
     case "revit_naming":
-      return `${c.target === "sheets" ? `sheet ${c.field}` : c.target === "views" ? "view name" : `${c.category ?? "?"} ${c.field}`} matches ${c.pattern} · ${c.scope === "document" ? "whole model" : "changed elements"}`;
+      return `${t("checks.matches", { what: c.target === "sheets" ? t("checks.sheetField", { field: c.field }) : c.target === "views" ? t("checks.viewName") : `${c.category ?? "?"} ${c.field}`, pattern: c.pattern })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     case "revit_parameters":
-      return `${c.parameters.join(", ")} on ${c.categories.join(", ")} · ${c.scope === "document" ? "whole model" : "changed elements"}`;
+      return `${t("checks.paramsOn", { params: c.parameters.join(", "), cats: c.categories.join(", ") })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     default:
       return c.glob;
   }
@@ -36,7 +38,7 @@ const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 /** The check a draft makes, or undefined when it is not complete. */
 export function checkOf(d: Draft, id: string): CheckDef | undefined {
-  const name = d.name.trim() || CHECK_KIND_LABEL[d.kind];
+  const name = d.name.trim() || checkKindLabel(d.kind);
   const base = { id, name, enabled: true };
   switch (d.kind) {
     case "revit_warnings":
@@ -61,61 +63,62 @@ export interface ProjectChecksViewProps {
 
 /** Checks after Apply, in the project settings: a list with on / off and Remove, and a form to add one. Changes save at once. */
 export function ProjectChecksView({ checks, defaults, error, onChange }: ProjectChecksViewProps) {
+  const t = useT();
   const [d, setD] = useState<Draft>(empty);
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
   const next = checkOf(d, `${d.kind.replace(/_/g, "-")}-${Date.now().toString(36)}`);
   const revit = d.kind.startsWith("revit_");
   return (
-    <div className="proj-checks" aria-label="Checks after Apply">
-      <span className="t3-label">Checks after Apply</span>
-      <p className="t3-faint hint">They run after each change set is applied, also to a copy. Failures show in the review panel and the run summary.{defaults ? " These are the defaults until you change them." : ""}</p>
+    <div className="proj-checks" aria-label={t("issues.checksAfter")}>
+      <span className="t3-label">{t("issues.checksAfter")}</span>
+      <p className="t3-faint hint">{t("checks.hint")}{defaults ? ` ${t("checks.defaults")}` : ""}</p>
       <ul className="proj-check-list">
         {checks.map((c, i) => (
           <li key={c.id}>
-            <input type="checkbox" checked={c.enabled} aria-label={`Run ${c.name}`} onChange={(e) => onChange(checks.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />
+            <input type="checkbox" checked={c.enabled} aria-label={t("checks.runName", { name: c.name })} onChange={(e) => onChange(checks.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />
             <span className="proj-check-text">
               <span>{c.name}</span>
-              <span className="t3-faint t3-data">{CHECK_KIND_LABEL[c.kind]} · {checkSummary(c)}</span>
+              <span className="t3-faint t3-data">{checkKindLabel(c.kind)} · {checkSummary(c)}</span>
             </span>
-            <button className="t3-icon-btn" title={`Remove ${c.name}`} onClick={() => onChange(checks.filter((_, j) => j !== i))}>
+            <button className="t3-icon-btn" title={t("composer.removeName", { name: c.name })} onClick={() => onChange(checks.filter((_, j) => j !== i))}>
               <i className="codicon codicon-trash" aria-hidden="true" />
             </button>
           </li>
         ))}
-        {!checks.length && <li className="t3-faint">No checks.</li>}
+        {!checks.length && <li className="t3-faint">{t("checks.noChecks")}</li>}
       </ul>
       <div className="proj-check-form">
-        <select className="t3-select" aria-label="Kind of check" value={d.kind} onChange={(e) => set({ kind: e.target.value as CheckKind })}>
-          {(Object.keys(CHECK_KIND_LABEL) as CheckKind[]).map((k) => <option key={k} value={k}>{CHECK_KIND_LABEL[k]}</option>)}
+        <select className="t3-select" aria-label={t("checks.kind")} value={d.kind} onChange={(e) => set({ kind: e.target.value as CheckKind })}>
+          {(Object.keys(CHECK_KIND_LABEL) as CheckKind[]).map((k) => <option key={k} value={k}>{checkKindLabel(k)}</option>)}
         </select>
-        <input className="t3-input" aria-label="Check name" placeholder={CHECK_KIND_LABEL[d.kind]} value={d.name} onChange={(e) => set({ name: e.target.value })} />
+        <input className="t3-input" aria-label={t("checks.name")} placeholder={checkKindLabel(d.kind)} value={d.name} onChange={(e) => set({ name: e.target.value })} />
         {d.kind === "revit_naming" && (
           <>
-            <select className="t3-select" aria-label="Names of" value={d.target} onChange={(e) => set({ target: e.target.value as Draft["target"], field: e.target.value === "sheets" ? "number" : "name" })}>
-              <option value="sheets">Sheets</option>
-              <option value="views">Views</option>
-              <option value="category">A category</option>
+            <select className="t3-select" aria-label={t("checks.namesOf")} value={d.target} onChange={(e) => set({ target: e.target.value as Draft["target"], field: e.target.value === "sheets" ? "number" : "name" })}>
+              <option value="sheets">{t("checks.sheets")}</option>
+              <option value="views">{t("checks.views")}</option>
+              <option value="category">{t("checks.aCategory")}</option>
             </select>
-            {d.target === "category" && <input className="t3-input" aria-label="Category" placeholder="Rooms or OST_Rooms" value={d.category} onChange={(e) => set({ category: e.target.value })} />}
-            {d.target !== "views" && <input className="t3-input t3-data" aria-label="Field" placeholder="number, name or a parameter" value={d.field} onChange={(e) => set({ field: e.target.value })} />}
-            <input className="t3-input t3-data" aria-label="Regular expression" value={d.pattern} onChange={(e) => set({ pattern: e.target.value })} />
+            {d.target === "category" && <input className="t3-input" aria-label={t("cs.category")} placeholder={t("checks.categoryPh")} value={d.category} onChange={(e) => set({ category: e.target.value })} />}
+            {d.target !== "views" && <input className="t3-input t3-data" aria-label={t("cs.field")} placeholder={t("checks.fieldPh")} value={d.field} onChange={(e) => set({ field: e.target.value })} />}
+            <input className="t3-input t3-data" aria-label={t("checks.regex")} value={d.pattern} onChange={(e) => set({ pattern: e.target.value })} />
           </>
         )}
         {d.kind === "revit_parameters" && (
           <>
-            <input className="t3-input" aria-label="Categories" placeholder="Walls, Doors" value={d.categories} onChange={(e) => set({ categories: e.target.value })} />
-            <input className="t3-input" aria-label="Parameters" placeholder="Mark, Fire Rating" value={d.parameters} onChange={(e) => set({ parameters: e.target.value })} />
+            <input className="t3-input" aria-label={t("checks.categories")} placeholder="Walls, Doors" value={d.categories} onChange={(e) => set({ categories: e.target.value })} />
+            <input className="t3-input" aria-label={t("checks.parameters")} placeholder="Mark, Fire Rating" value={d.parameters} onChange={(e) => set({ parameters: e.target.value })} />
           </>
         )}
-        {d.kind === "revit_warnings" && <input className="t3-input t3-data" aria-label="New warnings allowed" type="number" min={0} value={d.maxNew} onChange={(e) => set({ maxNew: e.target.value })} />}
-        {!revit && <input className="t3-input t3-data" aria-label="Files" placeholder={d.kind === "markdown_links" ? "**/*.md" : d.kind === "json_parse" ? "**/*.json" : "**/*.{yml,yaml}"} value={d.glob} onChange={(e) => set({ glob: e.target.value })} />}
+        {d.kind === "revit_warnings" && <input className="t3-input t3-data" aria-label={t("checks.newAllowed")} type="number" min={0} value={d.maxNew} onChange={(e) => set({ maxNew: e.target.value })} />}
+        {!revit && <input className="t3-input t3-data" aria-label={t("checks.files")} placeholder={d.kind === "markdown_links" ? "**/*.md" : d.kind === "json_parse" ? "**/*.json" : "**/*.{yml,yaml}"} value={d.glob} onChange={(e) => set({ glob: e.target.value })} />}
         {(d.kind === "revit_naming" || d.kind === "revit_parameters") && (
-          <select className="t3-select" aria-label="Elements" value={d.scope} onChange={(e) => set({ scope: e.target.value as Draft["scope"] })}>
-            <option value="changed">Changed elements</option>
-            <option value="document">Whole model</option>
+          <select className="t3-select" aria-label={t("checks.elements")} value={d.scope} onChange={(e) => set({ scope: e.target.value as Draft["scope"] })}>
+            <option value="changed">{t("checks.changedEls")}</option>
+            <option value="document">{t("checks.wholeModelOpt")}</option>
           </select>
         )}
-        <button className="t3-btn t3-btn--sm" disabled={!next} onClick={() => next && (onChange([...checks, next]), setD(empty))}>Add check</button>
+        <button className="t3-btn t3-btn--sm" disabled={!next} onClick={() => next && (onChange([...checks, next]), setD(empty))}>{t("checks.addCheck")}</button>
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
     </div>

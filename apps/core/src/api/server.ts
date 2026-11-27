@@ -26,6 +26,8 @@ import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
+import type { ScanTables } from "../tables/scan.js";
 import type { ApsAuth } from "../aps/auth.js";
 import type { ApsData } from "../aps/dm.js";
 import { serveViewerPage } from "../aps/viewerPage.js";
@@ -33,6 +35,7 @@ import type { ClashService } from "../clash/service.js";
 import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
+import type { UiSettingsStore } from "../ui/settings.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
@@ -72,6 +75,8 @@ export interface ServerDeps {
   knowledge: KnowledgeWorker;
   /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
   kb: KnowledgeService;
+  /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
+  scanTables?: ScanTables;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
   vectorMaps?: VectorMaps;
   improve: ImproveService;
@@ -84,6 +89,8 @@ export interface ServerDeps {
   memories?: MemoryStore;
   context?: ContextEngine;
   contextSettings?: ContextSettingsStore;
+  /** UI language and the agent's answer language (12.2). UI token only. */
+  uiSettings?: UiSettingsStore;
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
   /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
@@ -140,6 +147,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
+  "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
 
 /**
@@ -386,6 +395,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
      */
     const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
+      const scanRefusal = scanTablesDeviceCheck(method, q);
+      if (scanRefusal) throw new RpcFailure("forbidden", scanRefusal);
       switch (method) {
         case "memory.update":
         case "memory.delete": {
@@ -492,6 +503,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isScanTablesRpc(method)) {
+        try {
+          return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
       switch (method) {
         case "core.info":
           return {
@@ -549,8 +568,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
           if (refs?.length) {
             if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+            // The model's window sets how much the attachments may take (limits.ts). The model list is the only call.
+            const lim = q.accountId && q.model ? await d.context?.attachmentLimits({ conversationId: conv.id, accountId: q.accountId, model: q.model }, true) : undefined;
             try {
-              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal);
+              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal, lim);
             } catch (err) {
               if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
               throw err;
@@ -1134,8 +1155,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
           if (q.conversationId && !conv) throw new RpcFailure("not_found", "Conversation not found");
           // Draft attachments count in the estimate; ones that would be refused at send are left out.
+          const lim = refs?.length ? await d.context.attachmentLimits({ ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.accountId ? { accountId: q.accountId } : {}), ...(q.model ? { model: q.model } : {}) }, false) : undefined;
           const pending = refs?.length && d.composer
-            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal)).flatMap((r) => (r.attachment ? [r.attachment] : []))
+            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal, lim)).flatMap((r) => (r.attachment ? [r.attachment] : []))
             : [];
           return d.context.inspect({ ...(q as { projectId?: string; conversationId?: string; accountId?: string; model?: string }), ...(pending.length ? { pending } : {}) });
         }
@@ -1149,10 +1171,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
             const q = RequestSchemas["composer.resolve"].parse(raw);
             if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
-            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal);
+            // Limits of the chosen model, from the model list the UI already loaded (no call of its own).
+            const lim = q.accountId && q.model && d.providers.get(q.accountId)
+              ? await d.context?.attachmentLimits({ ...(q.conversationId && d.store.getConversation(q.conversationId) ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), accountId: q.accountId, model: q.model }, false)
+              : undefined;
+            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal, lim);
             if (!q.pdf) return { attachments };
             try {
-              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data) };
+              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data, lim) };
             } catch (err) {
               return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
             }
@@ -1167,6 +1193,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "ui.settings":
+          if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
+          return d.uiSettings.get();
+        case "ui.setSettings":
+          if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
+          return d.uiSettings.set(RequestSchemas["ui.setSettings"].parse(raw).settings);
         case "providers.list":
           return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":

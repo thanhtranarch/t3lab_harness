@@ -1,18 +1,19 @@
 import type { OcrStatus, WorkerExtra, WorkerExtraId } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { useT, type MessageKey } from "../i18n";
 
-const STATE: Record<OcrStatus["state"], [string, string]> = {
-  unavailable: ["t3-status--err", "Not available"],
-  "not-installed": ["t3-status--ring", "Not installed"],
-  installing: ["t3-status--run", "Installing"],
-  ready: ["t3-status--ok", "Installed"],
-  running: ["t3-status--ok", "Running"],
+const STATE_KEY: Record<OcrStatus["state"], [string, MessageKey]> = {
+  unavailable: ["t3-status--err", "ocr.unavailable"],
+  "not-installed": ["t3-status--ring", "settings.notInstalled"],
+  installing: ["t3-status--run", "ocr.installing"],
+  ready: ["t3-status--ok", "settings.installed"],
+  running: ["t3-status--ok", "common.running"],
 };
 
-const EXTRA_NOTE: Record<WorkerExtraId, string> = {
-  formats: "DXF drawings (ezdxf, MIT), IFC models (ifcopenshell, LGPL-3.0, run as a separate process) and tables in PDFs with a text layer (pdfplumber, MIT): as knowledge sources and as the dxf.inspect, ifc.inspect, ifc.query and tables.extract tools. DWG is not read: export DXF.",
-  umap: "UMAP for the vector map in Knowledge (umap-learn, BSD). PCA works without it. Brings numba and scikit-learn; the first map takes a few seconds longer while numba compiles.",
+const EXTRA_NOTE: Record<WorkerExtraId, MessageKey> = {
+  formats: "ocr.noteFormats",
+  umap: "ocr.noteUmap",
 };
 
 export const mb = (bytes?: number) => (bytes ? `${Math.max(1, Math.round(bytes / 1_000_000))} MB` : "");
@@ -40,15 +41,16 @@ export function useOcrStatus(): { status: OcrStatus | undefined; install: (extra
 
 /** One optional part: what it is, its size, and a switch (the click is the only time it downloads). */
 export function WorkerExtraRow({ extra, busy, onToggle }: { extra: WorkerExtra; busy: boolean; onToggle: (on: boolean) => void }) {
-  const size = [extra.download ? `${mb(extra.download)} download` : "", extra.diskMb ? `about ${extra.diskMb} MB on disk` : ""].filter(Boolean).join(", ");
+  const t = useT();
+  const size = [extra.download ? t("ocr.download", { size: mb(extra.download) }) : "", extra.diskMb ? t("ocr.onDisk", { n: extra.diskMb }) : ""].filter(Boolean).join(", ");
   return (
     <div className="worker-extra">
       <label className="kb-radio">
         <input type="checkbox" checked={extra.installed} disabled={busy} onChange={(e) => onToggle(e.target.checked)} aria-label={extra.label} />
         <span className="worker-extra-name">{extra.label}</span>
-        {extra.installed ? <span className="t3-status t3-status--ok">Installed</span> : <span className="t3-faint t3-data">{size}</span>}
+        {extra.installed ? <span className="t3-status t3-status--ok">{t("settings.installed")}</span> : <span className="t3-faint t3-data">{size}</span>}
       </label>
-      <p className="t3-muted hint">{EXTRA_NOTE[extra.id]}</p>
+      <p className="t3-muted hint">{t(EXTRA_NOTE[extra.id])}</p>
     </div>
   );
 }
@@ -58,10 +60,12 @@ export function WorkerExtraRow({ extra, busy, onToggle }: { extra: WorkerExtra; 
  * model, and optional parts the user turns on (CAD/IFC formats, UMAP), each with its size.
  */
 export function OcrEngine({ compact = false, ocr }: { compact?: boolean; ocr?: ReturnType<typeof useOcrStatus> }) {
+  const t = useT();
   // A view that also acts on the status passes its own, so both see the same state.
   const own = useOcrStatus();
   const { status, install } = ocr ?? own;
-  const [cls, label] = status ? STATE[status.state] : ["t3-status--ring", "Checking"];
+  const [cls, labelKey] = status ? STATE_KEY[status.state] : ["t3-status--ring", "ocr.checking" as MessageKey];
+  const label = t(labelKey);
   const canInstall = status?.state === "not-installed";
   const installed = status?.state === "ready" || status?.state === "running";
   const extras = status?.extras ?? [];
@@ -72,26 +76,26 @@ export function OcrEngine({ compact = false, ocr }: { compact?: boolean; ocr?: R
     void install([...now]);
   };
   return (
-    <section className={compact ? "ocr-engine ocr-engine--compact" : "ocr-engine t3-card"} aria-label="Knowledge worker">
+    <section className={compact ? "ocr-engine ocr-engine--compact" : "ocr-engine t3-card"} aria-label={t("ocr.worker")}>
       <div className="ocr-head">
-        <span className="t3-label">{compact ? "OCR engine" : "Knowledge worker"}</span>
+        <span className="t3-label">{compact ? t("ocr.engine") : t("ocr.worker")}</span>
         <span className={`t3-status ${cls}`}>{label}</span>
       </div>
       <p className="t3-muted hint">
-        Reads the text of scanned sheets on this PC (RapidOCR, PP-OCRv6 models) and runs the built-in embedding model. Nothing leaves the PC. The first install downloads a private Python and the packages, about 150 MB, and uses about 500 MB of disk in the data folder. No admin rights needed.
+        {t("ocr.lead")}
       </p>
       {status?.detail && status.state !== "ready" && status.state !== "running" && <p className="t3-faint hint">{status.detail}</p>}
       {status?.error && <p className="hint err" role="alert">{status.error}</p>}
       {status?.state === "installing" && status.log && status.log.length > 0 && <pre className="t3-data ocr-log">{status.log.slice(-6).join("\n")}</pre>}
       {canInstall && (
         <div>
-          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void install()}>Install knowledge worker</button>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void install()}>{t("ocr.installWorker")}</button>
         </div>
       )}
       {!compact && extras.length > 0 && (
         <div className="worker-extras">
-          <span className="t3-label">Optional parts</span>
-          {!installed && status?.state !== "installing" && <p className="t3-faint hint">Turning one on installs the worker too.</p>}
+          <span className="t3-label">{t("ocr.optional")}</span>
+          {!installed && status?.state !== "installing" && <p className="t3-faint hint">{t("ocr.alsoInstalls")}</p>}
           {extras.map((e) => (
             <WorkerExtraRow key={e.id} extra={e} busy={status?.state === "installing" || status?.state === "unavailable"} onToggle={(on) => toggle(e.id, on)} />
           ))}

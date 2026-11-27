@@ -118,6 +118,14 @@ impl CoreProcess {
         // The Core may save its own sign-in tokens through us (see parse_secret_line).
         cmd.env("T3_SHELL_SECRETS", "1");
         if let Some(dir) = data_dir(app) {
+            // Keys of custom servers: the ids come from accounts.json, the keys from the keychain.
+            if let Ok(json) = std::fs::read_to_string(dir.join("accounts.json")) {
+                for name in crate::secrets::server_key_names(&json) {
+                    if let Some(v) = crate::secrets::get(&name) {
+                        cmd.env(&name, v);
+                    }
+                }
+            }
             cmd.env("T3_DATA_DIR", dir);
         }
         cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());

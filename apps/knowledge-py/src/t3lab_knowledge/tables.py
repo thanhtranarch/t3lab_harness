@@ -1,9 +1,9 @@
 """Tables in PDFs with a text layer (docs/architecture.md 8.1, v1 formats). Needs the "formats" extra.
 
 pdfplumber (MIT) finds ruled tables from the lines drawn on the page and reads the words in
-each cell. Pages without a text layer (scans) are listed in `scanned` and not read: finding
-a table's cells from OCR boxes alone is not reliable enough on drawing sheets, so we do not
-guess. Coordinates are PDF points of the page as shown, origin top left (as the viewer).
+each cell. Pages without a text layer (scans) are listed in `scanned`: their tables come from
+the OCR of the page (scan_tables.py, called by ocr_page), which finds the cell grid from the
+ruling lines in the image and not from the OCR boxes alone. Coordinates are PDF points of the page as shown, origin top left (as the viewer).
 """
 
 from __future__ import annotations

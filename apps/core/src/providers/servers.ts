@@ -5,7 +5,10 @@ import { parseServerUrl, type HealthResult, type ProviderAccount, type ServerWhe
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
 import type { ProviderRegistry, SecretSource } from "./registry.js";
 
-/** What is saved per server. No key: keys stay in memory or come from the secret source. */
+/**
+ * What is saved per server. No key: keys stay in memory, or come from the secret source (the
+ * desktop Shell passes each `T3_SERVER_KEY_<ID>` it finds in the OS keychain).
+ */
 interface SavedServer {
   id: string;
   label: string;
@@ -125,7 +128,8 @@ export class CustomServers {
       id: s.id,
       kind: "openai-compatible",
       label: s.label,
-      credential: session ? "session" : fromSecrets ? "env" : "none",
+      // Under the desktop Shell, an environment key came from the OS keychain (secrets.rs).
+      credential: session ? "session" : fromSecrets ? (process.env.T3_SHELL_SECRETS === "1" ? "keychain" : "env") : "none",
       baseUrl: s.baseUrl,
       where: s.where,
       custom: true,

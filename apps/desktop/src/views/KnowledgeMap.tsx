@@ -2,12 +2,14 @@ import { knowledgeCitation, type KnowledgeBase, type KnowledgeChunk, type Knowle
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { formatDuration, useT, t } from "../i18n";
 
 /** Categorical colours in the design system's order; red is for errors only, so it is left out. */
 export const PALETTE = ["var(--t3-data-1)", "var(--t3-data-4)", "var(--t3-data-3)", "var(--t3-data-6)", "var(--t3-data-5)", "var(--t3-data-7)", "var(--t3-data-2)"];
 const OTHER = "var(--t3-data-neutral)";
 const KIND_COLOR: Record<KnowledgeDocKind, string> = { pdf: PALETTE[0]!, docx: PALETTE[1]!, xlsx: PALETTE[2]!, text: PALETTE[3]!, web: PALETTE[4]!, dxf: PALETTE[5]!, ifc: PALETTE[6]! };
 const KIND_LABEL: Record<KnowledgeDocKind, string> = { pdf: "PDF", docx: "Word", xlsx: "Excel", text: "Text", web: "Web page", dxf: "DXF", ifc: "IFC" };
+const kindLabel = (k: KnowledgeDocKind) => (k === "text" ? t("dwg.text") : k === "web" ? t("kb.nWeb") : KIND_LABEL[k]);
 
 export type ColorBy = "document" | "type" | "cluster";
 
@@ -36,7 +38,7 @@ export function colours(map: VectorMap, by: ColorBy): { legend: { label: string;
   const keys = [...count.keys()].sort((a, b) => count.get(b)! - count.get(a)!);
   const color = new Map<string, string>();
   keys.forEach((k, i) => color.set(k, by === "type" ? KIND_COLOR[k as KnowledgeDocKind] ?? OTHER : (PALETTE[i] ?? OTHER)));
-  const name = (k: string) => (by === "document" ? (map.documents.find((d) => d.id === k)?.path.split("/").pop() ?? k) : by === "cluster" ? `Cluster ${Number(k) + 1}` : KIND_LABEL[k as KnowledgeDocKind] ?? k);
+  const name = (k: string) => (by === "document" ? (map.documents.find((d) => d.id === k)?.path.split("/").pop() ?? k) : by === "cluster" ? t("vm.cluster", { n: Number(k) + 1 }) : KIND_LABEL[k as KnowledgeDocKind] ? kindLabel(k as KnowledgeDocKind) : k);
   const legend = keys.slice(0, PALETTE.length).map((k) => ({ label: name(k), color: color.get(k)!, n: count.get(k)! }));
   const rest = keys.slice(PALETTE.length).reduce((n, k) => n + count.get(k)!, 0);
   if (rest && by !== "type") legend.push({ label: `${keys.length - PALETTE.length} more`, color: OTHER, n: rest });
@@ -50,6 +52,7 @@ export function MapPlot({ map, colorBy, probe, hover, selected, onHover, onSelec
   map: VectorMap; colorBy: ColorBy; probe?: VectorProbe | undefined; hover?: number | undefined; selected?: number | undefined;
   onHover?: (id: number | undefined) => void; onSelect?: (id: number) => void;
 }) {
+  const t = useT();
   const s = useMemo(() => mapScale(map.points, probe ? [probe] : []), [map, probe]);
   const c = useMemo(() => colours(map, colorBy), [map, colorBy]);
   const byId = useMemo(() => new Map(map.points.map((p) => [p.chunkId, p])), [map]);
@@ -74,7 +77,7 @@ export function MapPlot({ map, colorBy, probe, hover, selected, onHover, onSelec
   const hp = hover !== undefined ? byId.get(hover) : undefined;
   return (
     <div className="vm-plot">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Map of ${map.points.length} chunks (${map.method.toUpperCase()})`} onMouseMove={(e) => onHover?.(pick(e))} onMouseLeave={() => onHover?.(undefined)} onClick={(e) => { const id = pick(e); if (id !== undefined) onSelect?.(id); }}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("vm.aria", { n: map.points.length, method: map.method.toUpperCase() })} onMouseMove={(e) => onHover?.(pick(e))} onMouseLeave={() => onHover?.(undefined)} onClick={(e) => { const id = pick(e); if (id !== undefined) onSelect?.(id); }}>
         <rect x={0} y={0} width={W} height={H} className="vm-bg" />
         <text x={W / 2} y={H - 6} className="vm-axis" textAnchor="middle">{axis[0]}</text>
         <text x={10} y={H / 2} className="vm-axis" textAnchor="middle" transform={`rotate(-90 10 ${H / 2})`}>{axis[1]}</text>
@@ -96,9 +99,9 @@ export function MapPlot({ map, colorBy, probe, hover, selected, onHover, onSelec
           );
         })}
         {probe && (
-          <g className="vm-probe" aria-label="Query">
+          <g className="vm-probe" aria-label={t("vm.query")}>
             <path d={`M ${s.sx(probe.x) - 7} ${s.sy(probe.y)} L ${s.sx(probe.x) + 7} ${s.sy(probe.y)} M ${s.sx(probe.x)} ${s.sy(probe.y) - 7} L ${s.sx(probe.x)} ${s.sy(probe.y) + 7}`} />
-            <text x={s.sx(probe.x) + 9} y={s.sy(probe.y) + 14} className="vm-rank">query</text>
+            <text x={s.sx(probe.x) + 9} y={s.sy(probe.y) + 14} className="vm-rank">{t("vm.queryLower")}</text>
           </g>
         )}
         {selected !== undefined && byId.get(selected) && <circle cx={s.sx(byId.get(selected)!.x)} cy={s.sy(byId.get(selected)!.y)} r={8} className="vm-selected" />}
@@ -110,12 +113,12 @@ export function MapPlot({ map, colorBy, probe, hover, selected, onHover, onSelec
           <p className="vm-tip-text">{hp.preview}{hp.preview.length >= 200 ? "…" : ""}</p>
         </div>
       )}
-      <ul className="vm-legend" aria-label="Legend">
+      <ul className="vm-legend" aria-label={t("vm.legend")}>
         {c.legend.map((l) => (
           <li key={l.label}><span className="vm-swatch" style={{ background: l.color }} />{l.label} <span className="t3-faint t3-data">{l.n}</span></li>
         ))}
-        {map.hints.outliers.length > 0 && <li><span className="vm-swatch vm-swatch--ring" />outlier</li>}
-        {probe && <li><span className="vm-swatch vm-swatch--near" />nearest (n) <span className="vm-swatch vm-swatch--hit" />hybrid hit (h)</li>}
+        {map.hints.outliers.length > 0 && <li><span className="vm-swatch vm-swatch--ring" />{t("vm.outlier")}</li>}
+        {probe && <li><span className="vm-swatch vm-swatch--near" />{t("vm.nearest")} <span className="vm-swatch vm-swatch--hit" />{t("vm.hybridHit")}</li>}
       </ul>
     </div>
   );
@@ -123,16 +126,17 @@ export function MapPlot({ map, colorBy, probe, hover, selected, onHover, onSelec
 
 /** The probe's ranks and scores as a table (the diagram's readable source). */
 export function ProbeTable({ map, probe, onSelect }: { map: VectorMap; probe: VectorProbe; onSelect: (id: number) => void }) {
+  const t = useT();
   const byId = new Map(map.points.map((p) => [p.chunkId, p]));
   const rows = Math.max(probe.neighbours.length, probe.hybrid.length);
   const cell = (id: number | undefined) => {
     const p = id !== undefined ? byId.get(id) : undefined;
-    return p ? <button className="t3-btn t3-btn--sm t3-btn--ghost vm-cite" title={p.preview} onClick={() => onSelect(p.chunkId)}>{cite(map, p)}</button> : id !== undefined ? <span className="t3-faint">chunk {id} (not on the map)</span> : null;
+    return p ? <button className="t3-btn t3-btn--sm t3-btn--ghost vm-cite" title={p.preview} onClick={() => onSelect(p.chunkId)}>{cite(map, p)}</button> : id !== undefined ? <span className="t3-faint">{t("vm.notOnMap", { id })}</span> : null;
   };
   return (
     <table className="t3-table vm-probe-table">
       <thead>
-        <tr><th className="n">Rank</th><th>Nearest by meaning</th><th className="n">Cosine</th><th>Hybrid search</th><th className="n">Score</th><th>Found by</th></tr>
+        <tr><th className="n">{t("vm.rank")}</th><th>{t("vm.nearMeaning")}</th><th className="n">{t("vm.cosine")}</th><th>{t("vm.hybridSearch")}</th><th className="n">{t("vm.score")}</th><th>{t("vm.foundBy")}</th></tr>
       </thead>
       <tbody>
         {Array.from({ length: rows }, (_, i) => {
@@ -145,7 +149,7 @@ export function ProbeTable({ map, probe, onSelect }: { map: VectorMap; probe: Ve
               <td className="n t3-data">{n ? n.similarity.toFixed(3) : ""}</td>
               <td>{cell(h?.chunkId)}</td>
               <td className="n t3-data">{h ? h.score.toFixed(4) : ""}</td>
-              <td>{h ? <span className="t3-tag">{h.match === "both" ? "keyword + meaning" : h.match === "vector" ? "meaning" : "keyword"}</span> : ""}</td>
+              <td>{h ? <span className="t3-tag">{h.match === "both" ? t("kb.both") : h.match === "vector" ? t("kb.meaning") : t("kb.keywordTag")}</span> : ""}</td>
             </tr>
           );
         })}
@@ -156,25 +160,26 @@ export function ProbeTable({ map, probe, onSelect }: { map: VectorMap; probe: Ve
 
 /** Quality hints: near-duplicates, outliers, documents without vectors. */
 export function MapHints({ map, onSelect }: { map: VectorMap; onSelect: (id: number) => void }) {
+  const t = useT();
   const byId = new Map(map.points.map((p) => [p.chunkId, p]));
   const h = map.hints;
-  const link = (id: number) => (byId.get(id) ? <button key={id} className="t3-btn t3-btn--sm t3-btn--ghost vm-cite" title={byId.get(id)!.preview} onClick={() => onSelect(id)}>{cite(map, byId.get(id)!)}</button> : <span key={id}>chunk {id}</span>);
+  const link = (id: number) => (byId.get(id) ? <button key={id} className="t3-btn t3-btn--sm t3-btn--ghost vm-cite" title={byId.get(id)!.preview} onClick={() => onSelect(id)}>{cite(map, byId.get(id)!)}</button> : <span key={id}>{t("vm.chunkN", { id })}</span>);
   return (
     <div className="vm-hints">
       <div>
-        <span className="t3-label">Near-duplicates</span>
+        <span className="t3-label">{t("vm.nearDup")}</span>
         {h.duplicates.length ? (
-          <ul>{h.duplicates.slice(0, 20).map((d) => <li key={`${d.a}-${d.b}`}>{link(d.a)} and {link(d.b)} <span className="t3-faint t3-data">cosine {d.similarity.toFixed(3)}</span></li>)}</ul>
-        ) : <p className="t3-faint hint">None above a cosine of 0.98.</p>}
-        {h.duplicates.length > 20 && <p className="t3-faint hint">{h.duplicates.length - 20} more pairs.</p>}
+          <ul>{h.duplicates.slice(0, 20).map((d) => <li key={`${d.a}-${d.b}`}>{link(d.a)} {t("seq.and")} {link(d.b)} <span className="t3-faint t3-data">cosine {d.similarity.toFixed(3)}</span></li>)}</ul>
+        ) : <p className="t3-faint hint">{t("vm.noDup")}</p>}
+        {h.duplicates.length > 20 && <p className="t3-faint hint">{t("vm.morePairs", { n: h.duplicates.length - 20 })}</p>}
       </div>
       <div>
-        <span className="t3-label">Outliers</span>
-        {h.outliers.length ? <ul>{h.outliers.slice(0, 20).map((id) => <li key={id}>{link(id)}</li>)}</ul> : <p className="t3-faint hint">None: every chunk has close neighbours.</p>}
+        <span className="t3-label">{t("vm.outliers")}</span>
+        {h.outliers.length ? <ul>{h.outliers.slice(0, 20).map((id) => <li key={id}>{link(id)}</li>)}</ul> : <p className="t3-faint hint">{t("vm.noOutliers")}</p>}
       </div>
       <div>
-        <span className="t3-label">Without vectors</span>
-        {h.noVectors.length ? <ul>{h.noVectors.map((d) => <li key={d.documentId}>{d.path.split("/").pop()} <span className="t3-faint t3-data">{d.vectors}/{d.chunks}</span></li>)}</ul> : <p className="t3-faint hint">Every chunk has a vector.</p>}
+        <span className="t3-label">{t("vm.noVectors")}</span>
+        {h.noVectors.length ? <ul>{h.noVectors.map((d) => <li key={d.documentId}>{d.path.split("/").pop()} <span className="t3-faint t3-data">{d.vectors}/{d.chunks}</span></li>)}</ul> : <p className="t3-faint hint">{t("vm.allVectors")}</p>}
       </div>
     </div>
   );
@@ -182,6 +187,7 @@ export function MapHints({ map, onSelect }: { map: VectorMap; onSelect: (id: num
 
 /** Screen "Knowledge – chunks and vectors" (8.4): the vector map, quality hints and the query probe. */
 export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onShowChunks: (documentId: string) => void }) {
+  const t = useT();
   const core = useCore();
   const { openDrawing } = useAppState();
   const [method, setMethod] = useState<VectorMapMethod>("pca");
@@ -229,48 +235,49 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
 
   return (
     <>
-      <h2 className="t3-title section">Vector map</h2>
+      <h2 className="t3-title section">{t("vm.title")}</h2>
       <p className="t3-muted lead">
-        Every chunk with a vector as a point; chunks close together mean nearly the same to the embedding model. Computed on this PC by the knowledge worker and kept until the vectors change.
-        {kb.embedding && kb.embedding.where !== "this-pc" && ` The probe's query is sent to ${kb.embedding.label} to be embedded.`}
+        {t("vm.lead2")}
+        {kb.embedding && kb.embedding.where !== "this-pc" && ` ${t("vm.probeSent", { to: kb.embedding.label })}`}
       </p>
       <div className="kb-chunk-filters">
-        <div className="t3-seg" role="group" aria-label="Projection">
+        <div className="t3-seg" role="group" aria-label={t("vm.projection")}>
           <button type="button" aria-pressed={map?.method === "pca" || (!map && method === "pca")} disabled={busy} onClick={() => void load("pca")}>PCA</button>
-          <button type="button" aria-pressed={map?.method === "umap"} disabled={busy} onClick={() => void load("umap")} title="Needs UMAP, an optional part of the knowledge worker (Connections)">UMAP</button>
+          <button type="button" aria-pressed={map?.method === "umap"} disabled={busy} onClick={() => void load("umap")} title={t("vm.umapTitle")}>UMAP</button>
         </div>
-        <select className="t3-select" aria-label="Colour points by" value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorBy)}>
-          <option value="document">Colour by document</option>
-          <option value="type">Colour by type</option>
-          <option value="cluster">Colour by cluster</option>
+        <select className="t3-select" aria-label={t("vm.colourBy")} value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorBy)}>
+          <option value="document">{t("vm.byDoc")}</option>
+          <option value="type">{t("vm.byType")}</option>
+          <option value="cluster">{t("vm.byCluster")}</option>
         </select>
-        {!map && <button className="t3-btn" disabled={busy || vectors < 2} onClick={() => void load(method)}>{busy ? "Drawing…" : "Show map"}</button>}
-        {map && <span className="t3-faint hint t3-data">{map.points.length} points, {map.clusters} clusters, {map.model}{map.sampled ? `, a sample of ${map.sampled.total}` : ""}{map.cached ? ", cached" : `, ${(map.ms / 1000).toFixed(1)} s`}</span>}
+        {!map && <button className="t3-btn" disabled={busy || vectors < 2} onClick={() => void load(method)}>{busy ? t("vm.drawing") : t("vm.showMap")}</button>}
+        {map && <span className="t3-faint hint t3-data">{t("vm.meta", { points: map.points.length, clusters: map.clusters, model: map.model })}{map.sampled ? `, ${t("vm.sample", { n: map.sampled.total })}` : ""}{map.engine === "core" ? `, ${t("vm.pcaApp")}` : ""}{map.cached ? `, ${t("vm.cached")}` : `, ${formatDuration(map.ms)}`}</span>}
+        {map?.hintsSkipped && <span className="t3-faint hint">{t("vm.hintsSkipped")}</span>}
       </div>
-      {vectors < 2 && <p className="t3-faint hint">The map needs at least two chunks with vectors.</p>}
+      {vectors < 2 && <p className="t3-faint hint">{t("vm.needTwo")}</p>}
       {error && <p className="hint err">{error}</p>}
       {map && (
         <>
           <form className="kb-search vm-probe-form" onSubmit={(e) => (e.preventDefault(), void runProbe())}>
-            <input className="t3-input" type="search" placeholder="Query probe, e.g. fire rating of corridor walls" aria-label="Query probe" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? "Probing…" : "Probe"}</button>
-            {probe && <button type="button" className="t3-btn t3-btn--ghost" onClick={() => setProbe(undefined)}>Clear</button>}
+            <input className="t3-input" type="search" placeholder={t("vm.probePh")} aria-label={t("vm.probeAria")} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? t("vm.probing") : t("vm.probe")}</button>
+            {probe && <button type="button" className="t3-btn t3-btn--ghost" onClick={() => setProbe(undefined)}>{t("dwg.clear")}</button>}
           </form>
           {probe?.note && <p className="hint warn">{probe.note}</p>}
           <div className="vm-layout">
             <MapPlot map={map} colorBy={colorBy} probe={probe} hover={hover} selected={selected} onHover={setHover} onSelect={setSelected} />
             {sp && (
-              <aside className="vm-chunk t3-card" aria-label="Chunk">
+              <aside className="vm-chunk t3-card" aria-label={t("vm.chunk")}>
                 <div className="kb-hit-head">
                   <span className="t3-data kb-cite">{cite(map, sp)}</span>
                   <span className="grow" />
-                  <button className="t3-icon-btn" title="Close" onClick={() => setSelected(undefined)}><i className="codicon codicon-close" aria-hidden="true" /></button>
+                  <button className="t3-icon-btn" title={t("common.close")} onClick={() => setSelected(undefined)}><i className="codicon codicon-close" aria-hidden="true" /></button>
                 </div>
                 {sp.heading && <p className="t3-muted kb-heading">{sp.heading}</p>}
                 <pre className="t3-data kb-chunk">{chunk?.text ?? sp.preview}</pre>
                 <div className="perm-actions">
-                  <button className="t3-btn t3-btn--sm" onClick={() => onShowChunks(sp.documentId)}>Show in chunk table</button>
-                  {spDoc?.kind === "pdf" && sp.page && <button className="t3-btn t3-btn--sm ref-btn" onClick={() => openDrawing({ path: spDoc.path, page: sp.page!, label: cite(map, sp) })}><i className="codicon codicon-go-to-file" aria-hidden="true" />Open page {sp.page}</button>}
+                  <button className="t3-btn t3-btn--sm" onClick={() => onShowChunks(sp.documentId)}>{t("vm.showInTable")}</button>
+                  {spDoc?.kind === "pdf" && sp.page && <button className="t3-btn t3-btn--sm ref-btn" onClick={() => openDrawing({ path: spDoc.path, page: sp.page!, label: cite(map, sp) })}><i className="codicon codicon-go-to-file" aria-hidden="true" />{t("kb.openPageN", { n: sp.page })}</button>}
                 </div>
               </aside>
             )}

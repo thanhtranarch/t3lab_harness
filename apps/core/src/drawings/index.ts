@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
-import type { DrawingFile, DrawingSet } from "@t3lab/protocol";
+import type { DrawingFile, DrawingSet, WorkerScanTable } from "@t3lab/protocol";
 import { insideRoot } from "../tools/files.js";
 import { readPdfText } from "./pdf.js";
 import { indexSheets, type OutlineEntry, type PageText, type TextItem } from "./sheets.js";
@@ -23,6 +23,8 @@ export interface OpenSet {
   layer: TextItem[][];
   /** Names the file version: OCR results are cached under it. */
   key: string;
+  /** SHA-256 of the file's content (scanned tables are kept under it, like the knowledge base's caches). */
+  sha: string;
 }
 
 /** One page as the OCR worker returns it. */
@@ -31,6 +33,8 @@ export interface OcrPage {
   width: number;
   height: number;
   items: (TextItem & { conf: number })[];
+  /** Tables found on the page (stage 1 of scanned tables); missing in results cached before they existed. */
+  tables?: WorkerScanTable[];
   ms: number;
 }
 
@@ -59,6 +63,11 @@ export class DrawingIndex {
   private readonly cache = new Map<string, OpenSet>();
   private readonly loading = new Map<string, Promise<OpenSet>>();
   private readonly keep: number;
+  /** OCR results of this session (also without a cache folder). */
+  private readonly memo = new Map<string, OcrPage>();
+
+  /** Called for each page read with OCR (also from the cache), so its tables can be stored (tables/scan.ts). */
+  onOcrPage: ((open: OpenSet, r: OcrPage) => void) | undefined;
 
   constructor(private readonly opts: DrawingIndexOptions = {}) {
     this.keep = opts.keep ?? 6;
@@ -113,7 +122,9 @@ export class DrawingIndex {
     let p = this.loading.get(key);
     if (!p) {
       p = (async () => {
-        const text = await readPdfText(new Uint8Array(await readFile(file)));
+        const bytes = await readFile(file);
+        const sha = createHash("sha256").update(bytes).digest("hex");
+        const text = await readPdfText(new Uint8Array(bytes));
         const open: OpenSet = {
           set: { path: rel, pages: text.pages.length, sheets: [] },
           pages: text.pages,
@@ -122,6 +133,7 @@ export class DrawingIndex {
           outline: text.outline,
           layer: text.pages.map((pg) => pg.items),
           key,
+          sha,
         };
         text.pages.forEach((_, i) => {
           const cached = this.readCache(key, i + 1);
@@ -154,6 +166,7 @@ export class DrawingIndex {
         this.writeCache(open.key, r);
       }
       this.apply(open, r);
+      this.onOcrPage?.(open, r);
       onPage?.(n, r);
     }
     open.set.sheets = indexSheets(open.pages, open.labels, open.outline);
@@ -167,12 +180,20 @@ export class DrawingIndex {
     if (!page) return;
     const sx = r.width ? page.width / r.width : 1;
     const sy = r.height ? page.height / r.height : 1;
-    const items = r.items.map((t) => ({ str: t.str, x: t.x * sx, y: t.y * sy, w: t.w * sx, h: t.h * sy }));
-    open.pages[i] = { width: page.width, height: page.height, items: [...open.layer[i]!, ...items], ocr: true };
+    const layer = open.layer[i]!;
+    // On a page with a text layer only the scanned areas count: OCR lines on top of layer text are left out.
+    const onLayer = (t: TextItem) => layer.some((l) => t.x + t.w / 2 >= l.x && t.x + t.w / 2 <= l.x + l.w && t.y + t.h / 2 >= l.y - 2 && t.y + t.h / 2 <= l.y + l.h + 2);
+    const items = r.items.map((t) => ({ str: t.str, x: t.x * sx, y: t.y * sy, w: t.w * sx, h: t.h * sy })).filter((t) => !layer.length || !onLayer(t));
+    open.pages[i] = { width: page.width, height: page.height, items: [...layer, ...items], ocr: true };
   }
 
   private cacheFile(key: string, page: number): string | undefined {
     return this.opts.ocrDir ? join(this.opts.ocrDir, key, `p${page}.json`) : undefined;
+  }
+
+  /** The OCR result of a page read earlier, without reading it again. */
+  ocrResult(open: OpenSet, page: number): OcrPage | undefined {
+    return this.readCache(open.key, page) ?? this.memo.get(`${open.key}:${page}`);
   }
 
   private readCache(key: string, page: number): OcrPage | undefined {
@@ -186,6 +207,8 @@ export class DrawingIndex {
   }
 
   private writeCache(key: string, r: OcrPage): void {
+    this.memo.set(`${key}:${r.page}`, r);
+    if (this.memo.size > 200) this.memo.delete(this.memo.keys().next().value!);
     const f = this.cacheFile(key, r.page);
     if (!f) return;
     mkdirSync(join(this.opts.ocrDir!, key), { recursive: true });

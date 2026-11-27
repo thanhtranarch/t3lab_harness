@@ -42,6 +42,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
     // A project's checks after Apply and issue report export (v1 risk classes, checks, reports): read only.
     "checks.get", "report.export",
+    // Tables on scanned pages: read the drafts and reviewed tables, export one as CSV.
+    "tables.scan.list", "tables.scan.export",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -53,6 +55,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "memory.update", "memory.delete",
     // Batch writes in review: leave a file out, apply, discard. Listing them is needed to review them.
     "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard",
+    // Scanned tables in review: accept or reject (checked per call: no cell edits from a phone).
+    "tables.scan.list", "tables.scan.review",
   ],
   send: [
     "device.self", "conversation.create", "chat.send", "run.cancel",
@@ -75,7 +79,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
 export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "core.info", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
-  "guards.get", "guards.set", "context.settings", "context.setSettings", "changeset.settings", "changeset.setSettings",
+  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
@@ -87,6 +91,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
   // APS sign-in, downloads and the viewer token, clash import and issue making: at the PC only.
   "aps.setClient", "aps.signIn", "aps.cancelSignIn", "aps.signOut", "aps.downloadInfo", "aps.download", "aps.viewerToken", "models.list",
+  // Scanned tables: the reader model and its consent, stage 1 again and stage 2 runs are at the PC only.
+  "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",

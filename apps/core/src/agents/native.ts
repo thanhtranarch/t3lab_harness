@@ -62,6 +62,8 @@ export interface NativeAgentOptions {
   settings?: () => NativeSettings | undefined;
   /** Fallback lists per account (4.5). Without it, a request goes to its account only. */
   fallback?: FallbackStore;
+  /** "Agent answers in" (12.2): one line added to the harness instructions, or none. */
+  answerLanguage?: () => string | undefined;
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -100,6 +102,7 @@ export class NativeAgent implements AgentRuntime {
   private readonly maxSteps: number;
   private readonly settings: () => NativeSettings | undefined;
   private readonly fallback: FallbackStore | undefined;
+  private readonly answerLanguage: () => string | undefined;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -109,6 +112,7 @@ export class NativeAgent implements AgentRuntime {
     this.maxSteps = opts.maxSteps ?? 16;
     this.settings = opts.settings ?? (() => undefined);
     this.fallback = opts.fallback;
+    this.answerLanguage = opts.answerLanguage ?? (() => undefined);
   }
 
   async start(): Promise<AgentSession> {
@@ -130,7 +134,10 @@ export class NativeAgent implements AgentRuntime {
     const maxSteps = Math.min(set?.maxSteps ?? this.maxSteps, ctx.guards.limits.maxSteps ?? Infinity);
     const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
     // "Answer only from sources": its rules go first in the harness instructions.
-    const instructions = input.grounded ? [GROUNDED_INSTRUCTIONS, set?.instructions ?? ""].filter((x) => x.trim()).join("\n\n") : set?.instructions;
+    // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
+    const answerIn = this.answerLanguage();
+    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", answerIn ?? ""].filter((x) => x.trim());
+    const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
     const history = async () => {
       if (ctx.context) {
         return ctx.context({ accountId: input.accountId!, model: input.model!, tools: specs, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });

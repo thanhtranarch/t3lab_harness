@@ -121,12 +121,14 @@ describe.runIf(process.env.T3_TEST_OCR === "1" && existsSync(venvPython))("real 
     const worker = new KnowledgeWorker({ projectDir: undefined, uv: undefined, runtimesDir: root, command: { program: venvPython, args: ["-m", "t3lab_knowledge"] } });
     const index = new DrawingIndex({ ocr: worker });
     const open = await index.ocr(root, "a.pdf", [1]);
+    // The worker read the line...
+    const raw = index.ocrResult(open, 1);
+    expect(raw?.items.some((i) => i.str.includes("DISTRIBUTION BOARD"))).toBe(true);
+    // ...and its box landed on the text-layer line, so on this page (which has a text layer) it is left out as a
+    // duplicate: only OCR lines outside the layer text are added. This only happens when OCR and layer boxes line up.
     const ocrItems = open.pages[0]!.items.slice(3); // after the 3 text-layer items
-    const board = ocrItems.find((i) => i.str.includes("DISTRIBUTION BOARD"));
-    const layer = open.pages[0]!.items.find((i) => i.str === "DISTRIBUTION BOARD DB-3")!;
-    // OCR boxes land where the text layer says the text is.
-    expect(Math.abs(board!.x - layer.x)).toBeLessThan(6);
-    expect(Math.abs(board!.y - layer.y)).toBeLessThan(8);
+    expect(ocrItems.some((i) => i.str.includes("DISTRIBUTION BOARD"))).toBe(false);
+    expect(open.pages[0]!.items.filter((i) => i.str === "DISTRIBUTION BOARD DB-3")).toHaveLength(1);
     await worker.stop();
   }, 120_000);
 });

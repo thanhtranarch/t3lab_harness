@@ -1,5 +1,6 @@
 import { revitDocumentName, type ChangeSet } from "@t3lab/protocol";
 import { changeSummary } from "../core/thread";
+import { useT } from "../i18n";
 
 /** Elements with a row still waiting for Apply. */
 const pendingElements = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "revit" && i.status === "pending" && !i.excluded ? [i.elementId] : []))).size;
@@ -10,6 +11,7 @@ const pendingElements = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.ki
  * Each opens its own review panel.
  */
 export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; reviewing: string | null; onReview: (changeSetId: string) => void }) {
+  const t = useT();
   return (
     <>
       {sets.map((cs) => {
@@ -17,32 +19,31 @@ export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; r
         const on = reviewing === cs.id;
         const els = pendingElements(cs);
         return (
-          <div key={cs.id} className="change-bar" role="status" aria-label={cs.document ? `Revit changes in ${revitDocumentName(cs.document)}` : "File changes"}>
+          <div key={cs.id} className="change-bar" role="status" aria-label={cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : t("changeBars.fileChanges")}>
             <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
             {cs.target === "autocad" ? (
               <>
-                <span><b>{sum.pending} AutoCAD {sum.pending === 1 ? "change" : "changes"}</b> in <span className="t3-data">{cs.document ? revitDocumentName(cs.document) : "AutoCAD"}</span></span>
-                <span className="t3-faint hint">Staged, not in the drawing yet</span>
+                <span>{t.rich("changeBars.autocad", { changes: <b>{t("changeBars.autocadChanges", { count: sum.pending })}</b>, doc: <span className="t3-data">{cs.document ? revitDocumentName(cs.document) : "AutoCAD"}</span> })}</span>
+                <span className="t3-faint hint">{t("changeBars.notInDrawing")}</span>
               </>
             ) : cs.target === "revit" ? (
               <>
                 <span>
-                  <b>{sum.pending} {sum.pending === 1 ? "change" : "changes"}</b> to {els} {els === 1 ? "element" : "elements"} in{" "}
-                  <span className="t3-data" title={`${cs.document?.path || cs.document?.title || ""}${cs.document?.version ? ` (Revit ${cs.document.version})` : ""}`}>{cs.document ? revitDocumentName(cs.document) : "Revit"}</span>
+                  {t.rich("changeBars.revit", { changes: <b>{t("run.changes", { count: sum.pending })}</b>, elements: t("run.elements", { count: els }), doc: <span className="t3-data" title={`${cs.document?.path || cs.document?.title || ""}${cs.document?.version ? ` (Revit ${cs.document.version})` : ""}`}>{cs.document ? revitDocumentName(cs.document) : "Revit"}</span> })}
                 </span>
-                <span className="t3-faint hint">Staged, not in the model yet</span>
+                <span className="t3-faint hint">{t("changeBars.notInModel")}</span>
               </>
             ) : (
               <>
                 <span>
-                  <b>{sum.files} {sum.files === 1 ? "file" : "files"} changed</b>{" "}
+                  <b>{t("changeBars.filesChanged", { count: sum.files })}</b>{" "}
                   <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>
                 </span>
-                <span className="t3-faint hint">{sum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}</span>
+                <span className="t3-faint hint">{sum.pending > 0 ? t("changeBars.notInFolder") : t("changeBars.written")}</span>
               </>
             )}
             <span className="grow" />
-            <button className="t3-btn t3-btn--sm" aria-pressed={on} onClick={() => onReview(cs.id)}>{on ? "Hide review" : "Review"}</button>
+            <button className="t3-btn t3-btn--sm" aria-pressed={on} onClick={() => onReview(cs.id)}>{on ? t("changeBars.hideReview") : t("common.review")}</button>
           </div>
         );
       })}

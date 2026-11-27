@@ -2,12 +2,14 @@ import type { BusEvent, PermissionDecision, PermissionRequestedPayload, Permissi
 import { useEffect, useState } from "react";
 import { useCore, useOpenChat } from "../core/useCore";
 import { PermissionCard } from "./ChatView";
+import { useT } from "../i18n";
 
 /**
  * Approvals from chats that are not on screen, and from agents using the `t3` CLI.
  * They float bottom-right so a waiting agent is never stuck unseen.
  */
 export function ApprovalsDock() {
+  const t = useT();
   const core = useCore();
   const [openChat] = useOpenChat();
   const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
@@ -39,9 +41,9 @@ export function ApprovalsDock() {
   };
 
   return (
-    <div className="dock" aria-label="Waiting for your approval">
+    <div className="dock" aria-label={t("approvals.waitingForYou")}>
       {shown.map((e) => (
-        <PermissionCard key={e.payload.requestId} tool={e.payload} where={e.runId?.startsWith("cli_") ? "An agent using the CLI" : "An assistant in another chat"} onDecide={(d) => decide(e.payload.requestId, d)} />
+        <PermissionCard key={e.payload.requestId} tool={e.payload} where={e.runId?.startsWith("cli_") ? t("approvals.cliAgent") : t("approvals.otherChat")} onDecide={(d) => decide(e.payload.requestId, d)} />
       ))}
     </div>
   );

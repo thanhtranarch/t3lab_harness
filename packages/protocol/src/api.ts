@@ -9,6 +9,7 @@ import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, Profi
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
+import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
@@ -29,6 +30,7 @@ import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, 
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
@@ -397,8 +399,16 @@ export const RequestSchemas = {
    * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
    * disk comes back as a text attachment holding its text layer. UI only.
    */
-  "composer.resolve": z.object({ projectId: z.string().optional(), attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
+  "composer.resolve": z.object({
+    projectId: z.string().optional(),
+    /** The chat and model the attachment is for: its limits come from that model's window (limits.ts). */
+    conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
+  /** UI settings for the user: UI language and the language the native agent answers in. UI token only. */
+  "ui.settings": z.object({}),
+  /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
+  "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
@@ -442,6 +452,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
+  ...ScanTableRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
   ...ClashRequestSchemas,
   /** Fallback lists per model account and the projects' stored cloud consents (4.5). UI only. */
@@ -502,7 +514,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -638,6 +650,8 @@ export interface Results extends ApsResults, ClashResults {
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
+  "ui.settings": UiSettings;
+  "ui.setSettings": UiSettings;
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];

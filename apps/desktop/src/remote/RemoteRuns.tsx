@@ -3,6 +3,7 @@ import type { BatchRun, ChangeSet, DeviceScope } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { BatchDetailView, BatchListView, BatchWriteReviewView, RevitReviewCards } from "./RemoteParts";
+import { useT } from "../i18n";
 
 /** Runs a call with a busy flag and an error line. */
 function useAct() {
@@ -24,6 +25,7 @@ function useAct() {
 
 /** A Revit change set on the phone: exclude, select in Revit, apply, discard. */
 export function RevitReview({ changeSet, onChanged }: { changeSet: ChangeSet; onChanged?: () => void }) {
+  const t = useT();
   const core = useCore();
   const { busy, error, act: run } = useAct();
   const act = (f: () => Promise<unknown>) => run(f).finally(() => onChanged?.());
@@ -36,7 +38,7 @@ export function RevitReview({ changeSet, onChanged }: { changeSet: ChangeSet; on
       onDiscard={() => void act(() => core.call("changeset.discard", { changeSetId: id }))}
       onSelect={() => void act(async () => {
         const r = await core.call("changeset.select", { changeSetId: id });
-        setNote(`Selected ${r.selected} ${r.selected === 1 ? "element" : "elements"} in Revit.`);
+        setNote(t("cs.selected", { elements: t("run.elements", { count: r.selected }) }));
       })} />
   );
 }
@@ -79,6 +81,7 @@ export function useBatches(enabled: boolean): BatchRun[] | undefined {
 
 /** The "Batch" entry: the list, one batch's progress and report, and Start / Run again / Stop. */
 export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
+  const t = useT();
   const core = useCore();
   const canStart = scopes.includes("send");
   const batches = useBatches(true);
@@ -94,15 +97,15 @@ export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
     <main className="remote-page">
       <div className="remote-head">
         {b && (
-          <button className="t3-icon-btn" title="Back to batches" onClick={() => setOpenId(undefined)}>
+          <button className="t3-icon-btn" title={t("phone.backBatches")} onClick={() => setOpenId(undefined)}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
         )}
-        <h1 className="t3-title">Batch runs</h1>
+        <h1 className="t3-title">{t("batch.runs")}</h1>
       </div>
       {b ? (
         b.state === "review" ? (
-          scopes.includes("approve") ? <BatchReview b={b} /> : <p className="t3-muted">This batch waits for review. This device may not approve it.</p>
+          scopes.includes("approve") ? <BatchReview b={b} /> : <p className="t3-muted">{t("phone.waitsReview")}</p>
         ) : (
           <BatchDetailView b={b} busy={busy} error={error} canStart={canStart}
             onStart={() => void act(() => core.call("batch.start", { id: b.id }))}
@@ -111,7 +114,7 @@ export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
         )
       ) : (
         <>
-          <p className="t3-faint hint">Run a saved or recent batch again over the same files. New folders and files are picked at the PC.</p>
+          <p className="t3-faint hint">{t("phone.rerunHint")}</p>
           <BatchListView batches={batches} onOpen={setOpenId} />
         </>
       )}

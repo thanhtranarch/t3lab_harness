@@ -5,6 +5,7 @@
  */
 import { toMermaid, type SeqItem, type SequenceModel } from "@t3lab/protocol";
 import { useMemo, useState } from "react";
+import { useT } from "../i18n";
 
 export const SEQ = { colW: 168, headH: 34, rowH: 30, noteH: 26, parHead: 22, pad: 16 } as const;
 
@@ -56,9 +57,10 @@ export function layoutSequence(m: SequenceModel): { rows: Row[]; pars: ParBox[];
 const cx = (i: number) => SEQ.pad + i * SEQ.colW + SEQ.colW / 2;
 
 export function SequenceSvg({ model, onSelect, selected, animateFrom }: { model: SequenceModel; onSelect?: (eventId: string) => void; selected?: string; animateFrom?: number }) {
+  const t = useT();
   const lay = useMemo(() => layoutSequence(model), [model]);
   return (
-    <svg className="seq-svg" width={lay.width} height={lay.height} viewBox={`0 0 ${lay.width} ${lay.height}`} role="img" aria-label={`Sequence diagram: ${model.participants.length} participants, ${model.count} messages`}>
+    <svg className="seq-svg" width={lay.width} height={lay.height} viewBox={`0 0 ${lay.width} ${lay.height}`} role="img" aria-label={t("seq.aria", { parts: model.participants.length, msgs: model.count })}>
       <defs>
         <marker id="s-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0,0 L8,4 L0,8 z" fill="var(--t3-text-2)" />
@@ -81,7 +83,7 @@ export function SequenceSvg({ model, onSelect, selected, animateFrom }: { model:
             {b.dividers.map((d, k) => (
               <g key={k}>
                 <line x1={x0} x2={x1} y1={d.y} y2={d.y} className="seq-par-div" />
-                <text x={x0 + 8} y={d.y + 15} className="seq-par-label">and  {d.label}</text>
+                <text x={x0 + 8} y={d.y + 15} className="seq-par-label">{t("seq.and")}  {d.label}</text>
               </g>
             ))}
           </g>
@@ -136,13 +138,14 @@ export function SequenceSvg({ model, onSelect, selected, animateFrom }: { model:
 
 /** Copy and save the Mermaid text. */
 export function MermaidExport({ model, name }: { model: SequenceModel; name: string }) {
+  const t = useT();
   const [note, setNote] = useState<string>();
   const text = useMemo(() => toMermaid(model), [model]);
   const [show, setShow] = useState(false);
   const copy = () =>
     void navigator.clipboard.writeText(text).then(
-      () => setNote("Copied."),
-      () => setNote("The clipboard is not available here. Use Show text and copy it from there."),
+      () => setNote(t("seq.copied")),
+      () => setNote(t("seq.noClipboard")),
     );
   const save = () => {
     const url = URL.createObjectURL(new Blob([text], { type: "text/vnd.mermaid;charset=utf-8" }));
@@ -153,15 +156,15 @@ export function MermaidExport({ model, name }: { model: SequenceModel; name: str
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNote(`Saved ${a.download}.`);
+    setNote(t("seq.saved", { file: a.download }));
   };
   return (
     <div className="mermaid-export">
-      <button className="t3-btn t3-btn--sm" onClick={copy}>Copy Mermaid</button>
-      <button className="t3-btn t3-btn--sm" onClick={save}>Save as .mmd</button>
-      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={show} onClick={() => setShow((x) => !x)}>{show ? "Hide text" : "Show text"}</button>
+      <button className="t3-btn t3-btn--sm" onClick={copy}>{t("seq.copyMermaid")}</button>
+      <button className="t3-btn t3-btn--sm" onClick={save}>{t("seq.saveMmd")}</button>
+      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={show} onClick={() => setShow((x) => !x)}>{show ? t("seq.hideText") : t("seq.showText")}</button>
       {note && <span className="t3-faint hint" role="status">{note}</span>}
-      {show && <pre className="t3-data mermaid-text" aria-label="Mermaid text">{text}</pre>}
+      {show && <pre className="t3-data mermaid-text" aria-label={t("seq.mermaidText")}>{text}</pre>}
     </div>
   );
 }

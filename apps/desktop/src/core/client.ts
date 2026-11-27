@@ -1,4 +1,5 @@
 import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { t } from "../i18n";
 
 /** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
@@ -18,7 +19,7 @@ export interface DeviceEndpoint {
 export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefined> {
   const res = await fetch(`${ep.origin}${TICKET_ROUTE}`, { method: "POST", headers: { authorization: `Bearer ${ep.token}` }, cache: "no-store" });
   if (res.status === 401) return undefined;
-  if (!res.ok) throw new Error(`The PC answered ${res.status}`);
+  if (!res.ok) throw new Error(t("app.pcAnswered", { status: res.status }));
   return ((await res.json()) as { ticket: string }).ticket;
 }
 
@@ -102,7 +103,7 @@ export class CoreClient {
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
     ws.onclose = (ev) => {
-      for (const p of this.pending.values()) p.reject(new Error("Connection to the Core closed"));
+      for (const p of this.pending.values()) p.reject(new Error(t("app.connClosed")));
       this.pending.clear();
       // A revoked or changed device: reconnect at once; the ticket request tells which.
       if (ev.code === DEVICE_CLOSED_CODE) this.retry = 0;
@@ -141,9 +142,9 @@ export class CoreClient {
   private whenOpen(timeoutMs = 10_000): Promise<void> {
     if (this.ws?.readyState === WebSocket.OPEN) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("Could not reach the Core")), timeoutMs);
+      const timer = setTimeout(() => reject(new Error(t("app.unreachable"))), timeoutMs);
       this.openWaiters.push(() => {
-        clearTimeout(t);
+        clearTimeout(timer);
         resolve();
       });
     });

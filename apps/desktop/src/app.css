@@ -383,6 +383,9 @@ td > .t3-status { white-space: nowrap; }
 .ctx-total td { border-bottom: 0; font-weight: 600; }
 .ctx-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; align-items: baseline; }
 .ctx-facts dd { margin: 0; }
+.ctx-warnings { display: grid; gap: var(--t3-sp-3); }
+.ctx-warning { margin: 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+.ctx-limits-form { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); }
 .msg-meta { display: flex; align-items: center; gap: 10px; min-height: 24px; }
 .turn--user .msg-meta { justify-content: flex-end; }
 .remember-btn { opacity: 0; }
@@ -703,6 +706,35 @@ body:has(.remote-pair) { overflow: auto; }
 .kb-table { margin: var(--t3-sp-4) 0 0; max-width: 140ch; }
 .kb-table-scroll { overflow: auto; max-height: 360px; margin-top: 6px; }
 
+/* Scanned tables (8.1): page crop beside the OCR grid; warn tint for cells to check, a tag for AI corrections */
+.scan-panel { display: grid; gap: var(--t3-sp-4); align-content: start; }
+.scan-panel .hint { margin: 0; }
+.scan-dock { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(760px, calc(100% - 16px)); overflow: auto; padding: var(--t3-sp-5); z-index: 3; }
+.scan-reader { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) 0; border-top: 1px solid var(--t3-line); border-bottom: 1px solid var(--t3-line); }
+.scan-reader-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.scan-reader-row .t3-select { min-width: 220px; max-width: 360px; }
+.scan-num { width: 72px; }
+.scan-consent, .scan-plan { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.scan-consent p, .scan-plan p { margin: 0; }
+.scan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.scan-table { margin: 0; padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); display: grid; gap: var(--t3-sp-3); }
+.scan-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--t3-sp-4); align-items: start; }
+@media (max-width: 900px) { .scan-pair { grid-template-columns: minmax(0, 1fr); } }
+.scan-crop { background: var(--t3-sheet-paper); border: 1px solid var(--t3-line); border-radius: var(--t3-r-xs); min-height: 80px; display: grid; place-items: center; overflow: auto; max-height: 420px; }
+.scan-crop img { display: block; max-width: 100%; height: auto; }
+.scan-grid-scroll { overflow: auto; max-height: 420px; }
+.scan-grid { border: 1px solid var(--t3-line-strong); }
+.scan-grid th, .scan-grid td { position: relative; padding: 0; border: 1px solid var(--t3-line); vertical-align: top; text-transform: none; letter-spacing: 0; }
+.scan-grid th { font: 600 var(--t3-fs-sm)/1.3 var(--t3-font-ui); color: var(--t3-text); background: var(--t3-surface-2); }
+.scan-cell-text { display: block; width: 100%; min-height: 26px; padding: 4px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: text; }
+.scan-cell-text:disabled { cursor: default; }
+.scan-cell-input { width: 100%; min-width: 80px; height: 26px; }
+.scan-cell--low { background: color-mix(in srgb, var(--t3-warn) 16%, transparent); }
+.scan-cell--ai { background: color-mix(in srgb, var(--t3-info) 10%, transparent); }
+.scan-mark { position: absolute; top: 2px; right: 2px; height: 14px; padding: 0 3px; font-size: 9px; }
+.scan-mark--ai { --c: var(--t3-info); }
+.scan-sheet-btn { justify-self: start; }
+
 /* Vector map and query probe (8.4) */
 .vm-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--t3-sp-5); margin-top: var(--t3-sp-4); }
 .vm-plot { position: relative; flex: 1 1 560px; max-width: 900px; }
@@ -954,3 +986,21 @@ body:has(.remote-pair) { overflow: auto; }
 .licenses-group { margin: var(--t3-sp-5) 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .licenses-file { margin: var(--t3-sp-4) var(--t3-sp-2) var(--t3-sp-2); }
 .licenses-text { margin: 0 var(--t3-sp-2) var(--t3-sp-5); padding: var(--t3-sp-5); max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t3-fs-micro); color: var(--t3-text-2); background: var(--t3-surface-2); border: 1px solid var(--t3-line); border-radius: 6px; }
+
+/* Language (Settings → Language, phone Device tab) */
+.lang-settings { display: grid; gap: var(--t3-sp-5); max-width: 720px; }
+.lang-group { border: 0; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.lang-options { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3) var(--t3-sp-6); }
+.lang-option { display: inline-flex; align-items: center; gap: var(--t3-sp-3); cursor: pointer; }
+
+/* Longer strings (Vietnamese): rows of buttons wrap, labels wrap or end in an ellipsis; type keeps its scale. */
+.perm-actions, .row-actions, .review-actions, .scan-actions, .updates-actions, .kb-actions, .export-row, .foot, .chat-head, .remote-head, .settings-pages, .device-confirm { flex-wrap: wrap; row-gap: var(--t3-sp-3); }
+.t3-btn { max-width: 100%; }
+.t3-tag, .t3-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.t3-table th { overflow-wrap: anywhere; hyphens: auto; }
+.t3-label { overflow-wrap: anywhere; }
+.side-head .t3-label, .rail-btn, .remote-tab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) {
+  .remote .t3-btn { white-space: normal; height: auto; min-height: 30px; padding-block: 4px; text-align: center; line-height: 1.25; }
+  .remote .t3-table td, .remote .t3-table th { overflow-wrap: anywhere; }
+}

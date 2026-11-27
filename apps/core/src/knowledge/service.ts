@@ -133,6 +133,13 @@ export interface KnowledgeServiceOptions {
   fetchImpl?: typeof fetch;
   /** DXF, IFC and PDF tables through the knowledge worker (v1 formats). */
   formats?: Formats;
+  /** Tables on scanned pages (reviewed, or drafts above the base's threshold) as chunks. */
+  scanTables?: ScanTableChunks;
+}
+
+/** What the knowledge base needs from the scanned-table store (tables/scan.ts). */
+export interface ScanTableChunks {
+  chunks(sha: string, kbId: string, title: string, s: ChunkSettings, firstOrdinal: number, numberFrom: number): Chunk[];
 }
 
 export class KnowledgeError extends Error {
@@ -156,6 +163,8 @@ export class KnowledgeService {
   private readonly glossaryFile: string | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
   readonly formats: Formats | undefined;
+  /** Set after construction when the scanned-table store needs this service too (app.ts). */
+  scanTables: ScanTableChunks | undefined;
   /** Document id → the file the worker is reading for it (progress bar). */
   private readonly reading = new Map<string, string>();
 
@@ -172,6 +181,7 @@ export class KnowledgeService {
     this.glossaryFile = opts.glossaryFile;
     this.fetchImpl = opts.fetchImpl;
     this.formats = opts.formats;
+    this.scanTables = opts.scanTables;
     // Nothing is embedding at start: the queue lives in memory. The user presses Embed to go on.
     db.prepare("UPDATE kb_document SET status = 'indexed' WHERE status = 'embedding'").run();
   }
@@ -588,10 +598,12 @@ export class KnowledgeService {
         scanned = text.pages.filter((p) => pageTextSource(p) === "none").length;
         chunks = chunkPdf(text.pages, text.outline, chunking);
         // Tables of the text layer as markdown chunks, when CAD/IFC formats are installed (pdfplumber).
+        let textTables = 0;
         if (this.formats?.available()) {
           this.reading.set(id, file);
           try {
             const t = await this.formats.tables(file, this.abort.signal, sha);
+            textTables = t.tables.length;
             chunks.push(...chunkTables(t.tables, title, chunking, chunks.length));
           } catch {
             // the text chunks are kept; tables.extract reports the error when asked
@@ -599,6 +611,8 @@ export class KnowledgeService {
             this.reading.delete(id);
           }
         }
+        // Tables on scanned pages (OCR grid, maybe checked by a vision model), numbered after the text-layer ones.
+        if (this.scanTables) chunks.push(...this.scanTables.chunks(sha, kb.id, title, chunking, chunks.length, textTables));
       } else if (d.kind === "dxf" || d.kind === "ifc") {
         if (!this.formats) throw new Error("DXF and IFC files need the knowledge worker, which is not part of this setup");
         this.reading.set(id, file);
@@ -994,6 +1008,19 @@ export class KnowledgeService {
       .all(key, ...args, limit, offset) as { id: number; ordinal: number; page: number | null; line: number | null; cell_range: string | null; heading_path: string; tokens: number; text: string; embedded: number }[];
     const chunks: KnowledgeChunk[] = rows.map((r) => ({ id: r.id, ordinal: r.ordinal, page: r.page, line: r.line, ...(r.cell_range ? { range: r.cell_range } : {}), heading: r.heading_path, tokens: r.tokens, embedded: !!r.embedded, text: r.text }));
     return { total, offset, chunks };
+  }
+
+  /** Bases of the project that hold a document at this path. */
+  basesWithPath(projectId: string, path: string): string[] {
+    return (this.db.prepare("SELECT DISTINCT k.id FROM kb k JOIN kb_document d ON d.kb_id = k.id WHERE k.project_id = ? AND d.path = ?").all(projectId, path) as { id: string }[]).map((r) => r.id);
+  }
+
+  /** Reads the PDF at this path again in every base of the project (its scanned tables changed in review). */
+  refreshPath(projectId: string, path: string): number {
+    const rows = this.db.prepare("SELECT d.id FROM kb_document d JOIN kb k ON k.id = d.kb_id WHERE k.project_id = ? AND d.path = ? AND d.kind = 'pdf'").all(projectId, path) as { id: string }[];
+    for (const r of rows) this.queue.set(r.id, true);
+    if (rows.length) this.kick();
+    return rows.length;
   }
 
   /** Tables found in a PDF of the base (from the worker's cache; nothing is read again). */

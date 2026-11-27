@@ -206,9 +206,9 @@ describe("read tools", () => {
   it("tables.extract returns CSV with the page and refs that open the table", async () => {
     const { call } = await tools();
     const r = await call("tables__extract", { path: "Schedule.pdf" });
-    expect(r.text).toContain("# Table 1, page 1 (3 rows x 3 columns)\nMark,Size,Fire rating\r\nD-101,900 x 2100,EI 60");
+    expect(r.text).toContain("# Table 1, page 1 (3 rows x 3 columns; method text-layer) [Schedule.pdf, p. 1, table 1]\nMark,Size,Fire rating\r\nD-101,900 x 2100,EI 60");
     expect(r.refs).toEqual([{ path: "Schedule.pdf", page: 1, box: { x: 72, y: 120, w: 300, h: 80 }, label: "Schedule.pdf, p. 1, table 1" }]);
-    expect((await call("tables__extract", { path: "Schedule.pdf", page: 2 })).text).toMatch(/No ruled tables found in Schedule.pdf on page 2/);
+    expect((await call("tables__extract", { path: "Schedule.pdf", page: 2 })).text).toMatch(/No tables found in Schedule.pdf on page 2/);
     expect((await call("tables__extract", { path: "A-101.dxf" })).isError).toBe(true);
   });
 

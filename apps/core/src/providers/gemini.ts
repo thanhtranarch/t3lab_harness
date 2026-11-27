@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { NO_CAPS, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type ModelInfo, type ProviderAdapter, type ReasoningLevel, type StreamEvent } from "@t3lab/protocol";
+import { NO_CAPS, withProviderDefaults, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type ModelInfo, type ProviderAdapter, type ReasoningLevel, type StreamEvent } from "@t3lab/protocol";
 import { errorEvent, isAbort } from "./errors.js";
 import { parseSse } from "./sse.js";
 
@@ -57,10 +57,15 @@ const isGeminiOpaque = (o: unknown): o is GeminiOpaque =>
 
 const stripModelsPrefix = (id: string) => id.replace(/^models\//, "");
 
-/** Model list entry → ModelInfo. Context window and output limit come from the API. */
+/**
+ * Model list entry → ModelInfo. The Model resource (https://ai.google.dev/api/models) reports
+ * `inputTokenLimit`, `outputTokenLimit`, `supportedGenerationMethods` and `thinking`; it does not
+ * report modalities, so images and PDFs are what generateContent models take in general
+ * (document processing docs), within the limits in limits.ts.
+ */
 export function toModelInfo(m: GeminiModel): ModelInfo {
   const id = stripModelsPrefix(m.name);
-  return {
+  return withProviderDefaults("gemini", {
     id,
     displayName: m.displayName || id,
     ...(m.inputTokenLimit ? { contextWindow: m.inputTokenLimit } : {}),
@@ -77,8 +82,9 @@ export function toModelInfo(m: GeminiModel): ModelInfo {
       jsonSchemaOutput: true,
       promptCaching: true,
     },
+    ...(m.inputTokenLimit ? { windowFrom: "api" as const } : {}),
     source: "api",
-  };
+  });
 }
 
 const canEmbed = (m: GeminiModel) => (m.supportedGenerationMethods ?? []).some((x) => x === "embedContent" || x === "batchEmbedContents");
@@ -145,6 +151,11 @@ export function toGeminiContents(messages: ChatMessage[]): { systemInstruction?:
           break;
         case "image":
           parts.push({ inlineData: { mimeType: p.mediaType, data: p.data } });
+          break;
+        case "document":
+          // inline_data with application/pdf (document processing docs); without bytes, the text layer.
+          if (p.data) parts.push({ inlineData: { mimeType: "application/pdf", data: p.data } });
+          else if (p.fallbackText) parts.push({ text: p.fallbackText });
           break;
         case "tool_result": {
           const text = textOfParts(p.content);

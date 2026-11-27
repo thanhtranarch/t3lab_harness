@@ -2,6 +2,7 @@ import type { ActiveRun } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { olderAddins, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
+import { formatDate, useT, t } from "../i18n";
 
 type OldAddin = { app: string; version: string; addinVersion: string };
 
@@ -28,40 +29,40 @@ const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** Install from offline pack: a folder or .zip path (pasted or typed), checked before anything runs. */
 function OfflinePack(p: UpdatesPanelViewProps) {
+  const t = useT();
   const o = p.state.offline;
   const [path, setPath] = useState(o?.path ?? "");
   const pack = o?.pack;
   const portable = !!p.state.info?.portable;
   return (
     <div className="updates-offline" data-testid="offline-pack">
-      <h3 className="t3-label updates-sub">Install from offline pack</h3>
+      <h3 className="t3-label updates-sub">{t("upd.offlineTitle")}</h3>
       <p className="t3-muted hint">
-        For a PC without internet: the offline pack from the download page (a folder or its .zip, for example on a USB stick or a shared drive) has the installer, the add-ins and the OCR and
-        embedding files. The app checks that its list of files is signed by T3Lab, every file against that list, and the installer's own signature, before it runs anything. It never installs an older version.
+        {t("upd.offlineLead")}
       </p>
       <div className="catalog-path">
-        <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"D:\T3Lab-Harness-0.2.0-offline-win-x64.zip"} spellCheck={false} aria-label="Offline pack folder or zip" />
+        <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"D:\T3Lab-Harness-0.2.0-offline-win-x64.zip"} spellCheck={false} aria-label={t("upd.packAria")} />
         <button type="button" className="t3-btn t3-btn--sm" disabled={!path.trim() || o?.phase === "checking" || o?.phase === "installing"} onClick={() => p.onOfflineCheck(path)}>
-          {o?.phase === "checking" ? "Checking…" : "Check pack"}
+          {o?.phase === "checking" ? t("upd.checking") : t("upd.checkPack")}
         </button>
       </div>
       {o?.phase === "error" && o.error ? <p className="hint err" role="alert">{o.error}</p> : null}
       {pack && (o?.phase === "ready" || o?.phase === "installing" || o?.phase === "done") ? (
         <div className="t3-card updates-release">
           <span className={`t3-status ${pack.newer ? "t3-status--warn" : "t3-status--ok"}`}>
-            Verified: T3Lab Harness {pack.version} ({pack.channel}){pack.newer ? "" : " — not newer than this app"}
+            {t("upd.verified", { version: pack.version, channel: pack.channel })}{pack.newer ? "" : ` — ${t("upd.notNewer")}`}
           </span>
           <p className="t3-faint hint">
-            {pack.files} files, {mb(pack.bytes)}; {pack.knowledgeFiles} OCR / embedding files{pack.addins.length ? `; add-ins: ${pack.addins.map((a) => a.replace(/^addins\//, "")).join(", ")}` : ""}.
+            {t("upd.packFiles", { files: pack.files, size: mb(pack.bytes), kf: pack.knowledgeFiles })}{pack.addins.length ? `; ${t("upd.addins", { list: pack.addins.map((a) => a.replace(/^addins\//, "")).join(", ") })}` : ""}.
           </p>
           {o?.phase === "done" ? (
-            <p className="t3-muted" role="status">{pack.newer ? "Installing. T3Lab Harness closes, installs the new version and starts again." : "The OCR and embedding files were copied; install them in Connections → OCR engine, without the internet."}</p>
+            <p className="t3-muted" role="status">{pack.newer ? t("upd.installingNew") : t("upd.copied")}</p>
           ) : (
             <div className="updates-actions">
               <button type="button" className="t3-btn t3-btn--primary" disabled={o?.phase === "installing" || (portable && pack.newer)} onClick={p.onOfflineInstall}>
-                {o?.phase === "installing" ? "Installing…" : pack.newer ? "Install from offline pack" : "Copy the OCR and embedding files"}
+                {o?.phase === "installing" ? t("upd.installingDots") : pack.newer ? t("upd.offlineTitle") : t("upd.copyFiles")}
               </button>
-              <span className="t3-faint">{portable && pack.newer ? "The portable build does not install itself: unzip the new portable build instead." : pack.newer ? "The app closes, installs for your Windows user and starts again." : "This app is already this version or newer."}</span>
+              <span className="t3-faint">{portable && pack.newer ? t("upd.portableNo") : pack.newer ? t("upd.closes") : t("upd.alreadyNewer")}</span>
             </div>
           )}
         </div>
@@ -71,11 +72,11 @@ function OfflinePack(p: UpdatesPanelViewProps) {
 }
 
 export function formatChecked(ms: number | null | undefined, now = Date.now()): string {
-  if (!ms) return "Never";
+  if (!ms) return t("upd.never");
   const min = Math.round((now - ms) / 60_000);
-  const when = new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  if (min < 1) return `Just now (${when})`;
-  if (min < 60) return `${min} min ago (${when})`;
+  const when = formatDate(ms, undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (min < 1) return t("upd.justNow", { when });
+  if (min < 60) return t("upd.minAgo", { n: min, when });
   return when;
 }
 
@@ -83,26 +84,27 @@ function resultText(s: UpdatesState): { text: string; tone: "ok" | "warn" | "err
   const last = s.info?.settings;
   switch (s.phase) {
     case "checking":
-      return { text: "Checking…", tone: "ring" };
+      return { text: t("upd.checking"), tone: "ring" };
     case "uptodate":
-      return { text: "Up to date", tone: "ok" };
+      return { text: t("upd.upToDate"), tone: "ok" };
     case "available":
     case "downloading":
     case "downloaded":
     case "installing":
-      return { text: `Version ${s.result?.version ?? "?"} is available`, tone: "warn" };
+      return { text: t("upd.available", { v: s.result?.version ?? "?" }), tone: "warn" };
     case "error":
-      return { text: "The check failed", tone: "err" };
+      return { text: t("upd.checkFailed"), tone: "err" };
     default:
-      if (last?.lastResult === "up_to_date") return { text: "Up to date at the last check", tone: "ok" };
-      if (last?.lastResult === "available") return { text: `Version ${last.lastVersion ?? "?"} was available at the last check`, tone: "warn" };
-      if (last?.lastResult === "error") return { text: "The last check failed", tone: "err" };
-      return { text: "Not checked yet", tone: "ring" };
+      if (last?.lastResult === "up_to_date") return { text: t("upd.upToDateLast"), tone: "ok" };
+      if (last?.lastResult === "available") return { text: t("upd.availableLast", { v: last.lastVersion ?? "?" }), tone: "warn" };
+      if (last?.lastResult === "error") return { text: t("upd.lastFailed"), tone: "err" };
+      return { text: t("upd.notChecked"), tone: "ring" };
   }
 }
 
 /** Settings → Updates, without effects (tested with each state in UpdatesPanel.test.tsx). */
 export function UpdatesPanelView(p: UpdatesPanelViewProps) {
+  const t = useT();
   const { state: s } = p;
   const info = s.info;
   const enabled = !!info?.enabled;
@@ -117,49 +119,49 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
       <table className="t3-table">
         <tbody>
           <tr>
-            <td>Version</td>
+            <td>{t("aps.version")}</td>
             <td className="t3-data">{p.appVersion || "…"}</td>
           </tr>
           <tr>
-            <td>Channel</td>
+            <td>{t("upd.channel")}</td>
             <td className="updates-tags">
-              <span className="t3-seg" role="group" aria-label="Update channel">
+              <span className="t3-seg" role="group" aria-label={t("upd.channelAria")}>
                 {(["stable", "beta"] as const).map((c) => (
                   <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
-                    {c === "stable" ? "Stable" : "Beta"}
+                    {c === "stable" ? t("upd.stable") : "Beta"}
                   </button>
                 ))}
               </span>
               {info?.portable ? <span className="t3-tag">portable</span> : null}
               <span className="t3-muted hint updates-channel-note">
                 {(info?.channel ?? "stable") === "beta"
-                  ? "Beta gets test versions first (tags like 0.3.0-beta.1). Use it on one PC before the office."
-                  : "Stable gets tested versions only."}{" "}
-                The app never installs an older version: switching from Beta back to Stable keeps the version you have until a newer stable one comes out.
+                  ? t("upd.betaNote")
+                  : t("upd.stableNote")}{" "}
+                {t("upd.neverOlder")}
               </span>
             </td>
           </tr>
           <tr>
-            <td>Update address</td>
-            <td>{info?.endpoint ? <span className="t3-data">{info.endpoint}</span> : <span className="t3-faint">None in this build</span>}</td>
+            <td>{t("upd.updateAddr")}</td>
+            <td>{info?.endpoint ? <span className="t3-data">{info.endpoint}</span> : <span className="t3-faint">{t("upd.noneInBuild")}</span>}</td>
           </tr>
           <tr>
-            <td>Last checked</td>
+            <td>{t("upd.lastChecked")}</td>
             <td className="t3-data">{formatChecked(info?.settings.lastCheckedMs)}</td>
           </tr>
           <tr>
-            <td>Result</td>
+            <td>{t("chat.result")}</td>
             <td>
               <span className={`t3-status t3-status--${r.tone}`}>{r.text}</span>
             </td>
           </tr>
           <tr>
-            <td>Check once a day</td>
+            <td>{t("upd.checkDaily")}</td>
             <td>
               <span className="updates-switch">
-                <button type="button" className="t3-switch" role="switch" aria-checked={!!info?.settings.checkDaily} aria-label="Check once a day" disabled={!enabled} onClick={() => p.onDaily(!info?.settings.checkDaily)} />
+                <button type="button" className="t3-switch" role="switch" aria-checked={!!info?.settings.checkDaily} aria-label={t("upd.checkDaily")} disabled={!enabled} onClick={() => p.onDaily(!info?.settings.checkDaily)} />
                 <span className="t3-muted">
-                  Off by default. When on, the app asks the update address once a day for a new version, also right after it starts. It never installs by itself.
+                  {t("upd.dailyHint")}
                 </span>
               </span>
             </td>
@@ -169,21 +171,21 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
 
       {info?.waitingForStable ? (
         <p className="t3-status t3-status--warn updates-waiting" role="note">
-          You have the beta {p.appVersion}. On Stable, the next update comes when a stable version newer than {p.appVersion} is released; until then nothing changes.
+          {t("upd.waitingStable", { v: p.appVersion })}
         </p>
       ) : null}
 
       {!enabled && info ? (
         <p className="t3-muted hint" role="note">
-          Updates are off: {info.disabledReason ?? "this build cannot check for updates."}
+          {t("upd.off", { reason: info.disabledReason ?? t("upd.cannotCheck") })}
         </p>
       ) : null}
 
       <div className="updates-actions">
         <button type="button" className="t3-btn" disabled={!enabled || busy} onClick={p.onCheck}>
-          {s.phase === "checking" ? "Checking…" : "Check for updates"}
+          {s.phase === "checking" ? t("upd.checking") : t("upd.check")}
         </button>
-        {s.phase === "uptodate" ? <span className="t3-muted">You have the latest version.</span> : null}
+        {s.phase === "uptodate" ? <span className="t3-muted">{t("upd.latest")}</span> : null}
       </div>
 
       {s.phase === "error" && s.error ? (
@@ -194,26 +196,26 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
 
       {showRelease && result ? (
         <div className="t3-card updates-release">
-          <div className="t3-label">New version</div>
+          <div className="t3-label">{t("upd.newVersion")}</div>
           <h3 className="t3-title">
             T3Lab Harness {result.version} <span className="t3-faint t3-data">{result.date ? result.date.slice(0, 10) : ""}</span>
           </h3>
-          {result.notes ? <pre className="updates-notes">{result.notes.replace(/\*\*(.+?)\*\*/g, "$1")}</pre> : <p className="t3-faint">No release notes.</p>}
+          {result.notes ? <pre className="updates-notes">{result.notes.replace(/\*\*(.+?)\*\*/g, "$1")}</pre> : <p className="t3-faint">{t("upd.noNotes")}</p>}
 
           {info?.portable ? (
             <>
               <p className="t3-muted">
-                This is the portable build, so it does not update itself. Download the new portable zip, close the app and unzip it over this folder (your data folder next to the exe is kept), or into a new folder.
+                {t("upd.portableLead")}
               </p>
               <div className="updates-actions">
                 {result.portableUrl ? (
                   <button type="button" className="t3-btn t3-btn--primary" onClick={() => p.onOpen(result.portableUrl!)}>
-                    Download the portable zip
+                    {t("upd.dlPortable")}
                   </button>
                 ) : null}
                 {result.pageUrl ? (
                   <button type="button" className="t3-btn t3-btn--ghost" onClick={() => p.onOpen(result.pageUrl!)}>
-                    Open the download page
+                    {t("upd.openPage")}
                   </button>
                 ) : null}
               </div>
@@ -224,19 +226,19 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
               {s.phase === "available" || (s.phase === "error" && !s.progress) ? (
                 <div className="updates-actions">
                   <button type="button" className="t3-btn t3-btn--primary" onClick={p.onDownloadAndInstall}>
-                    Download and install
+                    {t("upd.dlInstall")}
                   </button>
-                  <span className="t3-faint">The app checks the signature, closes, installs for your Windows user and starts again.</span>
+                  <span className="t3-faint">{t("upd.sigHint")}</span>
                 </div>
               ) : null}
               {s.phase === "downloading" ? (
                 <div className="updates-progress" aria-live="polite">
-                  <div className="t3-meter" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
+                  <div className="t3-meter" role="progressbar" aria-label={t("aps.download")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
                     <i style={{ width: `${pct ?? 0}%` }} />
                   </div>
                   <span className="t3-data t3-muted">
-                    Downloading {s.progress ? mb(s.progress.downloaded) : ""}
-                    {s.progress?.total ? ` of ${mb(s.progress.total)}` : ""}
+                    {t("upd.downloading", { done: s.progress ? mb(s.progress.downloaded) : "" })}
+                    {s.progress?.total ? ` ${t("upd.of", { total: mb(s.progress.total) })}` : ""}
                     {pct !== undefined ? ` · ${pct}%` : ""}
                   </span>
                 </div>
@@ -244,12 +246,12 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
               {s.phase === "downloaded" && !p.blockingRuns.length ? (
                 <div className="updates-actions">
                   <button type="button" className="t3-btn t3-btn--primary" onClick={p.onInstall}>
-                    Install and restart
+                    {t("upd.installRestart")}
                   </button>
-                  <span className="t3-faint">Downloaded and verified.</span>
+                  <span className="t3-faint">{t("upd.verifiedDl")}</span>
                 </div>
               ) : null}
-              {s.phase === "installing" ? <p className="t3-muted" aria-live="polite">Installing. T3Lab Harness closes now, installs the update and starts again.</p> : null}
+              {s.phase === "installing" ? <p className="t3-muted" aria-live="polite">{t("upd.installingNow")}</p> : null}
             </>
           )}
         </div>
@@ -258,15 +260,15 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
       {p.blockingRuns.length ? (
         <div className="t3-card updates-blocked" role="alert">
           <span className="t3-status t3-status--warn">
-            {p.blockingRuns.length === 1 ? "An agent run is in progress" : `${p.blockingRuns.length} agent runs are in progress`}
+            {t("upd.runsInProgress", { count: p.blockingRuns.length })}
           </span>
-          <p className="t3-muted">Installing restarts the app and would cut the run off. Wait until it ends, or stop it now.</p>
+          <p className="t3-muted">{t("upd.cutOff")}</p>
           <div className="updates-actions">
             <button type="button" className="t3-btn t3-btn--danger" onClick={p.onStopRuns}>
-              Stop {p.blockingRuns.length === 1 ? "the run" : "the runs"}
+              {t("upd.stopRuns", { count: p.blockingRuns.length })}
             </button>
             <button type="button" className="t3-btn t3-btn--ghost" onClick={p.onWait}>
-              Wait
+              {t("upd.wait")}
             </button>
           </div>
         </div>
@@ -274,16 +276,14 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
 
       <OfflinePack {...p} />
 
-      <h3 className="t3-label updates-sub">Revit add-in</h3>
+      <h3 className="t3-label updates-sub">{t("conn.revitAddin")}</h3>
       {p.oldAddins.length ? (
         <p className="t3-status t3-status--warn" role="alert">
-          {p.oldAddins.some((a) => a.app !== "Revit") ? "An add-in is" : "Revit add-in is"} older than the app ({p.oldAddins.map((a) => `${a.app} ${a.version}: ${a.addinVersion}`).join(", ")}; app {p.appVersion}). Restart {[...new Set(p.oldAddins.map((a) => a.app))].join(" and ")} after updating.
+          {t(p.oldAddins.some((a) => a.app !== "Revit") ? "upd.oldAddin" : "upd.oldRevitAddin", { list: p.oldAddins.map((a) => `${a.app} ${a.version}: ${a.addinVersion}`).join(", "), v: p.appVersion, apps: [...new Set(p.oldAddins.map((a) => a.app))].join(` ${t("seq.and")} `) })}
         </p>
       ) : null}
       <p className="t3-muted hint">
-        Each update also updates the add-in in{" "}
-        <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> for every Revit year found. If Revit is open, the new add-in is put next to the old one and loads when you restart Revit.
-        The portable build installs or repairs it from Connections → Revit add-in.
+        {t.rich("upd.addinLead", { path: <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> })}
       </p>
     </div>
   );
