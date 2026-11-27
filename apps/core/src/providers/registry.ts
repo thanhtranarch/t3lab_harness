@@ -1,0 +1,46 @@
+import type { ProviderAccount, ProviderAdapter } from "@t3lab/protocol";
+import type { CoreConfig } from "../config.js";
+import { AnthropicAdapter } from "./anthropic.js";
+import { MockAdapter } from "./mock.js";
+import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
+
+/** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
+export interface SecretSource {
+  get(name: string): string | undefined;
+}
+
+export const envSecrets = (env: NodeJS.ProcessEnv = process.env): SecretSource => ({ get: (n) => env[n] || undefined });
+
+interface Entry {
+  account: ProviderAccount;
+  adapter: ProviderAdapter;
+}
+
+export class ProviderRegistry {
+  private readonly entries = new Map<string, Entry>();
+
+  add(account: ProviderAccount, adapter: ProviderAdapter): void {
+    this.entries.set(account.id, { account, adapter });
+  }
+
+  list(): ProviderAccount[] {
+    return [...this.entries.values()].map((e) => e.account);
+  }
+
+  get(accountId: string): ProviderAdapter | undefined {
+    return this.entries.get(accountId)?.adapter;
+  }
+
+  /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */
+  static fromConfig(cfg: CoreConfig, secrets: SecretSource): ProviderRegistry {
+    const r = new ProviderRegistry();
+    const anthropicKey = secrets.get("ANTHROPIC_API_KEY");
+    if (anthropicKey) r.add({ id: "anthropic", kind: "anthropic", label: "Anthropic Claude", credential: "env" }, new AnthropicAdapter({ apiKey: anthropicKey }));
+    const openaiKey = secrets.get("OPENAI_API_KEY");
+    if (openaiKey)
+      r.add({ id: "openai", kind: "openai", label: "OpenAI", credential: "env" }, new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey: openaiKey }));
+    r.add({ id: "ollama", kind: "ollama", label: "Ollama (this PC)", credential: "local" }, new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: cfg.ollamaUrl }));
+    if (cfg.enableMock) r.add({ id: "mock", kind: "mock", label: "Offline mock", credential: "none" }, new MockAdapter({ chunkDelayMs: 25 }));
+    return r;
+  }
+}

@@ -1,0 +1,225 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { EventBus } from "../bus/bus.js";
+import type { Store } from "../bus/store.js";
+import type { Runner } from "../orchestrator/runner.js";
+import type { ProviderRegistry } from "../providers/registry.js";
+import type { ToolHost } from "../tools/host.js";
+import type { PermissionEngine } from "../tools/permissions.js";
+
+export interface ServerDeps {
+  host: string;
+  port: number;
+  token: string;
+  /** Token with the CLI scope (CLI_METHODS only). */
+  cliToken?: string;
+  version: string;
+  dataDir: string;
+  mcpConfig?: { path: string; error?: string };
+  cli?: { enabled: boolean; discoveryFile?: string };
+  store: Store;
+  bus: EventBus;
+  runner: Runner;
+  providers: ProviderRegistry;
+  tools: ToolHost;
+  permissions: PermissionEngine;
+}
+
+/** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
+export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
+
+class RpcFailure extends Error {
+  constructor(readonly code: RpcError["code"], message: string) {
+    super(message);
+  }
+}
+
+/** Constant-time compare so the token cannot be guessed byte by byte. */
+function sameToken(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function tokenFrom(req: IncomingMessage): string {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const auth = req.headers.authorization;
+  return url.searchParams.get("token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : "");
+}
+
+export interface RunningServer {
+  port: number;
+  close(): Promise<void>;
+}
+
+/** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
+export async function startServer(d: ServerDeps): Promise<RunningServer> {
+  const http: Server = createServer((req, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+
+  http.on("upgrade", (req, socket, head) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const given = tokenFrom(req);
+    const scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+    if (path !== "/ws" || !scope) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope));
+  });
+
+  wss.on("connection", (ws: WebSocket, scope: "ui" | "cli") => {
+    const subs = new Map<string, () => void>();
+    let approvalsOff: (() => void) | undefined;
+    // CLI tool calls still waiting for approval end (as denied) when their connection closes.
+    const life = new AbortController();
+    const send = (m: ServerMessage) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+    };
+    send({ type: "hello", version: d.version });
+
+    const handle = async (method: Method, raw: unknown): Promise<unknown> => {
+      if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
+      const schema = RequestSchemas[method];
+      const parsed = schema.safeParse(raw ?? {});
+      if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+      const p = parsed.data as Record<string, never>;
+      switch (method) {
+        case "core.info":
+          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}), cli: d.cli ?? { enabled: false } };
+        case "conversation.create": {
+          const q = p as unknown as { title?: string; projectId?: string };
+          if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          return d.store.createConversation(q.title, q.projectId ?? null);
+        }
+        case "conversation.list":
+          return d.store.listConversations((p as unknown as { projectId?: string }).projectId);
+        case "project.list":
+          return d.store.listProjects();
+        case "project.create": {
+          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string };
+          return d.store.createProject(q.name, q.instructions ?? "", q.rootFolder ?? null);
+        }
+        case "project.update": {
+          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null };
+          const { id, ...patch } = q;
+          const updated = d.store.updateProject(id, patch);
+          if (!updated) throw new RpcFailure("not_found", "Project not found");
+          return updated;
+        }
+        case "conversation.events": {
+          const q = p as unknown as { conversationId: string; afterSeq: number };
+          return d.store.events(q.conversationId, q.afterSeq);
+        }
+        case "events.subscribe": {
+          const q = p as unknown as { conversationId: string; afterSeq: number };
+          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          subs.get(q.conversationId)?.();
+          // Replay stored events first, then stream live ones; the UI dedupes by seq.
+          const replay = d.store.events(q.conversationId, q.afterSeq);
+          for (const event of replay) send({ type: "event", event });
+          subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event })));
+          return { ok: true, replayed: replay.length };
+        }
+        case "events.unsubscribe": {
+          const q = p as unknown as { conversationId: string };
+          subs.get(q.conversationId)?.();
+          subs.delete(q.conversationId);
+          return { ok: true };
+        }
+        case "chat.send": {
+          const q = p as unknown as Parameters<Runner["send"]>[0];
+          if (!d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
+          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          const { runId, messageId } = d.runner.send(q);
+          return { runId, messageId };
+        }
+        case "run.cancel":
+          return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
+        case "permission.respond": {
+          const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
+          return { ok: d.permissions.respond(q.requestId, q.decision) };
+        }
+        case "tools.list":
+          return d.tools.list();
+        case "tools.call": {
+          const q = RequestSchemas["tools.call"].parse(raw);
+          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
+        }
+        case "approvals.subscribe": {
+          approvalsOff ??= d.bus.subscribeAll((event) => {
+            if (event.type === "permission.requested" || event.type === "permission.resolved") send({ type: "approval", event });
+          });
+          return { pending: d.runner.pendingApprovals() };
+        }
+        case "tools.servers":
+          return d.tools.serverInfo();
+        case "providers.list":
+          return d.providers.list();
+        case "provider.models": {
+          const a = d.providers.get((p as unknown as { accountId: string }).accountId);
+          if (!a) throw new RpcFailure("not_found", "Unknown provider account");
+          return a.listModels();
+        }
+        case "provider.health": {
+          const a = d.providers.get((p as unknown as { accountId: string }).accountId);
+          if (!a) throw new RpcFailure("not_found", "Unknown provider account");
+          return a.healthCheck();
+        }
+      }
+    };
+
+    ws.on("message", async (data) => {
+      let msg: { id?: unknown; method?: unknown; params?: unknown };
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (typeof msg.id !== "number") return;
+      const id = msg.id;
+      if (typeof msg.method !== "string" || !(msg.method in RequestSchemas)) {
+        send({ id, error: { code: "unknown_method", message: `Unknown method: ${String(msg.method)}` } });
+        return;
+      }
+      try {
+        send({ id, result: await handle(msg.method as Method, msg.params) });
+      } catch (err) {
+        const e: RpcError = err instanceof RpcFailure ? { code: err.code, message: err.message } : { code: "internal", message: err instanceof Error ? err.message : String(err) };
+        send({ id, error: e });
+      }
+    });
+
+    ws.on("close", () => {
+      for (const off of subs.values()) off();
+      subs.clear();
+      approvalsOff?.();
+      life.abort();
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(d.port, d.host, () => resolve());
+  });
+
+  return {
+    port: (http.address() as AddressInfo).port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const c of wss.clients) c.terminate();
+        wss.close();
+        http.close(() => resolve());
+      }),
+  };
+}

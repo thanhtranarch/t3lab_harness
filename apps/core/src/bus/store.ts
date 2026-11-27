@@ -1,0 +1,121 @@
+import type { BusEvent, Conversation, NewEvent, Project } from "@t3lab/protocol";
+import { ulid } from "ulid";
+import type { Db } from "../db/database.js";
+
+interface EventRow {
+  id: string; conversation_id: string; seq: number; ts: string; run_id: string | null; parent_id: string | null;
+  caused_by: string | null; type: string; from_json: string; to_json: string | null; payload_json: string; meta_json: string | null;
+}
+
+interface ProjectRow { id: string; name: string; instructions: string; root_folder: string | null; created_at: string }
+interface ConversationRow { id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+
+const toProject = (r: ProjectRow): Project => ({ id: r.id, name: r.name, instructions: r.instructions, rootFolder: r.root_folder, createdAt: r.created_at });
+const toConversation = (r: ConversationRow): Conversation => ({ id: r.id, projectId: r.project_id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at });
+
+const toEvent = (r: EventRow): BusEvent => ({
+  id: r.id,
+  seq: r.seq,
+  ts: r.ts,
+  conversationId: r.conversation_id,
+  ...(r.run_id ? { runId: r.run_id } : {}),
+  ...(r.parent_id ? { parentId: r.parent_id } : {}),
+  ...(r.caused_by ? { causedBy: r.caused_by } : {}),
+  type: r.type as BusEvent["type"],
+  from: JSON.parse(r.from_json),
+  ...(r.to_json ? { to: JSON.parse(r.to_json) } : {}),
+  payload: JSON.parse(r.payload_json),
+  ...(r.meta_json ? { meta: JSON.parse(r.meta_json) } : {}),
+});
+
+/** Append-only store for conversations and their events. */
+export class Store {
+  constructor(private readonly db: Db, private readonly now: () => Date = () => new Date()) {}
+
+  /* ── Projects ── */
+
+  createProject(name: string, instructions = "", rootFolder: string | null = null): Project {
+    const p: Project = { id: `proj_${ulid()}`, name, instructions, rootFolder, createdAt: this.now().toISOString() };
+    this.db.prepare("INSERT INTO project (id, name, instructions, root_folder, created_at) VALUES (?, ?, ?, ?, ?)").run(p.id, p.name, p.instructions, p.rootFolder, p.createdAt);
+    return p;
+  }
+
+  getProject(id: string): Project | undefined {
+    const r = this.db.prepare("SELECT * FROM project WHERE id = ?").get(id) as ProjectRow | undefined;
+    return r && toProject(r);
+  }
+
+  listProjects(): Project[] {
+    return (this.db.prepare("SELECT * FROM project ORDER BY created_at").all() as unknown as ProjectRow[]).map(toProject);
+  }
+
+  updateProject(id: string, patch: { name?: string; instructions?: string; rootFolder?: string | null }): Project | undefined {
+    const cur = this.getProject(id);
+    if (!cur) return undefined;
+    const next = { ...cur, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) } as Project;
+    this.db.prepare("UPDATE project SET name = ?, instructions = ?, root_folder = ? WHERE id = ?").run(next.name, next.instructions, next.rootFolder, id);
+    return next;
+  }
+
+  /* ── Conversations ── */
+
+  createConversation(title = "New chat", projectId: string | null = null): Conversation {
+    const ts = this.now().toISOString();
+    const c: Conversation = { id: `conv_${ulid()}`, projectId, title, createdAt: ts, updatedAt: ts };
+    this.db.prepare("INSERT INTO conversation (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(c.id, projectId, c.title, ts, ts);
+    return c;
+  }
+
+  getConversation(id: string): Conversation | undefined {
+    const r = this.db.prepare("SELECT * FROM conversation WHERE id = ?").get(id) as ConversationRow | undefined;
+    return r && toConversation(r);
+  }
+
+  listConversations(projectId?: string): Conversation[] {
+    const rows = (projectId
+      ? this.db.prepare("SELECT * FROM conversation WHERE project_id = ? ORDER BY updated_at DESC").all(projectId)
+      : this.db.prepare("SELECT * FROM conversation ORDER BY updated_at DESC").all()) as unknown as ConversationRow[];
+    return rows.map(toConversation);
+  }
+
+  renameConversation(id: string, title: string): void {
+    this.db.prepare("UPDATE conversation SET title = ? WHERE id = ?").run(title, id);
+  }
+
+  /** Appends an event and gives it the next seq of its conversation, inside one transaction. */
+  append<P>(e: NewEvent<P>): BusEvent<P> {
+    const ts = this.now().toISOString();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const { next } = this.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM event WHERE conversation_id = ?").get(e.conversationId) as { next: number };
+      const ev: BusEvent<P> = { ...e, id: ulid(), seq: next, ts };
+      this.db
+        .prepare(
+          `INSERT INTO event (id, conversation_id, seq, ts, run_id, parent_id, caused_by, type, from_json, to_json, payload_json, meta_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(ev.id, ev.conversationId, ev.seq, ts, ev.runId ?? null, ev.parentId ?? null, ev.causedBy ?? null, ev.type,
+          JSON.stringify(ev.from), ev.to ? JSON.stringify(ev.to) : null, JSON.stringify(ev.payload), ev.meta ? JSON.stringify(ev.meta) : null);
+      this.db.prepare("UPDATE conversation SET updated_at = ? WHERE id = ?").run(ts, ev.conversationId);
+      this.db.exec("COMMIT");
+      return ev;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  lastSeq(conversationId: string): number {
+    const r = this.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM event WHERE conversation_id = ?").get(conversationId) as { seq: number };
+    return r.seq;
+  }
+
+  /** Events after `afterSeq`, oldest first. A reconnecting UI asks for "after the last seq I saw". */
+  events(conversationId: string, afterSeq = 0, types?: readonly string[]): BusEvent[] {
+    const rows = this.db
+      .prepare("SELECT * FROM event WHERE conversation_id = ? AND seq > ? ORDER BY seq")
+      .all(conversationId, afterSeq) as unknown as EventRow[];
+    const out = rows.map(toEvent);
+    return types ? out.filter((e) => types.includes(e.type)) : out;
+  }
+}

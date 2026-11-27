@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy this file to %APPDATA%\Autodesk\Revit\Addins\<year>\ and the DLL to the T3Lab.Revit folder next to it. Per user, no admin. -->
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>T3Lab Harness</Name>
+    <Assembly>T3Lab.Revit\T3Lab.Revit.dll</Assembly>
+    <AddInId>82944e0d-0891-4db9-a2af-4f061cb0744d</AddInId>
+    <FullClassName>T3Lab.Revit.App</FullClassName>
+    <VendorId>T3LAB</VendorId>
+    <VendorDescription>T3Lab, https://github.com/thanhtranarch/t3lab_harness</VendorDescription>
+  </AddIn>
+</RevitAddIns>

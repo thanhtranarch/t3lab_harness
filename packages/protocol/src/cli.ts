@@ -1,0 +1,33 @@
+/**
+ * Shared by the Core, the `t3lab` CLI and the UI. No Node imports here: the UI uses it too.
+ */
+
+/**
+ * Where the Core keeps its data. Pure, so the CLI and the Core agree without
+ * sharing Node code. The caller passes env, platform and the home folder.
+ */
+export function dataDirFor(env: Record<string, string | undefined>, platform: string, home: string): string {
+  if (env.T3_DATA_DIR) return env.T3_DATA_DIR;
+  const sep = platform === "win32" ? "\\" : "/";
+  const join = (...p: string[]) => p.join(sep);
+  if (platform === "win32" && env.LOCALAPPDATA) return join(env.LOCALAPPDATA, "T3Lab", "Harness", "data");
+  if (platform === "darwin") return join(home, "Library", "Application Support", "T3Lab Harness", "data");
+  return join(env.XDG_DATA_HOME ?? join(home, ".local", "share"), "t3lab-harness", "data");
+}
+
+/** File the Core writes in its data folder when CLI access is on: `{ port, token, pid }`. */
+export const CLI_DISCOVERY_FILE = "core.json";
+
+/**
+ * The note an agent gets instead of every tool schema. Paste it into CLAUDE.md,
+ * AGENTS.md or GEMINI.md. The agent asks for details only when it needs them.
+ */
+export const AGENT_CLI_GUIDE = `## T3Lab Harness tools (CLI)
+Use the \`t3\` command for project files, BIM and PDF tools. Do not guess tool names.
+- \`t3lab tools\` lists tools: name, access (read / ASKS), short summary.
+- \`t3lab help <tool>\` shows its arguments (* = required).
+- \`t3lab call <tool> key=value ...\` runs it. Values are JSON when valid (5, true, ["a"]), else text.
+  For long or nested input: \`t3lab call <tool> --input -\` and pipe JSON on stdin.
+- Add \`--json\` for JSON output. Output is cut at 4000 characters; continue with \`--offset N\` as the note says, or set \`--max-chars N\`.
+- Tools marked ASKS change data: the user approves each call in the T3Lab app. If denied, stop and ask the user.
+- Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.`;

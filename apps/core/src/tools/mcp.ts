@@ -1,0 +1,90 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { ToolServerInfo } from "@t3lab/protocol";
+import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
+
+export interface McpServerConfig {
+  id: string;
+  label?: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  /** Tools listed here never ask, even if the server does not mark them read-only. */
+  trustedReadTools?: string[];
+}
+
+const MAX_RESULT = 100_000;
+
+/** One MCP server over stdio, through the official SDK (section 6). */
+export class McpStdioServer implements ToolServer {
+  readonly kind = "mcp-stdio" as const;
+  private client: Client | undefined;
+  private tools: ToolDef[] = [];
+  private status: ToolServerInfo["status"] = "stopped";
+  private detail: string | undefined;
+
+  constructor(private readonly cfg: McpServerConfig) {}
+
+  get id(): string {
+    return this.cfg.id;
+  }
+  get label(): string {
+    return this.cfg.label ?? this.cfg.id;
+  }
+
+  async start(): Promise<void> {
+    this.status = "starting";
+    try {
+      const transport = new StdioClientTransport({
+        command: this.cfg.command,
+        ...(this.cfg.args ? { args: this.cfg.args } : {}),
+        ...(this.cfg.env ? { env: { ...(process.env as Record<string, string>), ...this.cfg.env } } : {}),
+        ...(this.cfg.cwd ? { cwd: this.cfg.cwd } : {}),
+        stderr: "pipe",
+      });
+      const client = new Client({ name: "t3lab-harness", version: "0.1.0" });
+      await client.connect(transport);
+      const { tools } = await client.listTools();
+      const trusted = new Set(this.cfg.trustedReadTools ?? []);
+      this.tools = tools.map((t) => ({
+        name: t.name,
+        ...(t.annotations?.title ? { title: t.annotations.title } : {}),
+        description: t.description ?? "",
+        inputSchema: t.inputSchema,
+        // Only an explicit read-only hint (or the user's trust list) lets a tool run without asking.
+        risk: t.annotations?.readOnlyHint === true || trusted.has(t.name) ? "read" : "write",
+      }));
+      this.client = client;
+      this.status = "ready";
+      this.detail = undefined;
+    } catch (err) {
+      this.status = "error";
+      this.detail = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async stop(): Promise<void> {
+    await this.client?.close().catch(() => {});
+    this.client = undefined;
+    this.status = "stopped";
+  }
+
+  info(): ToolServerInfo {
+    return { id: this.id, label: this.label, kind: this.kind, status: this.status, ...(this.detail ? { detail: this.detail } : {}), toolCount: this.tools.length };
+  }
+
+  listTools(): ToolDef[] {
+    return this.tools;
+  }
+
+  async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    if (!this.client) return { text: `${this.label} is not running`, isError: true };
+    const res = await this.client.callTool({ name, arguments: (args ?? {}) as Record<string, unknown> }, undefined, ctx.signal ? { signal: ctx.signal } : {});
+    const content = (res.content ?? []) as { type: string; text?: string; mimeType?: string }[];
+    let text = content.map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}${c.mimeType ? ` ${c.mimeType}` : ""}]`)).join("\n");
+    if (!text && res.structuredContent) text = JSON.stringify(res.structuredContent);
+    if (text.length > MAX_RESULT) text = `${text.slice(0, MAX_RESULT)}\n… cut at ${MAX_RESULT} characters`;
+    return { text, isError: res.isError === true };
+  }
+}

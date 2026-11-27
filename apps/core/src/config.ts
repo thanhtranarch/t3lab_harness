@@ -1,0 +1,49 @@
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { dataDirFor } from "@t3lab/protocol";
+import { defaultBridgePath } from "./bridge/hostBridge.js";
+
+export interface CoreConfig {
+  host: "127.0.0.1";
+  /** 0 = pick a free port. */
+  port: number;
+  token: string;
+  /**
+   * Second token for agents using the CLI. It can list and call tools only, so an
+   * agent cannot answer its own approval requests or drive the chat.
+   */
+  cliToken: string;
+  dataDir: string;
+  /** Show the offline mock provider (dev and tests). */
+  enableMock: boolean;
+  ollamaUrl: string;
+  /** JSON file listing MCP servers to start (section 6). */
+  mcpConfigPath: string;
+  /** Write core.json so the `t3lab` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
+  cliAccess: boolean;
+  /** Named pipe (Windows) or socket path where host add-ins (Revit) connect. */
+  bridgePath: string;
+}
+
+/** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
+export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
+  return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
+  const port = Number(env.T3_CORE_PORT ?? 0);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`T3_CORE_PORT is not a valid port: ${env.T3_CORE_PORT}`);
+  return {
+    host: "127.0.0.1",
+    port,
+    token: env.T3_CORE_TOKEN || randomBytes(24).toString("base64url"),
+    cliToken: env.T3_CLI_TOKEN || randomBytes(24).toString("base64url"),
+    dataDir: env.T3_DATA_DIR || defaultDataDir(env),
+    enableMock: env.T3_ENABLE_MOCK !== "0",
+    ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
+    cliAccess: env.T3_CLI_ACCESS === "1",
+    bridgePath: defaultBridgePath(env),
+    mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
+  };
+}

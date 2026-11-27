@@ -1,0 +1,64 @@
+import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+
+/**
+ * Offline provider for development and tests. It answers by restating the
+ * last user message, streamed in small chunks, so the whole pipeline can run
+ * without keys or network.
+ */
+export class MockAdapter implements ProviderAdapter {
+  readonly kind = "mock" as const;
+
+  constructor(private readonly opts: { chunkDelayMs?: number } = {}) {}
+
+  async listModels(): Promise<ModelInfo[]> {
+    return [{ id: "mock-echo", displayName: "Mock (offline echo)", contextWindow: 32_000, maxOutput: 4_000, caps: { ...NO_CAPS }, source: "user" }];
+  }
+
+  async healthCheck(): Promise<HealthResult> {
+    return { ok: true, detail: "Built in, works offline", latencyMs: 0 };
+  }
+
+  async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
+    const lastMsg = req.messages[req.messages.length - 1];
+    // After a tool ran, report what it returned.
+    if (lastMsg?.role === "tool") {
+      const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
+      const summary = results.map((r) => `${r.isError ? "Error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "")).join("").slice(0, 400)}`).join("\n");
+      yield* this.say(`The tool returned:\n${summary}`, req);
+      return;
+    }
+    // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools.
+    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
+    const tool = (name: string) => req.tools?.find((t) => t.name === name);
+    const plan = /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
+      : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
+      : undefined;
+    if (plan) {
+      const id = `mock_call_${Date.now()}`;
+      yield { type: "start" };
+      yield { type: "text_delta", text: "I'll use a tool for that." };
+      yield { type: "tool_call_start", id, name: plan.name };
+      yield { type: "tool_call_end", id, args: plan.args };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
+    const last = [...req.messages].reverse().find((m) => m.role === "user");
+    const said = last?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() ?? "";
+    yield* this.say(`You said: "${said}". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files" or "write a note" to see tools.`, req, said);
+  }
+
+  private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {
+    yield { type: "start", responseId: `mock_${Date.now()}` };
+    const words = reply.split(/(?<= )/);
+    for (const w of words) {
+      if (req.signal?.aborted) {
+        yield { type: "finish", reason: "error" };
+        return;
+      }
+      if (this.opts.chunkDelayMs) await new Promise((r) => setTimeout(r, this.opts.chunkDelayMs));
+      yield { type: "text_delta", text: w };
+    }
+    yield { type: "usage", inputTokens: Math.ceil(said.length / 4), outputTokens: Math.ceil(reply.length / 4) };
+    yield { type: "finish", reason: "stop" };
+  }
+}
