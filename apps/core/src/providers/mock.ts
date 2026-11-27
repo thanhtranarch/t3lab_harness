@@ -37,7 +37,13 @@ export class MockAdapter implements ProviderAdapter {
     // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
     const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
-    const plan = setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
+    // Hub (5.4): "ask me <question>: A or B" asks the user, "ask <agent id> to <task>" delegates, "list agents".
+    const askMe = /^ask me\s+(.+?)(?::\s*(.+))?$/i.exec(typed);
+    const askAgent = /^ask\s+([a-z0-9][a-z0-9_-]*)\s+to\s+(.+)$/i.exec(typed);
+    const plan = askMe && tool("hub__ask_user") ? { name: "hub__ask_user", args: { question: askMe[1]!.trim(), ...(askMe[2] ? { options: askMe[2].split(/\s+or\s+|,\s*/).map((s) => s.trim()).filter(Boolean) } : {}) } }
+      : askAgent && askAgent[1]!.toLowerCase() !== "me" && tool("hub__agent_delegate") ? { name: "hub__agent_delegate", args: { agentId: askAgent[1]!, task: askAgent[2]!.trim() } }
+      : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
+      : setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
@@ -48,6 +54,8 @@ export class MockAdapter implements ProviderAdapter {
       yield { type: "text_delta", text: "I'll use a tool for that." };
       yield { type: "tool_call_start", id, name: plan.name };
       yield { type: "tool_call_end", id, args: plan.args };
+      // Hub calls report usage like a real model, so run budgets see them (5.4).
+      if (plan.name.startsWith("hub__")) yield { type: "usage", inputTokens: Math.ceil(typed.length / 4), outputTokens: 12 };
       yield { type: "finish", reason: "tool_calls" };
       return;
     }

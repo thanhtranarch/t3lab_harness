@@ -1,25 +1,29 @@
 import type { DrawingRef, RunSummary } from "@t3lab/protocol";
 import { useState } from "react";
-import { axisTicks, fmtDuration, fmtTokens, LANES, RUN_STATUS, SPAN_STATUS, summaryRows } from "../core/runView";
+import type { TimelineSpan } from "@t3lab/protocol";
+import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
+
+const BAR: Record<TimelineSpan["lane"], string> = { model: "", tool: "tl-bar--tool", approval: "tl-bar--approval", delegate: "tl-bar--delegate", question: "tl-bar--question" };
 
 /** The run timeline: one row per actor with bars by duration, and a table with the same data. */
 function RunTimeline({ s }: { s: RunSummary }) {
   const total = Math.max(s.wallMs, ...s.timeline.map((t) => t.endMs), 1);
   const ticks = axisTicks(total);
   const pct = (v: number) => `${(v / total) * 100}%`;
-  const lanes = LANES.filter((l) => s.timeline.some((t) => t.lane === l.lane));
-  const modelCls = s.actor.kind === "model" ? "tl-bar--model" : "tl-bar--agent";
+  // The run's own lanes, then one nested lane per delegate (Hub, 5.4).
+  const rows = timelineRows(s.timeline);
+  const modelCls = (t: TimelineSpan) => (t.depth || s.actor.kind !== "model" ? "tl-bar--agent" : "tl-bar--model");
   return (
     <div className="tl">
       <div className="tl-chart" role="img" aria-label="Run timeline. The table below has the same data.">
-        {lanes.map((l) => (
-          <div key={l.lane} className="tl-lane">
-            <span className="t3-label tl-lane-label">{l.label}</span>
+        {rows.map((l) => (
+          <div key={l.key} className={`tl-lane${l.depth ? " tl-lane--nested" : ""}`} style={l.depth ? { paddingLeft: `${(l.depth - 1) * 12}px` } : undefined}>
+            <span className="t3-label tl-lane-label" title={l.depth ? `${l.label}: the delegate's own run` : l.label}>{l.depth ? `↳ ${l.label}` : l.label}</span>
             <div className="tl-track">
-              {s.timeline.filter((t) => t.lane === l.lane).map((t, i) => (
+              {l.spans.map((t, i) => (
                 <span
                   key={i}
-                  className={`tl-bar ${t.lane === "model" ? modelCls : t.lane === "tool" ? "tl-bar--tool" : "tl-bar--approval"} tl-bar--${t.status}`}
+                  className={`tl-bar ${t.lane === "model" ? modelCls(t) : BAR[t.lane]} tl-bar--${t.status}`}
                   style={{ left: pct(t.startMs), width: pct(t.endMs - t.startMs) }}
                   title={`${t.label}: ${fmtDuration(t.endMs - t.startMs)}, ${SPAN_STATUS[t.status].toLowerCase()}`}
                 />
@@ -50,7 +54,7 @@ function RunTimeline({ s }: { s: RunSummary }) {
         <tbody>
           {s.timeline.map((t, i) => (
             <tr key={i}>
-              <td>{LANES.find((l) => l.lane === t.lane)!.label}</td>
+              <td>{spanRowLabel(t)}</td>
               <td className="t3-data">{t.label}</td>
               <td className="n">{fmtDuration(t.startMs)}</td>
               <td className="n">{fmtDuration(t.endMs - t.startMs)}</td>

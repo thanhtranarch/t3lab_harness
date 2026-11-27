@@ -74,6 +74,10 @@ export const RequestSchemas = {
   "agents.setEnabled": z.object({ id: z.string(), enabled: z.boolean(), acceptNotice: z.boolean().optional() }),
   /** Passive health: finds the program and runs only `--version`. */
   "agents.check": z.object({ id: z.string() }),
+  /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
+  "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
+  /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
+  "question.respond": z.object({ questionId: z.string().min(1).max(100), answer: z.string().min(1).max(20_000) }),
   "tools.list": z.object({}),
   /** Runs one tool outside a model turn, for the `t3` CLI. Write tools still ask the user. */
   "tools.call": z.object({
@@ -345,6 +349,8 @@ export interface Results {
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;
   "agents.check": AgentCheck;
+  "agents.setDelegatable": AgentDescriptor;
+  "question.respond": { ok: boolean };
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };

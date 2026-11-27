@@ -41,6 +41,12 @@ export interface AgentDescriptor {
   noticeAccepted?: boolean;
   /** A strong warning (for example a sign-in the vendor's terms do not allow in other software). */
   warning?: string;
+  /** Signs in with a Google consumer account: never a delegation target (4.3 rule 9). */
+  googleLogin?: boolean;
+  /** "Can be delegated to" (Hub, 5.4): other agents may give it tasks with agent_delegate. */
+  delegatable?: boolean;
+  /** Why the switch cannot be turned on (Google sign-in). */
+  delegationLocked?: string;
 }
 
 export interface AgentCheck {

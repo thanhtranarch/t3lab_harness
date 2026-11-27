@@ -72,6 +72,8 @@ export interface PermissionRequestedPayload {
   name: string;
   args: unknown;
   risk: ToolRisk;
+  /** A delegated agent asks (Hub, 5.4): the request is shown in the parent chat, "via" this agent. */
+  via?: { agentId: string; label: string; conversationId: string; runId: string };
 }
 
 export interface PermissionResolvedPayload {

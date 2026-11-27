@@ -1,6 +1,7 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, reduceThread, runCards } from "./thread";
+import { changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards } from "./thread";
+import { spanRowLabel, timelineRows } from "./runView";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -211,5 +212,65 @@ describe("reduceThread", () => {
     s = reduceThread(s, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
     s = reduceThread(s, ev("run.failed", { code: "auth", message: "bad key", retryable: false }, { runId: "r1" }));
     expect(runCards(s).map((c) => [c.afterMessageId, c.summary.status])).toEqual([["u1", "failed"]]);
+  });
+});
+
+describe("Hub rows (5.4)", () => {
+  const agent = { kind: "agent" as const, id: "fake", label: "Fake Agent" };
+  const model = { kind: "model" as const, id: "mock:m", label: "m" };
+  const at = (ms: number) => new Date(Date.parse("2026-11-27T10:00:00.000Z") + ms).toISOString();
+
+  it("shows a delegate row with live status, the answer and summary, on the agent_delegate call", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "mock", model: "m" }, { runId: "r1", ts: at(0) }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t1", name: "hub__agent_delegate", args: { agentId: "fake", task: "read" } }] }, { runId: "r1", from: model, ts: at(100) }));
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "hub__agent_delegate", server: "hub", name: "agent_delegate", args: {}, risk: "read" }, { runId: "r1", from: model, ts: at(100) }));
+    s = reduceThread(s, ev("agent.delegated", { delegationId: "d1", callId: "t1", agentId: "fake", agentLabel: "Fake Agent", task: "read", childConversationId: "c2", childRunId: "r2", depth: 1 }, { runId: "r1", from: model, to: agent, ts: at(110) }));
+    expect(s.delegations.t1).toMatchObject({ label: "Fake Agent", task: "read", status: "running", childConversationId: "c2" });
+    expect(s.messages[0]!.toolCallIds).toEqual(["t1"]);
+    // The delegate's approval is asked here, "via" the delegate, though its tool row is in the child chat.
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "acp_x", toolId: "fake__fs_write", server: "fake", name: "write file", args: { path: "r.md" }, risk: "write", via: { agentId: "fake", label: "Fake Agent", conversationId: "c2", runId: "r2" } }, { runId: "r2", ts: at(200) }));
+    expect(pendingPermission(s)).toMatchObject({ requestId: "p1", via: "Fake Agent", status: "asking" });
+    s = reduceThread(s, ev("permission.resolved", { requestId: "p1", callId: "acp_x", decision: "allow_once" }, { runId: "r2", ts: at(300) }));
+    expect(pendingPermission(s)).toBeUndefined();
+    expect(s.activeRun?.runId).toBe("r1");
+    const summary = { status: "finished", wallMs: 800, turns: 1, tokensIn: 0, tokensOut: 0, toolCalls: 1, approvals: 1, changes: 1 };
+    s = reduceThread(s, ev("agent.returned", { delegationId: "d1", callId: "t1", agentId: "fake", agentLabel: "Fake Agent", childConversationId: "c2", childRunId: "r2", text: "Done.", summary }, { runId: "r1", from: agent, ts: at(900) }));
+    expect(s.delegations.t1).toMatchObject({ status: "finished", text: "Done.", summary });
+    s = reduceThread(s, ev("tool.result", { callId: "t1", toolId: "hub__agent_delegate", text: "Fake Agent answered", isError: false, durationMs: 800 }, { runId: "r1", ts: at(900) }));
+    s = reduceThread(s, ev("message.created", { messageId: "a2", role: "assistant", text: "ok" }, { runId: "r1", from: model, ts: at(1000) }));
+    s = reduceThread(s, ev("run.finished", { finishReason: "stop" }, { runId: "r1", ts: at(1010) }));
+
+    // The run card nests the child's run when its chat's events are given.
+    const child: BusEvent[] = [
+      ev("run.started", { agentId: "fake", parent: { runId: "r1", conversationId: "c", label: "m", depth: 1 } }, { runId: "r2", conversationId: "c2", from: model, to: agent, ts: at(120) }),
+      ev("message.created", { messageId: "b1", role: "assistant", text: "Done." }, { runId: "r2", conversationId: "c2", from: agent, ts: at(880) }),
+      ev("run.finished", { finishReason: "stop" }, { runId: "r2", conversationId: "c2", from: agent, ts: at(890) }),
+    ];
+    const card = runCards(s, child)[0]!.summary;
+    expect(card.delegations[0]!.summary).toMatchObject({ runId: "r2", status: "finished" });
+    // The delegate's approval (shown here, with the child's run id) counts in the child's summary.
+    expect(card.delegations[0]!.summary!.approvals.asked).toBe(1);
+    const rows = timelineRows(card.timeline);
+    expect(rows.map((r) => [r.label, r.depth])).toEqual([["Model", 0], ["Tools", 0], ["Delegates", 0], ["Fake Agent", 1]]);
+    expect(spanRowLabel(rows[3]!.spans.find((t) => t.lane === "model")!)).toBe("↳ Fake Agent · Model");
+  });
+
+  it("an ask_user question card opens, then closes when answered, timed out or cancelled", () => {
+    let s = reduceThread(emptyThread, ev("question.asked", { questionId: "q1", question: "Which level?", options: ["L1", "L2"], agentLabel: "Fake Agent", expiresAt: "" }, { runId: "r1" }));
+    expect(pendingQuestion(s)).toMatchObject({ questionId: "q1", options: ["L1", "L2"], status: "open" });
+    s = reduceThread(s, ev("question.asked", { questionId: "q1", question: "Which level?", agentLabel: "Fake Agent", expiresAt: "" }, { runId: "r1" }));
+    expect(s.questions).toHaveLength(1);
+    s = reduceThread(s, ev("question.answered", { questionId: "q1", status: "answered", answer: "L2" }, { runId: "r1" }));
+    expect(pendingQuestion(s)).toBeUndefined();
+    expect(s.questions[0]).toMatchObject({ status: "answered", answer: "L2" });
+    s = reduceThread(s, ev("question.asked", { questionId: "q2", question: "Still there?", agentLabel: "Second", expiresAt: "", via: { agentId: "fake2", label: "Second", conversationId: "c3", runId: "r3" } }, { runId: "r3" }));
+    expect(pendingQuestion(s)).toMatchObject({ via: "Second" });
+    s = reduceThread(s, ev("question.answered", { questionId: "q2", status: "timeout" }, { runId: "r3" }));
+    expect(pendingQuestion(s)).toBeUndefined();
+  });
+
+  it("a delegate's chat links back to the chat that asked", () => {
+    const s = reduceThread(emptyThread, ev("run.started", { agentId: "fake", parent: { runId: "r1", conversationId: "c1", label: "Assistant", depth: 1 } }, { runId: "r2" }));
+    expect(s.parent).toEqual({ runId: "r1", conversationId: "c1", label: "Assistant", depth: 1 });
   });
 });

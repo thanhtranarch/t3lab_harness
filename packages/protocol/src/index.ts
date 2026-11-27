@@ -18,3 +18,4 @@ export * from "./memory.js";
 export * from "./composer.js";
 export * from "./devices.js";
 export * from "./revit.js";
+export * from "./hub.js";

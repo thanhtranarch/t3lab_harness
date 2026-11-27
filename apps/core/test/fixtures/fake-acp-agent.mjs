@@ -4,6 +4,21 @@
 import { Readable, Writable } from "node:stream";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+// "hub {json}" calls a tool of the Harness Hub over the MCP server it got in session/new
+// ({"tool": "agent_delegate", "args": {...}}); "hub tools" lists the Hub's tools.
+async function hubClient(s) {
+  if (s.hub) return s.hub;
+  const cfg = s.servers.find((m) => m.name === "t3lab-hub");
+  if (!cfg) throw new Error("no t3lab-hub server in session/new");
+  const transport = new StdioClientTransport({ command: cfg.command, args: cfg.args, env: { ...Object.fromEntries(cfg.env.map((e) => [e.name, e.value])), PATH: process.env.PATH ?? "" }, stderr: "pipe" });
+  const c = new Client({ name: "fake-acp", version: "1.0.0" });
+  await c.connect(transport);
+  s.hub = c;
+  return c;
+}
 
 const sessions = new Map();
 let cancelled = () => {};
@@ -20,7 +35,7 @@ const app = acp
   .onRequest(acp.methods.agent.session.new, ({ params }) => {
     if (process.env.FAKE_ACP_AUTH === "1") throw acp.RequestError.authRequired();
     const sessionId = `s${sessions.size + 1}`;
-    sessions.set(sessionId, { cwd: params.cwd, turns: 0, mcp: params.mcpServers.map((m) => m.name) });
+    sessions.set(sessionId, { cwd: params.cwd, turns: 0, mcp: params.mcpServers.map((m) => m.name), servers: params.mcpServers });
     return { sessionId };
   })
   .onNotification(acp.methods.agent.session.cancel, () => cancelled())
@@ -31,6 +46,38 @@ const app = acp
     const say = (t) => update(client, params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
 
     if (text.includes("crash")) process.exit(2);
+    if (/(?:^|\n)hub env\s*$/m.test(text)) {
+      const cfg = s.servers.find((m) => m.name === "t3lab-hub");
+      await say(JSON.stringify(cfg ?? null));
+      return { stopReason: "end_turn" };
+    }
+    const twice = /(?:^|\n)hub2 (\{.*\})\s*$/m.exec(text);
+    if (twice) {
+      // Two calls at once (one delegate at a time is allowed).
+      const c = await hubClient(s);
+      const { tool, args } = JSON.parse(twice[1]);
+      const rs = await Promise.all([0, 1].map(() => c.callTool({ name: tool, arguments: args ?? {} }, undefined, { timeout: 120_000 })));
+      await say(rs.map((r, i) => `HUB${i}${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`).join("\n"));
+      return { stopReason: "end_turn" };
+    }
+    const hub = /(?:^|\n)hub (tools|\{.*\})\s*$/m.exec(text);
+    if (hub) {
+      try {
+        const c = await hubClient(s);
+        if (hub[1] === "tools") {
+          await say((await c.listTools()).tools.map((t) => t.name).join(","));
+          return { stopReason: "end_turn" };
+        }
+        const { tool, args } = JSON.parse(hub[1]);
+        const stop = new Promise((r) => (cancelled = () => r("cancelled")));
+        const r = await Promise.race([c.callTool({ name: tool, arguments: args ?? {} }, undefined, { timeout: 120_000 }), stop]);
+        if (r === "cancelled") return { stopReason: "cancelled" };
+        await say(`HUB${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`);
+      } catch (e) {
+        await say(`HUB failed: ${e.message}`);
+      }
+      return { stopReason: "end_turn" };
+    }
     if (text.includes("what do you have")) {
       const blocks = params.prompt.filter((b) => b.type === "text").length;
       await say(JSON.stringify({ port: process.env.T3_CORE_PORT ?? null, token: process.env.T3_CORE_TOKEN ? "set" : null, mcp: s.mcp, guide: blocks > 1 && params.prompt[0].text.includes("t3lab") }));

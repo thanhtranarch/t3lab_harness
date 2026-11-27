@@ -34,6 +34,8 @@ const READ_KINDS = new Set(["read", "search", "think", "fetch"]);
 /** ACP error code for "authentication required". */
 const AUTH_REQUIRED = -32000;
 const MAX_READ = 2_000_000;
+/** Titles of the agent's own reports of Hub calls that wait (delegate, ask the user). */
+const HUB_WAITS = /agent_delegate|ask_user/;
 
 /** Finds a program the way a shell would, without running it (passive health check). */
 export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
@@ -121,6 +123,7 @@ export class AcpAgent implements AgentRuntime {
       ...(this.opts.meta?.install ? { install: this.opts.meta.install } : {}),
       ...(this.notice ? { notice: this.notice, noticeAccepted: this.noticeAccepted } : {}),
       ...(this.warning ? { warning: this.warning } : {}),
+      ...(this.google ? { googleLogin: true } : {}),
     };
   }
 
@@ -166,7 +169,7 @@ export class AcpAgent implements AgentRuntime {
     if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
     const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
     if (!program) throw new Error(`${this.cfg.command} was not found`);
-    const s = new AcpSession(this.cfg, program, opts.cwd, this.opts);
+    const s = new AcpSession(this.cfg, program, opts.cwd, this.opts, opts.hubServer);
     await s.open();
     return s;
   }
@@ -226,6 +229,7 @@ class AcpSession implements AgentSession {
     private readonly program: string,
     private readonly cwd: string,
     private readonly opts: AcpAgentOptions,
+    private readonly hub?: acp.McpServerStdio,
   ) {
     this.me = { kind: "agent", id: cfg.id, label: cfg.name };
     this.exited = new Promise((resolve) => (this.markExited = resolve));
@@ -288,6 +292,8 @@ class AcpSession implements AgentSession {
       this.caps = init.agentCapabilities ?? {};
       // stdio MCP servers every ACP agent must support; http/sse ones only when it says so.
       const servers = (this.opts.mcpServers?.() ?? []).filter((m) => !("type" in m) || (m.type === "http" ? this.caps.mcpCapabilities?.http : this.caps.mcpCapabilities?.sse));
+      // The Hub (5.4) is a stdio server, which every ACP agent must accept.
+      if (this.hub) servers.push(this.hub);
       const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: servers }), failed]);
       this.sessionId = s.sessionId;
     } catch (err) {
@@ -435,6 +441,8 @@ class AcpSession implements AgentSession {
   /** Starts the call's tool timeout. Revit actions get the longer limit. */
   private armCall(turn: Turn, c: OpenCall): void {
     const lim = turn.ctx.guards.limits;
+    // A Hub call that waits for another agent or for the user has its own limits (5.4).
+    if (HUB_WAITS.test(`${c.title} ${c.kind}`)) return;
     const limit = /revit/i.test(`${c.title} ${c.kind}`) ? lim.revitToolTimeoutMs : lim.toolTimeoutMs;
     if (!limit) return;
     clearTimeout(c.timer);

@@ -36,6 +36,9 @@ import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
 import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
+import { Hub } from "./hub/hub.js";
+import { startHubListener, type HubListener } from "./hub/listener.js";
+import { HubToolServer } from "./hub/tools.js";
 
 export const VERSION = "0.1.0";
 
@@ -49,6 +52,10 @@ export interface Core {
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
+  runner: Runner;
+  hub: Hub;
+  /** Port of the Hub listener (5.4). */
+  hubPort: number;
   close(): Promise<void>;
 }
 
@@ -68,6 +75,12 @@ export interface CoreOptions {
   bridge?: HostBridge;
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
+  hubTools?: boolean;
+  /** `t3lab hub` for external agents; null for none. Default: the CLI found by loadConfig. */
+  hubRelay?: { command: string; args: string[] } | null;
+  /** Hub limits (tests). */
+  hub?: { maxDepth?: number; askTimeoutMs?: number };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -101,6 +114,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   tools ??= new ToolHost();
+  // The Hub tools for the native agent (5.4); external agents get them over MCP.
+  let hub: Hub | undefined;
+  let runnerRef: Runner | undefined;
+  if ((builtTools || opts.hubTools) && !tools.has("hub")) tools.add(new HubToolServer(() => hub, () => runnerRef));
   // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
   const catalog = new McpCatalog({
     tools,
@@ -151,8 +168,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers()]);
   const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
+  // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
+  const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
   if (!opts.agents && !opts.db) {
-    const state = new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
     const shared = { clientVersion: VERSION, state, env: agentEnv, mcpServers: agentMcp, guide: agentGuide, ...(cfg.acpRecordDir ? { recordDir: cfg.acpRecordDir } : {}) };
     const fromFile = new Set(loadedAgents.agents.map((a) => a.id));
     for (const k of KNOWN_AGENTS) if (!fromFile.has(k.config.id)) agents.add(new AcpAgent(k.config, { ...shared, meta: k.meta }));
@@ -185,6 +203,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
   const composer = new Composer(store, drawings, kb);
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context });
+  runnerRef = runner;
+  // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
+  let hubListener: HubListener | undefined;
+  const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
+  hub = new Hub({
+    store, bus, runner, state,
+    relay: () => relay,
+    port: () => hubListener?.port ?? 0,
+    nativeModel: () => {
+      const p = improve.nativeSettings();
+      return p ? { accountId: p.accountId, model: p.model } : undefined;
+    },
+    ...(opts.hub ?? {}),
+  });
+  hubListener = await startHubListener(hub, VERSION);
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
@@ -192,7 +225,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -217,10 +250,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store,
     providers,
     tools,
+    runner,
+    hub,
+    hubPort: hubListener.port,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       await server.close();
       await runner.closeSessions();
+      await hubListener?.close();
       await tools.stopAll();
       await bridge?.stop();
       await knowledge.stop();

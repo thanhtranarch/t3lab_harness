@@ -29,6 +29,10 @@ export interface CallContext {
   actorLabel?: string;
   /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
   revitStaging?: RevitStaging;
+  /** The run the call belongs to and its tool.call event (Hub tools act for that run). Missing for CLI calls. */
+  runId?: string;
+  callEventId?: string;
+  callId?: string;
 }
 
 /** The Revit change set as a Revit write tool sees it. */

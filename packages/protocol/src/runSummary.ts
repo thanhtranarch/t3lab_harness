@@ -5,6 +5,7 @@
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
 import type { DrawingRef } from "./drawings.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
+import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
@@ -39,7 +40,12 @@ export type RunCheck =
 
 /** One bar of the timeline. Times are ms from the run start. */
 export interface TimelineSpan {
-  lane: "model" | "tool" | "approval";
+  /** delegate: an agent_delegate call, from agent.delegated to agent.returned. question: an ask_user question. */
+  lane: "model" | "tool" | "approval" | "delegate" | "question";
+  /** Spans of a delegated (child) run: 1 below the run, 2 below that. Missing for the run's own spans. */
+  depth?: number;
+  /** For child spans: the delegate agent's name, so each child gets its own nested lane. */
+  via?: string;
   label: string;
   startMs: number;
   endMs: number;
@@ -47,6 +53,21 @@ export interface TimelineSpan {
   /** Tokens in and out of a model turn. */
   tokensIn?: number;
   tokensOut?: number;
+}
+
+/** One agent_delegate of the run: the child run in its own chat, with its summary when its events were given. */
+export interface RunDelegation {
+  delegationId: string;
+  agentId: string;
+  label: string;
+  task: string;
+  childConversationId: string;
+  childRunId: string;
+  startMs: number;
+  endMs: number;
+  status: RunStatus;
+  /** The child run's own summary (needs the child's events in `children`). */
+  summary?: RunSummary;
 }
 
 export interface RunSummary {
@@ -77,6 +98,12 @@ export interface RunSummary {
   sources: RunSource[];
   checks: RunCheck[];
   timeline: TimelineSpan[];
+  /** Agents this run delegated to (Hub, 5.4), in order. */
+  delegations: RunDelegation[];
+  /** ask_user questions: asked, answered, timed out or cancelled. */
+  questions: { asked: number; answered: number; waitMs: number };
+  /** Set for a delegated run: who delegated it. */
+  parent?: { runId: string; conversationId: string; label: string; depth: number };
 }
 
 /** Numbers of the items a run staged or wrote in one change set (or over all of them). */
@@ -134,7 +161,7 @@ function revitWarnings(text: string): number | undefined {
  * `latest` is the chat's current change set (or sets, one per target), so items applied
  * after the run show as applied.
  */
-export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string; latest?: ChangeSet | readonly ChangeSet[] } = {}): RunSummary | undefined {
+export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string; latest?: ChangeSet | readonly ChangeSet[]; children?: readonly BusEvent[] } = {}, depth = 0): RunSummary | undefined {
   const runId = opts.runId ?? events.find((e) => e.runId)?.runId;
   if (!runId) return undefined;
   const evs = events.filter((e) => e.runId === runId);
@@ -174,6 +201,9 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const sources = new Map<string, RunSource>();
   const warnings: number[] = [];
   const touched = new Set<string>();
+  const delegations = new Map<string, RunDelegation & { span: TimelineSpan }>();
+  const questions = new Map<string, { start: number; span: TimelineSpan }>();
+  const qs = { asked: 0, answered: 0, waitMs: 0 };
   // The last state of each set seen (a chat has one open set per target and document),
   // and the sets this run touched, in the order it first touched them.
   const seen = new Map<string, ChangeSet>();
@@ -281,6 +311,44 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         }
         break;
       }
+      case "agent.delegated": {
+        const p = e.payload as AgentDelegatedPayload;
+        const start = rel(e.ts);
+        const span: TimelineSpan = { lane: "delegate", label: `Asked ${p.agentLabel}`, startMs: start, endMs: start, status: "open" };
+        timeline.push(span);
+        delegations.set(p.delegationId, { delegationId: p.delegationId, agentId: p.agentId, label: p.agentLabel, task: p.task, childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: start, endMs: start, status: "running", span });
+        break;
+      }
+      case "agent.returned": {
+        const p = e.payload as AgentReturnedPayload;
+        const d = delegations.get(p.delegationId);
+        if (!d) break;
+        d.endMs = d.span.endMs = rel(e.ts);
+        d.status = p.summary.status;
+        d.span.status = p.summary.status === "finished" ? "ok" : p.summary.status === "cancelled" ? "stopped" : "error";
+        break;
+      }
+      case "question.asked": {
+        const p = e.payload as QuestionAskedPayload;
+        qs.asked++;
+        const start = rel(e.ts);
+        const span: TimelineSpan = { lane: "question", label: p.question.length > 60 ? `${p.question.slice(0, 59)}…` : p.question, startMs: start, endMs: start, status: "open" };
+        timeline.push(span);
+        questions.set(p.questionId, { start, span });
+        break;
+      }
+      case "question.answered": {
+        const p = e.payload as QuestionAnsweredPayload;
+        const q = questions.get(p.questionId);
+        if (!q) break;
+        const at = rel(e.ts);
+        q.span.endMs = at;
+        q.span.status = p.status === "answered" ? "ok" : "stopped";
+        qs.waitMs += at - q.start;
+        if (p.status === "answered") qs.answered++;
+        questions.delete(p.questionId);
+        break;
+      }
       case "knowledge.result": {
         addSources("knowledge", (e.payload as { refs?: DrawingRef[] }).refs);
         break;
@@ -314,6 +382,19 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
       c.span.endMs = endAt;
       c.span.status = c.span.status === "denied" ? "denied" : "stopped";
       tools.stopped++;
+    }
+  }
+  for (const q of questions.values()) {
+    q.span.endMs = endAt;
+    qs.waitMs += endAt - q.start;
+    if (status !== "running") q.span.status = "stopped";
+  }
+  for (const d of delegations.values()) {
+    if (d.status !== "running") continue;
+    d.endMs = d.span.endMs = endAt;
+    if (status !== "running") {
+      d.status = "cancelled";
+      d.span.status = "stopped";
     }
   }
   for (const a of asks.values()) {
@@ -365,6 +446,18 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     turns.tokensOut = f.outputTokens ?? 0;
   }
 
+  // Child runs (Hub delegations): their own summary, and their spans as a nested lane on this run's clock.
+  const children = opts.children ?? [];
+  if (children.length && depth < 4) {
+    for (const d of delegations.values()) {
+      const child = summarizeRun(children, { runId: d.childRunId, children, ...(opts.latest ? { latest: opts.latest } : {}) }, depth + 1);
+      if (!child) continue;
+      d.summary = child;
+      const shift = Math.max(0, ms(child.startedAt) - t0);
+      for (const t of child.timeline) timeline.push({ ...t, startMs: t.startMs + shift, endMs: t.endMs + shift, depth: (t.depth ?? 0) + 1, via: t.via ?? d.label });
+    }
+  }
+
   const fail = end?.type === "run.failed" ? (end.payload as RunFailedPayload) : undefined;
   const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
   timeline.sort((a, b) => a.startMs - b.startMs);
@@ -388,6 +481,9 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     sources: [...sources.values()],
     checks,
     timeline,
+    delegations: [...delegations.values()].map(({ span: _s, ...d }) => d),
+    questions: qs,
+    ...(sp.parent ? { parent: sp.parent } : {}),
   };
 }
 

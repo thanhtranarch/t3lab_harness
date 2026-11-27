@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
 import { defaultBridgePath } from "./bridge/hostBridge.js";
 
@@ -43,6 +43,22 @@ export interface CoreConfig {
   preferredPort?: number;
   /** The built web app (apps/desktop/dist, resources/ui in the installed app), served at `/`. */
   uiDir?: string | undefined;
+  /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
+  hubRelay: { command: string; args: string[] } | undefined;
+}
+
+/**
+ * `t3lab hub` for agents' session/new: the bundled CLI next to the Core, else the CLI
+ * of this repo (built, or its source through tsx in development).
+ */
+export function findHubRelay(cliDir: string | undefined): { command: string; args: string[] } | undefined {
+  if (cliDir && existsSync(join(cliDir, "t3lab.mjs"))) return { command: process.execPath, args: [join(cliDir, "t3lab.mjs"), "hub"] };
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoCli = join(here, "..", "..", "cli");
+  if (existsSync(join(repoCli, "dist", "main.js"))) return { command: process.execPath, args: [join(repoCli, "dist", "main.js"), "hub"] };
+  const tsx = join(here, "..", "node_modules", "tsx", "dist", "loader.mjs");
+  if (existsSync(join(repoCli, "src", "main.ts")) && existsSync(tsx)) return { command: process.execPath, args: ["--conditions=development", "--import", pathToFileURL(tsx).href, join(repoCli, "src", "main.ts"), "hub"] };
+  return undefined;
 }
 
 /** The Core's preferred loopback port (docs/architecture.md 9.2, 9.7). */
@@ -104,6 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),
     acpRecordDir: env.T3_ACP_RECORD || undefined,
     cliDir: env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined),
+    hubRelay: findHubRelay(env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined)),
     knowledgeDir: findKnowledgeDir(env),
     uvPath: findUv(env),
     ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),

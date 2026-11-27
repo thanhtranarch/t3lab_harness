@@ -557,3 +557,19 @@ body:has(.remote-pair) { overflow: auto; }
 .updates-blocked p, .updates-release p { margin: 0; }
 .updates-sub { margin: var(--t3-sp-4) 0 0; }
 .updates-tags .t3-tag + .t3-tag { margin-left: var(--t3-sp-3); }
+/* Hub (5.4): delegate rows, ask_user card, delegated chats, nested timeline lanes */
+.delegate-row > summary { gap: 8px; }
+.delegate-row .codicon-organization { color: var(--t3-agent-external); }
+.delegate-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.delegate-body { display: grid; gap: 8px; }
+.delegate-msg { display: grid; gap: 2px; padding: 6px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); }
+.delegate-msg p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.delegate-msg--user p { color: var(--t3-text-2); }
+.delegate-live { margin: 0; font-style: italic; }
+.tag-via { --c: var(--t3-agent-external); }
+.question { padding: var(--t3-sp-5) var(--t3-sp-6); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-info) 45%, transparent); display: grid; gap: var(--t3-sp-4); }
+.question-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.parent-link { max-width: 75ch; margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--t3-sp-3); padding: 8px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
+.tl-bar--delegate { --c: var(--t3-agent-external); }
+.tl-bar--question { --c: var(--t3-info); }
+.tl-lane--nested .tl-lane-label { color: var(--t3-agent-external); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

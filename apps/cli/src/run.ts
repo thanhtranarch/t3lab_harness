@@ -11,6 +11,7 @@ export const USAGE = `t3lab: use T3Lab Harness tools from a shell, with few toke
   t3lab call <tool> [key=value...]    Run a tool. --input JSON|- for nested or long input
   t3lab projects                      Projects and their folders
   t3lab status                        Core version and tool servers
+  t3lab hub                           Stdio MCP server of the Hub (the app starts it for its agents)
 
 Options: --project ID|NAME  --client NAME  --max-chars N (4000)  --offset N  --json
 Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.`;

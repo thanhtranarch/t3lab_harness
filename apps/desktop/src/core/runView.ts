@@ -61,6 +61,9 @@ export function summaryRows(s: RunSummary): { label: string; value: string; chan
     rows.push({ label: "Approvals", value: parts.join(", ") });
   }
   for (const c of s.changes?.sets ?? []) rows.push({ label: "Changes", value: changeLine(c), changeSetId: c.changeSetId, open: c.open });
+  if (s.delegations.length) rows.push({ label: "Delegated", value: delegationRows(s).join("; ") });
+  if (s.questions.asked) rows.push({ label: "Questions", value: `${s.questions.asked} asked, ${s.questions.answered} answered` });
+  if (s.parent) rows.push({ label: "Asked by", value: s.parent.label });
   for (const c of s.checks) {
     if (c.kind === "revit_warnings") rows.push({ label: "Revit warnings", value: c.before === c.after ? `${c.after}` : `${c.before} before, ${c.after} after` });
     else rows.push({ label: "Run guard", value: c.message });
@@ -83,4 +86,39 @@ export const LANES: { lane: TimelineSpan["lane"]; label: string }[] = [
   { lane: "model", label: "Model" },
   { lane: "tool", label: "Tools" },
   { lane: "approval", label: "Approvals" },
+  { lane: "delegate", label: "Delegates" },
+  { lane: "question", label: "Questions" },
 ];
+
+/** One row of the timeline chart: the run's own lanes, then one nested lane per delegate (Hub, 5.4). */
+export interface TimelineRow {
+  key: string;
+  label: string;
+  depth: number;
+  spans: TimelineSpan[];
+}
+
+export function timelineRows(timeline: readonly TimelineSpan[]): TimelineRow[] {
+  const rows: TimelineRow[] = [];
+  for (const l of LANES) {
+    const spans = timeline.filter((t) => !t.depth && t.lane === l.lane);
+    if (spans.length) rows.push({ key: l.lane, label: l.label, depth: 0, spans });
+  }
+  const nested = new Map<string, TimelineRow>();
+  for (const t of timeline) {
+    if (!t.depth) continue;
+    const key = `${t.depth}|${t.via ?? "Delegate"}`;
+    let row = nested.get(key);
+    if (!row) nested.set(key, (row = { key, label: t.via ?? "Delegate", depth: t.depth, spans: [] }));
+    row.spans.push(t);
+  }
+  return [...rows, ...[...nested.values()].sort((a, b) => a.depth - b.depth || (a.spans[0]?.startMs ?? 0) - (b.spans[0]?.startMs ?? 0))];
+}
+
+/** The table's "Row" cell: the lane, and for a delegate's span whose lane it is. */
+export const spanRowLabel = (t: TimelineSpan) => `${t.depth ? `${"↳ ".repeat(t.depth)}${t.via ?? "Delegate"} · ` : ""}${LANES.find((l) => l.lane === t.lane)?.label ?? t.lane}`;
+
+/** "Asked Fake Agent: read the notes" with its state, for the summary card's Delegates row. */
+export function delegationRows(s: RunSummary): string[] {
+  return s.delegations.map((d) => `${d.label}: ${d.task.length > 60 ? `${d.task.slice(0, 59)}…` : d.task} (${RUN_STATUS[d.status][1].toLowerCase()}, ${fmtDuration(d.endMs - d.startMs)})`);
+}

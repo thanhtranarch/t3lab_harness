@@ -22,6 +22,28 @@ function passage(h: KnowledgeHit, query: string, max: number): string {
   return `${start > 0 ? "…" : ""}${t.slice(start, end).trim()}${end < t.length ? "…" : ""}`;
 }
 
+/** The search tool, also offered by the Hub as knowledge_search (5.4). */
+export const KNOWLEDGE_SEARCH_DEF: ToolDef = {
+  name: "search",
+  title: "Search knowledge",
+  description:
+    "Search the project's knowledge bases: specifications, codes and standards, BIM execution plans and other PDFs and text files the user added. " +
+    "Keyword search always runs (diacritics and case are ignored: \"phong chay\" finds \"phòng cháy\"); bases with embeddings also search by meaning, so a question in your own words works too. " +
+    "Include the exact terms, codes and numbers you look for (e.g. \"QCVN 06\", \"EI 60\", \"wall type W3\"); put a phrase in double quotes. " +
+    "Returns passages, best first, each with its document, page and section. Cite facts from them in your answer as [document, p. N].",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "Words to find" },
+      max: { type: "integer", minimum: 1, maximum: 20, description: "Most passages to return, default 6" },
+      document: { type: "string", description: "Only documents whose path contains this text" },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+  risk: "read",
+};
+
 /** The `knowledge.search` read tool: hybrid (or keyword) search in the project's knowledge bases, with citations. */
 export class KnowledgeServer implements ToolServer {
   readonly id = "knowledge";
@@ -38,28 +60,7 @@ export class KnowledgeServer implements ToolServer {
   }
 
   listTools(): ToolDef[] {
-    return [
-      {
-        name: "search",
-        title: "Search knowledge",
-        description:
-          "Search the project's knowledge bases: specifications, codes and standards, BIM execution plans and other PDFs and text files the user added. " +
-          "Keyword search always runs (diacritics and case are ignored: \"phong chay\" finds \"phòng cháy\"); bases with embeddings also search by meaning, so a question in your own words works too. " +
-          "Include the exact terms, codes and numbers you look for (e.g. \"QCVN 06\", \"EI 60\", \"wall type W3\"); put a phrase in double quotes. " +
-          "Returns passages, best first, each with its document, page and section. Cite facts from them in your answer as [document, p. N].",
-        inputSchema: {
-          type: "object",
-          properties: {
-            query: { type: "string", description: "Words to find" },
-            max: { type: "integer", minimum: 1, maximum: 20, description: "Most passages to return, default 6" },
-            document: { type: "string", description: "Only documents whose path contains this text" },
-          },
-          required: ["query"],
-          additionalProperties: false,
-        },
-        risk: "read",
-      },
-    ];
+    return [KNOWLEDGE_SEARCH_DEF];
   }
 
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {

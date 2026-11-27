@@ -119,7 +119,8 @@ export class NativeAgent implements AgentRuntime {
     let failed: RunFailedPayload | undefined;
     const specs = this.tools();
     const set = this.settings();
-    const maxSteps = set?.maxSteps ?? this.maxSteps;
+    // A delegated run gets the turns its parent had left (Hub, 5.4).
+    const maxSteps = Math.min(set?.maxSteps ?? this.maxSteps, ctx.guards.limits.maxSteps ?? Infinity);
     const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
     const history = async () => {
       if (ctx.context) {
@@ -134,9 +135,10 @@ export class NativeAgent implements AgentRuntime {
     const g = ctx.guards;
     const lim = g.limits;
     const loops = new ToolLoopTracker();
-    let spent = 0;
 
+    if (maxSteps <= 0) return { finishReason: "error", failed: { code: "max_steps", message: "No model turns were left for this delegated run.", retryable: true } };
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
+      g.step(maxSteps);
       const messageId = `msg_${ulid()}`;
       let text = "";
       let thought = "";
@@ -225,7 +227,7 @@ export class NativeAgent implements AgentRuntime {
             calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
           } else if (ev.type === "usage") {
             usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-            spent += ev.inputTokens + ev.outputTokens;
+            g.spend(ev.inputTokens + ev.outputTokens);
           } else if (ev.type === "finish") {
             finishReason = ev.reason;
           } else if (ev.type === "error") {
@@ -251,8 +253,8 @@ export class NativeAgent implements AgentRuntime {
       }
       if (failed || ctx.signal.aborted || calls.length === 0) break;
 
-      if (lim.budgetTokens && spent > lim.budgetTokens) {
-        g.stop("budget", `Stopped: the run used ${spent} tokens, more than the budget of ${lim.budgetTokens}.`);
+      if (lim.budgetTokens && g.spent > lim.budgetTokens) {
+        g.stop("budget", `Stopped: the run used ${g.spent} tokens, more than the budget of ${lim.budgetTokens}.`);
         break;
       }
 

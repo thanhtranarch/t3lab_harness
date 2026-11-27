@@ -68,13 +68,13 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   return (
     <>
       <p className="t3-muted lead">
-        The built-in Assistant uses the provider and model you pick in the chat. External agents are programs you install and sign in to yourself; T3Lab Harness starts them over ACP in the project folder, only when you send a message, and asks you before they change anything. They can use the harness tools through the <span className="t3-data">t3lab</span> command and the servers of mcp.json. Add your own in <span className="t3-data">{configPath || "agents.json"}</span>.
+        The built-in Assistant uses the provider and model you pick in the chat. External agents are programs you install and sign in to yourself; T3Lab Harness starts them over ACP in the project folder, only when you send a message, and asks you before they change anything. They can use the harness tools through the <span className="t3-data">t3lab</span> command and the servers of mcp.json, and reach each other through the Hub: an agent marked "Can be delegated to" may get tasks from the others (agent_delegate), which you see as "Asked …" rows in the chat. Add your own in <span className="t3-data">{configPath || "agents.json"}</span>.
       </p>
       {configError && <div className="run-error notice" role="alert"><b>agents.json was not loaded.</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <table className="t3-table">
         <thead>
-          <tr><th>Agent</th><th>From</th><th>Program</th><th>Status</th><th /></tr>
+          <tr><th>Agent</th><th>From</th><th>Program</th><th>Status</th><th title="Other agents may give it tasks with agent_delegate (Hub)">Can be delegated to</th><th /></tr>
         </thead>
         <tbody>
           {agents.map((a) => {
@@ -93,6 +93,12 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                 </td>
                 <td>
                   <span className={`t3-status ${a.status === "ready" ? "t3-status--ok" : isOn(a) ? "t3-status--warn" : "t3-status--ring"}`}>{a.status === "ready" ? "Ready" : a.detail ?? "Unavailable"}</span>
+                </td>
+                <td>
+                  <button type="button" className="t3-switch" role="switch" aria-checked={!!a.delegatable} aria-label={`${a.name} can be delegated to`}
+                    disabled={!!a.delegationLocked} title={a.delegationLocked ?? (a.delegatable ? "Other agents may give it tasks" : "Other agents never give it tasks")}
+                    onClick={() => core.call("agents.setDelegatable", { id: a.id, delegatable: !a.delegatable }).then(replace, (e: Error) => setError(e.message))} />
+                  {a.delegationLocked && <div className="t3-faint hint">Never: Google sign-in</div>}
                 </td>
                 <td className="agent-actions">
                   {external && a.program && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => check(a.id)} disabled={c === "checking"}>Check version</button>}

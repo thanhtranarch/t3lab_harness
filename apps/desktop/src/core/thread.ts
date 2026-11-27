@@ -1,5 +1,10 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  AgentDelegatedPayload,
+  AgentReturnedPayload,
+  DelegateSummary,
+  QuestionAnsweredPayload,
+  QuestionAskedPayload,
   BusEvent,
   ChangeSet,
   ChangeSetEventPayload,
@@ -42,6 +47,34 @@ export interface ThreadTool {
   refs?: DrawingRef[];
   /** The write went to the change set, not the project folder. */
   staged?: boolean;
+  /** A delegated agent asks (Hub): its approval is shown here, "via" this agent. */
+  via?: string;
+}
+
+/** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
+export interface ThreadDelegation {
+  delegationId: string;
+  callId: string;
+  agentId: string;
+  label: string;
+  task: string;
+  childConversationId: string;
+  childRunId: string;
+  status: "running" | DelegateSummary["status"];
+  /** The delegate's answer and short summary, once it returned. */
+  text?: string;
+  summary?: DelegateSummary;
+}
+
+/** An ask_user question (Hub, 5.4). */
+export interface ThreadQuestion {
+  questionId: string;
+  question: string;
+  options: string[];
+  agentLabel: string;
+  via?: string;
+  status: "open" | QuestionAnsweredPayload["status"];
+  answer?: string;
 }
 
 export interface ThreadMessage {
@@ -99,19 +132,37 @@ export interface ThreadState {
   changeSets?: Record<string, ChangeSet>;
   /** Stored events of each run, for the run summary card (step 14). */
   runEvents: Record<string, BusEvent[]>;
+  /** Hub delegations, by the tool call that asked for them. */
+  delegations: Record<string, ThreadDelegation>;
+  /** ask_user questions, in order. */
+  questions: ThreadQuestion[];
+  /** Set when this chat is a delegate's chat: the run that asked, in its chat. */
+  parent?: NonNullable<RunStartedPayload["parent"]>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {} };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [] };
+
+/** The question card to show: the first ask_user question still open. */
+export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined {
+  return state.questions.find((q) => q.status === "open");
+}
+
+/** The delegation behind a tool row, if the row is an agent_delegate call. */
+export function delegationOf(state: ThreadState, callId: string): ThreadDelegation | undefined {
+  return state.delegations[callId];
+}
 
 /**
  * Summary cards to show: one per ended chat run, placed after the last message of the run.
  * Calls an agent made through the CLI have no run events and get no card.
  */
-export function runCards(state: ThreadState): { afterMessageId: string; summary: RunSummary }[] {
+export function runCards(state: ThreadState, childEvents: readonly BusEvent[] = []): { afterMessageId: string; summary: RunSummary }[] {
   const out: { afterMessageId: string; summary: RunSummary }[] = [];
+  // Delegated runs (Hub): their own chat's events, plus their approvals and questions shown here.
+  const children = [...childEvents, ...Object.values(state.runEvents).filter((evs) => !evs.some((e) => e.type === "run.started")).flat()].sort((a, b) => a.ts.localeCompare(b.ts));
   for (const [runId, evs] of Object.entries(state.runEvents)) {
     if (!evs.some((e) => e.type === "run.started")) continue;
-    const summary = summarizeRun(evs, { runId, latest: Object.values(state.changeSets ?? {}) });
+    const summary = summarizeRun(evs, { runId, latest: Object.values(state.changeSets ?? {}), ...(children.length ? { children } : {}) });
     if (!summary || summary.status === "running") continue;
     const last = [...state.messages].reverse().find((m) => m.runId === runId);
     if (last) out.push({ afterMessageId: last.id, summary });
@@ -243,7 +294,31 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     }
     case "permission.requested": {
       const p = e.payload as PermissionRequestedPayload;
+      // A delegated agent's request: its tool row is in the child chat, the card is here.
+      if (p.via && !state.tools[p.callId]) {
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label } } };
+      }
       return setTool(state, p.callId, { status: "asking", requestId: p.requestId });
+    }
+    case "agent.delegated": {
+      const p = e.payload as AgentDelegatedPayload;
+      const d: ThreadDelegation = { delegationId: p.delegationId, callId: p.callId, agentId: p.agentId, label: p.agentLabel, task: p.task, childConversationId: p.childConversationId, childRunId: p.childRunId, status: "running" };
+      return { ...state, delegations: { ...state.delegations, [p.callId]: d } };
+    }
+    case "agent.returned": {
+      const p = e.payload as AgentReturnedPayload;
+      const cur = state.delegations[p.callId];
+      if (!cur) return state;
+      return { ...state, delegations: { ...state.delegations, [p.callId]: { ...cur, status: p.summary.status, text: p.text, summary: p.summary } } };
+    }
+    case "question.asked": {
+      const p = e.payload as QuestionAskedPayload;
+      if (state.questions.some((q) => q.questionId === p.questionId)) return state;
+      return { ...state, questions: [...state.questions, { questionId: p.questionId, question: p.question, options: p.options ?? [], agentLabel: p.agentLabel, ...(p.via ? { via: p.via.label } : {}), status: "open" }] };
+    }
+    case "question.answered": {
+      const p = e.payload as QuestionAnsweredPayload;
+      return { ...state, questions: state.questions.map((q) => (q.questionId === p.questionId ? { ...q, status: p.status, ...(p.answer !== undefined ? { answer: p.answer } : {}) } : q)) };
     }
     case "permission.resolved": {
       const p = e.payload as PermissionResolvedPayload;
@@ -272,11 +347,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
       // An external agent has no model of ours: label the run with the agent's name.
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p };
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
     }
     case "run.finished":
     case "run.failed":
     case "run.cancelled": {
+      // Only the chat's own run ends here (a delegate's run ends in its chat).
+      if (state.activeRun && e.runId && e.runId !== state.activeRun.runId) return state;
       const { activeRun: _a, pendingTiming: _t, ...rest } = state;
       // A call still waiting when the run ends will never run.
       const tools = Object.fromEntries(

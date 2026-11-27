@@ -29,6 +29,7 @@ import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
+import type { Hub } from "../hub/hub.js";
 
 export interface ServerDeps {
   host: string;
@@ -75,6 +76,8 @@ export interface ServerDeps {
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
   ports?: number[];
+  /** The Hub (5.4). Its switches and question answers are for the UI token only, never in CLI_METHODS. */
+  hub?: Hub;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -411,7 +414,22 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "agents.list":
-          return d.runner.agents.list();
+          return d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+        case "agents.setDelegatable": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          const q = p as unknown as { id: string; delegatable: boolean };
+          try {
+            return d.hub.setDelegatable(q.id, q.delegatable);
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "question.respond": {
+          // Answers an agent's ask_user question; it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer: string };
+          return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
+        }
         case "agents.setEnabled":
         case "agents.check": {
           const q = p as unknown as { id: string; enabled: boolean; acceptNotice?: boolean };
@@ -423,7 +441,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
           if (!a.setEnabled) throw new RpcFailure("bad_request", "This agent cannot be turned off");
           try {
-            const desc = a.setEnabled(q.enabled, q.acceptNotice ?? false);
+            const set = a.setEnabled(q.enabled, q.acceptNotice ?? false);
+            const desc = d.hub?.describe(set) ?? set;
             // Turning an agent off ends its running sessions at once (the kill switch).
             if (!q.enabled) await d.runner.closeSessions(q.id);
             return desc;
@@ -440,14 +459,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: d.permissions.respond(q.requestId, q.decision) };
         }
         case "tools.list":
-          return d.tools.list();
+          // Hub tools are for agents inside a run; the CLI token gets nothing new (5.4).
+          return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
           return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
-            if (event.type === "permission.requested" || event.type === "permission.resolved") send({ type: "approval", event });
+            if (event.type === "permission.requested" || event.type === "permission.resolved" || event.type === "question.asked" || event.type === "question.answered") send({ type: "approval", event });
           });
           return { pending: d.runner.pendingApprovals() };
         }

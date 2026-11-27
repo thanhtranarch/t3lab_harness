@@ -702,6 +702,8 @@ Event types (v1):
 | `tool.call` / `tool.result` / `tool.error` | MCP tool use |
 | `permission.requested` / `permission.resolved` | Ask the user |
 | `agent.handoff` | One agent gives a task to another |
+| `agent.delegated` / `agent.returned` | A Hub delegation started and ended (5.4); the child run is in its own chat |
+| `question.asked` / `question.answered` | An agent asked the user with `ask_user`, and the answer, timeout or cancel |
 | `agent.status` | idle / thinking / waiting_tool / waiting_permission / error |
 | `knowledge.query` / `knowledge.result` | Retrieval |
 | `memory.read` / `memory.write` | Memory use |
@@ -731,7 +733,7 @@ Hub tools (proposed):
 
 Security: each agent session gets its **own** Hub URL token. The Hub knows who is calling,
 writes correct `from`/`to` in events, applies per-agent permissions, and enforces a
-**delegation depth limit** (default 3) and a per-run budget so agents cannot call each other
+**delegation depth limit** (default 2, see below) and a per-run budget so agents cannot call each other
 forever.
 
 Result: Claude Code can ask Gemini CLI to review a file, or a local Ollama agent can ask Codex to
@@ -740,6 +742,68 @@ write a script, without any vendor knowing about the other. They only see MCP to
 Limit from 4.3 rule 9: `agents_list` and `agent_delegate` never offer an agent that uses a
 Google consumer login. In the example above, "Gemini CLI" then means Gemini CLI with an **API
 key**, or a native agent on the Gemini API.
+
+**Built in step 18 [DECISION]** (code in `apps/core/src/hub/`):
+
+- **Tools:** `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. `agent_message`,
+  `memory_search` and `memory_save` are not built.
+- **Transport:** a **stdio** MCP server, because the ACP specification requires every agent to
+  accept stdio servers in `session/new` (HTTP and SSE only when the agent says so in
+  `mcpCapabilities`; we did not check what `codex-acp` and `claude-agent-acp` report
+  **[VERIFY]**). The server entry is `t3lab hub` (the bundled CLI, `node t3lab.mjs hub`): a
+  dependency-free relay that sends each MCP message line as one WebSocket frame to the **Hub
+  listener**, a second loopback listener (`127.0.0.1`, free port, path `/hub`) with its own
+  token check. The MCP protocol itself runs in the Core on the official
+  `@modelcontextprotocol/sdk` `Server` (already a dependency) over a small WebSocket transport.
+  The Hub has its own listener, apart from the UI / CLI / device listener, so the phone pairing
+  work does not touch it and a device token cannot reach it.
+- **Tokens:** one random token per external agent session, put in the server entry's `env`
+  (`T3_HUB_PORT`, `T3_HUB_TOKEN`) when the Harness starts the session, and deleted when the
+  session ends (kill switch, process exit, shutdown). The session's MCP server lives as long as
+  the session, so the token cannot change per run; instead it **acts only for the session's
+  active run**: the Runner binds it at run start and unbinds it at run end, and every call
+  between runs or after the session is refused. A Hub token can call the four tools in its
+  run's project and nothing else; it does not open the UI API, and the UI, CLI and device
+  tokens do not open the Hub. The CLI token gains nothing (`tools.list` for the CLI token
+  leaves the Hub tools out, and `tools.call` refuses them).
+- **Native agent:** the same tools from the tool host (server `hub`: `agents_list`,
+  `agent_delegate`, `ask_user`); its `knowledge_search` is the `knowledge.search` it already
+  has. Every Hub call, from either side, goes through the Runner's one tool path, so it is a
+  `tool.call` / `tool.result` like any other tool, with the calling agent as `from`.
+- **Delegation:** a child run of the target agent in a **child chat** (one per parent chat and
+  target agent, titled `↳ <agent>: <task>`, so a delegate keeps its context across tasks). Its
+  `run.started` carries `parent` (run, chat, label, depth). Events `agent.delegated` and
+  `agent.returned` (in the parent's chat, `causedBy` the tool call and the delegation) frame it;
+  the result is the delegate's final answer plus a one-line run summary. Guards: depth limit
+  **2** (default), no cycles (the chain of agent ids from the chat's run down), one delegate at a
+  time per run, and the child **inherits** what is left of the parent's wall clock, token budget
+  and model turns (`RunGuard.childLimits`); its tokens are added to the parent's budget when it
+  returns. Stopping the parent aborts the child (linked abort signal). Waiting for the user, in
+  any run of the chain, pauses the wall clocks of all of them. A native child uses the parent's
+  model, else the chat's last, else the agent profile; its requests queue with priority
+  `agent`.
+- **One place to review:** the child's file and Revit writes go to the **parent chat's** change
+  sets (per target and document), and its approvals are `permission.requested` events in the
+  parent chat with `via` (agent, its chat and run). "Allow for this chat" means the parent chat.
+  These events keep the child's `runId`, so the child's summary counts them
+  (`Store.runEvents` reads a run across chats).
+- **ask_user:** `question.asked` / `question.answered` in the chat the user looks at; the RPC
+  `question.respond` (UI token only) answers it. It is separate from `permission.respond`, so an
+  agent cannot approve its own request with it. Timeout 10 minutes; the run's Stop ends it
+  (`cancelled`). Waiting does not count for the wall clock.
+- **Switch:** "Can be delegated to" per agent in Connections → Agents, stored in
+  `agents-state.json` (`delegatable`). Default on for the native agent and ACP agents; off and
+  locked for agents with a Google sign-in (`AgentDescriptor.googleLogin`).
+- **Run summary:** `summarizeRun` gives `delegations` (with the child's own summary when the
+  child's events are passed as `children`), `questions`, `parent`, and timeline lanes
+  `delegate` and `question`; child spans come back on the parent's clock with `depth` and
+  `via`, shown as a nested lane.
+- **No database migration:** everything is events and the agents state file.
+
+Not built yet: pipeline and parallel + judge patterns (5.6), handoff across runtimes,
+`agent_message`, `memory_search` / `memory_save`, a router agent, questions from other chats
+in the approvals dock, per-agent permission rules inside the Hub, and hiding an ACP agent's
+own report of a Hub call (it can show as a second tool row next to ours).
 
 ### 5.5 Wrapping an external CLI agent
 
@@ -1974,6 +2038,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Phone and installable app (remote clients, 9.7) | Settings → Devices: one-time pairing code and QR (10 minutes, single use, rate-limited), device token kept by the phone, only its SHA-256 in SQLite (migration 7: `device`, `device_audit`); rename, scopes (default read + approve + send), revoke (closes sockets), 30-day expiry, audit trail (`device.paired`, `device.revoked`, …, and every device action). Allow-list per scope (`DEVICE_SCOPE_METHODS`) checked on every call; settings, providers, keys, accounts, tool servers, catalogue, guards, Improve, memory, knowledge and drawings refused; Revit change sets applied only at the PC; the CLI token unchanged. Routes: browser on this PC (preferred port 47381), Wi-Fi / LAN listener (off by default, chosen address, port 47382, Firewall note, UI token refused), Tailscale (`tailscale serve` shown and run only on click). Core serves the built UI at `/` with a strict CSP, `Host` and `Origin` checks, 30-second WebSocket tickets. PWA: manifest, icons from the mark, a service worker that caches only hashed files and the app page, registered only in a secure context. Phone layout: chat list, chat with Stop, approvals tab, file change set review, device tab; the desktop rail becomes a bottom bar under 640 px. Browser check with Playwright (iPhone 13 profile in Chromium). **Not done:** IT policy switch, device id on chat events, https on the LAN, per-device "allow destructive" switch, a test on a real phone |
 | Several Revit documents and batch runs | **Documents:** the add-in reports every open document per window (not linked models) in `hello` and on open, close, save-as and activation (title, path, workshared, read-only, family, active); `HostBridge` keeps the list per session (`locate`, `findDocument` by key). Every Revit tool and add-in method takes `document` (path, file name, title) next to `target`; `revit.status` lists all documents; new `revit.warnings`. **Change sets per document** (5.8): `changeSetKey` = path, or title and window when unsaved; `stageRevit` opens one set per document instead of refusing a second one; each set has its own change bar, review panel, Apply (one undo item in that document, also when it is not active) and Discard; Apply refuses a closed document; selection only in the active document, else a note "Open B.rvt in Revit to see the selection"; linked, read-only and family documents refused. `summarizeRun` gives `changes.sets` (per set: target, document, counts, elements) with totals; the run summary card has one Changes row per document with its own Review; the UI reducer keeps the latest set per key. **Batch runs:** `BatchService` (`apps/core/src/batch`) with tasks `check` (counts, warnings, sheets, views, levels, naming by regex) and `write` (setParameter by category with an optional where, rename sheets / views by regex), add-in `batch.inspect` / `open` / `close` / `closeAll` (Batch.cs), one file at a time through the ExternalEvent queue, detached opening of workshared files for checks, refusal of workshared writes, newer files and (unless allowed) older files, per-file time limit, Cancel, per-file failure isolation, review then Apply with "save a copy to <folder>" (default) or "save in place", reports and CSV in `data/batches`, pushed progress (`batch.subscribe`). `batch.start` and `batch.apply` are user-only RPCs (`USER_ONLY_METHODS`; the CLI token gets no `batch.*` at all); agents propose with `revit.propose_batch`, and the proposal waits for the user's Start. UI: change bars per document (`ChangeBars`), Batch view with history, setup, live report table, per-file details, review with include / exclude, Apply and Export CSV. Tests: fake add-in with many documents and closed files (`fakeRevitApp`), per-document sets, two Applies, non-active writes, linked / read-only / family refusals, closed document, unsaved documents in two windows, batch progress, cancel, time-out, per-file failure, upgrade policy, workshared write refusal, save copy vs in place, CLI token refused; desktop reducer and run-row tests; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (document events, `OpenDocumentFile` with detach, `SaveAs`, `BasicFileInfo` on real files, undo items in a non-active document are untested), dismissing Revit dialogs during a background open, writes to workshared models (detach and save as a new central), "apply to a copy" for open documents, one Apply for several documents, more check types, a batch spread over several Revit windows |
 | Releases and updates | One version everywhere (`scripts/bump-version.mjs`) and `CHANGELOG.md`. `.github/workflows/release.yml` on a tag `vX.Y.Z` (or by hand): checks the tag against every version field, the updater public key (not the placeholder) and the update address; builds the Revit add-in 2024–2027 as zips, and the installer and portable zip with the same composite action as CI (`.github/actions/windows-build`) plus updater artifacts signed with `TAURI_SIGNING_PRIVATE_KEY`; writes `latest.json` (static format, `windows-x86_64`, notes from CHANGELOG.md or the tag message, plus page, installer, portable and add-in URLs with SHA-256), `SHA256SUMS.txt` and a static download page in T3 Lattice styling (`scripts/release-manifest.mjs`); uploads to any S3-compatible bucket from secrets and variables, or attaches the files as an artifact and says why. App: `tauri-plugin-updater` 2.14.1 behind Shell commands (`update_info`, `update_set_daily`, `update_check`, `update_download`, `update_install`, `update_open_link`; links only HTTPS on the update host), `requireSignedVersion`, passive per-user install that stops the Core after the package is verified and restarts the app. Settings → About and updates: version, channel, address, last checked, result, notes, Check for updates, Download and install (asks the Core `runs.active` first, Wait or Stop), "Check once a day" (off by default, listed in Network calls), portable link instead of install, "Revit add-in is older than the app" from the hello's `addinVersion` (`hosts` in `tools.servers`). Tests: release scripts (node --test), Rust (`check_due`, config, links, settings), UI states. **Not done:** Authenticode signing (SmartScreen warns on first install), the add-in inside the installer, a beta channel, a real end-to-end Windows release and update (needs the owner's key and host) |
+| Hub MCP server (step 18) | The Hub of 5.4 in `apps/core/src/hub/`: `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. External agents get it in ACP `session/new` as a stdio MCP server, `t3lab hub`, a relay to a second loopback listener where the official MCP SDK `Server` runs; the native agent gets the tools from the tool host. A Hub token per agent session, acting only for the session's active run, scoped to the four tools and the run's project, deleted with the session; the UI, CLI and device tokens do not open the Hub and the CLI token gains nothing. Delegation: child run in a linked child chat (`run.started.parent`, `agent.delegated` / `agent.returned`), answer plus run summary back to the caller; depth limit 2, no cycles, one delegate at a time, the child inherits the parent's remaining wall clock, token budget and turns, Stop cancels the child; native children queue as `agent`; the child's writes land in the parent chat's change sets and its approvals are asked in the parent chat "via <agent>". `ask_user`: question card (one primary button), `question.respond` (UI only, never a permission answer), 10-minute timeout, Stop ends it. Connections → Agents: "Can be delegated to" (agents-state.json), locked off for Google sign-ins (4.3 rule 9). Chat: "Asked <agent>: <task>" rows with live state, the delegate's messages and a link to its chat; the run summary shows delegations and the child as a nested timeline lane. No migration. Tests: Hub over the real relay with a fake ACP agent (list, delegate, depth, cycle, one at a time, inherited guards, Stop, change set and approvals in the parent chat, ask_user answer, timeout and cancel, token scope and revocation, CLI token), `summarizeRun` with nested runs, reducer tests. **Not done:** pipeline and parallel + judge patterns, handoff across runtimes, `agent_message`, `memory_search` / `memory_save`, router agent, questions from other chats in the approvals dock, per-agent permissions inside the Hub, hiding an ACP agent's own report of a Hub call |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -1996,7 +2061,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | 15 | **Gemini API adapter** (DONE, see above) | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
 | 16 | **Memory and context** (DONE, see above) | Manual memories, basic context meter, simple compaction | After knowledge, because both feed the same context assembly (7.3) |
 | 17 | **Composer** (DONE, see above) | `/` commands, `@` project files and knowledge documents, attachments (image, PDF text) | Needs commands, knowledge and memory to point at |
-| 18 | **Hub MCP server** | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
+| 18 | **Hub MCP server** (DONE, see above) | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
 **Focus: AEC and BIM.** The product value is BIM tools, BIM context and BIM review flows. The
 order follows that, with one line of reason per block:
 

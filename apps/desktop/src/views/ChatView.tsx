@@ -1,9 +1,10 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, type MenuItem } from "./ComposerParts";
-import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { DelegateRow, QuestionCard } from "./HubParts";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { ChangeBars } from "./ChangeBars";
@@ -87,12 +88,13 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
   );
 }
 
-export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args">; onDecide: (d: PermissionDecision) => void; where?: string }) {
+export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string } }; onDecide: (d: PermissionDecision) => void; where?: string }) {
   return (
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
         <span className="t3-label">Approval needed</span>
         <span className="t3-tag">Changes data</span>
+        {tool.via && <span className="t3-tag tag-via">via {typeof tool.via === "string" ? tool.via : tool.via.label}</span>}
       </div>
       <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to run <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span></p>
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
@@ -139,6 +141,9 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
 
 export function ChatView() {
   const core = useCore();
+  /** Events of delegates' chats (Hub), so the run summary shows them as nested lanes. */
+  const [childEvents, setChildEvents] = useState<Record<string, BusEvent[]>>({});
+  const addChildEvents = useCallback((conversationId: string, evs: BusEvent[]) => setChildEvents((x) => ({ ...x, [conversationId]: evs })), []);
   const [projects, setProjects] = useState<Project[]>([]);
   const app = useAppState();
   const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
@@ -395,6 +400,7 @@ export function ChatView() {
     setRemembering(undefined);
     if (!current) return;
     setThread(emptyThread);
+    setChildEvents({});
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
@@ -553,7 +559,8 @@ export function ChatView() {
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
   /** Run summary cards, by the message they follow. */
-  const cards = useMemo(() => new Map(runCards(thread).map((c) => [c.afterMessageId, c.summary])), [thread]);
+  const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
+  const question = pendingQuestion(thread);
   const meter = contextMeter(snap, selectedModel?.contextWindow);
 
   return (
@@ -603,6 +610,13 @@ export function ChatView() {
 
       <main className={`chat t3-tile${reviewed || inspecting ? " chat--review" : ""}`} aria-label="Chat">
         <div className="msgs" ref={scroller}>
+          {thread.parent && (
+            <div className="parent-link" role="note">
+              <i className="codicon codicon-arrow-up" aria-hidden="true" />
+              <span>A delegated chat: <b>{thread.parent.label}</b> gave this agent its task.</span>
+              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setCurrent(thread.parent!.conversationId)}>Open the chat that asked</button>
+            </div>
+          )}
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
@@ -649,7 +663,9 @@ export function ChatView() {
                 {m.text}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
-              {m.toolCallIds?.map((id) => thread.tools[id] && <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />)}
+              {m.toolCallIds?.map((id) => thread.tools[id] && (thread.delegations[id]
+                ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
+                : <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
                   {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
@@ -688,6 +704,11 @@ export function ChatView() {
                 Waiting for <b>{thread.activeRun.queued.server}</b> · {thread.activeRun.queued.ahead} ahead
               </span>
               <span className="t3-faint">The run starts when the server is free. Stop removes it from the queue.</span>
+            </div>
+          )}
+          {question && (
+            <div className="turn">
+              <QuestionCard key={question.questionId} question={question} onAnswer={(answer) => void core.call("question.respond", { questionId: question.questionId, answer }).catch(() => {})} />
             </div>
           )}
           {asking && (

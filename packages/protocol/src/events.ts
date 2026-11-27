@@ -32,6 +32,10 @@ export const EVENT_TYPES = [
   "permission.resolved",
   "agent.handoff",
   "agent.status",
+  "agent.delegated",
+  "agent.returned",
+  "question.asked",
+  "question.answered",
   "knowledge.query",
   "knowledge.result",
   "memory.read",
@@ -100,6 +104,8 @@ export interface RunStartedPayload {
   /** Provider account and model, when the agent uses the user's choice. */
   accountId?: string;
   model?: string;
+  /** Set for a run another agent delegated through the Hub (5.4): the run that asked, in its chat. */
+  parent?: { runId: string; conversationId: string; label: string; depth: number };
 }
 export interface RunFinishedPayload {
   finishReason: string;

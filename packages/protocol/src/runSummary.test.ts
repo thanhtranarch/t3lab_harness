@@ -229,4 +229,53 @@ describe("summarizeRun", () => {
     expect(summarizeRun(all, { runId: "nope" })).toBeUndefined();
     expect(summarizeRun([])).toBeUndefined();
   });
+
+  it("nests delegated runs (Hub): a delegate lane, the child's summary and its spans as a nested lane", () => {
+    const AGENT: Actor = { kind: "agent", id: "fake", label: "Fake Agent" };
+    const p = recorder("r1");
+    p.add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    p.add(1000, "tool.call", { callId: "t1", toolId: "hub__agent_delegate", server: "hub", name: "agent_delegate", args: {}, risk: "read" });
+    p.add(1000, "agent.delegated", { delegationId: "d1", callId: "t1", agentId: "fake", agentLabel: "Fake Agent", task: "read", childConversationId: "c2", childRunId: "r2", depth: 1 });
+    p.add(4000, "agent.returned", { delegationId: "d1", callId: "t1", agentId: "fake", agentLabel: "Fake Agent", childConversationId: "c2", childRunId: "r2", text: "done", summary: { status: "finished", wallMs: 2900, turns: 1, tokensIn: 0, tokensOut: 0, toolCalls: 1, approvals: 0, changes: 0 } });
+    p.add(4000, "tool.result", { callId: "t1", toolId: "hub__agent_delegate", text: "done", isError: false, durationMs: 3000 });
+    p.add(4500, "run.finished", { finishReason: "stop" });
+    const c = recorder("r2");
+    c.add(1100, "run.started", { agentId: "fake", parent: { runId: "r1", conversationId: "c1", label: "m1", depth: 1 } }, { from: MODEL, to: AGENT, conversationId: "c2" });
+    c.add(1500, "tool.call", { callId: "x1", toolId: "fake__read", server: "fake", name: "Read notes", args: {}, risk: "read" }, { from: AGENT, conversationId: "c2" });
+    c.add(1600, "question.asked", { questionId: "q1", question: "Which level?", agentLabel: "Fake Agent", expiresAt: "" }, { from: AGENT });
+    c.add(2600, "question.answered", { questionId: "q1", status: "answered", answer: "L2" }, { from: USER });
+    c.add(3000, "tool.result", { callId: "x1", toolId: "fake__read", text: "ok", isError: false, durationMs: 1500 }, { conversationId: "c2" });
+    c.add(3900, "message.created", { messageId: "a1", role: "assistant", text: "done" }, { from: AGENT, conversationId: "c2" });
+    c.add(3950, "run.finished", { finishReason: "stop" }, { from: AGENT, conversationId: "c2" });
+
+    // Without the child's events: the delegate lane and the delegation, no nested summary.
+    const flat = summarizeRun(p.out)!;
+    expect(flat.timeline.filter((t) => t.lane === "delegate")).toEqual([{ lane: "delegate", label: "Asked Fake Agent", startMs: 1000, endMs: 4000, status: "ok" }]);
+    expect(flat.delegations).toMatchObject([{ agentId: "fake", childRunId: "r2", status: "finished", startMs: 1000, endMs: 4000 }]);
+    expect(flat.delegations[0]!.summary).toBeUndefined();
+
+    const s = summarizeRun(p.out, { children: c.out })!;
+    const child = s.delegations[0]!.summary!;
+    expect(child).toMatchObject({ runId: "r2", status: "finished", actor: { kind: "agent", label: "Fake Agent" }, parent: { runId: "r1", depth: 1 }, questions: { asked: 1, answered: 1, waitMs: 1000 } });
+    expect(child.tools.calls).toBe(1);
+    // Child spans on the parent's clock, one level down, labelled with the delegate.
+    const nested = s.timeline.filter((t) => t.depth === 1);
+    expect(nested.map((t) => [t.lane, t.startMs, t.endMs, t.via])).toEqual([
+      ["tool", 1500, 3000, "Fake Agent"],
+      ["question", 1600, 2600, "Fake Agent"],
+      ["model", 1100, 3900, "Fake Agent"],
+    ].sort((a, b) => (a[1] as number) - (b[1] as number)));
+    // The parent's own numbers stay its own.
+    expect(s.tools.calls).toBe(1);
+  });
+
+  it("a delegation still open when the parent was stopped ends as cancelled", () => {
+    const p = recorder("r1");
+    p.add(0, "run.started", {}, { from: USER, to: MODEL });
+    p.add(100, "agent.delegated", { delegationId: "d1", callId: "t1", agentId: "fake", agentLabel: "Fake Agent", task: "x", childConversationId: "c2", childRunId: "r2", depth: 1 });
+    p.add(900, "run.cancelled", {});
+    const s = summarizeRun(p.out)!;
+    expect(s.delegations[0]).toMatchObject({ status: "cancelled", endMs: 900 });
+    expect(s.timeline.find((t) => t.lane === "delegate")!.status).toBe("stopped");
+  });
 });

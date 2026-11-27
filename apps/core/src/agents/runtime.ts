@@ -21,6 +21,19 @@ export interface AgentStartOptions {
   conversationId: string;
   /** The project folder, where an external agent works; null when the project has none. */
   cwd: string | null;
+  /**
+   * The Hub (5.4) as a stdio MCP server for this session: the `t3lab hub` relay with a
+   * token of its own. External agents add it to session/new; the native agent ignores it.
+   */
+  hubServer?: StdioServerSpec;
+}
+
+/** A stdio MCP server in the shape ACP's session/new takes it. */
+export interface StdioServerSpec {
+  name: string;
+  command: string;
+  args: string[];
+  env: { name: string; value: string }[];
 }
 
 export interface AgentPrompt {

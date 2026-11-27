@@ -9,8 +9,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DEFAULT_GUARDS, GuardSettingsSchema, type GuardCode, type GuardSettings, type RunFailedPayload } from "@t3lab/protocol";
 
-/** The limits of one run, after the per-account switch. */
-export type GuardLimits = Omit<GuardSettings, "disabledAccounts">;
+/**
+ * The limits of one run, after the per-account switch. `maxSteps` is set only for a run
+ * delegated through the Hub (5.4): the model turns its parent had left.
+ */
+export type GuardLimits = Omit<GuardSettings, "disabledAccounts"> & { maxSteps?: number };
 
 /** Limits for a run with this provider account or external agent. */
 export function limitsFor(s: GuardSettings, ...ids: (string | undefined)[]): GuardLimits {
@@ -72,6 +75,12 @@ export interface RunGuards {
   /** The run waits (approval, server queue): the wall clock pauses until waitEnd(). Calls nest. */
   waitStart(): void;
   waitEnd(): void;
+  /** Tokens (in + out) the run has used, for the budget; delegated runs add theirs when they end. */
+  readonly spent: number;
+  spend(tokens: number): void;
+  /** Model turns so far, and the native agent's turn limit (for what a delegated run inherits). */
+  readonly steps: number;
+  step(limit: number): void;
   /**
    * Fires `onIdle` when no kick() comes for the limit: `firstMs` until the first kick,
    * `nextMs` after it (0 = off). While `holdWhile()` is true (for example a tool call
@@ -82,6 +91,9 @@ export interface RunGuards {
 
 export class RunGuard implements RunGuards {
   failure: RunFailedPayload | undefined;
+  spent = 0;
+  steps = 0;
+  private stepLimit: number | undefined;
   private waits = 0;
   private clock: NodeJS.Timeout | undefined;
   private clockLeft = 0;
@@ -101,6 +113,45 @@ export class RunGuard implements RunGuards {
     if (this.failure || this.ac.signal.aborted) return;
     this.failure = { code, message, retryable: true };
     this.ac.abort();
+  }
+
+  spend(tokens: number): void {
+    this.spent += Math.max(0, tokens);
+  }
+
+  step(limit: number): void {
+    this.steps++;
+    this.stepLimit = limit;
+  }
+
+  /** Wall-clock time the run has left; undefined when it has no wall clock. */
+  remainingMs(): number | undefined {
+    if (!this.limits.runTimeoutMs) return undefined;
+    return Math.max(0, this.clock ? this.clockLeft - (Date.now() - this.clockFrom) : this.clockLeft);
+  }
+
+  /**
+   * The limits of a run this run delegates to (Hub, 5.4): what is left of the time, the
+   * token budget and the model turns. The child's own settings apply where this run has none.
+   */
+  childLimits(base: GuardLimits): GuardLimits {
+    const left = this.remainingMs();
+    const tokens = this.limits.budgetTokens ? Math.max(1, this.limits.budgetTokens - this.spent) : base.budgetTokens;
+    const steps = this.stepLimit !== undefined ? Math.max(0, this.stepLimit - this.steps) : this.limits.maxSteps;
+    return {
+      ...base,
+      ...(left !== undefined ? { runTimeoutMs: Math.max(1, base.runTimeoutMs ? Math.min(base.runTimeoutMs, left) : left) } : {}),
+      budgetTokens: tokens,
+      ...(steps !== undefined ? { maxSteps: steps } : {}),
+    };
+  }
+
+  /** Nothing left to give a delegate: time, tokens or turns are used up. */
+  exhausted(): string | undefined {
+    if (this.remainingMs() === 0) return "the run has no time left";
+    if (this.limits.budgetTokens && this.spent >= this.limits.budgetTokens) return "the run's token budget is used up";
+    if (this.stepLimit !== undefined && this.steps >= this.stepLimit) return "the run has no model turns left";
+    return undefined;
   }
 
   /** Starts the wall clock (run_timeout). */
