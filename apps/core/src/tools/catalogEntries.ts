@@ -165,7 +165,7 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     network: "localhost",
     runtime: { kind: "bridge" },
     install: {
-      command: "irm https://raw.githubusercontent.com/thanhtranarch/t3lab_revitmcp/main/install.ps1 | iex",
+      command: "irm https://raw.githubusercontent.com/thanhtranarch/t3lab_mcp-revit/main/install.ps1 | iex",
       note: "Run in PowerShell, then restart Revit. It installs the add-in, the bridge and Python if needed.",
     },
     bridge: ["T3LabRevitMCP", "bridge.py"],
