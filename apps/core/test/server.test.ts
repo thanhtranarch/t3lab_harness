@@ -8,6 +8,9 @@ import { ProviderRegistry } from "../src/providers/registry.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 import { makePdf } from "./fixtures/makePdf.js";
+import { AcpAgent } from "../src/agents/acp.js";
+import { AgentRegistry } from "../src/agents/runtime.js";
+import { fileURLToPath } from "node:url";
 
 let core: Core | undefined;
 afterEach(async () => {
@@ -15,12 +18,12 @@ afterEach(async () => {
   core = undefined;
 });
 
-async function boot() {
+async function boot(extra: { agents?: AgentRegistry } = {}) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...extra });
   return core;
 }
 
@@ -183,4 +186,29 @@ describe("Core API", () => {
     expect(reply!.text).toContain("attached 1 image");
     client.ws.close();
   });
+
+  it("lists external agents and runs a chat with one over ACP", async () => {
+    const fake = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.url));
+    const agents = new AgentRegistry().add(new AcpAgent({ id: "fake", name: "Fake ACP", command: process.execPath, args: [fake], env: {}, enabled: true }, { clientVersion: "test" }));
+    const c = await boot({ agents });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const list = (await client.call("agents.list")) as { id: string; kind: string; status: string }[];
+    expect(list.map((a) => [a.id, a.kind, a.status])).toEqual([["native", "native", "ready"], ["fake", "acp", "ready"]]);
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "t3-ws-acp-"));
+    writeFileSync(join(root, "notes.txt"), "a\nb\n");
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    await client.call("project.update", { id: project!.id, rootFolder: root });
+    const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, agentId: "fake", text: "hello" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished" || e.type === "run.failed"));
+    expect(events().at(-1)!.type).toBe("run.finished");
+    expect(events().some((e) => e.type === "message.delta" && e.from.id === "fake")).toBe(true);
+    client.ws.close();
+  }, 20_000);
 });

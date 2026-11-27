@@ -134,7 +134,7 @@ export interface ProviderAccount {
 }
 
 export interface Results {
-  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; cli: { enabled: boolean; discoveryFile?: string } };
+  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "project.list": Project[];

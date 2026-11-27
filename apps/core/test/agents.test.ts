@@ -72,7 +72,7 @@ const types = (events: BusEvent[]) => events.map((e) => e.type);
 describe("agent runtime seam", () => {
   it("lists the native agent first-class next to others", () => {
     const { runner } = setup(new FakeAgent(descriptor()));
-    expect(runner.agents.list().map((a) => [a.id, a.kind, a.caps.choosesModel])).toEqual([["fake", "process", false], ["native", "native", true]]);
+    expect(runner.agents.list().map((a) => [a.id, a.kind, a.caps.choosesModel])).toEqual([["native", "native", true], ["fake", "process", false]]);
   });
 
   it("runs another agent through the same run, tool and event path", async () => {

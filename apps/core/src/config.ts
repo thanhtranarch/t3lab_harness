@@ -30,6 +30,10 @@ export interface CoreConfig {
   knowledgeDir: string | undefined;
   /** The uv program that installs the worker; undefined when none was found. */
   uvPath: string | undefined;
+  /** JSON file listing external agents ("Local ACP command", section 5.5). */
+  agentsConfigPath: string;
+  /** Folder to record ACP traffic into, for replay fixtures (T3_ACP_RECORD); off when unset. */
+  acpRecordDir: string | undefined;
 }
 
 /**
@@ -78,6 +82,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     cliAccess: env.T3_CLI_ACCESS === "1",
     bridgePath: defaultBridgePath(env),
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
+    agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),
+    acpRecordDir: env.T3_ACP_RECORD || undefined,
     knowledgeDir: findKnowledgeDir(env),
     uvPath: findUv(env),
   };

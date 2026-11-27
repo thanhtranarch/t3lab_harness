@@ -82,6 +82,8 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
         id: p.messageId, role: p.role, text: p.text, reasoning: (p.reasoning ?? []).map((r) => r.text).join("\n\n"), streaming: false,
         ...(p.model ? { model: p.model } : {}),
         ...(p.images?.length ? { images: p.images } : {}),
+        // An external agent answers under its own name.
+        ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
         ...(e.meta?.tokensOut !== undefined ? { tokensOut: e.meta.tokensOut } : {}),
         ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
@@ -92,15 +94,21 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
         if (!tools[c.id]) tools = { ...tools, [c.id]: { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" } };
       }
       const i = state.messages.findIndex((m) => m.id === p.messageId);
-      const messages = i === -1 ? [...state.messages, msg] : state.messages.map((m, j) => (j === i ? { ...msg, reasoning: msg.reasoning || m.reasoning } : m));
+      // Keep tool rows an external agent attached while the message streamed.
+      const messages = i === -1 ? [...state.messages, msg] : state.messages.map((m, j) => (j === i ? { ...msg, reasoning: msg.reasoning || m.reasoning, ...(msg.toolCallIds || m.toolCallIds ? { toolCallIds: [...(m.toolCallIds ?? []), ...(msg.toolCallIds ?? [])] } : {}) } : m));
       return { ...state, messages, tools };
     }
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
       const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
-      // A call no model message asked for came from an agent through the CLI: give it its own row.
       if (state.tools[p.callId]) return next;
+      // An external agent reports its own tool calls: put them under the message it is writing.
+      const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
+      if (streaming && e.from.kind === "agent") {
+        return { ...next, messages: next.messages.map((m) => (m === streaming ? { ...m, toolCallIds: [...(m.toolCallIds ?? []), p.callId] } : m)) };
+      }
+      // A call no model message asked for came from an agent through the CLI: give it its own row.
       const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId] };
       return { ...next, messages: [...next.messages, row] };
     }

@@ -187,3 +187,4 @@ body { overflow: hidden; }
 .improve-row .t3-field { min-width: 200px; }
 .improve-why { max-width: 48ch; }
 .improve-gap { margin-top: var(--t3-sp-5); }
+.agent-note { font-size: var(--t3-fs-sm); }

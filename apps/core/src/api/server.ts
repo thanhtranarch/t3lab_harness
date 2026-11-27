@@ -22,6 +22,7 @@ export interface ServerDeps {
   version: string;
   dataDir: string;
   mcpConfig?: { path: string; error?: string };
+  agentsConfig?: { path: string; error?: string };
   cli?: { enabled: boolean; discoveryFile?: string };
   store: Store;
   bus: EventBus;
@@ -118,7 +119,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const p = parsed.data as Record<string, never>;
       switch (method) {
         case "core.info":
-          return { version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}), cli: d.cli ?? { enabled: false } };
+          return {
+            version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
+            agentsConfigPath: d.agentsConfig?.path ?? "", ...(d.agentsConfig?.error ? { agentsConfigError: d.agentsConfig.error } : {}),
+            cli: d.cli ?? { enabled: false },
+          };
         case "conversation.create": {
           const q = p as unknown as { title?: string; projectId?: string };
           if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");

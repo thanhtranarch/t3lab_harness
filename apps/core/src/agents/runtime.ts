@@ -4,7 +4,7 @@
  * session only does the turn, through a context that publishes its events and runs
  * tools with the same Permission Engine for every kind of agent.
  */
-import type { Actor, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
+import type { Actor, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
 
 export interface AgentStartOptions {
   conversationId: string;
@@ -49,6 +49,12 @@ export interface TurnContext {
   history(): ChatMessage[];
   /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
   runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
+  /**
+   * The agent wants to do something itself (an ACP permission request, a file write
+   * through the client). Asks the user through the Permission Engine; `causedBy` is
+   * the tool.call event it belongs to.
+   */
+  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
 }
 
 /** How a turn ended; the Runner turns it into run.finished or run.failed. */
@@ -62,6 +68,8 @@ export interface TurnOutcome {
 export interface AgentSession {
   prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome>;
   close(): Promise<void>;
+  /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
+  alive?(): boolean;
 }
 
 export interface AgentRuntime {
@@ -83,7 +91,9 @@ export class AgentRegistry {
     return this.agents.get(id);
   }
 
+  /** The built-in agent first, then the others in the order they were added. */
   list(): AgentDescriptor[] {
-    return [...this.agents.values()].map((a) => a.descriptor);
+    const all = [...this.agents.values()].map((a) => a.descriptor);
+    return [...all.filter((a) => a.kind === "native"), ...all.filter((a) => a.kind !== "native")];
   }
 }

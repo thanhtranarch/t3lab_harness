@@ -7,6 +7,7 @@ import {
   type DrawingRef,
   type ImageAttachment,
   type MessageCreatedPayload,
+  type PermissionDecision,
   type PermissionRequestedPayload,
   type PermissionResolvedPayload,
   type ReasoningLevel,
@@ -189,6 +190,11 @@ export class Runner {
       try {
         const key = `${input.conversationId}|${agentId}`;
         let session = this.sessions.get(key);
+        // An external agent whose process ended starts again with a new session.
+        if (session && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
+          this.sessions.delete(key);
+          session = undefined;
+        }
         if (!session) {
           session = agent.start({ conversationId: input.conversationId, cwd: rootFolder });
           this.sessions.set(key, session);
@@ -204,6 +210,7 @@ export class Runner {
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
             runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal),
+            askPermission: (req, causedBy) => this.agentPermission(base, req, causedBy, ac.signal),
           },
         );
       } catch (err) {
@@ -264,15 +271,7 @@ export class Runner {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const { requestId, decision } = this.permissions.ask(conversationId, tool.id, signal);
-      const asked = this.bus.publish<PermissionRequestedPayload>({
-        ...base, type: "permission.requested", from: SYSTEM, to: USER, causedBy: callEv.id,
-        payload: { requestId, callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk },
-      });
-      this.openApprovals.set(requestId, asked);
-      const d = await decision;
-      this.openApprovals.delete(requestId);
-      this.bus.publish<PermissionResolvedPayload>({ ...base, type: "permission.resolved", from: USER, causedBy: callEv.id, payload: { requestId, callId: call.id, decision: d } });
+      const d = await this.askUser(base, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk }, callEv.id, signal);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
@@ -280,6 +279,28 @@ export class Runner {
 
     const out = await this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal });
     return result(out.text, out.isError, callEv.id, out.refs);
+  }
+
+  /** Asks the user through the Permission Engine and records the question and the answer. */
+  private async askUser(base: { conversationId: string; runId: string }, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, signal: AbortSignal): Promise<PermissionDecision> {
+    const { requestId, decision } = this.permissions!.ask(base.conversationId, req.toolId, signal);
+    const asked = this.bus.publish<PermissionRequestedPayload>({ ...base, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req } });
+    this.openApprovals.set(requestId, asked);
+    const d = await decision;
+    this.openApprovals.delete(requestId);
+    this.bus.publish<PermissionResolvedPayload>({ ...base, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d } });
+    return d;
+  }
+
+  /**
+   * An agent's own permission request (ACP): always the user's decision, unless the
+   * user already allowed this kind of action for the chat. Without a Permission
+   * Engine nobody can answer, so it is denied.
+   */
+  private async agentPermission(base: { conversationId: string; runId: string }, req: Omit<PermissionRequestedPayload, "requestId" | "risk">, causedBy: string | undefined, signal: AbortSignal): Promise<PermissionDecision> {
+    if (!this.permissions) return "deny";
+    if (!this.permissions.needsAsk(base.conversationId, { id: req.toolId, server: req.server, name: req.name, description: "", inputSchema: {}, risk: "write" })) return "allow_conversation";
+    return this.askUser(base, { ...req, risk: "write" }, causedBy, signal);
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {

@@ -106,6 +106,26 @@ Put the PDF drawing sets in the project folder. The **Drawings** view lists them
 
 The Core serves the PDF to the viewer from the project folder only, on `127.0.0.1`, with the UI token and byte ranges.
 
+## External agents (ACP)
+
+T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) over stdio (an ACP adapter for Codex or Claude Code, Gemini CLI, your own agent), with one generic client built on the official SDK. An agent is data, in `agents.json` in the data folder (`T3_AGENTS_CONFIG` sets another path):
+
+```json
+{
+  "agents": [
+    { "id": "codex", "name": "Codex", "vendor": "OpenAI", "command": "codex-acp", "args": [], "env": {}, "enabled": true }
+  ]
+}
+```
+
+- **In the chat:** an **Agent** picker appears when agents are configured. An external agent uses its own sign-in and model, so the provider and model pickers hide. It works in the project folder (a project folder is required).
+- **What you see:** its text and thinking stream; its tool calls appear as rows; its plan is recorded; it answers under its own name.
+- **Approvals:** every permission the agent asks for, and every file it writes, shows the same approval card as harness tools. "Allow for this chat" is remembered by the harness; the agent's "always allow" options are never chosen.
+- **Limits by design:** files only inside the project folder; no terminals; the harness never starts a login. An agent that needs one says so, and you sign in with its own program. A plan or usage limit is reported as such.
+- **Health checks are passive:** the harness only looks for the program; it never runs it to check.
+- **Record traffic for test fixtures:** `T3_ACP_RECORD=<folder>` writes every ACP message as JSON lines.
+- Not yet: detection of known agents, the on/off switch in Connections, and passing our MCP tool servers to the agent (step 6).
+
 ## Improve (self-improvement)
 
 Two loops, both measured and both under your control:

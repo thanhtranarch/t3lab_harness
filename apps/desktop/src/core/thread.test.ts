@@ -34,6 +34,17 @@ describe("reduceThread", () => {
     expect(s.tools.t1).toMatchObject({ status: "done", refs: [{ path: "a.pdf", page: 2, label: "A-102" }] });
   });
 
+  it("puts an external agent's tool calls under the message it is writing", () => {
+    const agent = { kind: "agent" as const, id: "codex", label: "Codex" };
+    let s = reduceThread(emptyThread, ev("run.started", { agentId: "codex" }, { runId: "r1", to: agent }));
+    expect(s.activeRun?.model).toBe("Codex");
+    s = reduceThread(s, ev("reasoning.delta", { messageId: "a1", text: "plan" }, { runId: "r1", from: agent }));
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "codex__read", server: "codex", name: "Read notes.txt", args: {}, risk: "read" }, { runId: "r1", from: agent }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "Done" }, { runId: "r1", from: agent }));
+    expect(s.messages).toHaveLength(1);
+    expect(s.messages[0]).toMatchObject({ who: "Codex", text: "Done", toolCallIds: ["t1"] });
+  });
+
   it("keeps the error of a failed run until the next run starts", () => {
     let s = reduceThread(emptyThread, ev("run.failed", { code: "auth", message: "bad key", retryable: false }));
     expect(s.lastError?.code).toBe("auth");

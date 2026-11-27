@@ -1,4 +1,4 @@
-import type { Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
+import type { AgentDescriptor, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { emptyThread, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
@@ -139,6 +139,11 @@ export function ChatView() {
   const [model, setModel] = useState<string>("");
   const [modelError, setModelError] = useState<string>();
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
+  const [agents, setAgents] = useState<AgentDescriptor[]>([]);
+  const [agentId, setAgentId] = useState("native");
+  const agent = agents.find((a) => a.id === agentId);
+  /** The native agent uses the provider and model picked here; an external agent brings its own. */
+  const usesModel = !agent || agent.caps.choosesModel;
   const [sendError, setSendError] = useState<string>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
@@ -244,10 +249,14 @@ export function ChatView() {
     setCurrent(c.id);
   };
 
+  useEffect(() => {
+    core.call("agents.list", {}).then(setAgents).catch(() => {});
+  }, [core]);
+
   const send = async () => {
     const images = draft.images;
     const body = text.trim() || (images.length ? "What is shown here?" : "");
-    if (!body || !model || thread.activeRun) return;
+    if (!body || (usesModel && !model) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
     if (!conv) {
       const c = await core.call("conversation.create", projectId ? { projectId } : {});
@@ -259,7 +268,13 @@ export function ChatView() {
     setDraft(() => ({ text: "", images: [] }));
     setSendError(undefined);
     try {
-      await core.call("chat.send", { conversationId: conv, accountId, model, text: body, ...(images.length ? { images } : {}), ...(reasoning ? { reasoning } : {}) });
+      await core.call("chat.send", {
+        conversationId: conv,
+        text: body,
+        ...(agentId !== "native" ? { agentId } : {}),
+        ...(usesModel ? { accountId, model, ...(reasoning ? { reasoning } : {}) } : {}),
+        ...(images.length ? { images } : {}),
+      });
     } catch (err) {
       // Give the draft back so nothing the user wrote or marked is lost.
       setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images }));
@@ -401,18 +416,30 @@ export function ChatView() {
             <label className="sr-only" htmlFor="prompt">Message</label>
             <textarea id="prompt" rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder="Ask about the drawings or the model. Enter sends, Shift+Enter adds a line." />
             <div className="foot">
-              <select aria-label="Provider" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.label}</option>
-                ))}
-              </select>
-              <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-                {models.length === 0 && <option value="">{modelError ? "Not reachable" : "Loading models"}</option>}
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>{m.displayName}</option>
-                ))}
-              </select>
-              {selectedModel?.caps.reasoning && (
+              {agents.length > 1 && (
+                <select aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id} disabled={a.status !== "ready"}>{a.name}{a.status !== "ready" ? ` (${a.detail ?? "unavailable"})` : ""}</option>
+                  ))}
+                </select>
+              )}
+              {usesModel && (
+                <>
+                  <select aria-label="Provider" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>{a.label}</option>
+                    ))}
+                  </select>
+                  <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                    {models.length === 0 && <option value="">{modelError ? "Not reachable" : "Loading models"}</option>}
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>{m.displayName}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              {!usesModel && agent && <span className="t3-faint hint agent-note">Uses {agent.name}'s own sign-in and model</span>}
+              {usesModel && selectedModel?.caps.reasoning && (
                 <select aria-label="Effort" value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
                   <option value="">Default effort</option>
                   <option value="low">Low effort</option>
@@ -425,7 +452,7 @@ export function ChatView() {
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>Stop</button>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void send()} disabled={(!text.trim() && !draft.images.length) || !model}>Send</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void send()} disabled={(!text.trim() && !draft.images.length) || (usesModel && !model) || (!!agent && agent.status !== "ready")}>Send</button>
               )}
             </div>
           </div>

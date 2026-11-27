@@ -16,6 +16,7 @@
     "bench": "tsx --conditions=development bench/bench.ts"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.6.0",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@t3lab/protocol": "workspace:*",

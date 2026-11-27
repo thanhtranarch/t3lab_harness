@@ -18,6 +18,9 @@ import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
 import { ImproveService } from "./improve/service.js";
+import { AcpAgent } from "./agents/acp.js";
+import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
+import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 
 export const VERSION = "0.2.0";
@@ -39,6 +42,8 @@ export interface CoreOptions {
   tools?: ToolHost;
   drawings?: DrawingIndex;
   knowledge?: KnowledgeWorker;
+  /** External agents; tests pass their own. Otherwise read from agents.json (not with db ":memory:"). */
+  agents?: AgentRegistry;
   maxSteps?: number;
 }
 
@@ -75,8 +80,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge, improve });
+  // External agents from agents.json: one generic ACP client, no code per vendor (5.5).
+  const agents = opts.agents ?? new AgentRegistry();
+  const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
+  const loadedAgents: { agents: AcpAgentConfig[]; error?: string } = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
+  if (loadedAgents.error) {
+    agentsConfig.error = loadedAgents.error;
+    console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
+  }
+  for (const a of loadedAgents.agents) agents.add(new AcpAgent(a, { clientVersion: VERSION, ...(cfg.acpRecordDir ? { recordDir: cfg.acpRecordDir } : {}) }));
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge, improve });
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get

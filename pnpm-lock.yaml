@@ -42,6 +42,9 @@ importers:
 
   apps/core:
     dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.6.0
+        version: 2.6.0(zod@3.25.76)
       '@anthropic-ai/sdk':
         specifier: ^1.14.0
         version: 1.14.0(zod@3.25.76)
@@ -146,6 +149,15 @@ importers:
         version: 3.2.7(@types/node@22.20.7)(tsx@4.23.15)
 
 packages:
+
+  '@agentclientprotocol/sdk@2.6.0':
+    resolution: {integrity: sha512-3FtL6MkAV5F9qxg0FQV8wmBszIm2xuVPoDWOILIFSDQ+Vq3Twdh7Cw6Hk2GOPUbevgrTUpUAqZXQy7Geaj79mw==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@anthropic-ai/sdk@1.14.0':
     resolution: {integrity: sha512-nADYXUd5fn9Zgw2nHi1iKyt/kb1UUt1cN3RbdxEI6XjTDTxbx4LLG4GnMrxWyS9GgXQllFOyAKSiFM3joDNK9A==}
@@ -1687,6 +1699,10 @@ packages:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
 snapshots:
+
+  '@agentclientprotocol/sdk@2.6.0(zod@3.25.76)':
+    dependencies:
+      zod: 3.25.76
 
   '@anthropic-ai/sdk@1.14.0(zod@3.25.76)':
     dependencies:
