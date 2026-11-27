@@ -2,6 +2,7 @@ import type { DrawingRef, RunSummary } from "@t3lab/protocol";
 import { useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
+import { ExportButtons } from "./IssueExport";
 
 const BAR: Record<TimelineSpan["lane"], string> = { model: "", tool: "tl-bar--tool", approval: "tl-bar--approval", delegate: "tl-bar--delegate", question: "tl-bar--question", pipeline: "tl-bar--delegate", parallel: "tl-bar--parallel", judge: "tl-bar--judge" };
 
@@ -69,7 +70,7 @@ function RunTimeline({ s }: { s: RunSummary }) {
 }
 
 /** The summary card at the end of a run (screen 2): quiet label / value rows, sources, timeline on request. */
-export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void }) {
+export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, exportable = true }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void; /** Export issue buttons per change set (needs the Core). */ exportable?: boolean }) {
   const [open, setOpen] = useState(false);
   const [cls, label] = RUN_STATUS[s.status];
   const rows = summaryRows(s);
@@ -92,9 +93,9 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource }
           <div key={`${r.label}:${r.changeSetId ?? i}`} className="run-kv-row">
             <dt className="t3-label">{rows[i - 1]?.label === r.label && r.changeSetId ? "" : r.label}</dt>
             <dd>
-              <span className={r.label === "Run guard" || r.label === "Error" ? "" : "t3-data"}>{r.value}</span>
-              {r.changeSetId && r.open && onReview && (
-                <button className="t3-btn t3-btn--sm run-kv-action" onClick={() => onReview(r.changeSetId!)}>Review</button>
+              <span className={r.label === "Run guard" || r.label === "Error" || r.check ? "" : "t3-data"}>{r.value}</span>
+              {r.changeSetId && !r.check && onReview && (
+                <button className={`t3-btn t3-btn--sm run-kv-action${r.open ? "" : " t3-btn--ghost"}`} onClick={() => onReview(r.changeSetId!)}>{r.open ? "Review" : "Details"}</button>
               )}
             </dd>
           </div>
@@ -122,6 +123,9 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource }
           </div>
         )}
       </dl>
+      {exportable && (s.changes?.sets ?? []).map((c) => (
+        <ExportButtons key={c.changeSetId} source={{ kind: "changeset", id: c.changeSetId }} label={`Export issues${s.changes!.sets.length > 1 ? `: ${c.name ?? "files"}` : ""}`} />
+      ))}
       {open && <RunTimeline s={s} />}
     </section>
   );

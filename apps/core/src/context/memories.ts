@@ -55,6 +55,11 @@ export class MemoryStore {
     return rows.map(toMemory);
   }
 
+  /** Proposals of agents that still wait, from every project, oldest first. */
+  proposed(): Memory[] {
+    return (this.db.prepare("SELECT * FROM memory WHERE status = 'proposed' ORDER BY created_at, rowid").all() as unknown as MemoryRow[]).map(toMemory);
+  }
+
   /** Memories sent to the model in this project. */
   active(projectId: string | null): Memory[] {
     return this.list(projectId, "active");

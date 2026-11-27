@@ -1,4 +1,5 @@
-import type { AgentCheck, AgentDescriptor } from "@t3lab/protocol";
+import type { AgentCheck, AgentDescriptor, ProcessAgentConfig } from "@t3lab/protocol";
+import { ProcessAgentForm } from "./ProcessAgentForm";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { PipelinesPanel } from "./PipelinesPanel";
@@ -44,6 +45,8 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   const [checks, setChecks] = useState<Record<string, AgentCheck | "checking">>({});
   const [asking, setAsking] = useState<string>();
   const [error, setError] = useState<string>();
+  /** The command agent form: "new", or the config being edited. */
+  const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
 
   const load = useCallback(() => core.call("agents.list", {}).then(setAgents).catch(() => {}), [core]);
   useEffect(() => void load(), [load]);
@@ -86,6 +89,8 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                 <td>
                   {a.name} {a.vendor && <span className="t3-faint">{a.vendor}</span>}
                   {a.warning && <span className="t3-tag tag-write agent-tag">Warning</span>}
+                  {a.limited && <span className="t3-tag tag-limited" title={a.limited}>Limited</span>}
+                  {a.limited && <div className="t3-faint hint">Process (JSON): one command per message, no harness tools or approvals</div>}
                 </td>
                 <td className="t3-muted">{SOURCE[a.source ?? (external ? "config" : "builtin")]}</td>
                 <td>
@@ -104,6 +109,8 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                 <td className="agent-actions">
                   {external && a.program && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => check(a.id)} disabled={c === "checking"}>Check version</button>}
                   {external && <button className="t3-btn t3-btn--sm" onClick={() => toggle(a)}>{isOn(a) ? "Turn off" : "Turn on"}</button>}
+                  {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: a.id }).then(setProcForm, (e: Error) => setError(e.message))}>Edit</button>}
+                  {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: a.id }).then(() => setAgents((xs) => xs.filter((x) => x.id !== a.id)), (e: Error) => setError(e.message))}>Remove</button>}
                 </td>
               </tr>
             );
@@ -119,6 +126,15 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           }}
           onCancel={() => setAsking(undefined)}
         />
+      )}
+      {procForm ? (
+        <ProcessAgentForm key={procForm === "new" ? "new" : procForm.id} {...(procForm !== "new" ? { initial: procForm } : {})} onClose={() => setProcForm(undefined)}
+          onSaved={(a) => {
+            setProcForm(undefined);
+            setAgents((xs) => (xs.some((x) => x.id === a.id) ? xs.map((x) => (x.id === a.id ? a : x)) : [...xs, a]));
+          }} />
+      ) : (
+        <div className="add-server"><button className="t3-btn t3-btn--sm" onClick={() => setProcForm("new")}>Add a command agent (JSON)</button></div>
       )}
       <PipelinesPanel agents={agents} />
     </>

@@ -1,0 +1,256 @@
+[
+ {
+  "id": "01M8EBMFP85F1B61220D9KM790",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:17.544Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFP8VNFZRTFP6QSH4VY2",
+   "role": "user",
+   "text": "hello there"
+  }
+ },
+ {
+  "id": "01M8EBMFP8R3SD7D2NFFEVRKYB",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:17.544Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBMFP9F2CWRDTBXWBAK0TJ",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:17.545Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "causedBy": "01M8EBMFP8R3SD7D2NFFEVRKYB",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMFP9YM295452JSCMMKTD",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMFPBDH5FG0ZC1E3MP18X",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:17.547Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "causedBy": "01M8EBMFP8R3SD7D2NFFEVRKYB",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMFP9YM295452JSCMMKTD",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 2,
+   "inputTokens": 3,
+   "outputTokens": 49,
+   "tokensPerSec": 24500,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 3,
+   "tokensOut": 49,
+   "durationMs": 2
+  }
+ },
+ {
+  "id": "01M8EBMFPBCHYDHSJY7E5N0R6W",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:17.547Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "causedBy": "01M8EBMFP8R3SD7D2NFFEVRKYB",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFP9BKFTVP7FVHXMSYBT",
+   "role": "assistant",
+   "text": "You said: \"hello there\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools.",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 3,
+   "tokensOut": 49,
+   "durationMs": 2
+  }
+ },
+ {
+  "id": "01M8EBMFPCWXFSQF0YKCAQRB0Y",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:17.548Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFP8W6ZN3Z3TTK5GTMW5",
+  "causedBy": "01M8EBMFP8R3SD7D2NFFEVRKYB",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 3,
+   "outputTokens": 49
+  },
+  "meta": {
+   "durationMs": 4
+  }
+ },
+ {
+  "id": "01M8EBMFPRD26F9FV47MMM22H0",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:17.560Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "type": "agent.handoff",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "handoffId": "hnd_01M8EBMFPQ9G6Q33MNTWM4NH8B",
+   "fromAgentId": "native",
+   "fromLabel": "Assistant",
+   "toAgentId": "fake",
+   "toLabel": "Fake Agent",
+   "note": "check the notes",
+   "by": "user",
+   "summary": "Handoff in T3Lab Harness: Assistant handed this chat to you (Fake Agent). You continue the work in the same chat.\nThe chat was shortened to this summary to fit; ask the user if you need something that is not here.\n\nNote: check the notes\n\nRecent turns:\nUser: hello there\nAssistant: You said: \"hello there\". This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try \"list files\", \"write a note\" or \"find <text> on the drawings\" to see tools.",
+   "tokens": 119
+  }
+ },
+ {
+  "id": "01M8EBMFPSDP95ESDD60696BC9",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:17.561Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFPS41ZWYK8DPRDZWM04",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFPSPKR0ZQKA7SYHVYT4",
+   "role": "user",
+   "text": "check the notes"
+  }
+ },
+ {
+  "id": "01M8EBMFPSPM065S30NN8E0DQ5",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:17.561Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFPS41ZWYK8DPRDZWM04",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "agentId": "fake",
+   "handoff": {
+    "handoffId": "hnd_01M8EBMFPQ9G6Q33MNTWM4NH8B",
+    "fromAgentId": "native",
+    "fromLabel": "Assistant"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMFWN742H466ETP8D596Q",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:17.749Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFPS41ZWYK8DPRDZWM04",
+  "causedBy": "01M8EBMFPSPM065S30NN8E0DQ5",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFWG85XN1PBN4Q6QWS8S",
+   "role": "assistant",
+   "text": "fake continues after the handoff (summary of 477 characters). Message: check the notes"
+  }
+ },
+ {
+  "id": "01M8EBMFWP536R22SYY4NW5D1J",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:17.750Z",
+  "conversationId": "conv_01M8EBMFNWBNM35W5BTJ163S8K",
+  "runId": "run_01M8EBMFPS41ZWYK8DPRDZWM04",
+  "causedBy": "01M8EBMFPSPM065S30NN8E0DQ5",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 188
+  }
+ }
+]

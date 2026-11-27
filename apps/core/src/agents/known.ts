@@ -42,6 +42,40 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
       ].join("\n\n"),
     },
   },
+  // More ACP agents (v1). Each command was checked against the vendor's own docs on 2026-11-27
+  // (sources in docs/architecture.md 5.5). All are off until the user turns them on.
+  {
+    config: { id: "gemini-cli", name: "Your Gemini CLI", vendor: "Google", command: "gemini", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed Gemini CLI in its ACP mode (gemini --acp). Use it with a Gemini API key." },
+    meta: {
+      source: "known",
+      install: "Install Gemini CLI (npm install -g @google/gemini-cli) and set GEMINI_API_KEY for it. Do not use a Google account sign-in through this app.",
+      notice: planNotice("Gemini CLI", "Gemini API key"),
+    },
+  },
+  {
+    config: { id: "opencode", name: "Your OpenCode", vendor: "OpenCode", command: "opencode", args: ["acp"], env: {}, enabled: false, description: "Runs your installed OpenCode as an ACP agent (opencode acp), with the providers you set up in OpenCode." },
+    meta: { source: "known", install: "Install OpenCode (npm install -g opencode-ai) and sign in to a provider with opencode auth login.", notice: planNotice("OpenCode", "provider (the one you set up in OpenCode)") },
+  },
+  {
+    config: { id: "goose", name: "Your goose", vendor: "Block", command: "goose", args: ["acp"], env: {}, enabled: false, description: "Runs your installed goose CLI as an ACP agent (goose acp), with the provider you set up in goose." },
+    meta: { source: "known", install: "Install the goose CLI (see goose-docs.ai) and set up a provider with goose configure.", notice: planNotice("goose", "provider (the one you set up in goose)") },
+  },
+  {
+    config: { id: "qwen-code", name: "Your Qwen Code", vendor: "Qwen", command: "qwen", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed Qwen Code in its ACP mode (qwen --acp)." },
+    meta: { source: "known", install: "Install Qwen Code (npm install -g @qwen-code/qwen-code) and sign in once by running qwen.", notice: planNotice("Qwen Code", "Qwen (sign-in or API key)") },
+  },
+  {
+    config: { id: "copilot", name: "Your GitHub Copilot CLI", vendor: "GitHub", command: "copilot", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed GitHub Copilot CLI as an ACP server (copilot --acp), with your Copilot plan." },
+    meta: { source: "known", install: "Install the Copilot CLI (npm install -g @github/copilot) and sign in once by running copilot.", notice: planNotice("GitHub Copilot CLI", "GitHub Copilot plan") },
+  },
+  {
+    config: { id: "mistral-vibe", name: "Your Mistral Vibe", vendor: "Mistral AI", command: "vibe-acp", args: [], env: {}, enabled: false, description: "Runs your installed Mistral Vibe through its ACP program (vibe-acp)." },
+    meta: { source: "known", cli: "vibe", install: "Install Mistral Vibe (uv tool install mistral-vibe) and run vibe once to sign in or add your key.", notice: planNotice("Mistral Vibe", "Mistral (account or API key)") },
+  },
+  {
+    config: { id: "auggie", name: "Your Auggie", vendor: "Augment Code", command: "auggie", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed Auggie CLI in its ACP mode (auggie --acp), with your Augment plan." },
+    meta: { source: "known", install: "Install Auggie (npm install -g @augmentcode/auggie) and sign in with auggie login.", notice: planNotice("Auggie CLI", "Augment Code plan") },
+  },
 ];
 
 /** Agents signed in with a Google consumer account (Gemini CLI, Antigravity): their terms forbid third-party software. */

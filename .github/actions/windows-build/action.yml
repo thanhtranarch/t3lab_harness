@@ -22,6 +22,10 @@ inputs:
     description: Folder with one folder per Revit year (name ending in the year) holding the add-in build (T3Lab.Revit.dll, deps). Empty = no add-in in the installer (a warning says so).
     required: false
     default: ""
+  autocad-dir:
+    description: Folder with one folder per AutoCAD year (name ending in the year) holding the plug-in build (T3Lab.AutoCAD.dll, T3Lab.AutoCAD.Core.dll). Empty = no AutoCAD plug-in in the installer (a warning says so).
+    required: false
+    default: ""
   windows-certificate:
     description: "Authenticode, PFX mode: WINDOWS_CERTIFICATE (base64 of the .pfx). Empty = not this mode."
     required: false
@@ -129,19 +133,24 @@ runs:
         T3LAB_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.artifact-signing-account }}
         T3LAB_ARTIFACT_SIGNING_PROFILE: ${{ inputs.artifact-signing-profile }}
         ADDIN_DIR: ${{ inputs.addin-dir }}
+        AUTOCAD_DIR: ${{ inputs.autocad-dir }}
       run: |
         $dlls = @(Get-ChildItem $env:ADDIN_DIR -Recurse -Filter T3Lab.Revit.dll | ForEach-Object { $_.FullName })
         if (-not $dlls) { throw "No T3Lab.Revit.dll under $env:ADDIN_DIR" }
+        if ($env:AUTOCAD_DIR) { $dlls += @(Get-ChildItem $env:AUTOCAD_DIR -Recurse -Filter T3Lab.AutoCAD*.dll | ForEach-Object { $_.FullName }) }
         node scripts/signing.mjs sign @dlls
     # Bundled Core + CLI, the pinned Node runtime (SHA-256 checked) and the Revit add-in with its installer command
     - name: Package resources
       shell: pwsh
       env:
         ADDIN_DIR: ${{ inputs.addin-dir }}
+        AUTOCAD_DIR: ${{ inputs.autocad-dir }}
       run: |
         $extra = @()
         if ($env:ADDIN_DIR) { $extra = @("--addin-dir", $env:ADDIN_DIR, "--require-addin") }
         else { Write-Host "::warning::No add-in builds were given (addin-dir): the installer ships without the Revit add-in." }
+        if ($env:AUTOCAD_DIR) { $extra += @("--autocad-dir", $env:AUTOCAD_DIR) }
+        else { Write-Host "::warning::No AutoCAD plug-in builds were given (autocad-dir): the installer ships without the AutoCAD plug-in." }
         pnpm package:resources --target win-x64 @extra
     - name: Smoke-test the packaged Core and CLI with the bundled Node
       shell: pwsh
@@ -203,6 +212,14 @@ runs:
           if ($LASTEXITCODE -ne 0) { throw "layout failed for $y" }
           Compress-Archive -Path "$out/*" -DestinationPath "t3lab-revit-addin-$y.zip"
         }
+    - name: AutoCAD plug-in zip (the bundle for %APPDATA%\Autodesk\ApplicationPlugins, manual install)
+      shell: pwsh
+      run: |
+        $res = "apps/desktop/src-tauri/resources/autocad-addin"
+        if (-not (Get-Content "$res/addin.json" | ConvertFrom-Json).years) { Write-Host "No AutoCAD plug-in build: no zip."; exit 0 }
+        node "$res/install.mjs" layout --out acad-zip
+        if ($LASTEXITCODE -ne 0) { throw "AutoCAD plug-in layout failed" }
+        Compress-Archive -Path "acad-zip/*" -DestinationPath "t3lab-autocad-plugin.zip"
     - name: Install silently for the current user, smoke-test the Core, check the add-in, uninstall
       shell: pwsh
       run: |

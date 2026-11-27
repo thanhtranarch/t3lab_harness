@@ -18,12 +18,18 @@ import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostBridge } from "./bridge/hostBridge.js";
 import { RevitServer } from "./tools/revit.js";
+import { AutocadServer } from "./tools/autocad.js";
+import { AutocadInstaller, autocadProcessRunning } from "./addin/autocadInstall.js";
+import { SkillStore } from "./skills/skills.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
 import { KnowledgeService } from "./knowledge/service.js";
 import { LocalModels } from "./knowledge/localEmbed.js";
 import { KnowledgeServer } from "./tools/knowledge.js";
+import { Formats } from "./knowledge/formats.js";
+import { VectorMaps } from "./knowledge/vectorMap.js";
+import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -31,6 +37,8 @@ import { KNOWN_AGENTS } from "./agents/known.js";
 import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
+import { ChecksStore } from "./checks/checks.js";
+import { ReportService } from "./reports/reports.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -43,6 +51,15 @@ import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
+import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
+import { ApsData } from "./aps/dm.js";
+import { shellSecretSink } from "./aps/secretSink.js";
+import { ClashService } from "./clash/service.js";
+import { IssueStore } from "./issues/store.js";
+import { ApsToolServer } from "./tools/aps.js";
+import { ClashToolServer } from "./tools/clash.js";
+import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
+import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 
 export const VERSION = "0.1.0";
 
@@ -60,6 +77,8 @@ export interface Core {
   hub: Hub;
   /** Port of the Hub listener (5.4). */
   hubPort: number;
+  /** Fallback lists and stored project consents (4.5). */
+  fallback: FallbackStore;
   close(): Promise<void>;
 }
 
@@ -87,6 +106,16 @@ export interface CoreOptions {
   hub?: { maxDepth?: number; askTimeoutMs?: number };
   /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
   addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
+  /** APS (v1): tests pass a fake base URL, a fake browser opener and their own secret sink. */
+  aps?: Partial<Pick<ApsAuthOptions, "baseUrl" | "openUrl" | "secrets" | "fetch" | "timeoutMs">> & { viewerBase?: string };
+  /** Add the APS and clash tools to tools the test passed (they are always added to the built-in tools). */
+  apsTools?: boolean;
+  /** AutoCAD plug-in install (6.7): tests pass a fake APPDATA and bundle. */
+  autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs };
+  /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
+  catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
+  /** User skills folder (tests); default <data>/skills. */
+  skillsDir?: string | null;
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -113,7 +142,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
   // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
   const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
-  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
+  const formats = new Formats({ worker: knowledge, ...(opts.db ? {} : { cacheDir: join(cfg.dataDir, "formats") }) });
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // The vector map and query probe (8.4), cached by the vector set's hash in <data>/vecmap.
+  const vectorMaps = new VectorMaps({ db, kb, worker: knowledge, cacheDir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-vecmap-${process.pid}` : "vecmap") });
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
@@ -133,18 +166,50 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
     ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
     mcpJsonIds: () => mcpForAgents.map((m) => m.id),
+    // Package entries (uvx / npx) install into <data>/runtimes/mcp on the user's click; signed
+    // catalogue files are read from <data>/catalogs, office keys from <data>/catalog-keys.json.
+    runtimesDir: opts.catalogRuntimes?.dir !== undefined ? opts.catalogRuntimes.dir : opts.db ? null : join(cfg.dataDir, "runtimes"),
+    catalogDir: opts.catalogRuntimes?.catalogDir !== undefined ? opts.catalogRuntimes.catalogDir : opts.db ? null : join(cfg.dataDir, "catalogs"),
+    keysFile: opts.db ? null : join(cfg.dataDir, "catalog-keys.json"),
+    ...(opts.catalogRuntimes?.keys ? { keys: opts.catalogRuntimes.keys } : {}),
+    ...(opts.catalogRuntimes?.uv ?? cfg.uvPath ? { uv: opts.catalogRuntimes?.uv ?? cfg.uvPath! } : {}),
+    ...(opts.catalogRuntimes?.npmCli ? { npmCli: opts.catalogRuntimes.npmCli } : {}),
+    projectFolder: (projectId) => store.getProject(projectId)?.rootFolder || null,
   });
   catalog.load();
   if (catalog.loadError) console.error(`[core] ${catalog.loadError}`);
+  // APS / ACC (v1): Client ID in aps.json; the refresh token through the Shell's keychain or in memory.
+  const memoryOnly = !!opts.db || cfg.dataDir === ":memory:";
+  const apsAuth = new ApsAuth({
+    file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
+    secrets: opts.aps?.secrets ?? shellSecretSink(),
+    ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
+    ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
+    ...(opts.aps?.fetch ? { fetch: opts.aps.fetch } : {}),
+    ...(opts.aps?.timeoutMs ? { timeoutMs: opts.aps.timeoutMs } : {}),
+  });
+  const apsData = new ApsData(apsAuth);
+  const issues = new IssueStore(memoryOnly ? null : join(cfg.dataDir, "issues"));
+  const clashes = new ClashService({ dir: memoryOnly ? null : join(cfg.dataDir, "clashes"), issues });
+  if ((builtTools || opts.apsTools) && !tools.has("aps")) {
+    const projectOfConv = (conversationId: string) => store.getConversation(conversationId)?.projectId ?? null;
+    tools.add(new ApsToolServer(apsAuth, apsData));
+    tools.add(new ClashToolServer(clashes, projectOfConv));
+  }
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
     tools.add(new KnowledgeServer(kb, store));
+    tools.add(new DxfServer(formats));
+    tools.add(new IfcServer(formats));
+    tools.add(new TablesServer(formats));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
     revitServer = new RevitServer(bridge);
     tools.add(revitServer);
+    // The AutoCAD plug-in connects to the same pipe and says hello with app "AutoCAD" (6.7).
+    tools.add(new AutocadServer(bridge));
     const mcp = loadMcpConfig(cfg.mcpConfigPath);
     mcpForAgents = mcp.servers;
     if (mcp.error) {
@@ -156,13 +221,16 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     await tools.startAll();
   }
 
-  const permissions = new PermissionEngine();
+  // Tool permissions (9.3): rules and modes in permissions.json, the IT policy hook in policy.json (memory only in tests).
+  const permissions = new PermissionEngine(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json"), policyFile: join(cfg.dataDir, "policy.json") });
+  // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
+  const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
   const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
-  const loadedAgents: { agents: AcpAgentConfig[]; error?: string } = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
+  const loadedAgents: ReturnType<typeof loadAgentsConfig> = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
   if (loadedAgents.error) {
     agentsConfig.error = loadedAgents.error;
     console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
@@ -186,7 +254,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const known = KNOWN_AGENTS.find((k) => k.config.id === a.id);
       agents.add(new AcpAgent(a, { ...shared, meta: known ? { ...known.meta, source: "config" } : { source: "config" } }));
     }
+    // Limited process (JSON) agents (5.5): from agents.json ("type": "process") and those added in the app.
+    for (const a of loadedAgents.processAgents ?? []) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv }));
   }
+  const processAgents = new ProcessAgentStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "process-agents.json"));
+  if (processAgents.loadError) console.error(`[core] ${processAgents.loadError}`);
+  for (const a of processAgents.all()) if (!agents.get(a.id)) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv, editable: true }));
+  const processAgentOpts = { state, env: agentEnv };
 
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
@@ -199,18 +273,28 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
     ...(bridge ? { revit: bridge } : {}),
+    checks,
+    projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
   });
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
   const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches"), ...(bridge ? { revit: bridge } : {}) });
+  // Issue reports (CSV / PDF / BCF) in data/reports; memory only in tests.
+  const reports = new ReportService({ dir: opts.db ? null : join(cfg.dataDir, "reports"), changes, batches, issues });
   revitServer ??= tools.get("revit") instanceof RevitServer ? (tools.get("revit") as RevitServer) : undefined;
   if (revitServer) revitServer.batches = batches;
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
   const toolHost = tools;
+  // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
+  const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
+  if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
+  const consents = new ConsentBroker();
   const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
-  const composer = new Composer(store, drawings, kb);
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context });
+  // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
+  const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
+  const composer = new Composer(store, drawings, kb, Date.now, skills);
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents } });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
@@ -238,13 +322,20 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.addin?.fs ? { fs: opts.addin.fs } : {}),
     revitRunning: opts.addin?.revitRunning ?? (() => (bridge?.sessions().some((s) => s.app === "Revit") ?? false) || revitProcessRunning()),
   });
+  const autocadAddin = new AutocadInstaller({
+    bundleDir: opts.autocadAddin?.bundleDir ?? cfg.autocadAddinDir,
+    env: addinEnvFrom(opts.autocadAddin?.env ?? opts.addin?.env ?? process.env),
+    ...(opts.autocadAddin?.fs ? { fs: opts.autocadAddin.fs } : {}),
+    autocadRunning: () => (bridge?.sessions().some((s) => s.app === "AutoCAD") ?? false) || autocadProcessRunning(),
+  });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   const server: RunningServer = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -272,8 +363,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     runner,
     hub,
     hubPort: hubListener.port,
+    fallback,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
+      apsAuth.close();
       await server.close();
       await runner.closeSessions();
       await hubListener?.close();

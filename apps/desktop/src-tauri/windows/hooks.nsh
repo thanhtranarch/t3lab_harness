@@ -12,6 +12,10 @@
   Pop $0
   StrCmp $0 "0" +2 0
     DetailPrint "T3Lab Revit add-in: not installed for every Revit year (exit code $0). Use Settings -> Connections -> Install / repair add-in."
+  ; The AutoCAD plug-in: a bundle in %APPDATA%\Autodesk\ApplicationPlugins for the AutoCAD years found (autocadInstall.ts).
+  DetailPrint "T3Lab AutoCAD plug-in: installing for this Windows user"
+  nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\autocad-addin\install.mjs" install'
+  Pop $0
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -19,6 +23,9 @@
   ${If} $UpdateMode <> 1
     DetailPrint "T3Lab Revit add-in: removing our files for this Windows user"
     nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\revit-addin\install.mjs" uninstall'
+    Pop $0
+    DetailPrint "T3Lab AutoCAD plug-in: removing our bundle for this Windows user"
+    nsExec::ExecToLog '"$INSTDIR\node\node.exe" "$INSTDIR\autocad-addin\install.mjs" uninstall'
     Pop $0
   ${EndIf}
 !macroend

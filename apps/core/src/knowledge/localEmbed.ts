@@ -10,7 +10,7 @@
  * cosine of 0.994 or more to the float32 graph's, and it is about twice as fast on a CPU.
  */
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_EMBEDDING_ACCOUNT, type LocalModelStatus } from "@t3lab/protocol";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
@@ -121,6 +121,17 @@ export class LocalModels {
         if (existsSync(target) && statSync(target).size === file.size) {
           this.done += file.size;
           continue;
+        }
+        // From an offline pack (<data>/offline/knowledge/models/<model>/<revision>/): copied, after the same hash check.
+        const offline = join(this.opts.dir, "..", "offline", "knowledge", "models", this.manifest.model, this.manifest.revision, fileName(file.path));
+        if (existsSync(offline) && statSync(offline).size === file.size) {
+          const buf = readFileSync(offline);
+          if (createHash("sha256").update(buf).digest("hex") === file.sha256) {
+            writeFileSync(`${target}.part`, buf);
+            renameSync(`${target}.part`, target);
+            this.done += file.size;
+            continue;
+          }
         }
         const url = `${base}/${this.manifest.repo}/resolve/${this.manifest.revision}/${file.path}`;
         const res = await f(url, { redirect: "follow", signal: AbortSignal.timeout(30 * 60_000) });

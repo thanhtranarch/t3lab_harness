@@ -53,6 +53,9 @@ export const EVENT_TYPES = [
   "changeset.updated",
   "changeset.applied",
   "changeset.discarded",
+  "model.fallback",
+  "consent.requested",
+  "consent.resolved",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

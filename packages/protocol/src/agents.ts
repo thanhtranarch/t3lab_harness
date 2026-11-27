@@ -47,6 +47,10 @@ export interface AgentDescriptor {
   delegatable?: boolean;
   /** Why the switch cannot be turned on (Google sign-in). */
   delegationLocked?: string;
+  /** A "process (JSON)" agent (5.5): one command per message, no harness tools, approvals or writes. Shown as Limited. */
+  limited?: string;
+  /** Process agents the user added in the app (process-agents.json): they can be edited and removed there. */
+  editable?: boolean;
 }
 
 export interface AgentCheck {

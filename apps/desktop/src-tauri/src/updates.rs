@@ -19,7 +19,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// The committed public key starts with this until the owner puts in the real one.
 /// CI refuses to build a release while it is there (scripts/release-check.mjs).
 pub const PUBKEY_PLACEHOLDER: &str = "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY";
-pub const CHANNEL: &str = "stable";
+/// Update channels: stable is `<base>/latest.json`, beta is `<base>/beta/latest.json` (docs/release.md).
+pub const CHANNELS: [&str; 2] = ["stable", "beta"];
 pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const SETTINGS_FILE: &str = "updates.json";
 
@@ -29,6 +30,9 @@ const SETTINGS_FILE: &str = "updates.json";
 pub struct UpdateSettings {
     /// "Check once a day". Off by default; it is the user's consent for that network call.
     pub check_daily: bool,
+    /// "stable" (default) or "beta". Switching back to stable never downgrades: the app waits
+    /// for the next stable version that is newer than the one installed.
+    pub channel: Option<String>,
     pub last_checked_ms: Option<u64>,
     /// "up_to_date", "available" or "error".
     pub last_result: Option<String>,
@@ -40,7 +44,9 @@ pub struct UpdateSettings {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     pub version: String,
-    pub channel: &'static str,
+    pub channel: String,
+    /// The installed version is a pre-release on the stable channel: it stays until a newer stable comes.
+    pub waiting_for_stable: bool,
     /// True when this build can check for updates.
     pub enabled: bool,
     /// Why updates are off, in words for the user.
@@ -107,6 +113,32 @@ pub fn updater_endpoint(plugin_cfg: Option<&serde_json::Value>) -> Result<String
     Ok(endpoint.to_string())
 }
 
+/// The channel in the settings, "stable" for anything unknown.
+pub fn channel_of(settings: &UpdateSettings) -> &'static str {
+    match settings.channel.as_deref() {
+        Some("beta") => "beta",
+        _ => "stable",
+    }
+}
+
+/// The latest.json of a channel: the build's address for stable, `beta/latest.json` next to it for beta.
+pub fn channel_endpoint(stable: &str, channel: &str) -> Result<String, String> {
+    if channel != "beta" {
+        return Ok(stable.to_string());
+    }
+    let mut u = Url::parse(stable).map_err(|e| e.to_string())?;
+    let path = u.path().to_string();
+    let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    u.set_path(&format!("{dir}/beta/latest.json"));
+    Ok(u.to_string())
+}
+
+/// An update is offered only when it is newer than the installed version (semver). Never a downgrade,
+/// also not after switching from beta back to stable.
+pub fn offer(current: &str, remote: &str) -> bool {
+    crate::offline::is_newer(current, remote)
+}
+
 /// True when the app should check by itself now: only with the daily switch on.
 pub fn check_due(settings: &UpdateSettings, enabled: bool, now_ms: u64) -> bool {
     enabled && settings.check_daily && settings.last_checked_ms.is_none_or(|t| now_ms.saturating_sub(t) >= DAY_MS)
@@ -156,11 +188,14 @@ fn endpoint(app: &AppHandle) -> Result<String, String> {
 
 fn info(app: &AppHandle) -> Result<UpdateInfo, String> {
     let settings = load_settings(&settings_file(app)?);
-    let ep = endpoint(app);
+    let channel = channel_of(&settings);
+    let ep = endpoint(app).and_then(|e| channel_endpoint(&e, channel));
     let enabled = ep.is_ok();
+    let version = app.package_info().version.to_string();
     Ok(UpdateInfo {
-        version: app.package_info().version.to_string(),
-        channel: CHANNEL,
+        waiting_for_stable: channel == "stable" && version.contains('-'),
+        version,
+        channel: channel.to_string(),
         enabled,
         disabled_reason: ep.as_ref().err().cloned(),
         endpoint: ep.ok(),
@@ -190,13 +225,35 @@ pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool)
     info(&app)
 }
 
+/// Stable or beta. No network call: the next check uses the channel's latest.json.
+#[tauri::command]
+pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel: String) -> Result<UpdateInfo, String> {
+    if !CHANNELS.contains(&channel.as_str()) {
+        return Err(format!("Unknown channel {channel}"));
+    }
+    record(&app, &state, |s| {
+        s.channel = Some(channel.clone());
+        // What the last check found was for the other channel.
+        s.last_result = None;
+        s.last_version = None;
+    })?;
+    *state.pending.lock().map_err(|_| "Update state is poisoned".to_string())? = None;
+    *state.downloaded.lock().map_err(|_| "Update state is poisoned".to_string())? = None;
+    info(&app)
+}
+
 /// One request to the update address. Only called after a user action or with the daily switch on.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<CheckResult, String> {
-    endpoint(&app)?;
+    let settings = load_settings(&settings_file(&app)?);
+    let url = channel_endpoint(&endpoint(&app)?, channel_of(&settings))?;
     let handle = app.clone();
     let updater = app
         .updater_builder()
+        .endpoints(vec![Url::parse(&url).map_err(|e| e.to_string())?])
+        .map_err(|e| e.to_string())?
+        // Never a downgrade: only a newer version is offered, on either channel.
+        .version_comparator(|current, remote| offer(&current.to_string(), &remote.version.to_string()))
         // Runs on Windows after the package is verified, right before the installer starts and the app exits.
         .on_before_exit(move || crate::stop_core(&handle))
         .build()
@@ -318,6 +375,73 @@ pub fn update_open_link(app: AppHandle, url: String) -> Result<(), String> {
     cmd.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Checks an offline pack (a folder or a .zip) without installing anything.
+#[tauri::command]
+pub fn update_offline_inspect(app: AppHandle, path: String) -> Result<crate::offline::PackInfo, String> {
+    let (dir, _tmp) = offline_dir(&app, &path)?;
+    crate::offline::verify_pack(&dir, &pubkey(&app)?, &app.package_info().version.to_string())
+}
+
+/// Installs from an offline pack: verifies it again, copies the knowledge worker files for the
+/// Core, then (when the pack is newer) stops the Core and runs the per-user installer in passive
+/// mode, like an online update. Only after a click, with no run in progress (the UI checks).
+#[tauri::command]
+pub fn update_offline_install(app: AppHandle, path: String) -> Result<crate::offline::PackInfo, String> {
+    let (dir, _tmp) = offline_dir(&app, &path)?;
+    let info = crate::offline::verify_pack(&dir, &pubkey(&app)?, &app.package_info().version.to_string())?;
+    let data = crate::core_process::data_dir(&app).ok_or("No data folder")?;
+    crate::offline::copy_knowledge(&dir, &data)?;
+    if !info.newer {
+        return Ok(info);
+    }
+    if crate::core_process::is_portable() {
+        return Err("This is the portable build. Use the portable zip of the new version instead; the knowledge files were copied.".into());
+    }
+    #[cfg(windows)]
+    {
+        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("offline.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let installer = dir.join(manifest["installer"].as_str().unwrap_or_default());
+        // Copy out of the pack first, so a pack on a USB stick can be removed while it runs.
+        let run = std::env::temp_dir().join(installer.file_name().ok_or("No installer")?);
+        std::fs::copy(&installer, &run).map_err(|e| e.to_string())?;
+        crate::stop_core(&app);
+        std::process::Command::new(&run).args(["/P", "/UPDATE", "/R"]).spawn().map_err(|e| e.to_string())?;
+        app.exit(0);
+        Ok(info)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("The offline installer runs on Windows.".into())
+    }
+}
+
+fn pubkey(app: &AppHandle) -> Result<String, String> {
+    let cfg = app.config().plugins.0.get("updater").ok_or("This build has no updater configuration.")?;
+    let key = cfg.get("pubkey").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if key.is_empty() || key.starts_with(PUBKEY_PLACEHOLDER) {
+        return Err("This build has no updater public key, so it cannot verify an offline pack.".into());
+    }
+    Ok(key)
+}
+
+/// The pack folder, and the temporary folder a zip was extracted to (removed when dropped).
+fn offline_dir(app: &AppHandle, path: &str) -> Result<(PathBuf, Option<TempDir>), String> {
+    let p = Path::new(path);
+    if p.is_dir() {
+        return Ok((p.to_path_buf(), None));
+    }
+    let base = crate::core_process::data_dir(app).ok_or("No data folder")?.join("offline-pack-tmp");
+    let dir = crate::offline::pack_dir(p, &base)?;
+    Ok((dir, Some(TempDir(base))))
+}
+
+struct TempDir(PathBuf);
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +524,27 @@ mod tests {
         std::fs::write(&file, "{ broken").unwrap();
         assert_eq!(load_settings(&file), UpdateSettings::default());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn beta_has_its_own_latest_json_next_to_stable() {
+        let stable = "https://dl.example.test/harness/latest.json";
+        assert_eq!(channel_endpoint(stable, "stable").unwrap(), stable);
+        assert_eq!(channel_endpoint(stable, "beta").unwrap(), "https://dl.example.test/harness/beta/latest.json");
+        assert_eq!(channel_endpoint("https://dl.example.test/latest.json", "beta").unwrap(), "https://dl.example.test/beta/latest.json");
+        assert_eq!(channel_of(&UpdateSettings::default()), "stable");
+        assert_eq!(channel_of(&UpdateSettings { channel: Some("beta".into()), ..Default::default() }), "beta");
+        assert_eq!(channel_of(&UpdateSettings { channel: Some("nightly".into()), ..Default::default() }), "stable");
+    }
+
+    #[test]
+    fn switching_back_to_stable_never_downgrades() {
+        // On 0.3.0-beta.2: stable 0.2.5 is older, so nothing is offered until stable 0.3.0.
+        assert!(!offer("0.3.0-beta.2", "0.2.5"));
+        assert!(!offer("0.3.0-beta.2", "0.3.0-beta.1"));
+        assert!(offer("0.3.0-beta.2", "0.3.0"));
+        assert!(offer("0.2.0", "0.3.0-beta.1"));
+        assert!(!offer("0.2.0", "0.2.0"));
     }
 
     #[test]

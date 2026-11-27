@@ -12,7 +12,12 @@ import { insideRoot } from "../tools/files.js";
 export async function serveDrawingFile(
   req: IncomingMessage,
   res: ServerResponse,
-  opts: { authorized: (req: IncomingMessage) => boolean; rootFolder: (projectId: string) => string | null | undefined },
+  opts: {
+    authorized: (req: IncomingMessage) => boolean;
+    rootFolder: (projectId: string) => string | null | undefined;
+    /** Other file types (IFC models for the model viewer); default PDF only. */
+    accept?: { test: (path: string) => boolean; contentType: string; label: string };
+  },
 ): Promise<void> {
   // The UI runs on another origin (Vite dev server or the Tauri webview). The token, not the origin, is the guard.
   const cors = {
@@ -34,7 +39,8 @@ export async function serveDrawingFile(
   const root = opts.rootFolder(projectId);
   if (root === undefined) return end(404, "Project not found");
   if (!root) return end(404, "The project has no folder");
-  if (!isPdf(path)) return end(400, "Only PDF files are served");
+  const accept = opts.accept ?? { test: isPdf, contentType: "application/pdf", label: "PDF" };
+  if (!accept.test(path)) return end(400, `Only ${accept.label} files are served`);
 
   let file: string;
   try {
@@ -45,7 +51,7 @@ export async function serveDrawingFile(
   const s = await stat(file).catch(() => undefined);
   if (!s?.isFile()) return end(404, "File not found");
 
-  const head: Record<string, string | number> = { ...cors, "content-type": "application/pdf", "accept-ranges": "bytes", "cache-control": "no-store", "last-modified": s.mtime.toUTCString() };
+  const head: Record<string, string | number> = { ...cors, "content-type": accept.contentType, "accept-ranges": "bytes", "cache-control": "no-store", "last-modified": s.mtime.toUTCString() };
   let start = 0;
   let last = s.size - 1;
   const range = req.headers.range;

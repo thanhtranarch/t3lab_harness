@@ -3,19 +3,25 @@
  * Prepares what the installer ships next to the app (docs/architecture.md 10.1):
  *   resources/core/main.mjs   the Core, bundled into one file
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
- *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256
+ *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256, with its npm
+ *                             (node/node_modules/npm), which installs npx servers of the MCP catalogue on the user's click
  *   resources/uv/uv(.exe)     the pinned uv, which installs the OCR worker when the user asks
- *   resources/knowledge-py/   the OCR worker's source and lock file
+ *   resources/knowledge-py/   the knowledge worker's source, lock file and extras.json (sizes of the optional parts)
  *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
  *   resources/revit-addin/    the Revit add-in per year (<year>/T3Lab.Revit.dll, deps), addin.json and install.mjs,
  *                             which the NSIS hook and Settings → Connections run to install it per user
+ *   resources/autocad-addin/  the AutoCAD plug-in per year (<year>/T3Lab.AutoCAD.dll, T3Lab.AutoCAD.Core.dll), addin.json
+ *                             and install.mjs (the per-user bundle in %APPDATA%\Autodesk\ApplicationPlugins)
  *
  * The add-in builds come from --addin-dir (a folder with one folder per Revit year, the name ending in
  * the year, as CI downloads them), else apps/revit-addin/dist/<year> or apps/revit-addin/bin/Release/<year>
  * (local `dotnet build -p:RevitVersion=<year>`). Sign the DLLs before this step. Without a build for
  * a year the installer ships without it and this script says so; --require-addin makes that an error.
  *
- * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node] [--addin-dir dir] [--require-addin]
+ * AutoCAD builds come from --autocad-dir (one folder per AutoCAD year, the name ending in the year),
+ * else apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/<year>.
+ *
+ * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node] [--addin-dir dir] [--require-addin] [--autocad-dir dir]
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,12 +30,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
-import { REVIT_YEARS } from "./release-lib.mjs";
+import { AUTOCAD_YEARS, REVIT_YEARS } from "./release-lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauri = join(repo, "apps/desktop/src-tauri");
 const out = join(tauri, "resources");
-const { values } = parseArgs({ options: { target: { type: "string" }, "skip-node": { type: "boolean" }, "addin-dir": { type: "string" }, "require-addin": { type: "boolean" } } });
+const { values } = parseArgs({ options: { target: { type: "string" }, "skip-node": { type: "boolean" }, "addin-dir": { type: "string" }, "require-addin": { type: "boolean" }, "autocad-dir": { type: "string" } } });
 const target = values.target ?? `${process.platform === "win32" ? "win" : process.platform}-${process.arch}`;
 const isWin = target.startsWith("win");
 
@@ -114,12 +120,16 @@ const forTarget = (name) => {
 if (!values["skip-node"]) {
   const t = forTarget("node");
   const root = t.binary.split("/")[0];
-  const tmp = await pinned("node", `https://nodejs.org/dist/${runtimes.node.version}/${t.file}`, t, [t.binary, `${root}/LICENSE`]);
+  // npm sits next to node.exe in the Windows zip and under lib/ in the Unix tarballs.
+  const npmMember = isWin ? `${root}/node_modules/npm` : `${root}/lib/node_modules/npm`;
+  const tmp = await pinned("node", `https://nodejs.org/dist/${runtimes.node.version}/${t.file}`, t, [t.binary, `${root}/LICENSE`, npmMember]);
   mkdirSync(join(out, "node"), { recursive: true });
   const exe = join(out, "node", isWin ? "node.exe" : "node");
   copyFileSync(join(tmp, t.binary), exe);
   chmodSync(exe, 0o755);
   copyFileSync(join(tmp, root, "LICENSE"), join(out, "node/LICENSE"));
+  // findNpmCli (apps/core/src/tools/mcpCatalog.ts) looks for node/node_modules/npm/bin/npm-cli.js.
+  cpSync(join(tmp, npmMember), join(out, "node", "node_modules", "npm"), { recursive: true });
   rmSync(tmp, { recursive: true, force: true });
 
   // uv installs the OCR worker's private Python and packages, only when the user asks (docs/architecture.md 2.4).
@@ -133,10 +143,11 @@ if (!values["skip-node"]) {
   rmSync(utmp, { recursive: true, force: true });
 }
 
-// The OCR worker's source and lock file; uv builds it on the user's PC when OCR is installed.
+// The knowledge worker's source, lock file and extras.json; uv builds it on the user's PC when it is installed,
+// with the optional parts (CAD/IFC formats, UMAP) the user turned on.
 const kp = join(repo, "apps/knowledge-py");
 const kout = join(out, "knowledge-py");
-for (const f of ["pyproject.toml", "uv.lock", ".python-version", "LICENSE"]) {
+for (const f of ["pyproject.toml", "uv.lock", "extras.json", ".python-version", "LICENSE"]) {
   if (existsSync(join(kp, f))) {
     mkdirSync(kout, { recursive: true });
     copyFileSync(join(kp, f), join(kout, f));
@@ -186,5 +197,33 @@ writeFileSync(join(addinOut, "addin.json"), JSON.stringify({ name: "T3Lab Harnes
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/addin/cli.ts")], outfile: join(addinOut, "install.mjs") });
 rmSync(join(addinOut, "install.mjs.LEGAL.txt"), { force: true });
 console.log(`Revit add-in ${addinVersion} for ${addinYears.join(", ") || "no Revit year"} is in ${addinOut}`);
+
+// The AutoCAD plug-in (docs/release.md "AutoCAD plug-in"): per-year builds, addin.json and the installer command.
+const acadOut = join(out, "autocad-addin");
+const acadSrc = join(repo, "apps/autocad-addin");
+const acadVersion = /<Version>([^<]+)<\/Version>/.exec(readFileSync(join(acadSrc, "Directory.Build.props"), "utf8"))?.[1];
+if (!acadVersion) throw new Error("apps/autocad-addin/Directory.Build.props has no <Version>");
+const acadDirs = (year) => {
+  const d = values["autocad-dir"];
+  if (d) return existsSync(d) ? [join(d, year), ...readdirSync(d).filter((n) => new RegExp(`(^|\\D)${year}$`).test(n)).map((n) => join(d, n))] : [];
+  return [join(acadSrc, "src", "T3Lab.AutoCAD", "bin", "Release", year)];
+};
+const acadYears = [];
+for (const year of AUTOCAD_YEARS) {
+  const src = acadDirs(year).find((d) => existsSync(join(d, "T3Lab.AutoCAD.dll")));
+  if (!src) continue;
+  mkdirSync(join(acadOut, year), { recursive: true });
+  for (const f of ["T3Lab.AutoCAD.dll", "T3Lab.AutoCAD.Core.dll"]) if (existsSync(join(src, f))) copyFileSync(join(src, f), join(acadOut, year, f));
+  acadYears.push(year);
+}
+if (acadYears.length < AUTOCAD_YEARS.length) {
+  const msg = `No AutoCAD plug-in build for ${AUTOCAD_YEARS.filter((y) => !acadYears.includes(y)).join(", ")}: the installer ships without ${acadYears.length ? "those years" : "the plug-in"}. Build it: dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=<year>`;
+  console.warn(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `Warning: ${msg}`);
+}
+mkdirSync(acadOut, { recursive: true });
+writeFileSync(join(acadOut, "addin.json"), JSON.stringify({ name: "T3Lab Harness", version: acadVersion, years: acadYears }, null, 2) + "\n");
+await build({ ...common, entryPoints: [join(repo, "apps/core/src/addin/autocadCli.ts")], outfile: join(acadOut, "install.mjs") });
+rmSync(join(acadOut, "install.mjs.LEGAL.txt"), { force: true });
+console.log(`AutoCAD plug-in ${acadVersion} for ${acadYears.join(", ") || "no AutoCAD year"} is in ${acadOut}`);
 
 console.log(`Resources for ${target} are in ${out}`);

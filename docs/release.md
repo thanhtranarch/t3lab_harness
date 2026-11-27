@@ -7,13 +7,17 @@ summary: README "Download and update".
 ## In short
 
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
-- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the Revit add-in for 2024–2027,
-  then the per-user installer (with the add-in inside), the portable zip and the add-in zips,
+- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the Revit add-in and the AutoCAD
+  plug-in for 2024–2027, then the per-user installer (with both inside), the portable zip, the
+  add-in zips and the offline pack,
   signs the updater package (and, when the secrets are set, Authenticode-signs the exe, installer
   and add-in DLLs), writes `latest.json` and a download page, and uploads everything to an
   S3-compatible bucket: Cloudflare R2 by default.
 - The installer installs the Revit add-in for the current user for every Revit year it finds
-  (see "Revit add-in" below).
+  (see "Revit add-in" below), and the AutoCAD plug-in for every AutoCAD year it finds.
+- **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) publishes to the **beta**
+  channel only (`<base>/beta/latest.json` and `<base>/beta/index.html`); a plain tag publishes to
+  **stable** (`<base>/latest.json`). Never both; a pre-release cannot be forced onto stable.
 - The app checks `latest.json` only when the user presses **Check for updates** in Settings →
   About and updates, or once a day if the user turned on **Check once a day** (off by default).
   Installing always needs a click. The portable build shows a download link instead.
@@ -23,11 +27,15 @@ summary: README "Download and update".
 ## Files on the web host
 
 ```
-<base>/latest.json                    the only file that changes in place (no-cache)
-<base>/index.html                     download page: installer, portable zip, add-ins, SHA-256
+<base>/latest.json                    stable: changes in place (no-cache)
+<base>/index.html                     stable download page: installer, portable zip, add-ins, offline pack, SHA-256
+<base>/beta/latest.json               beta channel (tags with a suffix, v0.3.0-beta.1)
+<base>/beta/index.html                beta download page
 <base>/<version>/T3Lab-Harness-<version>-setup-win-x64.exe
 <base>/<version>/T3Lab-Harness-<version>-portable-win-x64.zip
 <base>/<version>/T3Lab-Revit-Addin-<version>-Revit<year>.zip   (2024–2027, for a manual install only)
+<base>/<version>/T3Lab-AutoCAD-Plugin-<version>.zip             (the ApplicationPlugins bundle, manual install only)
+<base>/<version>/T3Lab-Harness-<version>-offline-win-x64.zip    (offline pack, see below)
 <base>/<version>/SHA256SUMS.txt
 <base>/<version>/latest.json          copy, used for a rollback
 ```
@@ -50,7 +58,10 @@ The versioned files never change after upload (cache them forever).
 }
 ```
 
-Written by `scripts/release-manifest.mjs` (tests: `scripts/test/release.test.mjs`).
+A beta `latest.json` also has `"channel": "beta"`, and its `page` is `<base>/beta/index.html`.
+When present, `autocad` and `offline` give the URL and SHA-256 of the AutoCAD zip and the offline pack.
+
+Written by `scripts/release-manifest.mjs` (tests: `scripts/test/release.test.mjs`, `scripts/test/channels.test.mjs`).
 
 ## One-time setup
 
@@ -290,8 +301,47 @@ so users who already installed the bad one need a **fixed, higher** version (for
 built from the good commit), or they reinstall 0.1.0 by hand from the download page (their data
 folder is kept).
 
+## Offline pack
+
+For an office without internet. `T3Lab-Harness-<version>-offline-win-x64.zip` holds one folder:
+
+```
+offline.json            format t3lab-offline-pack, version, channel, created, the installer's path
+README.txt
+SHA256SUMS.txt          every file of the pack (offline.json and README.txt included) with its SHA-256
+SHA256SUMS.txt.sig      updater (minisign) signature of SHA256SUMS.txt, made in CI with the same key
+installer/T3Lab-Harness-<version>-setup-win-x64.exe (+ .sig, its own updater signature with the version)
+addins/T3Lab-Revit-Addin-<version>-Revit<year>.zip, addins/T3Lab-AutoCAD-Plugin-<version>.zip
+knowledge/uv-cache/     uv's cache after `uv sync --frozen --no-dev` of apps/knowledge-py: every wheel
+                        of uv.lock (uv checks each against the hash in uv.lock) and the build backend
+knowledge/python/       the private CPython uv installs (python-build-standalone, PSF licence)
+knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding model (MIT licence,
+                        checked 2026-11-27 on the Hugging Face API; files checked against the
+                        SHA-256 pinned in apps/core/src/knowledge/localEmbed.ts)
+```
+
+- **Built** in the release workflow's Windows job: `scripts/offline-knowledge.mjs` (the bundled
+  uv, the network) fills `knowledge/`, `scripts/offline-pack.mjs` lays out the folder and
+  `SHA256SUMS.txt`, `tauri signer sign` signs `SHA256SUMS.txt` with `TAURI_SIGNING_PRIVATE_KEY`,
+  and the folder is zipped. Tests: `scripts/test/channels.test.mjs` (layout, every hash).
+- **Installed** from Settings → Updates → **Install from offline pack** (a folder or the .zip;
+  `update_offline_inspect` / `update_offline_install` in `src-tauri/src/offline.rs`, tested with a
+  pack signed by a test key in `src-tauri/testdata/`). Before anything runs, the Shell checks:
+  `SHA256SUMS.txt.sig` against the app's updater public key; every listed file against its hash,
+  and that no unlisted file is in the pack; the installer's own signature and that it was signed
+  for the pack's version; that the version is newer than the app (**never a downgrade**). Then it
+  copies `knowledge/` to `<data>/offline/knowledge/` and, when newer, stops the Core and runs the
+  installer per user (`/P /UPDATE /R`), like an online update. The Core then installs the OCR
+  worker with `UV_OFFLINE=1` on that cache and Python, and copies the model files instead of
+  downloading them (each checked against its pinned SHA-256).
+- A new PC without the app runs `installer/…setup-win-x64.exe` from the pack directly.
+
 ## On the user's PC
 
+- **Channel:** Settings → Updates → **Stable / Beta**. Switching makes no network call; the next
+  check reads that channel's `latest.json`. The updater only offers a version **newer** than the
+  installed one (semver; `0.3.0-beta.2 < 0.3.0`), so switching from Beta back to Stable keeps the
+  beta until a newer stable version is out, and Settings says so ("waiting for stable").
 - **Installed app** (NSIS, per user): Settings → About and updates shows the version, channel,
   update address, last check and its result. **Check for updates** makes one request to
   `latest.json`. When a version is available it shows the notes and **Download and install**.
@@ -345,9 +395,39 @@ The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one fold
   and a simulated locked DLL). Local builds: `dotnet build … -p:RevitVersion=<year>` before
   `pnpm package:resources`, which picks up `apps/revit-addin/bin/Release/<year>`.
 
+## AutoCAD plug-in
+
+- **Build:** `dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release
+  -p:AutocadVersion=<2024|2025|2026|2027>` against Autodesk's reference packages `AutoCAD.NET`
+  24.3.0 / 25.0.1 / 25.1.0 / 26.0.0 on nuget.org (owner Autodesk, Inc.; licence: the ObjectARX
+  licence, which allows copies used to develop AutoCAD-based applications, not AutoCAD LT). They
+  are referenced with `ExcludeAssets="runtime"`: nothing from them is copied or committed. CI and
+  the release build it on Linux; the bridge logic tests run with `dotnet run --project
+  apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests`.
+- **Installed** per user, without admin, by the NSIS hook (`autocad-addin\install.mjs install`)
+  and by Connections → Autodesk → AutoCAD plug-in (`autocadAddin.*`, UI token only):
+  `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle\PackageContents.xml` and
+  `Contents\<version>\<year>\T3Lab.AutoCAD.dll`, for the AutoCAD years found
+  (`%APPDATA%\Autodesk\AutoCAD <year>`, `C3D <year>`, or `acad.exe` under Program Files). Side by
+  side (`<version>-2`) when AutoCAD has the old DLL open; AutoCAD is never closed. Uninstall removes
+  only our bundle. Code: `apps/core/src/addin/autocadInstall.ts` (tests: `apps/core/test/autocad.test.ts`).
+
+## Catalogue signing (MCP catalogue files)
+
+- `node scripts/catalog-sign.mjs keygen` prints a new Ed25519 key pair. Put the public key (base64)
+  in `CATALOG_PUBLIC_KEYS` in `apps/core/src/tools/catalogSign.ts`; keep the private key (PEM) in a
+  password manager or a CI secret, never in the repo. Until then the list is empty and only the
+  built-in catalogue (and office keys in `<data>/catalog-keys.json`) are used.
+- `node scripts/catalog-sign.mjs sign <catalog.json> <private-key.pem>` writes `<catalog.json>.sig`
+  (detached, base64, over the exact bytes). Put both files in `<data>/catalogs/` (or ship them).
+- New package entries: `node scripts/catalog-lock.mjs uvx|npx <package> <version> --before <date>`
+  prints the `runtime` with its lock; check the licence and age (two weeks) by hand first.
+
 ## Not done
 
-- No beta channel, no delta updates, no download in the background.
+- No delta updates, no download in the background.
+- The offline pack has not been run end to end on a Windows PC without internet; the knowledge
+  files rely on uv accepting a copied cache with `UV_OFFLINE=1` [VERIFY on Windows].
 - Not yet run on Windows end to end: the signed build (either mode), the NSIS hook in a real
   installer with Revit installed and running, the side-by-side update while Revit has the add-in
   loaded, and a real update from one version to the next. CI runs the hook and the uninstaller on

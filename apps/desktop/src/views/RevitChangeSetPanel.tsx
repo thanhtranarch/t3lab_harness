@@ -2,10 +2,12 @@ import { revitDocumentName, type ChangeSet, type RevitChangeItem } from "@t3lab/
 import { useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
+import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
 
 const STATUS: Record<RevitChangeItem["status"], [string, string]> = {
   pending: ["t3-status--warn", "Staged"],
   applied: ["t3-status--ok", "Applied"],
+  copied: ["t3-status--ok", "In the copy"],
   conflict: ["t3-status--warn", "Skipped: changed in Revit"],
   failed: ["t3-status--err", "Failed"],
   discarded: ["t3-status--ring", "Not applied"],
@@ -51,6 +53,7 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
   };
   const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
+  const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
   const exclude = (i: RevitChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
   const select = (itemIds?: string[]) =>
     act(async () => {
@@ -63,7 +66,7 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
       <div className="review-head">
         <span className="t3-label">Revit changes</span>
         {doc && <span className="t3-data" title={doc.path || doc.title}>{revitDocumentName(doc)}</span>}
-        <span className="t3-tag">{open ? "Open" : changeSet.state === "applied" ? "Applied" : "Discarded"}</span>
+        <span className="t3-tag">{SET_STATE[changeSet.state]}</span>
         <span className="t3-faint t3-data">{rows.length} {rows.length === 1 ? "change" : "changes"} · {sum.elements} {sum.elements === 1 ? "element" : "elements"}</span>
         <span className="grow" />
         <button className="t3-icon-btn" title="Close review" onClick={onClose}>
@@ -126,6 +129,8 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
         </table>
       </div>
 
+      {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
+
       {note && <p className="t3-muted hint review-err" role="status">{note}</p>}
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       <div className="perm-actions review-actions">
@@ -134,8 +139,12 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
             Apply {sum.pending} {sum.pending === 1 ? "change" : "changes"} to {pendingElements} {pendingElements === 1 ? "element" : "elements"}
           </button>
         )}
+        {open && sum.pending > 0 && !core.isDevice && <ApplyToCopy target="revit" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/${doc ? revitDocumentName(doc) : "model.rvt"}`} busy={busy} onApply={(f) => void toCopy(f)} />}
         <button className="t3-btn t3-btn--sm" disabled={busy || !rows.length} onClick={() => void select()}>Select in Revit</button>
         {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>Discard</button>}
+      </div>
+      <div className="review-actions review-export">
+        <ExportButtons source={{ kind: "changeset", id: changeSet.id }} />
       </div>
     </section>
   );

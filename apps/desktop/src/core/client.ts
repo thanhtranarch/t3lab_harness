@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 
 /** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
@@ -60,6 +60,11 @@ export class CoreClient {
 
   constructor(private readonly endpoint: Endpoint | DeviceEndpoint) {}
 
+  /** A paired phone or browser: some desktop-only actions (rules, Apply to a copy) are hidden. */
+  get isDevice(): boolean {
+    return "device" in this.endpoint;
+  }
+
   connect(): void {
     this.closedByUser = false;
     this.setState("connecting");
@@ -93,7 +98,7 @@ export class CoreClient {
       this.openWaiters.splice(0).forEach((w) => w());
       for (const id of this.subscribed) void this.call("events.subscribe", { conversationId: id, afterSeq: this.lastSeq.get(id) ?? 0 });
       if (this.batchListeners.size) void this.call("batch.subscribe", {});
-      if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => r.pending.forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
+      if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => [...r.pending, ...(r.questions ?? []), ...(r.proposals ?? [])].forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
     ws.onclose = (ev) => {
@@ -107,8 +112,20 @@ export class CoreClient {
 
   /** URL of a project PDF for the viewer; send authHeaders() with it. */
   drawingUrl(projectId: string, path: string): string {
-    if ("device" in this.endpoint) return "";
+    // A paired device asks its own origin; the Core checks the device token and its send scope.
+    if ("device" in this.endpoint) return `${this.endpoint.origin}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
     return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
+  }
+
+  /** The Core's own origin on this PC (the APS Viewer frame is served from it). Undefined for a paired device. */
+  coreOrigin(): string | undefined {
+    return "device" in this.endpoint ? undefined : `http://127.0.0.1:${this.endpoint.port}`;
+  }
+
+  /** URL of a project IFC model for the model viewer (desktop only); send authHeaders() with it. */
+  modelUrl(projectId: string, path: string): string | undefined {
+    const origin = this.coreOrigin();
+    return origin && `${origin}${MODEL_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
   }
 
   authHeaders(): Record<string, string> {
@@ -166,6 +183,8 @@ export class CoreClient {
     r.pending.forEach(cb);
     // ask_user questions still open (Hub 2: phones may answer them).
     (r.questions ?? []).forEach(cb);
+    // Memory proposals still waiting (a phone with approve accepts or rejects them).
+    (r.proposals ?? []).forEach(cb);
     return () => this.approvalListeners.delete(cb);
   }
 

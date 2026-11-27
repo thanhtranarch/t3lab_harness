@@ -22,8 +22,10 @@ export interface Unit {
   heading?: number;
   /** A block that is its own chunk (a table part with its header): never merged with text around it. */
   own?: boolean;
-  /** XLSX: cell range of the block, "Sheet1!A12:F30". */
+  /** XLSX: cell range of the block, "Sheet1!A12:F30". DXF: "layout A1, layer A-ANNO"; IFC: "Level 1, IfcWall". */
   range?: string;
+  /** What this one line is about, cited when a match is on it (IFC: "IfcWall 2O2Fr$t4X7Zf8NOew3FLOH"). */
+  ref?: string;
 }
 
 export interface Chunk {
@@ -45,6 +47,8 @@ export interface ChunkLine {
   o: number;
   b?: SheetBox;
   n?: number;
+  /** The line's own citation (Unit.ref). */
+  r?: string;
 }
 
 const SECTION_WORDS: [RegExp, number][] = [
@@ -87,6 +91,9 @@ function splitLong(u: Unit, max: number): Unit[] {
   return out;
 }
 
+/** The chunk's range: that of its first body line (headings above it are less specific), else of its first heading. */
+const rangeOf = (us: Unit[]): string | undefined => us.find((u) => !u.heading && u.range)?.range ?? us.find((u) => u.range)?.range;
+
 /** Groups units into chunks: a heading or a new page closes a chunk; size closes it with overlap. */
 export function chunkUnits(units: Unit[], s: ChunkSettings): Chunk[] {
   const maxC = s.maxTokens * 4;
@@ -101,7 +108,7 @@ export function chunkUnits(units: Unit[], s: ChunkSettings): Chunk[] {
     const lines: ChunkLine[] = [];
     let o = 0;
     for (const u of cur) {
-      if (u.box || u.line) lines.push({ o, ...(u.box ? { b: round(u.box) } : {}), ...(u.line ? { n: u.line } : {}) });
+      if (u.box || u.line || u.ref) lines.push({ o, ...(u.box ? { b: round(u.box) } : {}), ...(u.line ? { n: u.line } : {}), ...(u.ref ? { r: u.ref } : {}) });
       o += u.text.length + 1;
     }
     const text = cur.map((u) => u.text).join("\n");
@@ -115,7 +122,7 @@ export function chunkUnits(units: Unit[], s: ChunkSettings): Chunk[] {
       tokens: tokensOf(text),
       ...(boxes.length ? { box: round(union(boxes)) } : {}),
       ...(lines.length ? { lines } : {}),
-      ...(cur[0]!.range ? { range: cur[0]!.range } : {}),
+      ...(rangeOf(cur) ? { range: rangeOf(cur)! } : {}),
     });
     let tail: Unit[] = [];
     if (overlap && s.overlap > 0) {
@@ -364,4 +371,20 @@ export function matchBox(lines: ChunkLine[] | undefined, ranges: [number, number
 /** Line number (text files) of the first match between `from` and `to`. */
 export function matchLine(lines: ChunkLine[] | undefined, ranges: [number, number][], from = 0, to = Infinity): number | undefined {
   return hitLines(lines, ranges, from, to).find((l) => l.n)?.n;
+}
+
+/**
+ * Citation of the line with its own (IFC elements) that holds the most different matched words,
+ * the first such line on a tie. Searches the whole chunk, not only the snippet.
+ */
+export function matchRef(lines: ChunkLine[] | undefined, text: string, ranges: [number, number][]): string | undefined {
+  if (!lines?.some((l) => l.r)) return undefined;
+  let best: { r: string; n: number } | undefined;
+  lines.forEach((l, i) => {
+    if (!l.r) return;
+    const end = lines[i + 1]?.o ?? Infinity;
+    const words = new Set(ranges.filter((r) => r[0] >= l.o && r[0] < end).map((r) => text.slice(r[0], r[1]).toLowerCase()));
+    if (words.size && (!best || words.size > best.n)) best = { r: l.r, n: words.size };
+  });
+  return best?.r;
 }

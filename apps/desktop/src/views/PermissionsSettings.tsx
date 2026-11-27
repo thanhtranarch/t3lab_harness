@@ -1,0 +1,267 @@
+import {
+  capMode, describeRule, EFFECT_LABEL, MODE_HINT, MODE_LABEL, PERMISSION_MODES, RISK_LABEL, SCOPE_LABEL, TOOL_RISKS,
+  type PermissionEffect, type PermissionMode, type PermissionPolicy, type PermissionRule, type PermissionRuleInput, type Project, type RuleScope, type ToolPermissionRow, type ToolRisk,
+} from "@t3lab/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { useCore } from "../core/useCore";
+
+const DECISION: Record<PermissionEffect, [string, string]> = {
+  allow: ["t3-status--ok", "Runs"],
+  ask: ["t3-status--warn", "Asks"],
+  deny: ["t3-status--ring", "Denied"],
+};
+
+export interface PermissionsViewProps {
+  mode: PermissionMode;
+  policy: PermissionPolicy;
+  file?: string;
+  rules: PermissionRule[];
+  tools: ToolPermissionRow[];
+  projects: Pick<Project, "id" | "name">[];
+  /** Project the tool list is evaluated for ("" = no project). */
+  projectId: string;
+  error?: string;
+  onProject: (id: string) => void;
+  onMode: (m: PermissionMode) => void;
+  onSave: (rule: PermissionRuleInput, id?: string) => void;
+  onDelete: (id: string) => void;
+}
+
+interface Draft {
+  effect: PermissionEffect;
+  scope: RuleScope;
+  projectId: string;
+  conversationId?: string;
+  tool: string;
+  risk: ToolRisk | "";
+  argName: string;
+  argPattern: string;
+  note: string;
+}
+
+const emptyDraft = (projectId: string): Draft => ({ effect: "allow", scope: "global", projectId, tool: "", risk: "", argName: "", argPattern: "", note: "" });
+
+const draftOf = (r: PermissionRule): Draft => ({
+  effect: r.effect, scope: r.scope, projectId: r.projectId ?? "", ...(r.conversationId ? { conversationId: r.conversationId } : {}),
+  tool: r.tool ?? "", risk: r.risk ?? "", argName: r.arg?.name ?? "", argPattern: r.arg?.pattern ?? "", note: r.note ?? "",
+});
+
+export function inputOf(d: Draft): PermissionRuleInput {
+  return {
+    effect: d.effect,
+    scope: d.scope,
+    ...(d.scope === "project" ? { projectId: d.projectId } : {}),
+    ...(d.scope === "chat" && d.conversationId ? { conversationId: d.conversationId } : {}),
+    ...(d.tool.trim() ? { tool: d.tool.trim() } : {}),
+    ...(d.risk ? { risk: d.risk } : {}),
+    ...(d.argName.trim() && d.argPattern.trim() ? { arg: { name: d.argName.trim(), pattern: d.argPattern.trim() } } : {}),
+    ...(d.note.trim() ? { note: d.note.trim() } : {}),
+  };
+}
+
+/** The rule form: add a rule, or edit one. */
+function RuleForm({ draft, setDraft, projects, tools, editing, onSave, onCancel }: { draft: Draft; setDraft: (d: Draft) => void; projects: PermissionsViewProps["projects"]; tools: ToolPermissionRow[]; editing: boolean; onSave: () => void; onCancel: () => void }) {
+  const set = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
+  const destructiveAllow = draft.effect === "allow" && (draft.risk === "destructive" || tools.some((t) => t.toolId === draft.tool && t.risk === "destructive"));
+  return (
+    <div className="rule-form" aria-label={editing ? "Edit rule" : "Add rule"}>
+      <label className="t3-field">
+        <span className="t3-label">Effect</span>
+        <select className="t3-select" value={draft.effect} onChange={(e) => set({ effect: e.target.value as PermissionEffect })}>
+          {(["allow", "ask", "deny"] as const).map((x) => <option key={x} value={x}>{EFFECT_LABEL[x]}</option>)}
+        </select>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Tool</span>
+        <input className="t3-input t3-data" list="perm-tools" value={draft.tool} placeholder="files__write, revit__* or empty for a class" onChange={(e) => set({ tool: e.target.value })} />
+        <datalist id="perm-tools">{tools.map((t) => <option key={t.toolId} value={t.toolId} />)}</datalist>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Risk class</span>
+        <select className="t3-select" value={draft.risk} onChange={(e) => set({ risk: e.target.value as ToolRisk | "" })}>
+          <option value="">Any</option>
+          {TOOL_RISKS.map((r) => <option key={r} value={r}>{RISK_LABEL[r]}</option>)}
+        </select>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Where</span>
+        <select className="t3-select" value={draft.scope} disabled={draft.scope === "chat"} onChange={(e) => set({ scope: e.target.value as RuleScope })}>
+          <option value="global">{SCOPE_LABEL.global}</option>
+          <option value="project">In a project</option>
+          {draft.scope === "chat" && <option value="chat">{SCOPE_LABEL.chat}</option>}
+        </select>
+      </label>
+      {draft.scope === "project" && (
+        <label className="t3-field">
+          <span className="t3-label">Project</span>
+          <select className="t3-select" value={draft.projectId} onChange={(e) => set({ projectId: e.target.value })}>
+            <option value="">Choose…</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="t3-field">
+        <span className="t3-label">Argument</span>
+        <input className="t3-input t3-data" value={draft.argName} placeholder="path, category…" onChange={(e) => set({ argName: e.target.value })} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">Matches</span>
+        <input className="t3-input t3-data" value={draft.argPattern} placeholder="docs/** or Walls" onChange={(e) => set({ argPattern: e.target.value })} />
+      </label>
+      <p className="t3-faint hint rule-hint">
+        A rule needs a tool or a risk class. A narrower place wins (this chat, then the project, then everywhere); in one place Deny beats Ask beats Allow.
+        {destructiveAllow ? " This allows a destructive tool without asking: only a rule like this one, made here, can do that." : ""}
+      </p>
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={(!draft.tool.trim() && !draft.risk) || (draft.scope === "project" && !draft.projectId)} onClick={onSave}>{editing ? "Save rule" : "Add rule"}</button>
+        {editing && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>Cancel</button>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Settings → Permissions (9.3): the mode, the stored rules (list, add, edit, delete) and, for every
+ * tool, its risk class and what happens now with the reason. Rules are only edited here, at the PC.
+ */
+export function PermissionsSettingsView(p: PermissionsViewProps) {
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(p.projectId));
+  const [editing, setEditing] = useState<string>();
+  const projectName = (id?: string) => p.projects.find((x) => x.id === id)?.name ?? id ?? "";
+  const save = () => {
+    p.onSave(inputOf(draft), editing);
+    setEditing(undefined);
+    setDraft(emptyDraft(p.projectId));
+  };
+  return (
+    <>
+      <h2 className="t3-title section">Mode</h2>
+      <p className="t3-muted lead">The default for every chat. A chat can have its own mode; the approval card also offers Allow for this chat and Always allow in this project, which add a rule below.</p>
+      <div className="perm-modes" role="radiogroup" aria-label="Permission mode">
+        {PERMISSION_MODES.map((m) => {
+          const capped = capMode(m, p.policy) !== m;
+          return (
+            <label key={m} className="perm-mode" aria-disabled={capped}>
+              <input type="radio" name="perm-mode" checked={p.mode === m} disabled={capped} onChange={() => p.onMode(m)} />
+              <span>
+                <span className="perm-mode-name">{MODE_LABEL[m]}</span>
+                <span className="t3-faint hint">{capped ? `Not allowed by the IT policy (${p.policy.source ?? "policy.json"}).` : MODE_HINT[m]}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {p.policy.maxMode && <p className="t3-faint hint">IT policy: at most {MODE_LABEL[p.policy.maxMode]}.</p>}
+
+      <h2 className="t3-title section">Rules</h2>
+      {p.rules.length ? (
+        <table className="t3-table" aria-label="Permission rules">
+          <thead>
+            <tr>
+              <th>Effect</th>
+              <th>Tool or class</th>
+              <th>Where</th>
+              <th>Argument</th>
+              <th>Made</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {p.rules.map((r) => (
+              <tr key={r.id} title={describeRule(r)}>
+                <td><span className="t3-tag">{EFFECT_LABEL[r.effect]}</span></td>
+                <td className="t3-data">{r.tool ?? ""}{r.tool && r.risk ? " · " : ""}{r.risk ? RISK_LABEL[r.risk] : ""}</td>
+                <td>{r.scope === "project" ? `Project ${projectName(r.projectId)}` : r.scope === "chat" ? "One chat" : SCOPE_LABEL.global}</td>
+                <td className="t3-data">{r.arg ? `${r.arg.name} matches ${r.arg.pattern}` : ""}</td>
+                <td className="t3-muted">{r.source === "prompt" ? "Approval card" : "Settings"}</td>
+                <td className="perm-actions">
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setEditing(r.id), setDraft(draftOf(r)))}>Edit</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.onDelete(r.id)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="t3-faint hint">No rules yet. Without rules, reads run and everything else asks.</p>
+      )}
+      <RuleForm draft={draft} setDraft={setDraft} projects={p.projects} tools={p.tools} editing={!!editing} onSave={save} onCancel={() => (setEditing(undefined), setDraft(emptyDraft(p.projectId)))} />
+      {p.error && <p className="hint err" role="alert">{p.error}</p>}
+      {p.file && <p className="t3-faint hint">Saved in <span className="t3-data">{p.file}</span>. Only this app can change rules: not the CLI token, not a phone.</p>}
+
+      <h2 className="t3-title section">Tools</h2>
+      <div className="perm-tools-head">
+        <p className="t3-muted lead">Every tool has a risk class. This is what happens now, and why.</p>
+        <label className="t3-field perm-project">
+          <span className="t3-label">In project</span>
+          <select className="t3-select" value={p.projectId} onChange={(e) => p.onProject(e.target.value)} aria-label="Evaluate in project">
+            <option value="">No project</option>
+            {p.projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <table className="t3-table" aria-label="Tools and why">
+        <thead>
+          <tr>
+            <th>Tool</th>
+            <th>Class</th>
+            <th>Now</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {p.tools.map((t) => {
+            const [cls, label] = DECISION[t.verdict.decision];
+            return (
+              <tr key={t.toolId}>
+                <td className="t3-data" title={t.title ?? t.name}>{t.toolId}</td>
+                <td><span className={`t3-tag${t.risk === "read" ? "" : " tag-write"}`}>{RISK_LABEL[t.risk]}</span></td>
+                <td><span className={`t3-status ${cls}`}>{label}</span></td>
+                <td className="t3-muted">{t.verdict.reason}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+/** The page with its data. */
+export function PermissionsSettings() {
+  const core = useCore();
+  const [data, setData] = useState<{ mode: PermissionMode; policy: PermissionPolicy; file?: string; rules: PermissionRule[] }>();
+  const [tools, setTools] = useState<ToolPermissionRow[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState("");
+  const [error, setError] = useState<string>();
+  const load = useCallback(async () => {
+    try {
+      const s = await core.call("permissions.get", {});
+      setData({ mode: s.mode, policy: s.policy, ...(s.file ? { file: s.file } : {}), rules: s.rules });
+      setTools(await core.call("permissions.explain", projectId ? { projectId } : {}));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [core, projectId]);
+  useEffect(() => {
+    core.call("project.list", {}).then(setProjects).catch(() => {});
+  }, [core]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = (f: () => Promise<unknown>) => {
+    setError(undefined);
+    f().then(load, (e: Error) => setError(e.message));
+  };
+  if (!data) return <p className="t3-faint hint">{error ?? "Loading…"}</p>;
+  return (
+    <PermissionsSettingsView
+      {...data} tools={tools} projects={projects} projectId={projectId} {...(error ? { error } : {})}
+      onProject={setProjectId}
+      onMode={(mode) => act(() => core.call("permissions.setMode", { mode }))}
+      onSave={(rule, id) => act(() => (id ? core.call("permissions.updateRule", { id, rule }) : core.call("permissions.addRule", { rule })))}
+      onDelete={(id) => act(() => core.call("permissions.deleteRule", { id }))}
+    />
+  );
+}

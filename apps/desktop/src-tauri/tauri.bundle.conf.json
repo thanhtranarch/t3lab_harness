@@ -9,6 +9,7 @@
       "resources/knowledge-py/": "knowledge-py/",
       "resources/ui/": "ui/",
       "resources/revit-addin/": "revit-addin/",
+      "resources/autocad-addin/": "autocad-addin/",
       "resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },
     "windows": {

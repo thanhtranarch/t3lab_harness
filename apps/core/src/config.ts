@@ -45,8 +45,14 @@ export interface CoreConfig {
   uiDir?: string | undefined;
   /** The Revit add-in the app installs per user (resources/revit-addin with addin.json); undefined when not shipped. */
   addinDir?: string | undefined;
+  /** The bundled AutoCAD plug-in (resources/autocad-addin). */
+  autocadAddinDir?: string | undefined;
   /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
   hubRelay: { command: string; args: string[] } | undefined;
+  /** APS host for tests and the browser check (T3_APS_BASE_URL); default Autodesk's. */
+  apsBaseUrl?: string | undefined;
+  /** Where the Viewer script comes from, for tests (T3_APS_VIEWER_BASE); default Autodesk's CDN. */
+  apsViewerBase?: string | undefined;
 }
 
 /**
@@ -107,6 +113,13 @@ export function findAddinDir(env: NodeJS.ProcessEnv = process.env): string | und
   return candidates.find((c) => c && existsSync(join(c, "addin.json")));
 }
 
+/** The bundled AutoCAD plug-in: T3_AUTOCAD_ADDIN_DIR or resources/autocad-addin. */
+export function findAutocadAddinDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [env.T3_AUTOCAD_ADDIN_DIR, join(resourcesDir(), "autocad-addin"), join(here, "..", "..", "desktop", "src-tauri", "resources", "autocad-addin")];
+  return candidates.find((c) => c && existsSync(join(c, "addin.json")));
+}
+
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -135,5 +148,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
     uiDir: findUiDir(env),
     addinDir: findAddinDir(env),
+    apsBaseUrl: env.T3_APS_BASE_URL || undefined,
+    apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
+    autocadAddinDir: findAutocadAddinDir(env),
   };
 }

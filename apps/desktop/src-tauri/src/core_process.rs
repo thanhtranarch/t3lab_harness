@@ -28,6 +28,32 @@ pub fn parse_ready_line(line: &str) -> Option<CoreEndpoint> {
     serde_json::from_str(line.trim().strip_prefix(READY)?).ok()
 }
 
+const SECRET_SET: &str = "T3_SECRET_SET ";
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct SecretLine {
+    pub name: String,
+    /// None deletes the entry.
+    pub value: Option<String>,
+}
+
+/// Parses `T3_SECRET_SET {"name":"APS_REFRESH_TOKEN","value":"..."}` from the Core's stdout.
+/// Only names the Core may write are accepted, so a confused Core cannot replace a provider key.
+pub fn parse_secret_line(line: &str) -> Option<SecretLine> {
+    let s: SecretLine = serde_json::from_str(line.trim().strip_prefix(SECRET_SET)?).ok()?;
+    crate::secrets::core_writable(&s.name).then_some(s)
+}
+
+fn store_secret(s: &SecretLine) {
+    let r = match &s.value {
+        Some(v) => crate::secrets::set(&s.name, v),
+        None => crate::secrets::delete(&s.name),
+    };
+    if let Err(e) = r {
+        eprintln!("[shell] could not save {} in the keychain: {e}", s.name);
+    }
+}
+
 /// Node binary name inside `resources/node/`.
 const NODE_EXE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
@@ -89,6 +115,8 @@ impl CoreProcess {
                 cmd.env(name, v);
             }
         }
+        // The Core may save its own sign-in tokens through us (see parse_secret_line).
+        cmd.env("T3_SHELL_SECRETS", "1");
         if let Some(dir) = data_dir(app) {
             cmd.env("T3_DATA_DIR", dir);
         }
@@ -104,10 +132,12 @@ impl CoreProcess {
         let stdout = child.stdout.take().ok_or("Core has no stdout")?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
+            // Keep reading after READY: the Core sends secret lines later, and a closed pipe would fail its writes.
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Some(ep) = parse_ready_line(&line) {
                     let _ = tx.send(ep);
-                    break;
+                } else if let Some(secret) = parse_secret_line(&line) {
+                    store_secret(&secret);
                 }
             }
         });
@@ -164,6 +194,21 @@ mod tests {
         std::fs::write(dir.join("portable.flag"), "").unwrap();
         assert_eq!(portable_data_dir(&dir), Some(dir.join("data")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parses_secret_lines_for_core_tokens_only() {
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"APS_REFRESH_TOKEN\",\"value\":\"abc\"}\n"),
+            Some(SecretLine { name: "APS_REFRESH_TOKEN".into(), value: Some("abc".into()) })
+        );
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"APS_REFRESH_TOKEN\",\"value\":null}"),
+            Some(SecretLine { name: "APS_REFRESH_TOKEN".into(), value: None })
+        );
+        assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"), None);
+        assert_eq!(parse_secret_line("T3_SECRET_SET nope"), None);
+        assert_eq!(parse_secret_line("T3_CORE_READY {\"port\":1,\"token\":\"a\"}"), None);
     }
 
     #[test]

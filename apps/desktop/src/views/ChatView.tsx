@@ -1,14 +1,15 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { applyPick, closedMenu, detectTrigger, filterCommands, mentionRef, menuKey, menuReducer, parseCommand, refKey, removeMention, searchAttachment, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
-import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, type MenuItem } from "./ComposerParts";
+import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { changeSetById, continueRequest, emptyThread, guardStop, handoffTarget, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
+import { ProjectChecks } from "./ProjectChecks";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
@@ -17,6 +18,9 @@ import { MemoryForm, type MemoryDraft } from "./MemoryForm";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
+import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
+import { ChatTabs, ConsentCard, ReplayBar, RunViews, fallbackState, type ChatTab } from "./LiveView";
+import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
@@ -78,6 +82,11 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
+        {tool.permission && (
+          <p className="t3-muted hint tool-why">
+            <span className="t3-label">Permission</span> {tool.risk ? `${RISK_LABEL[tool.risk]} · ` : ""}{tool.permission.decision === "allow" ? "Ran" : tool.permission.decision === "ask" ? "Asked you" : "Denied"}: {tool.permission.reason}
+          </p>
+        )}
         <div className="t3-label">Input</div>
         <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
         {tool.result !== undefined && (
@@ -94,7 +103,7 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
   );
 }
 
-export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string } }; onDecide: (d: PermissionDecision) => void; where?: string }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const handoff = handoffTarget(tool);
   if (handoff) {
     // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
@@ -118,14 +127,17 @@ export function PermissionCard({ tool, onDecide, where }: { tool: Pick<ThreadToo
     <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
       <div className="perm-head">
         <span className="t3-label">Approval needed</span>
-        <span className="t3-tag">Changes data</span>
+        <span className="t3-tag">{tool.risk && tool.risk !== "write" ? RISK_LABEL[tool.risk] : "Changes data"}</span>
         {tool.via && <span className="t3-tag tag-via">via {typeof tool.via === "string" ? tool.via : tool.via.label}</span>}
       </div>
       <p id="perm-title" className="perm-title">{where ?? "The assistant"} wants to run <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span></p>
+      {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>Allow once</button>
-        <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>
+        {/* Destructive and execute tools ask every time (9.3): nothing to remember. */}
+        {offersRemember(tool.risk ?? "write") && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>Allow for this chat</button>}
+        {offersRemember(tool.risk ?? "write") && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>Always allow in this project</button>}
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>Deny</button>
       </div>
@@ -155,6 +167,7 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
         <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\Projects\Riverside" />
         <span className="t3-faint hint">The file tools can only read and write inside this folder.</span>
       </label>
+      <ProjectChecks projectId={project.id} />
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>Save</button>
@@ -174,7 +187,18 @@ export function ChatView() {
   const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [editing, setEditing] = useState(false);
   const [convs, setConvs] = useState<Conversation[]>([]);
-  const [thread, setThread] = useState<ThreadState>(emptyThread);
+  const [liveThread, setThread] = useState<ThreadState>(emptyThread);
+  /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
+  const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
+  const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
+  const [tab, setTab] = useState<ChatTab>("chat");
+  /** Replay of a finished run: read-only, it only picks how many events are shown. */
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
+  const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
+  const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
+  const replayThread = useMemo(() => (replay ? shownEvents.filter((e) => e.conversationId === current).reduce(reduceThread, emptyThread) : undefined), [replay, shownEvents, current]);
+  const thread = replayThread ?? liveThread;
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [accountId, setAccountId] = useState<string>("");
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -221,6 +245,10 @@ export function ChatView() {
   /** The text at which the user pressed Esc: the list stays closed until the text changes. */
   const [dismissed, setDismissed] = useState<string>();
   const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
+  /** Skills for `$`: loaded when the picker opens. */
+  const [skills, setSkills] = useState<Skill[]>([]);
+  /** A picked skill with arguments: the small form above the composer. */
+  const [skillForm, setSkillForm] = useState<{ skill: Skill; args: Record<string, string> }>();
   /** The query the suggestions are for, so "no match" shows only after the answer. */
   const [suggestLoaded, setSuggestLoaded] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
@@ -229,12 +257,23 @@ export function ChatView() {
   const [dragging, setDragging] = useState(false);
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   const menuItems: MenuItem[] = useMemo(
-    () => (trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })) : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s })) : []),
-    [trigger?.kind, trigger?.query, suggestions],
+    () =>
+      trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command }))
+      : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
+      : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
+      : [],
+    [trigger?.kind, trigger?.query, suggestions, skills],
   );
   useEffect(() => {
     menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
   }, [trigger?.kind, menuItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
+  const skillOpen = trigger?.kind === "skill";
+  useEffect(() => {
+    if (!skillOpen) return;
+    core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
+  }, [core, projectId, skillOpen]);
 
   // The `@` picker asks the Core: project files (files tool rules) and knowledge documents.
   const mentionQuery = trigger?.kind === "mention" ? trigger.query : undefined;
@@ -269,7 +308,7 @@ export function ChatView() {
   const removeAttachment = (key: string) =>
     setDraft((d) => {
       const a = d.attachments.find((x) => x.key === key);
-      const name = a && a.ref.kind !== "text" ? a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : undefined) : undefined;
+      const name = a && a.ref.kind !== "text" && a.ref.kind !== "skill" ? a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : undefined) : undefined;
       return { ...d, text: name ? removeMention(d.text, name) : d.text, attachments: d.attachments.filter((x) => x.key !== key) };
     });
 
@@ -381,6 +420,16 @@ export function ChatView() {
       menuDo({ type: "hide" });
       return;
     }
+    if (it.kind === "skill") {
+      // The `$name` typed is replaced by the skill's block; the text around it stays.
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      focusAt(r.caret);
+      if (it.skill.arguments.length) setSkillForm({ skill: it.skill, args: skillArgs(it.skill) });
+      else addAttachment(skillRef(it.skill, {}));
+      menuDo({ type: "hide" });
+      return;
+    }
     const r = applyPick(text, trigger, `@${it.s.name} `);
     setText(r.text);
     focusAt(r.caret);
@@ -451,9 +500,13 @@ export function ChatView() {
     if (!current) return;
     setThread(emptyThread);
     setChildEvents({});
+    setConvEvents([]);
+    setKidEvents({});
+    setReplay(null);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
+      if (!EPHEMERAL_EVENT_TYPES.has(e.type)) setConvEvents((x) => (x.some((y) => y.id === e.id) ? x : [...x, e]));
       if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
       if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
     });
@@ -467,6 +520,35 @@ export function ChatView() {
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools]);
+
+  // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
+  // followed live, so the graph and the sequence show their agents working (5.7). Read only.
+  const kidIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const e of allEvents) {
+      const p = e.payload as { childConversationId?: string; judge?: { childConversationId?: string } };
+      if (p?.childConversationId && p.childConversationId !== current) ids.add(p.childConversationId);
+      if (p?.judge?.childConversationId && p.judge.childConversationId !== current) ids.add(p.judge.childConversationId);
+    }
+    return [...ids].sort();
+  }, [allEvents, current]);
+  const kidKey = kidIds.join("|");
+  useEffect(() => {
+    if (!kidIds.length) return;
+    const mine = new Set(kidIds);
+    const off = core.onEvent((e) => {
+      if (!mine.has(e.conversationId) || EPHEMERAL_EVENT_TYPES.has(e.type)) return;
+      setKidEvents((x) => {
+        const list = x[e.conversationId] ?? [];
+        return list.some((y) => y.id === e.id) ? x : { ...x, [e.conversationId]: [...list, e] };
+      });
+    });
+    for (const id of kidIds) void core.subscribe(id).catch(() => {});
+    return () => {
+      off();
+      for (const id of kidIds) void core.unsubscribe(id).catch(() => {});
+    };
+  }, [core, kidKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The estimate of the next request: project instructions, memories, the chat, the draft's attachments (no provider call).
   const pendingRefs = useMemo(() => draft.attachments.filter((a) => !a.error).map((a) => a.ref), [draft.attachments]);
@@ -639,6 +721,22 @@ export function ChatView() {
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
   const question = pendingQuestion(thread);
+  /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
+  const fb = useMemo(() => fallbackState(shownEvents.filter((e) => e.conversationId === current)), [shownEvents, current]);
+  const runsToReplay = useMemo(() => (current ? finishedRuns(allEvents, current) : []), [allEvents, current]);
+  const live = !replay;
+  /** The first assistant message of each run, where its fallback notes go. */
+  const noteAt = useMemo(() => {
+    const at = new Map<string, string>();
+    for (const m of thread.messages) if (m.role === "assistant" && m.runId && !at.has(m.runId)) at.set(m.runId, m.id);
+    return at;
+  }, [thread.messages]);
+  const noteRow = (n: { id: string; text: string }) => (
+    <div key={n.id} className="fallback-note" role="note">
+      <i className="codicon codicon-arrow-swap" aria-hidden="true" />
+      <span>{n.text}</span>
+    </div>
+  );
   const meter = contextMeter(snap, selectedModel?.contextWindow);
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
@@ -694,7 +792,25 @@ export function ChatView() {
       </aside>
 
       <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label="Chat">
-        <div className="msgs" ref={scroller}>
+        <div className="chat-top">
+        <div className="chat-head">
+          <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
+          <span className="grow" />
+          {!replay && runsToReplay.length > 0 && (
+            <select className="replay-pick" aria-label="Replay a run" value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+              <option value="">Replay a run…</option>
+              {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
+            </select>
+          )}
+        </div>
+        {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? "Run"} />}
+        </div>
+        {tab !== "chat" && current && (
+          <div className="msgs msgs--views">
+            <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? "chat"} live={live} />
+          </div>
+        )}
+        <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
@@ -730,6 +846,7 @@ export function ChatView() {
             </div>
           ) : (
             <Fragment key={m.id}>
+            {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
             <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? "Summarised: the model gets the summary, not this message" : undefined}>
               {m.role === "assistant" && (
                 <div className="who">
@@ -811,17 +928,23 @@ export function ChatView() {
               <span className="t3-faint">The run starts when the server is free. Stop removes it from the queue.</span>
             </div>
           )}
-          {question && (
+          {fb.notes.filter((n) => !n.runId || !noteAt.has(n.runId)).map(noteRow)}
+          {fb.pending.map((c) => (
+            <div key={c.consentId} className="turn">
+              <ConsentCard c={c} readOnly={!live} onDecide={(decision) => void core.call("consent.respond", { consentId: c.consentId, decision }).catch(() => {})} />
+            </div>
+          ))}
+          {question && live && (
             <div className="turn">
               <QuestionCard key={question.questionId} question={question} onAnswer={(answer) => void core.call("question.respond", { questionId: question.questionId, answer }).catch(() => {})} />
             </div>
           )}
-          {asking && (
+          {asking && live && (
             <div className="turn">
-              <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d) => decide(asking.requestId, d)} />
             </div>
           )}
-          {stopped && (
+          {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
               <p className="run-error-text"><b>The run was stopped.</b> {stopped.message}</p>
               <div className="perm-actions">
@@ -838,7 +961,7 @@ export function ChatView() {
           )}
         </div>
 
-        <div className="composer">
+        <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
@@ -851,9 +974,18 @@ export function ChatView() {
                 onCancel={() => setRemembering(undefined)} onSave={(d) => remember(COMPOSER_MEMORY, d)} />
             </div>
           )}
+          {skillForm && (
+            <SkillForm skill={skillForm.skill} args={skillForm.args} missing={missingArgs(skillForm.skill, skillForm.args)}
+              onChange={(args) => setSkillForm({ ...skillForm, args })}
+              onCancel={() => setSkillForm(undefined)}
+              onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(caret); }} />
+          )}
           <div className={`box${dragging ? " box--drop" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
             {menu.open && trigger && (
               <ComposerMenu id="composer-menu" items={menuItems} index={menu.index} onPick={pick} onHover={(i) => menuDo({ type: "hover", index: i })} />
+            )}
+            {trigger?.kind === "skill" && menuItems.length === 0 && (
+              <div className="cmenu"><p className="t3-faint cmenu-empty">No skill matches "{trigger.query}". Add skills in the Skills view.</p></div>
             )}
             {trigger?.kind === "mention" && menuItems.length === 0 && suggestLoaded === mentionQuery && (
               <div className="cmenu"><p className="t3-faint cmenu-empty">{project?.rootFolder ? `No project file or knowledge document matches "${mentionQuery}".` : "Set a project folder to mention its files."}</p></div>
@@ -885,7 +1017,7 @@ export function ChatView() {
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder="Ask about the drawings or the model. / for commands, @ for files. Enter sends, Shift+Enter adds a line." />
+              placeholder="Ask about the drawings or the model. / for commands, @ for files, $ for skills. Enter sends, Shift+Enter adds a line." />
             <div className="foot">
               {agents.length > 1 && (
                 <select ref={agentPicker} aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
@@ -916,6 +1048,7 @@ export function ChatView() {
                 </button>
               )}
               {!usesModel && agent && <span className="t3-faint hint agent-note">Uses {agent.name}'s own sign-in and model</span>}
+              {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>Limited: no harness tools or approvals</span>}
               {usesModel && selectedModel?.caps.reasoning && (
                 <select aria-label="Effort" value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
                   <option value="">Default effort</option>

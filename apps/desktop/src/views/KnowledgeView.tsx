@@ -3,6 +3,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
+import { VectorMapSection } from "./KnowledgeMap";
+import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
@@ -12,9 +14,22 @@ const busy = (d: KnowledgeDocument) => d.status === "queued" || d.status === "pa
 
 /** "[fire.pdf, p. 14]" or "[notes.md, line 12]", the form the agent cites. */
 const citation = (h: KnowledgeHit) => knowledgeCitation(h);
-const KIND_ICON: Record<string, string> = { folder: "folder", pdf: "file-pdf", docx: "file-text", xlsx: "table", web: "globe", text: "file" };
-const KIND_NOTE: Record<string, string> = { text: "Text file", docx: "Word document", xlsx: "Excel workbook", web: "Web page" };
+const KIND_ICON: Record<string, string> = { folder: "folder", pdf: "file-pdf", docx: "file-text", xlsx: "table", web: "globe", text: "file", dxf: "layers", ifc: "symbol-structure" };
+const KIND_NOTE: Record<string, string> = { text: "Text file", docx: "Word document", xlsx: "Excel workbook", web: "Web page", dxf: "DXF drawing: layouts, layers, texts, title blocks", ifc: "IFC model: storeys, classes, properties" };
 const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+
+/** A thin bar while the knowledge worker reads a DXF, IFC or PDF's tables. */
+export function DocProgress({ d }: { d: KnowledgeDocument }) {
+  const p = d.progress;
+  if (!p) return null;
+  const share = p.total > 0 ? Math.min(1, p.done / p.total) : 0;
+  return (
+    <span className="kb-progress" title={`${p.stage}: ${p.done} of ${p.total}`}>
+      <span className="kb-progress-bar" role="progressbar" aria-label={`Reading ${d.path}`} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.done}><span style={{ width: `${Math.round(share * 100)}%` }} /></span>
+      <span className="t3-faint t3-data">{p.stage}</span>
+    </span>
+  );
+}
 
 function DocStatus({ d }: { d: KnowledgeDocument }) {
   if (d.status === "indexed") return <span className="t3-status t3-status--ok">Indexed</span>;
@@ -74,7 +89,7 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
         <span className="t3-label">Project folder</span>
         <input className="t3-input kb-filter" type="search" placeholder="Filter by name" aria-label="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
-      <p className="t3-muted hint">PDFs with a text layer, Word (docx) and Excel (xlsx) files, and text files (txt, md, csv, json…). A folder brings all of them, also files added to it later when you re-index.</p>
+      <p className="t3-muted hint">PDFs with a text layer, Word (docx) and Excel (xlsx) files, text files (txt, md, csv, json…), and DXF drawings and IFC models (with CAD/IFC formats from Connections, Knowledge worker; DWG: export DXF). A folder brings all of them, also files added to it later when you re-index.</p>
       {error && <p className="hint err">{error}</p>}
       {!files && !error && <p className="t3-muted hint">Reading the project folder…</p>}
       {files?.length === 0 && <p className="t3-muted hint">No PDF or text files in the project folder.</p>}
@@ -238,6 +253,8 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string>();
   const [chunksOf, setChunksOf] = useState<string>();
+  const [tablesOf, setTablesOf] = useState<string>();
+  const tablesDoc = kb.documents.find((d) => d.id === tablesOf);
   const docs = kb.documents;
   const chunkDoc = docs.find((d) => d.id === chunksOf);
   const pages = docs.reduce((n, d) => n + (d.pages ?? 0), 0);
@@ -305,7 +322,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
                   <span className="kb-doc-name">{fileName(d.path)}</span>
                   {folderOf(d.path) && <span className="t3-faint t3-data kb-doc-folder">{folderOf(d.path)}</span>}
                 </td>
-                <td><DocStatus d={d} /></td>
+                <td><DocStatus d={d} /><DocProgress d={d} /></td>
                 <td className="n">{d.pages ?? ""}</td>
                 <td className="n">
                   {d.indexedAt && !d.error ? (
@@ -317,6 +334,12 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
                 {kb.embedding && <td className="n t3-data">{d.indexedAt && !d.error ? `${d.embedded}/${d.chunks}` : ""}</td>}
                 <td className={d.error || d.embedError ? "kb-note err" : "kb-note t3-muted"}>
                   {d.error ?? d.embedError ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "web" ? `Web page, fetched ${fmtDate(d.fetchedAt)}` : KIND_NOTE[d.kind] ?? "")}
+                  {d.tables ? (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost kb-tables-btn" aria-pressed={tablesOf === d.id} onClick={() => setTablesOf(tablesOf === d.id ? undefined : d.id)}>
+                      <i className="codicon codicon-table" aria-hidden="true" />
+                      {plural(d.tables, "table")}
+                    </button>
+                  ) : null}
                 </td>
                 <td className="row-actions">
                   {d.kind === "web" && (
@@ -335,6 +358,10 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
       )}
 
       {chunkDoc && <ChunkTable kb={kb} doc={chunkDoc} onClose={() => setChunksOf(undefined)} />}
+
+      {tablesDoc && <TablesPanel kb={kb} doc={tablesDoc} onClose={() => setTablesOf(undefined)} />}
+
+      {kb.embedding && <VectorMapSection kb={kb} onShowChunks={setChunksOf} />}
 
       <TestSearch projectId={projectId} kb={kb} />
     </>

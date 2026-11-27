@@ -2,13 +2,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
-  type BatchRun, type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
+import { ChecksError, type ChecksStore } from "../checks/checks.js";
+import { ReportError, type ReportService } from "../reports/reports.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import { KnowledgeError, type KnowledgeService } from "../knowledge/service.js";
+import type { VectorMaps } from "../knowledge/vectorMap.js";
 import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -20,8 +23,14 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
-import type { PermissionEngine } from "../tools/permissions.js";
+import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
+import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import type { ApsAuth } from "../aps/auth.js";
+import type { ApsData } from "../aps/dm.js";
+import { serveViewerPage } from "../aps/viewerPage.js";
+import type { ClashService } from "../clash/service.js";
+import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
@@ -29,9 +38,14 @@ import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import type { AddinInstaller } from "../addin/install.js";
+import type { AutocadInstaller } from "../addin/autocadInstall.js";
+import { SkillError, type SkillStore } from "../skills/skills.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
+import type { FallbackStore } from "../providers/fallback.js";
+import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
+import type { AgentRegistry } from "../agents/runtime.js";
 
 export interface ServerDeps {
   host: string;
@@ -58,6 +72,8 @@ export interface ServerDeps {
   knowledge: KnowledgeWorker;
   /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
   kb: KnowledgeService;
+  /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
+  vectorMaps?: VectorMaps;
   improve: ImproveService;
   guards: GuardStore;
   /** Change sets. Apply, discard, exclude, undo and select are the user's actions: never in CLI_METHODS. */
@@ -76,6 +92,10 @@ export interface ServerDeps {
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
+  /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
+  autocadAddin?: AutocadInstaller;
+  /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
+  skills?: SkillStore;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -85,6 +105,19 @@ export interface ServerDeps {
   /** Hub 2: saved pipelines and the delegate model. UI token only. */
   pipelines?: PipelineStore;
   hubSettings?: HubSettingsStore;
+  /** APS sign-in and Autodesk Docs (v1). Sign-in, sign-out and downloads are UI token only (not in CLI_METHODS or device scopes). */
+  aps?: { auth: ApsAuth; data: ApsData; viewerBase?: string };
+  /** Clash sets and the issues made from them. */
+  clashes?: ClashService;
+  issues?: IssueStore;
+  /** Fallback lists and project consents (4.5). Editing and consent answers are for the UI token only. */
+  fallback?: FallbackStore;
+  /** Process (JSON) agents added in the app (5.5). UI token only. */
+  processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
+  /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
+  checks?: ChecksStore;
+  /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
+  reports?: ReportService;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -93,15 +126,24 @@ type Scope = "ui" | "cli" | "device";
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
 
 /**
- * Methods only the person at the desktop may call, with the UI token: they open, change
- * or save Revit files. Never for the CLI token, and never for any other token scope.
- * Agents may propose a batch (revit.propose_batch); only the user starts it.
+ * Methods only the person at the desktop may call, with the UI token: the Revit add-in install.
+ * Never for the CLI token, and never for any other token scope. Batch start and apply are the
+ * user's actions too: the UI token or a paired device (DEVICE_SCOPE_METHODS, with the checks in
+ * deviceChecks below); never the CLI token. Agents may propose a batch (revit.propose_batch).
  */
-export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply", "revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
+  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  // Sending a chat off this PC (4.5) and adding a program to run are the user's decisions at the desktop.
+  "consent.respond", "consent.pending", "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
+  "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+]);
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
- * questions, and memory proposals (shown read-only on a phone; accepted at the PC).
+ * questions, and memory proposals (a phone with approve accepts, edits or rejects them).
  */
 const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected"]);
 
@@ -175,7 +217,16 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 }
 
 /** Device calls that are written to the audit trail. */
-const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
+const AUDITED: ReadonlySet<Method> = new Set<Method>([
+  "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
+  "pipeline.run", "parallel.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+]);
+
+/** A provider account as a device sees it: no server address or key reference (they can hold secrets). */
+const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<T, "baseUrl" | "keyRef"> => {
+  const { baseUrl: _b, keyRef: _k, ...rest } = a;
+  return rest;
+};
 
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
@@ -209,10 +260,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
-    if (path === DRAWING_FILE_ROUTE && !caller.remote) {
-      // UI token only: the CLI token is for tool calls, which have their own checks.
+    if (path === DRAWING_FILE_ROUTE) {
+      // The UI token on loopback, or a paired device with send (a cited sheet). The CLI token is
+      // for tool calls, which have their own checks; the UI token never works off loopback.
       void serveDrawingFile(req, res, {
-        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        authorized: (r) => {
+          if (!caller.remote && sameToken(tokenFrom(r), d.token)) return true;
+          const auth = r.headers.authorization;
+          const dev = auth?.startsWith("Bearer ") && d.devices ? d.devices.authenticate(auth.slice(7), caller.route) : undefined;
+          return !!dev && deviceMayCall(dev.scopes, "drawings.open");
+        },
         rootFolder: (id) => {
           const p = d.store.getProject(id);
           return p ? p.rootFolder : undefined;
@@ -223,6 +280,23 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
+    if (path === MODEL_FILE_ROUTE && !caller.remote) {
+      // IFC models for the in-app viewer: the UI token on loopback only.
+      void serveDrawingFile(req, res, {
+        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        rootFolder: (id) => {
+          const p = d.store.getProject(id);
+          return p ? p.rootFolder : undefined;
+        },
+        accept: { test: (p) => p.toLowerCase().endsWith(".ifc"), contentType: "application/x-step", label: "IFC" },
+      }).catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      return;
+    }
+    // The Autodesk Viewer frame (its own CSP with Autodesk's hosts); loopback only.
+    if (!caller.remote && d.aps && serveViewerPage(req, res, d.aps.viewerBase)) return;
     if (serveStatic(req, res, d.uiDir, caller.host)) return;
     res.writeHead(404, SECURITY_HEADERS).end();
   };
@@ -305,7 +379,63 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     /**
-     * A phone does not pick models. It continues with the chat's last agent and model; in a new chat
+     * Per-call checks for a device on top of its scope's allow-list (9.7, "a phone may run everything"):
+     * memory changes only on proposals; a batch only from a saved or recent configuration, and its
+     * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
+     */
+    const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
+      switch (method) {
+        case "memory.update":
+        case "memory.delete": {
+          const mem = d.memories?.get(String(q.id));
+          if (!mem) throw new RpcFailure("not_found", "Memory not found");
+          // Active memories are edited at the PC: a device only answers an agent's proposal.
+          if (mem.status !== "proposed") throw new RpcFailure("forbidden", "Memories are edited at the PC. A phone may accept, edit or reject a proposal only.");
+          if (method === "memory.update") {
+            if (q.status !== "active") throw new RpcFailure("forbidden", "A phone may accept a proposal (status active) or reject it, nothing else.");
+            if (q.projectId !== undefined && q.projectId !== null && q.projectId !== mem.projectId) throw new RpcFailure("forbidden", "A proposal stays in its own project, or becomes global.");
+          }
+          return;
+        }
+        case "batch.start": {
+          if (!d.batches) return;
+          const recent = d.batches.list();
+          const files = (q.files as string[] | undefined) ?? [];
+          if (q.id) {
+            const b = recent.find((x) => x.id === q.id);
+            if (b && files.some((f) => !b.files.some((x) => x.path === f))) throw new RpcFailure("forbidden", "A phone runs a proposed batch on its own files only.");
+            return;
+          }
+          // A new batch from a phone repeats a saved or recent one: every file and the folder must come from one.
+          const known = new Set(recent.flatMap((b) => b.files.map((f) => f.path)));
+          if (!files.length || files.some((f) => !known.has(f))) throw new RpcFailure("forbidden", "A phone starts a batch from a saved or recent one. Pick new files at the PC.");
+          if (q.folder && !recent.some((b) => b.folder === q.folder)) throw new RpcFailure("forbidden", "A phone starts a batch from a saved or recent one. Pick new folders at the PC.");
+          return;
+        }
+        case "batch.apply": {
+          const save = q.save as { mode: string; folder?: string } | undefined;
+          if (save?.mode !== "copy" || !d.batches) return;
+          let b: BatchRun;
+          try {
+            b = d.batches.get(String(q.id));
+          } catch {
+            return; // the call itself says it is not found
+          }
+          const want = batchCopyFolder(b);
+          if (save.folder !== want) throw new RpcFailure("forbidden", `A phone saves copies to the batch's default folder only (${want}). Choose another folder at the PC.`);
+          return;
+        }
+        case "composer.resolve":
+          if (q.pdf) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the PDF in the project folder and mention it with @.");
+          return;
+        case "composer.suggest":
+          if (!d.store.getProject(String(q.projectId))?.rootFolder) throw new RpcFailure("bad_request", "The chat's project has no folder.");
+          return;
+      }
+    };
+
+    /**
+     * A phone picks the agent and model with the send scope. Without one it continues with the chat's last agent and model; in a new chat
      * it uses the agent profile's default, else what the desktop chat would pick first (an account
      * with a key, else the offline mock, else the first) and that provider's first listed model.
      */
@@ -323,6 +453,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       Object.assign(q, { accountId: pick.id, model });
     };
 
+    /** memory.proposed events whose memory still waits, so a phone that connects late sees them. */
+    const waitingProposals = (): BusEvent<MemoryProposedPayload>[] => {
+      const out: BusEvent<MemoryProposedPayload>[] = [];
+      for (const m of d.memories?.proposed() ?? []) {
+        if (!m.source || !d.store.getConversation(m.source.conversationId)) continue;
+        const e = d.store.events(m.source.conversationId, 0, ["memory.proposed"]).find((x) => (x.payload as MemoryProposedPayload).memory.id === m.id);
+        if (e) out.push({ ...(e as BusEvent<MemoryProposedPayload>), payload: { ...(e.payload as MemoryProposedPayload), memory: m } });
+      }
+      return out;
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -332,21 +473,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
       const p = parsed.data as Record<string, never>;
-      if (me && method === "changeset.apply" && d.changes) {
-        // Applying a Revit change set counts as destructive (9.7): only at the desktop.
-        let target: string | undefined;
-        try {
-          target = d.changes.get((p as unknown as { changeSetId: string }).changeSetId).target;
-        } catch {
-          target = undefined;
-        }
-        if (target === "revit") throw new RpcFailure("forbidden", "Revit changes are applied at the PC, not from a phone.");
-      }
-      if (me && method === "chat.send") {
-        // `@` file and knowledge mentions read project content: they are added at the PC, not from a phone.
-        if ((p as unknown as { attachments?: unknown[] }).attachments?.length) throw new RpcFailure("forbidden", "Files and documents are attached at the PC, not from a phone.");
-        await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
-      }
+      if (me) await deviceChecks(method, p as unknown as Record<string, unknown>);
+      if (me && method === "chat.send") await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
       // chat.send reads its params again; a device's gets the model filled in above.
       const result = await run(method, p, me && method === "chat.send" ? p : raw);
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
@@ -354,6 +482,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
+      if (isApsRpc(method)) {
+        try {
+          return await apsRpc({ store: d.store, tools: d.tools, ...(d.aps ? { aps: d.aps } : {}), ...(d.clashes ? { clashes: d.clashes } : {}), ...(d.issues ? { issues: d.issues } : {}) }, method, raw, life.signal);
+        } catch (err) {
+          if (err instanceof ApsError || err instanceof ClashError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       switch (method) {
         case "core.info":
           return {
@@ -426,8 +562,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
-        case "agents.list":
-          return d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+        case "agents.list": {
+          const list = d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+          // A device sees what it needs to pick one: never where the program is installed.
+          return scope === "device" ? list.map(({ program: _p, ...a }) => a) : list;
+        }
         case "agents.setDelegatable": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
           const q = p as unknown as { id: string; delegatable: boolean };
@@ -480,6 +619,61 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (s.delegateModel && !d.providers.get(s.delegateModel.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.delegateModel.accountId}`);
           return d.hubSettings.set(s);
         }
+        case "fallback.get":
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          return d.fallback.get();
+        case "fallback.set": {
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          const q = RequestSchemas["fallback.set"].parse(raw);
+          if (!d.providers.account(q.accountId)) throw new RpcFailure("not_found", "Unknown provider account");
+          for (const t of q.entry.list) if (!d.providers.account(t.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${t.accountId}`);
+          try {
+            return d.fallback.set(q.accountId, q.entry);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "fallback.forget": {
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          const q = p as unknown as { projectId: string; accountId?: string };
+          d.fallback.forgetProject(q.projectId, q.accountId);
+          return { ok: true };
+        }
+        case "consent.respond": {
+          const q = p as unknown as { consentId: string; decision: "allow_chat" | "allow_project" | "deny" };
+          return { ok: d.runner.respondConsent(q.consentId, q.decision) };
+        }
+        case "consent.pending":
+          return d.runner.pendingConsents();
+        case "agents.saveProcess": {
+          const pa = d.processAgents;
+          if (!pa) throw new RpcFailure("internal", "Process agents are not available");
+          const q = RequestSchemas["agents.saveProcess"].parse(raw);
+          const cfg = q.config;
+          const have = pa.agents.get(cfg.id);
+          if (have && !(have instanceof ProcessJsonAgent && pa.store.get(cfg.id))) throw new RpcFailure("bad_request", `The id "${cfg.id}" is already used by another agent`);
+          if (have) await d.runner.closeSessions(cfg.id);
+          pa.store.save(cfg);
+          pa.agents.remove(cfg.id);
+          const agent = new ProcessJsonAgent(cfg, { ...pa.opts, editable: true });
+          pa.agents.add(agent);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.removeProcess": {
+          const pa = d.processAgents;
+          if (!pa) throw new RpcFailure("internal", "Process agents are not available");
+          const id = (p as unknown as { id: string }).id;
+          if (!pa.store.get(id)) throw new RpcFailure("not_found", "Only process agents added in the app can be removed here");
+          await d.runner.closeSessions(id);
+          pa.store.remove(id);
+          pa.agents.remove(id);
+          return { ok: true };
+        }
+        case "agents.processConfig": {
+          const cfg = d.processAgents?.store.get((p as unknown as { id: string }).id);
+          if (!cfg) throw new RpcFailure("not_found", "Unknown process agent");
+          return cfg;
+        }
         case "agents.setEnabled":
         case "agents.check": {
           const q = p as unknown as { id: string; enabled: boolean; acceptNotice?: boolean };
@@ -505,8 +699,76 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "runs.active":
           return d.runner.activeRuns();
         case "permission.respond": {
-          const q = p as unknown as { requestId: string; decision: "allow_once" | "allow_conversation" | "deny" };
-          return { ok: d.permissions.respond(q.requestId, q.decision) };
+          const q = p as unknown as { requestId: string; decision: PermissionDecision };
+          // A phone cannot store a project rule (rules are edited at the PC): its "allow in project" is "allow once".
+          return { ok: d.permissions.respond(q.requestId, q.decision, scope === "device" ? "device" : "ui") };
+        }
+        case "permissions.get":
+        case "permissions.addRule":
+        case "permissions.updateRule":
+        case "permissions.deleteRule":
+        case "permissions.setMode":
+        case "permissions.explain": {
+          const pe = d.permissions;
+          const full = () => ({ ...pe.settings(), policy: pe.policy, ...(pe.file ? { file: pe.file } : {}) });
+          try {
+            switch (method) {
+              case "permissions.get":
+                return full();
+              case "permissions.addRule":
+                return pe.addRule(RequestSchemas["permissions.addRule"].parse(raw).rule, "user");
+              case "permissions.updateRule": {
+                const q = RequestSchemas["permissions.updateRule"].parse(raw);
+                return pe.updateRule(q.id, q.rule);
+              }
+              case "permissions.deleteRule":
+                return { ok: pe.deleteRule((p as unknown as { id: string }).id) };
+              case "permissions.setMode": {
+                const q = p as unknown as { mode: PermissionMode | null; conversationId?: string };
+                pe.setMode(q.mode, q.conversationId);
+                return full();
+              }
+              default: {
+                const q = p as unknown as { conversationId?: string; projectId?: string };
+                const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
+                const projectId = q.projectId ?? conv?.projectId ?? null;
+                const inProject = !!(projectId && d.store.getProject(projectId)?.rootFolder);
+                const stageWrites = d.changes?.settings().stageWrites ?? false;
+                return d.tools.list().map((t) => {
+                  const staged = !!t.staged && !!d.changes && (t.server === "revit" || t.server === "autocad" || (stageWrites && inProject));
+                  return {
+                    toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
+                    verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
+                  };
+                });
+              }
+            }
+          } catch (err) {
+            if (err instanceof PermissionRuleError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "checks.get":
+        case "checks.set": {
+          if (!d.checks) throw new RpcFailure("internal", "Checks are not available");
+          const q = p as unknown as { projectId: string; checks: unknown };
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          try {
+            return method === "checks.get" ? d.checks.get(q.projectId) : d.checks.set(q.projectId, RequestSchemas["checks.set"].parse(raw).checks);
+          } catch (err) {
+            if (err instanceof ChecksError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "report.export": {
+          if (!d.reports) throw new RpcFailure("internal", "Reports are not available");
+          const q = RequestSchemas["report.export"].parse(raw);
+          try {
+            return d.reports.export(q.source, q.format);
+          } catch (err) {
+            if (err instanceof ReportError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "tools.list":
           // Hub tools are for agents inside a run; the CLI token gets nothing new (5.4).
@@ -519,18 +781,33 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           approvalsOff ??= d.bus.subscribeAll((event) => {
             if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
           });
-          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [] };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals() };
         }
         case "tools.servers":
           return d.tools.serverInfo();
         case "mcpCatalog.list":
         case "mcpCatalog.connect":
-        case "mcpCatalog.disconnect": {
+        case "mcpCatalog.disconnect":
+        case "mcpCatalog.install":
+        case "mcpCatalog.uninstall":
+        case "mcpCatalog.sources":
+        case "mcpCatalog.reload": {
           if (!d.catalog) throw new RpcFailure("internal", "The MCP catalogue is not available");
           if (method === "mcpCatalog.list") return d.catalog.list();
-          const q = p as unknown as { id: string; bridgePath?: string };
+          if (method === "mcpCatalog.sources") return d.catalog.sources();
+          if (method === "mcpCatalog.reload") {
+            d.catalog.loadCatalogs();
+            return d.catalog.sources();
+          }
+          const q = p as unknown as { id: string; bridgePath?: string; projectId?: string };
           try {
-            return method === "mcpCatalog.connect" ? await d.catalog.connect(q.id, q.bridgePath) : await d.catalog.disconnect(q.id);
+            if (method === "mcpCatalog.install") return await d.catalog.install(q.id);
+            if (method === "mcpCatalog.uninstall") return await d.catalog.uninstall(q.id);
+            if (method === "mcpCatalog.connect") {
+              if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+              return await d.catalog.connect(q.id, { ...(q.bridgePath ? { bridgePath: q.bridgePath } : {}), ...(q.projectId ? { projectId: q.projectId } : {}) });
+            }
+            return await d.catalog.disconnect(q.id);
           } catch (err) {
             if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -541,6 +818,26 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "revitAddin.uninstall": {
           if (!d.addin) throw new RpcFailure("internal", "The Revit add-in installer is not available");
           return method === "revitAddin.status" ? d.addin.status() : method === "revitAddin.install" ? d.addin.install() : d.addin.uninstall();
+        }
+        case "autocadAddin.status":
+        case "autocadAddin.install":
+        case "autocadAddin.uninstall": {
+          if (!d.autocadAddin) throw new RpcFailure("internal", "The AutoCAD plug-in installer is not available");
+          return method === "autocadAddin.status" ? d.autocadAddin.status() : method === "autocadAddin.install" ? d.autocadAddin.install() : d.autocadAddin.uninstall();
+        }
+        case "skills.list":
+        case "skills.save":
+        case "skills.delete": {
+          if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0] };
+          try {
+            if (method === "skills.list") return d.skills.list(q.projectId);
+            if (method === "skills.save") return d.skills.save(q.skill!);
+            return d.skills.delete(q.id!, q.projectId);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "knowledge.list":
         case "knowledge.files":
@@ -560,10 +857,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "knowledge.refreshUrl":
         case "knowledge.localModel":
         case "knowledge.installLocalModel":
+        case "knowledge.tables":
+        case "knowledge.vectorMap":
+        case "knowledge.probe":
         case "knowledge.network": {
           const q = p as unknown as {
             projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number; mode?: "hybrid" | "keyword";
             accountId: string; embedding?: { accountId: string; model: string } | null; text?: string; page?: number; embedded?: boolean; offset?: number;
+            chunkId?: number; method?: "pca" | "umap"; k?: number;
           };
           try {
             switch (method) {
@@ -582,7 +883,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return d.kb.embedMissing(q.kbId);
               case "knowledge.chunks":
                 return d.kb.chunks(q.kbId, q.documentId, {
-                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), offset: q.offset ?? 0, limit: q.limit,
+                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), ...(q.chunkId ? { chunkId: q.chunkId } : {}), offset: q.offset ?? 0, limit: q.limit,
                 });
               case "knowledge.addSources":
                 return await d.kb.addSources(q.kbId, q.paths);
@@ -604,6 +905,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return method === "knowledge.localModel" ? d.kb.local.status() : await d.kb.local.install();
               case "knowledge.network":
                 return d.kb.network();
+              case "knowledge.tables":
+                return d.kb.tables(q.kbId, q.documentId);
+              case "knowledge.vectorMap":
+              case "knowledge.probe":
+                if (!d.vectorMaps) throw new RpcFailure("not_found", "The vector map is not available in this setup");
+                return method === "knowledge.vectorMap" ? await d.vectorMaps.map(q.kbId, q.method ?? "pca", life.signal) : await d.vectorMaps.probe(q.kbId, q.query, q.method ?? "pca", q.k ?? 10, life.signal);
               case "knowledge.retrieve":
                 if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
                 return await d.kb.retrieve(q.projectId, q.query, { limit: q.limit, signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) });
@@ -619,7 +926,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "ocr.status":
           return d.knowledge.status();
         case "ocr.install":
-          return d.knowledge.install();
+          return d.knowledge.install((p as { extras?: ("formats" | "umap")[] }).extras);
         case "drawings.list":
         case "drawings.open":
         case "drawings.ocr": {
@@ -691,9 +998,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.undo":
         case "changeset.select":
         case "changeset.settings":
-        case "changeset.setSettings": {
+        case "changeset.setSettings":
+        case "changeset.applyToCopy": {
           if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
-          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean } };
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string };
           try {
             switch (method) {
               case "changeset.list":
@@ -712,6 +1020,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return await d.changes.select(q.changeSetId, q.itemIds);
               case "changeset.settings":
                 return d.changes.settings();
+              case "changeset.applyToCopy":
+                return await d.changes.applyToCopy(q.changeSetId, q.folder);
               default:
                 return d.changes.setSettings(q.settings);
             }
@@ -855,7 +1165,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
         case "providers.list":
-          return d.providers.list();
+          return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":
           return d.providers.list().flatMap((a) => (d.providers.queue.has(a.id) ? [d.providers.queue.info(a.id)] : []));
         case "queue.set": {
@@ -1054,6 +1364,23 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("runId") };
     case "conversation.create":
       return { method, ...pick("projectId") };
+    case "pipeline.run":
+    case "parallel.run":
+      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
+    case "chat.handoff":
+      return { method, ...pick("conversationId", "agentId") };
+    case "batch.start":
+      return { method, ...pick("id"), ...(Array.isArray(p.files) ? { files: p.files.length } : {}) };
+    case "batch.apply":
+      return { method, ...pick("id"), save: (p.save as { mode?: string } | undefined)?.mode };
+    case "batch.cancel":
+    case "batch.discard":
+    case "batch.exclude":
+      return { method, ...pick("id", "path", "excluded") };
+    case "memory.update":
+      return { method, ...pick("id", "status"), edited: p.body !== undefined };
+    case "memory.delete":
+      return { method, ...pick("id") };
     default:
       return { method, ...pick("changeSetId", "itemId", "excluded") };
   }

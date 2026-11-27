@@ -1,9 +1,9 @@
-import type { DrawingRef, MentionSuggestion, MessageAttachment } from "@t3lab/protocol";
+import type { DrawingRef, MentionSuggestion, MessageAttachment, Skill } from "@t3lab/protocol";
 import { COMMANDS, chipMeta, fmtBytes, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
 
 const iconOf = (a: Pick<MessageAttachment, "kind" | "format" | "origin"> | undefined) =>
-  !a ? "file" : a.kind === "knowledge" ? "book" : a.origin === "search" ? "search" : a.format === "pdf" ? "file-pdf" : "file";
+  !a ? "file" : a.kind === "knowledge" ? "book" : a.origin === "search" ? "search" : a.origin === "skill" ? "wand" : a.format === "pdf" ? "file-pdf" : "file";
 
 /** Chips of the draft: name, size and estimated tokens, or why the Core refused it. */
 export function DraftChips({ items, onRemove }: { items: DraftAttachment[]; onRemove: (key: string) => void }) {
@@ -13,7 +13,7 @@ export function DraftChips({ items, onRemove }: { items: DraftAttachment[]; onRe
     <div className="chips chips--draft">
       <ul className="chip-list" aria-label="Attachments">
         {items.map((a) => {
-          const name = a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : a.ref.kind === "text" ? a.ref.name : "Knowledge document");
+          const name = a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : a.ref.kind === "text" ? a.ref.name : a.ref.kind === "skill" ? a.ref.id.split(":").pop() : "Knowledge document");
           return (
             <li key={a.key} className={`t3-chip att-chip${a.error ? " att-chip--err" : ""}`} title={a.error ?? a.resolved?.path ?? name}>
               <i className={`codicon codicon-${iconOf(a.resolved)}`} aria-hidden="true" />
@@ -55,16 +55,46 @@ export function MessageChips({ items, onOpenRef }: { items: MessageAttachment[];
   );
 }
 
-export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: MentionSuggestion };
+export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: MentionSuggestion } | { kind: "skill"; skill: Skill };
+
+const SOURCE: Record<Skill["source"], string> = { project: "Project", user: "Mine", "built-in": "Built-in" };
+
+/** The arguments of a picked skill, filled in before it is attached. */
+export function SkillForm({ skill, args, missing, onChange, onInsert, onCancel }: { skill: Skill; args: Record<string, string>; missing: string[]; onChange: (a: Record<string, string>) => void; onInsert: () => void; onCancel: () => void }) {
+  return (
+    <form className="t3-card skill-form" aria-label={`Arguments of ${skill.name}`} onSubmit={(e) => { e.preventDefault(); if (!missing.length) onInsert(); }}>
+      <div className="chelp-head">
+        <i className="codicon codicon-wand" aria-hidden="true" />
+        <span className="t3-label">{skill.name}</span>
+        <span className="t3-faint hint">{skill.description}</span>
+        <span className="grow" />
+        <button type="button" className="t3-icon-btn" title="Close" onClick={onCancel}><i className="codicon codicon-close" aria-hidden="true" /></button>
+      </div>
+      <div className="skill-args">
+        {skill.arguments.map((a, i) => (
+          <label key={a.name} className="t3-field">
+            <span className="t3-data">{a.name}{a.required ? " *" : ""}</span>
+            <input className="t3-input" autoFocus={i === 0} value={args[a.name] ?? ""} placeholder={a.description ?? ""} onChange={(e) => onChange({ ...args, [a.name]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      <div className="row-actions">
+        <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={missing.length > 0}>Attach skill</button>
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>Cancel</button>
+        {missing.length > 0 && <span className="t3-faint hint">Fill in {missing.join(", ")}.</span>}
+      </div>
+    </form>
+  );
+}
 
 /** The `/` and `@` list above the composer. Keyboard first: the textarea keeps the focus. */
 export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id: string; items: MenuItem[]; index: number; empty?: string; onPick: (i: number) => void; onHover: (i: number) => void }) {
   return (
-    <div className="cmenu" role="listbox" id={id} aria-label={items[0]?.kind === "command" ? "Commands" : "Files and documents"}>
+    <div className="cmenu" role="listbox" id={id} aria-label={items[0]?.kind === "command" ? "Commands" : items[0]?.kind === "skill" ? "Skills" : "Files and documents"}>
       {items.length === 0 && empty && <p className="t3-faint cmenu-empty">{empty}</p>}
       {items.map((it, i) => (
         <div
-          key={it.kind === "command" ? it.command.name : it.s.kind === "file" ? `f:${it.s.path}` : `k:${it.s.documentId}`}
+          key={it.kind === "command" ? it.command.name : it.kind === "skill" ? `s:${it.skill.id}` : it.s.kind === "file" ? `f:${it.s.path}` : `k:${it.s.documentId}`}
           id={`${id}-${i}`}
           role="option"
           aria-selected={i === index}
@@ -75,7 +105,15 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
           }}
           onMouseEnter={() => onHover(i)}
         >
-          {it.kind === "command" ? (
+          {it.kind === "skill" ? (
+            <>
+              <i className="codicon codicon-wand" aria-hidden="true" />
+              <span className="t3-data cmenu-name">${it.skill.slug}</span>
+              <span className="t3-muted cmenu-sum">{it.skill.name}{it.skill.description ? ` — ${it.skill.description}` : ""}</span>
+              <span className="grow" />
+              <span className="t3-data t3-faint">{SOURCE[it.skill.source]}{it.skill.arguments.length ? ` · ${it.skill.arguments.length} arg${it.skill.arguments.length > 1 ? "s" : ""}` : ""}</span>
+            </>
+          ) : it.kind === "command" ? (
             <>
               <span className="t3-data cmenu-name">/{it.command.name}</span>
               {it.command.arg && <span className="t3-data t3-faint">{it.command.arg}</span>}
@@ -117,6 +155,10 @@ export function ComposerHelp({ onClose }: { onClose: () => void }) {
         <div>
           <dt className="t3-data">@</dt>
           <dd className="t3-muted">Mention a project file or knowledge document. Its text (or a reference) goes with the message.</dd>
+        </div>
+        <div>
+          <dt className="t3-data">$</dt>
+          <dd className="t3-muted">Pick a skill: its instructions, with the arguments filled in, go with the message (see the Skills view).</dd>
         </div>
       </dl>
       <p className="t3-faint hint">Type / at the start of the message for commands. Arrow keys move, Enter or Tab picks, Esc closes. Drop PDFs, text files or images on the composer to attach them.</p>

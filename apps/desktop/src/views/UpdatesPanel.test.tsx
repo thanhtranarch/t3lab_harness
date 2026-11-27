@@ -30,7 +30,7 @@ const release: CheckResult = {
 
 const noop = () => {};
 function render(state: UpdatesState, patch: Partial<UpdatesPanelViewProps> = {}) {
-  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], oldAddins: [], onCheck: noop, onDaily: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
+  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], oldAddins: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
   return renderToStaticMarkup(<UpdatesPanelView {...props} />);
 }
 
@@ -107,6 +107,32 @@ describe("Settings → Updates", () => {
     const html = render({ phase: "idle", info: info({ version: "0.2.0" }) }, { appVersion: "0.2.0", oldAddins: [{ app: "Revit", version: "2025", addinVersion: "0.1.0" }] });
     expect(html).toContain("Revit add-in is older than the app (Revit 2025: 0.1.0; app 0.2.0). Restart Revit after updating.");
     expect(render({ phase: "idle", info: info() })).not.toContain("older than the app");
+  });
+
+  it("has a Stable / Beta switch and says switching back never downgrades", () => {
+    const html = render({ phase: "idle", info: info() });
+    expect(html).toMatch(/aria-label="Update channel"/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Stable</);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Beta</);
+    expect(html).toContain("never installs an older version");
+    const beta = render({ phase: "idle", info: info({ channel: "beta" }) });
+    expect(beta).toMatch(/aria-pressed="true"[^>]*>Beta</);
+    const waiting = render({ phase: "idle", info: info({ version: "0.3.0-beta.1", waitingForStable: true }) }, { appVersion: "0.3.0-beta.1" });
+    expect(waiting).toContain("a stable version newer than 0.3.0-beta.1 is released");
+  });
+
+  it("installs from a verified offline pack, never an older one", () => {
+    const pack = { version: "0.2.0", channel: "stable", files: 12, bytes: 5_000_000, newer: true, knowledgeFiles: 4, addins: ["addins/T3Lab-AutoCAD-Plugin-0.2.0.zip"], dir: "D:\\pack" };
+    expect(render({ phase: "idle", info: info() })).toContain("Install from offline pack");
+    const ready = render({ phase: "idle", info: info(), offline: { phase: "ready", path: "D:\\pack", pack } });
+    expect(ready).toContain("Verified: T3Lab Harness 0.2.0 (stable)");
+    expect(ready).toMatch(/<button[^>]*>Install from offline pack<\/button>/);
+    expect(ready).toContain("T3Lab-AutoCAD-Plugin-0.2.0.zip");
+    const same = render({ phase: "idle", info: info({ version: "0.2.0" }), offline: { phase: "ready", path: "p", pack: { ...pack, newer: false } } });
+    expect(same).toContain("not newer than this app");
+    expect(same).toContain("Copy the OCR and embedding files");
+    const bad = render({ phase: "idle", info: info(), offline: { phase: "error", path: "p", error: "SHA256SUMS.txt: The signature does not match the T3Lab updater key." } });
+    expect(bad).toContain('role="alert">SHA256SUMS.txt: The signature does not match');
   });
 
   it("formats the last check", () => {

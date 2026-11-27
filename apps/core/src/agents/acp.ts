@@ -20,7 +20,7 @@ import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { pathToFileURL } from "node:url";
-import { attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
+import { acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
@@ -30,8 +30,7 @@ import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
 
-/** ACP tool kinds that only look at things; the rest may change something. */
-const READ_KINDS = new Set(["read", "search", "think", "fetch"]);
+/* Risk classes of ACP tool kinds (9.3): acpKindRisk in the protocol package. */
 /** ACP error code for "authentication required". */
 const AUTH_REQUIRED = -32000;
 const MAX_READ = 2_000_000;
@@ -439,7 +438,7 @@ class AcpSession implements AgentSession {
       type: "tool.call",
       from: this.me,
       to: { kind: "tool", id: `${this.cfg.id}:${kind}`, label: title || kind },
-      payload: { callId, toolId: `${this.cfg.id}__${kind}`, server: this.cfg.id, name: title || kind, args: rawInput ?? {}, risk: READ_KINDS.has(kind) ? "read" : "write" },
+      payload: { callId, toolId: `${this.cfg.id}__${kind}`, server: this.cfg.id, name: title || kind, args: rawInput ?? {}, risk: acpKindRisk(kind) },
     });
     const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind };
     turn.calls.set(toolCallId, c);
@@ -478,7 +477,7 @@ class AcpSession implements AgentSession {
     const c = this.call(turn, t.toolCallId, t.title ?? "", t.kind ?? "other", t.rawInput);
     // Time waiting for the user does not count for the action's timeout.
     clearTimeout(c.timer);
-    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {} }, c.eventId);
+    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {}, risk: acpKindRisk(c.kind) }, c.eventId);
     if (signal.aborted || turn.ctx.signal.aborted) return { outcome: { outcome: "cancelled" } };
     if (turn.calls.has(t.toolCallId)) this.armCall(turn, c);
     turn.idle?.kick();

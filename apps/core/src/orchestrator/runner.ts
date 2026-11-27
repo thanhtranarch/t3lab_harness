@@ -13,6 +13,7 @@ import {
   type InferencePriority,
   type MessageCreatedPayload,
   type PermissionDecision,
+  type ToolRisk,
   type PermissionRequestedPayload,
   type PermissionResolvedPayload,
   type ReasoningLevel,
@@ -33,10 +34,12 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
-import type { ChangeSets, RevitRow } from "../changesets/changesets.js";
+import type { AutocadRow, ChangeSets, RevitRow } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
+import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
+import type { ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
 
 export interface SendInput {
   conversationId: string;
@@ -111,6 +114,8 @@ export interface RunnerOptions {
   context?: ContextEngine;
   /** The Hub (5.4): tokens for external agents' sessions. Can also be set later with setHub(). */
   hub?: HubLink;
+  /** Fallback lists and the consent questions for local → cloud (4.5). */
+  fallback?: { store: FallbackStore; consents: ConsentBroker };
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -238,6 +243,11 @@ export class Runner {
   private readonly priority: InferencePriority;
   private readonly context: ContextEngine | undefined;
   private hub: HubLink | undefined;
+  private readonly fallback: RunnerOptions["fallback"];
+  /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
+  private readonly chatConsents = new Map<string, Set<string>>();
+  /** consent.requested events still open, so a UI that connects late can show them. */
+  private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
 
@@ -255,8 +265,9 @@ export class Runner {
     this.priority = opts.priority ?? "chat";
     this.context = opts.context;
     this.hub = opts.hub;
+    this.fallback = opts.fallback;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
   }
 
@@ -382,6 +393,7 @@ export class Runner {
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
+            ...(this.fallback ? { consent: (from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string) => this.askConsent(tc, from, to, reason, detail) } : {}),
             guards: guard,
             priority: input.priority ?? this.priority,
             // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
@@ -533,21 +545,32 @@ export class Runner {
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     // Revit write tools always stage (also for CLI calls and with file staging off): the
     // model never changes without the user's Apply.
-    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || (stage && !!rootFolder));
+    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || (stage && !!rootFolder));
+    // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
+    const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
+    const verdict = this.permissions?.decide({
+      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
+      ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+    });
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
-      payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}) },
+      payload: {
+        callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
+        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+      },
     });
 
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
+    // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
+    if (tool.risk === "network" && !tc.run) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
 
-    // "Allow for this chat" is the chat the user looks at, also for a delegated agent.
-    if (!staged && (this.permissions?.needsAsk(home.conversationId, tool) ?? tool.risk !== "read")) {
+    if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
+    if (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read") {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk }, callEv.id);
+      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
@@ -556,7 +579,7 @@ export class Runner {
     // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
     // Hub tools that wait for another agent or the user have their own limits.
     const s = this.guardSettings();
-    const limit = tool.server === HUB_TOOL_SERVER ? 0 : tool.server === "revit" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
+    const limit = tool.server === HUB_TOOL_SERVER ? 0 : tool.server === "revit" || tool.server === "autocad" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
     const tcAbort = new AbortController();
     const onAbort = () => tcAbort.abort();
     if (signal.aborted) tcAbort.abort();
@@ -578,7 +601,7 @@ export class Runner {
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const changes = this.changes;
-      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) } } : {};
+      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) }, autocadStaging: { stage: (doc: RevitDocumentRef, rows: AutocadRow[]) => changes.stageAutocad(writeTo, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
@@ -613,13 +636,14 @@ export class Runner {
    * Asks the user through the Permission Engine and records the question and the answer.
    * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
    */
-  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null): Promise<PermissionDecision> {
     const { home, run } = tc;
     const delegated = home.runId !== tc.base.runId;
     // In the parent chat, but still an event of the delegated run (its summary counts it).
     const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal);
+    const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).
@@ -640,10 +664,16 @@ export class Runner {
    * user already allowed this kind of action for the chat. Without a Permission
    * Engine nobody can answer, so it is denied.
    */
-  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk">, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
-    if (!this.permissions.needsAsk(tc.home.conversationId, { id: req.toolId, server: req.server, name: req.name, description: "", inputSchema: {}, risk: "write" })) return "allow_conversation";
-    return this.askUser(tc, { ...req, risk: "write" }, causedBy);
+    // The agent's own tools have no read class here: it asks only for actions that change something.
+    const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
+    const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
+    const v = this.permissions.decide({ toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId, inProject: !!tc.rootFolder });
+    if (v.decision === "deny") return "deny";
+    if (v.decision === "allow") return "allow_conversation";
+    const { risk: _r, ...rest } = req;
+    return this.askUser(tc, { ...rest, risk, reason: v.reason }, causedBy, projectId);
   }
 
   /**
@@ -655,6 +685,55 @@ export class Runner {
     if (!this.permissions) return "deny";
     const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
     return this.askUser(tc, { ...req, server: HUB_TOOL_SERVER, risk: "write" }, causedBy);
+  }
+
+  /**
+   * Local → cloud fallback (4.5): allowed for this chat, or "always" for the project, or asked now
+   * with a card in the chat the user looks at. Waiting does not count for the wall clock.
+   */
+  private async askConsent(tc: ToolCtx, from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string): Promise<"chat" | "project" | "deny"> {
+    const fb = this.fallback;
+    if (!fb) return "deny";
+    const home = tc.home.conversationId;
+    const projectId = tc.run?.projectId ?? this.store.getConversation(home)?.projectId ?? null;
+    if (this.chatConsents.get(home)?.has(to.accountId)) return "chat";
+    if (fb.store.projectAllows(projectId, to.accountId)) return "project";
+    const delegated = tc.home.runId !== tc.base.runId;
+    const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
+    const project = projectId ? this.store.getProject(projectId) : undefined;
+    const { consentId, decision } = fb.consents.ask(tc.signal);
+    const asked = this.bus.publish<ConsentRequestedPayload>({
+      ...where, type: "consent.requested", from: SYSTEM, to: USER,
+      payload: { consentId, kind: "cloud_fallback", from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) },
+    });
+    this.openConsents.set(consentId, asked);
+    const resume = this.waitForUser(tc.run);
+    let d: Awaited<typeof decision>;
+    try {
+      d = await decision;
+    } finally {
+      resume();
+      this.openConsents.delete(consentId);
+    }
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d } });
+    if (d === "deny") return "deny";
+    if (d === "allow_project" && projectId) {
+      fb.store.allowProject(projectId, to.accountId);
+      return "project";
+    }
+    let set = this.chatConsents.get(home);
+    if (!set) this.chatConsents.set(home, (set = new Set()));
+    set.add(to.accountId);
+    return "chat";
+  }
+
+  /** Answers a consent card (consent.respond, UI token only). */
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny"): boolean {
+    return this.fallback?.consents.respond(consentId, decision) ?? false;
+  }
+
+  pendingConsents(): BusEvent<ConsentRequestedPayload>[] {
+    return [...this.openConsents.values()];
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {

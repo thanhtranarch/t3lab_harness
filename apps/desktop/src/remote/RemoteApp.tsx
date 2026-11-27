@@ -8,8 +8,10 @@ import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, prom
 import { RemoteApprovals } from "./RemoteApprovals";
 import { RemoteChat } from "./RemoteChat";
 import { RemoteChats } from "./RemoteChats";
+import { RemoteBatch } from "./RemoteRuns";
 
-type Tab = "chats" | "approvals" | "device";
+/** "batch" is opened from the Chats header (the small Batch entry), not from the bottom bar. */
+type Tab = "chats" | "approvals" | "device" | "batch";
 
 function Mark() {
   return (
@@ -192,6 +194,7 @@ export function RemoteApp() {
   const resolved = useCallback((id: string) => {
     setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
     setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
+    setProposals((w) => w.filter((x) => x.payload.memory.id !== id));
   }, []);
 
   if (!me) return <PairView revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
@@ -201,8 +204,8 @@ export function RemoteApp() {
   return (
     <div className="remote">
       <header className="remote-bar">
-        {chat && tab === "chats" ? (
-          <button className="t3-icon-btn" title="Back to chats" onClick={() => setChat(undefined)}>
+        {(chat && tab === "chats") || tab === "batch" ? (
+          <button className="t3-icon-btn" title="Back to chats" onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
         ) : (
@@ -221,7 +224,9 @@ export function RemoteApp() {
                 <p className="t3-muted">{state === "open" ? "Loading…" : "Connecting to the PC…"}</p>
               </main>
             ) : tab === "chats" ? (
-              chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} />
+              chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
+            ) : tab === "batch" ? (
+              <RemoteBatch scopes={scopes ?? []} />
             ) : tab === "approvals" ? (
               <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setChat(id))} />
             ) : (
@@ -232,13 +237,13 @@ export function RemoteApp() {
       </CoreContext.Provider>
 
       <nav className="remote-tabs" aria-label="Views">
-        <button className="remote-tab" aria-current={tab === "chats"} onClick={() => (tab === "chats" ? setChat(undefined) : setTab("chats"))}>
+        <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? setChat(undefined) : setTab("chats"))}>
           <i className="codicon codicon-comment-discussion" aria-hidden="true" />
           <span>Chats</span>
         </button>
         <button className="remote-tab" aria-current={tab === "approvals"} onClick={() => setTab("approvals")}>
           <i className="codicon codicon-shield" aria-hidden="true" />
-          <span>Approvals{waiting.length + questions.length ? <b className="remote-count t3-data">{waiting.length + questions.length}</b> : null}</span>
+          <span>Approvals{waiting.length + questions.length + proposals.length ? <b className="remote-count t3-data">{waiting.length + questions.length + proposals.length}</b> : null}</span>
         </button>
         <button className="remote-tab" aria-current={tab === "device"} onClick={() => setTab("device")}>
           <i className="codicon codicon-device-mobile" aria-hidden="true" />

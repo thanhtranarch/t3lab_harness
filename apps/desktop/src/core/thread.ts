@@ -2,6 +2,7 @@ import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, su
 import type {
   AgentHandoffPayload,
   Memory,
+  PermissionWhy,
   MemoryProposedPayload,
   MemoryRejectedPayload,
   MemoryWritePayload,
@@ -52,6 +53,9 @@ export interface ThreadTool {
   server?: string;
   args: unknown;
   risk?: ToolRisk;
+  /** What the Permission Engine decided and why (9.3), from tool.call; the reason it asks, from permission.requested. */
+  permission?: PermissionWhy;
+  reason?: string;
   status: "queued" | "asking" | "running" | "done" | "error" | "denied" | "stopped";
   requestId?: string;
   result?: string;
@@ -380,7 +384,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}) }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}) }, base);
       if (state.tools[p.callId]) return next;
       // An external agent reports its own tool calls: put them under the message it is writing.
       const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
@@ -395,9 +399,9 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as PermissionRequestedPayload;
       // A delegated agent's request: its tool row is in the child chat, the card is here.
       if (p.via && !state.tools[p.callId]) {
-        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label } } };
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}) });
     }
     case "agent.delegated": {
       const p = e.payload as AgentDelegatedPayload;

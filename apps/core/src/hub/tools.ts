@@ -44,7 +44,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       required: ["agentId", "task"],
       additionalProperties: false,
     },
-    risk: "read",
+    risk: "execute",
+    selfApproval: true,
   },
   {
     name: "ask_user",
@@ -77,7 +78,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       required: ["task"],
       additionalProperties: false,
     },
-    risk: "read",
+    risk: "execute",
+    selfApproval: true,
   },
   {
     name: "parallel_judge",
@@ -96,7 +98,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       required: ["agentIds", "judgeId", "task"],
       additionalProperties: false,
     },
-    risk: "read",
+    risk: "execute",
+    selfApproval: true,
   },
   {
     name: "handoff",
@@ -114,7 +117,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       additionalProperties: false,
     },
     // The Hub asks the user itself, after it checked the target (an approval card every time).
-    risk: "read",
+    risk: "execute",
+    selfApproval: true,
   },
   {
     name: "memory_search",
@@ -137,7 +141,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       required: ["kind", "body"],
       additionalProperties: false,
     },
-    risk: "read",
+    risk: "write",
+    selfApproval: true,
   },
 ];
 

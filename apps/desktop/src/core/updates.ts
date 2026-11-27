@@ -7,8 +7,12 @@
  * installing needs a click; the portable build never installs.
  */
 
+export type UpdateChannel = "stable" | "beta";
+
 export interface UpdateSettings {
   checkDaily: boolean;
+  /** Stable (default) or beta (src-tauri/src/updates.rs). */
+  channel?: UpdateChannel | null;
   lastCheckedMs?: number | null;
   lastResult?: "up_to_date" | "available" | "error" | null;
   lastVersion?: string | null;
@@ -18,7 +22,9 @@ export interface UpdateSettings {
 export interface UpdateInfo {
   /** The app version ("" in the browser build, where the panel shows the Core version). */
   version: string;
-  channel: string;
+  channel: UpdateChannel;
+  /** A pre-release is installed and the channel is stable: it stays until a newer stable version comes out (never a downgrade). */
+  waitingForStable?: boolean;
   enabled: boolean;
   disabledReason?: string | null;
   endpoint?: string | null;
@@ -41,6 +47,20 @@ export interface CheckResult {
   checkedMs: number;
 }
 
+/** What the Shell found in an offline pack (src-tauri/src/offline.rs). */
+export interface OfflinePackInfo {
+  version: string;
+  channel: string;
+  created?: string | null;
+  files: number;
+  bytes: number;
+  /** Newer than the app: Install runs its installer. Otherwise only the knowledge files are copied. */
+  newer: boolean;
+  knowledgeFiles: number;
+  addins: string[];
+  dir: string;
+}
+
 export interface DownloadProgress {
   downloaded: number;
   total?: number | null;
@@ -49,6 +69,12 @@ export interface DownloadProgress {
 export interface UpdaterBridge {
   info(): Promise<UpdateInfo>;
   setDaily(on: boolean): Promise<UpdateInfo>;
+  /** Stable or beta. No network call. */
+  setChannel(channel: UpdateChannel): Promise<UpdateInfo>;
+  /** Checks an offline pack (folder or .zip): signed SHA256SUMS.txt, every file, the installer's signature and version. */
+  offlineInspect(path: string): Promise<OfflinePackInfo>;
+  /** Checks again, copies the knowledge files for the Core and, when newer, runs the installer (the app restarts). */
+  offlineInstall(path: string): Promise<OfflinePackInfo>;
   check(): Promise<CheckResult>;
   /** Downloads and verifies; installs nothing. */
   download(onProgress: (p: DownloadProgress) => void): Promise<void>;
@@ -63,6 +89,9 @@ export function tauriBridge(): UpdaterBridge {
   return {
     info: () => invoke<UpdateInfo>("update_info"),
     setDaily: (on) => invoke<UpdateInfo>("update_set_daily", { on }),
+    setChannel: (channel) => invoke<UpdateInfo>("update_set_channel", { channel }),
+    offlineInspect: (path) => invoke<OfflinePackInfo>("update_offline_inspect", { path }),
+    offlineInstall: (path) => invoke<OfflinePackInfo>("update_offline_install", { path }),
     check: () => invoke<CheckResult>("update_check"),
     async download(onProgress) {
       const { listen } = await import("@tauri-apps/api/event");
@@ -82,22 +111,24 @@ export function tauriBridge(): UpdaterBridge {
 export function browserBridge(): UpdaterBridge {
   const off = (): UpdateInfo => ({ version: "", channel: "stable", enabled: false, disabledReason: "Updates work in the desktop app. This is the browser build.", endpoint: null, portable: false, settings: { checkDaily: false }, due: false });
   const no = () => Promise.reject(new Error("Updates work in the desktop app only."));
-  return { info: async () => off(), setDaily: async () => off(), check: no, download: no, install: no, openLink: async (url) => void window.open(url, "_blank", "noopener") };
+  return { info: async () => off(), setDaily: async () => off(), setChannel: async () => off(), offlineInspect: no, offlineInstall: no, check: no, download: no, install: no, openLink: async (url) => void window.open(url, "_blank", "noopener") };
 }
 
 export type MockScenario = "disabled" | "uptodate" | "available" | "portable" | "error" | "slow";
 export const MOCK_SCENARIOS: MockScenario[] = ["disabled", "uptodate", "available", "portable", "error", "slow"];
 
 /** For tests and the dev browser build (`?updater=available`); never talks to the network. */
-export function mockBridge(scenario: MockScenario, opts: { stepMs?: number; now?: () => number } = {}): UpdaterBridge & { calls: string[] } {
+export function mockBridge(scenario: MockScenario, opts: { stepMs?: number; now?: () => number; version?: string } = {}): UpdaterBridge & { calls: string[] } {
   const now = opts.now ?? Date.now;
   const step = opts.stepMs ?? (scenario === "slow" ? 600 : 80);
   const base = "https://downloads.example.test/harness";
   const calls: string[] = [];
-  const settings: UpdateSettings = { checkDaily: false, lastCheckedMs: null, lastResult: null };
+  const settings: UpdateSettings = { checkDaily: false, lastCheckedMs: null, lastResult: null, channel: "stable" };
+  const version = opts.version ?? "0.1.0";
   const info = (): UpdateInfo => ({
-    version: "0.1.0",
-    channel: "stable",
+    version,
+    channel: settings.channel ?? "stable",
+    waitingForStable: settings.channel !== "beta" && version.includes("-"),
     enabled: scenario !== "disabled",
     disabledReason: scenario === "disabled" ? "This build has no update address (T3LAB_UPDATE_URL was not set when it was built). Download new versions from your T3Lab download page." : null,
     endpoint: scenario === "disabled" ? null : `${base}/latest.json`,
@@ -116,6 +147,22 @@ export function mockBridge(scenario: MockScenario, opts: { stepMs?: number; now?
       calls.push(`setDaily:${on}`);
       settings.checkDaily = on;
       return info();
+    },
+    async setChannel(channel) {
+      calls.push(`setChannel:${channel}`);
+      settings.channel = channel;
+      settings.lastResult = null;
+      return info();
+    },
+    async offlineInspect(path) {
+      calls.push(`offlineInspect:${path}`);
+      await new Promise((r) => setTimeout(r, step));
+      if (!/offline/i.test(path)) throw new Error("offline.json: No such file or directory. Pick the offline pack folder or its .zip file.");
+      return { version: "0.2.0", channel: "stable", created: "2026-12-01T10:00:00Z", files: 312, bytes: 412_000_000, newer: true, knowledgeFiles: 301, addins: ["addins/T3Lab-AutoCAD-Plugin-0.2.0.zip", "addins/T3Lab-Revit-Addin-0.2.0-Revit2026.zip"], dir: path };
+    },
+    async offlineInstall(path) {
+      calls.push(`offlineInstall:${path}`);
+      return this.offlineInspect(path);
     },
     async check() {
       calls.push("check");
@@ -167,7 +214,8 @@ export function defaultBridge(): UpdaterBridge {
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) return tauriBridge();
   if (import.meta.env.DEV && typeof window !== "undefined") {
     const s = new URLSearchParams(window.location.search).get("updater") as MockScenario | null;
-    if (s && MOCK_SCENARIOS.includes(s)) return mockBridge(s);
+    const version = new URLSearchParams(window.location.search).get("version");
+    if (s && MOCK_SCENARIOS.includes(s)) return mockBridge(s, version ? { version } : {});
   }
   return browserBridge();
 }
@@ -200,8 +248,16 @@ export function olderAddins(appVersion: string, hosts: { app: string; version: s
 
 export type UpdatePhase = "loading" | "idle" | "checking" | "uptodate" | "available" | "downloading" | "downloaded" | "installing" | "error";
 
+export interface OfflineState {
+  phase: "idle" | "checking" | "ready" | "installing" | "done" | "error";
+  path?: string;
+  pack?: OfflinePackInfo;
+  error?: string;
+}
+
 export interface UpdatesState {
   phase: UpdatePhase;
+  offline?: OfflineState;
   info?: UpdateInfo;
   result?: CheckResult;
   progress?: DownloadProgress;
@@ -271,6 +327,42 @@ export class UpdatesController {
       this.set({ phase: "error", error: message(err) });
     }
     await this.load();
+  }
+
+  /** Stable or beta. What the last check found is dropped: it was for the other channel. */
+  async setChannel(channel: UpdateChannel): Promise<void> {
+    if (this.busy()) return;
+    try {
+      const info = await this.bridge.setChannel(channel);
+      this.set({ info, phase: "idle", result: undefined, progress: undefined, error: undefined });
+    } catch (err) {
+      this.set({ phase: "error", error: message(err) });
+    }
+  }
+
+  /** Checks an offline pack; installs nothing. */
+  async inspectOffline(path: string): Promise<void> {
+    const p = path.trim();
+    if (!p || this.state.offline?.phase === "checking" || this.state.offline?.phase === "installing") return;
+    this.set({ offline: { phase: "checking", path: p } });
+    try {
+      this.set({ offline: { phase: "ready", path: p, pack: await this.bridge.offlineInspect(p) } });
+    } catch (err) {
+      this.set({ offline: { phase: "error", path: p, error: message(err) } });
+    }
+  }
+
+  /** Installs from the checked pack (the Shell checks it again first). */
+  async installOffline(): Promise<void> {
+    const o = this.state.offline;
+    if (o?.phase !== "ready" || !o.path || this.state.info?.portable) return;
+    this.set({ offline: { ...o, phase: "installing" } });
+    try {
+      const pack = await this.bridge.offlineInstall(o.path);
+      this.set({ offline: { phase: "done", path: o.path, pack } });
+    } catch (err) {
+      this.set({ offline: { ...o, phase: "error", error: message(err) } });
+    }
   }
 
   async setDaily(on: boolean): Promise<void> {

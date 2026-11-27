@@ -1,0 +1,522 @@
+[
+ {
+  "id": "01M8EBME7Y84PQNHTHSF106YJQ",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.062Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME7YMSHR9S2QX29S9CFB",
+   "role": "user",
+   "text": "ask fake to hello"
+  }
+ },
+ {
+  "id": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.062Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBME7ZA287TZNWK3VN5XWE",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.063Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME7ZCMZ8HRQ3FCVT7BZY",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBME80W9RMD86HMPF0B3YP",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.064Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME7ZCMZ8HRQ3FCVT7BZY",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 1,
+   "inputTokens": 5,
+   "outputTokens": 12,
+   "tokensPerSec": 12000,
+   "finishReason": "tool_calls"
+  },
+  "meta": {
+   "tokensIn": 5,
+   "tokensOut": 12,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME803HJ2T25GX1EKFC5S",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.064Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME7ZBCGV6WJ8QBG3NGPC",
+   "role": "assistant",
+   "text": "I'll use a tool for that.",
+   "model": "mock-echo",
+   "accountId": "mock",
+   "toolCalls": [
+    {
+     "id": "mock_call_1795778296063",
+     "name": "hub__agent_delegate",
+     "args": {
+      "agentId": "fake",
+      "task": "hello"
+     }
+    }
+   ]
+  },
+  "meta": {
+   "tokensIn": 5,
+   "tokensOut": 12,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME80DY49JJH62F3WTNPC",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.064Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "type": "tool.call",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "hub__agent_delegate",
+   "label": "Ask another agent"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296063",
+   "toolId": "hub__agent_delegate",
+   "server": "hub",
+   "name": "agent_delegate",
+   "args": {
+    "agentId": "fake",
+    "task": "hello"
+   },
+   "risk": "read"
+  }
+ },
+ {
+  "id": "01M8EBME8A7G9QY43G53YNQB6S",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.074Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME80DY49JJH62F3WTNPC",
+  "type": "agent.delegated",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "delegationId": "dlg_01M8EBME822P38T3QZ4V0MHS2P",
+   "callId": "mock_call_1795778296063",
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "task": "hello",
+   "childConversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+   "childRunId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+   "depth": 1
+  }
+ },
+ {
+  "id": "01M8EBMEE4GTWACQ78Y2DTB01D",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:16.260Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME8A7G9QY43G53YNQB6S",
+  "type": "agent.returned",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "delegationId": "dlg_01M8EBME822P38T3QZ4V0MHS2P",
+   "callId": "mock_call_1795778296063",
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "childConversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+   "childRunId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+   "text": "Hello. Turn 1. Line 2 says: ",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 191,
+    "turns": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "toolCalls": 1,
+    "approvals": 0,
+    "changes": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEE4RF1E58SMSEPJCNBV",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:16.260Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME80DY49JJH62F3WTNPC",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "hub__agent_delegate",
+   "label": "Ask another agent"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296063",
+   "toolId": "hub__agent_delegate",
+   "text": "Fake Agent answered:\n\nHello. Turn 1. Line 2 says: \n\nRun summary: Fake Agent finished after 191 ms, 1 model turn, 1 tool call.",
+   "isError": false,
+   "durationMs": 196
+  }
+ },
+ {
+  "id": "01M8EBMEE6K11D3JZCXPXP4K3K",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:16.261Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMEE53T8WDYJXYWSR0NDX",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMEE8ERAARPT9MF47PG4G",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:16.264Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMEE53T8WDYJXYWSR0NDX",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 2,
+   "inputTokens": 0,
+   "outputTokens": 36,
+   "tokensPerSec": 18000,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 36,
+   "durationMs": 2
+  }
+ },
+ {
+  "id": "01M8EBMEE860V5TT6ATHY7TKDF",
+  "seq": 12,
+  "ts": "2026-11-27T11:18:16.264Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEE5CH761YYN6E9KQ48C",
+   "role": "assistant",
+   "text": "The tool returned:\nFake Agent answered:\n\nHello. Turn 1. Line 2 says: \n\nRun summary: Fake Agent finished after 191 ms, 1 model turn, 1 tool call.",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 48,
+   "durationMs": 3
+  }
+ },
+ {
+  "id": "01M8EBMEE9G7YEMEYYST9DM8N2",
+  "seq": 13,
+  "ts": "2026-11-27T11:18:16.265Z",
+  "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+  "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+  "causedBy": "01M8EBME7Y7VWGQ8MSWKAS5WXD",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 48
+  },
+  "meta": {
+   "durationMs": 203
+  }
+ },
+ {
+  "id": "01M8EBME830D8CP0TJZGCXJ0M3",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.067Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME836PCRR6SYKAMFVASN",
+   "role": "user",
+   "text": "Task from Assistant, delegated through T3Lab Harness:\nhello\n\nAnswer with the result only. Your answer goes back to the agent that asked."
+  }
+ },
+ {
+  "id": "01M8EBME83ZR3C8HKKR18PKDGQ",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.067Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "agentId": "fake",
+   "parent": {
+    "runId": "run_01M8EBME7YV9Z3EQ4A7QJDKRQ0",
+    "conversationId": "conv_01M8EBME7R5N05W3M1CARHG5EY",
+    "label": "Assistant",
+    "depth": 1
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEDT0SPKXRDYYEBNB83K",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.250Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "type": "plan.updated",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "entries": [
+    {
+     "text": "Read notes.txt",
+     "status": "in_progress",
+     "priority": "high"
+    }
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMEDVXCQA5JVX6VK4NK0Z",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.251Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "type": "tool.call",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "fake:read",
+   "label": "Read notes.txt"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMEDV2GMQ6SNKHYSA20AP",
+   "toolId": "fake__read",
+   "server": "fake",
+   "name": "Read notes.txt",
+   "args": {
+    "path": "notes.txt"
+   },
+   "risk": "read"
+  }
+ },
+ {
+  "id": "01M8EBMEE0VGXHR5HFH6SVXNC7",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.256Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "causedBy": "01M8EBMEDVXCQA5JVX6VK4NK0Z",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "fake:read",
+   "label": "Read notes.txt"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMEDV2GMQ6SNKHYSA20AP",
+   "toolId": "fake__read",
+   "text": "Done",
+   "isError": false,
+   "durationMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMEE252MRNWFP71D6RRNN",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.258Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "causedBy": "01M8EBME83ZR3C8HKKR18PKDGQ",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEDFSG4JC2Y4YBDBY0S8",
+   "role": "assistant",
+   "text": "Hello. Turn 1. Line 2 says: ",
+   "reasoning": [
+    {
+     "text": "Read the notes first."
+    }
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMEE2XWPDNBXC7YZP6CCF",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.258Z",
+  "conversationId": "conv_01M8EBME82ZAH5YP5H45JQQWME",
+  "runId": "run_01M8EBME8311ZTVERWZJNVSR4D",
+  "causedBy": "01M8EBME83ZR3C8HKKR18PKDGQ",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 191
+  }
+ }
+]

@@ -11,8 +11,10 @@ import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changese
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
-import type { McpCatalogItem } from "./mcpCatalog.js";
-import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, LocalModelStatus } from "./knowledge.js";
+import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
+import type { AutocadAddinResult, AutocadAddinStatus } from "./autocad.js";
+import { SkillInputSchema, type Skill } from "./skills.js";
+import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
@@ -22,7 +24,15 @@ import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, ty
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
+import type { MemoryProposedPayload } from "./hub2.js";
+import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
+import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
+import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ClashRequestSchemas, type ClashResults } from "./clash.js";
+import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
+import { ChecksSchema, type CheckDef } from "./checks.js";
+import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
 export const MAX_IMAGE_BASE64 = 5_000_000;
@@ -83,7 +93,22 @@ export const RequestSchemas = {
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
   "runs.active": z.object({}),
-  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
+  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
+  /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
+  "permissions.get": z.object({}),
+  "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
+  "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
+  "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
+  /** The default mode, or a chat's mode (null clears the chat's own mode). */
+  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional() }),
+  /** Every tool with its risk class and what would happen now, with the reason. */
+  "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
+  /** A project's checks (checks.json). Also for a device with the read scope. */
+  "checks.get": z.object({ projectId: z.string().min(1).max(100) }),
+  /** Saves a project's checks. UI token only. */
+  "checks.set": z.object({ projectId: z.string().min(1).max(100), checks: ChecksSchema }),
+  /** Issue report of a change set, a batch or a set's check results as CSV, PDF or BCF 2.1. Also for a device with the read scope. */
+  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
   /** The per-agent switch. Turning an agent on needs acceptNotice the first time. UI only. */
@@ -94,14 +119,14 @@ export const RequestSchemas = {
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
   "question.respond": z.object({ questionId: z.string().min(1).max(100), answer: z.string().min(1).max(20_000) }),
-  /** Saved pipelines (pipelines.json; Hub 2). UI only. */
+  /** Saved pipelines (pipelines.json; Hub 2). UI, and devices with send. */
   "pipeline.list": z.object({}),
   /** Adds or replaces a pipeline. Every step's agent must exist. UI only. */
   "pipeline.save": z.object({ pipeline: PipelineInputSchema }),
   "pipeline.delete": z.object({ id: z.string() }),
   /**
    * Runs a saved pipeline (pipelineId) or the given steps on a task, in this chat. The user's
-   * action: UI only. accountId / model: the chat's model, for native steps without their own.
+   * action: UI, and devices with send. accountId / model: the chat's model, for native steps without their own.
    */
   "pipeline.run": z.object({
     conversationId: z.string(),
@@ -111,7 +136,7 @@ export const RequestSchemas = {
     accountId: z.string().optional(),
     model: z.string().min(1).optional(),
   }),
-  /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI only. */
+  /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI, and devices with send. */
   "parallel.run": z.object({
     conversationId: z.string(),
     agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.parallelMin).max(HUB2_DEFAULTS.parallelMax),
@@ -125,7 +150,7 @@ export const RequestSchemas = {
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
-   * Refused for agents that are off for delegation or sign in with Google (4.3 rule 9). UI only.
+   * Refused for agents that are off for delegation or sign in with Google (4.3 rule 9). UI, and devices with send.
    */
   "chat.handoff": z.object({
     conversationId: z.string(),
@@ -153,7 +178,27 @@ export const RequestSchemas = {
   /** The built-in MCP catalogue with what was found on this PC. Passive: reads files only. UI only. */
   "mcpCatalog.list": z.object({}),
   /** Adds a catalogue server and starts it now; remembered for the next start. UI only. */
-  "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional() }),
+  "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional(), projectId: z.string().min(1).max(100).optional() }),
+  /** Installs a package entry (uvx / npx) into the data folder with the commands the item shows. Uses the network. User only. */
+  "mcpCatalog.install": z.object({ id: z.string().min(1).max(100) }),
+  /** Removes an installed package entry (not while connected). User only. */
+  "mcpCatalog.uninstall": z.object({ id: z.string().min(1).max(100) }),
+  /** The catalogue files read (built-in and signed ones) and the trusted keys. UI only. */
+  "mcpCatalog.sources": z.object({}),
+  /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
+  "mcpCatalog.reload": z.object({}),
+  /** The T3Lab AutoCAD plug-in: AutoCAD years found, what is installed for this Windows user. User only. */
+  "autocadAddin.status": z.object({}),
+  /** Installs or repairs the plug-in bundle for the AutoCAD years found (side by side when AutoCAD has the old DLL open). User only. */
+  "autocadAddin.install": z.object({}),
+  /** Removes our bundle from the per-user ApplicationPlugins folder. User only. */
+  "autocadAddin.uninstall": z.object({}),
+  /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
+  "skills.list": z.object({ projectId: z.string().optional() }),
+  /** Creates or replaces a user or project skill file. User only. */
+  "skills.save": z.object({ skill: SkillInputSchema }),
+  /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
+  "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** The T3Lab Revit add-in: Revit years found, what is installed for this Windows user. Reads files only. User only. */
@@ -188,6 +233,8 @@ export const RequestSchemas = {
     text: z.string().max(200).optional(),
     page: z.number().int().min(1).optional(),
     embedded: z.boolean().optional(),
+    /** One chunk (the vector map's click). */
+    chunkId: z.number().int().min(1).optional(),
     offset: z.number().int().min(0).default(0),
     limit: z.number().int().min(1).max(200).default(50),
   }),
@@ -220,9 +267,25 @@ export const RequestSchemas = {
   "knowledge.installLocalModel": z.object({}),
   /** Web pages and the model download, for Settings → Network calls. */
   "knowledge.network": z.object({}),
+  /** Tables found in a PDF document of a base (v1 formats), as rows of cells. Reads the worker's cache only. */
+  "knowledge.tables": z.object({ kbId: z.string(), documentId: z.string() }),
+  /**
+   * 2D map of the base's vectors (8.4), with quality hints: PCA, or UMAP when that extra is installed.
+   * Runs in the knowledge worker on this PC and is cached by the vector set's hash. UI only.
+   */
+  "knowledge.vectorMap": z.object({ kbId: z.string(), method: z.enum(["pca", "umap"]).default("pca") }),
+  /**
+   * Query probe (8.4): embeds the query with the base's model (it goes where the model is), places it on
+   * the map, and returns its nearest chunks and the hybrid search hits with ranks and scores. UI only.
+   */
+  "knowledge.probe": z.object({ kbId: z.string(), query: z.string().min(1).max(500), method: z.enum(["pca", "umap"]).default("pca"), k: z.number().int().min(1).max(50).default(10) }),
   "ocr.status": z.object({}),
-  /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
-  "ocr.install": z.object({}),
+  /**
+   * Downloads and installs the knowledge worker (Python and packages, with uv, from the lock file).
+   * `extras` is the full set of optional parts wanted ("formats": DXF, IFC, PDF tables; "umap");
+   * one left out is removed. Without `extras` the installed set is kept. UI only.
+   */
+  "ocr.install": z.object({ extras: z.array(z.enum(["formats", "umap"])).max(2).optional() }),
   /** The native agent's settings, and every earlier version. */
   "improve.profile": z.object({}),
   "improve.setProfile": z.object({ profile: AgentProfileSchema }),
@@ -269,8 +332,8 @@ export const RequestSchemas = {
   /** .rvt files in a folder the user picked (backups such as A.0001.rvt left out). Reads the folder only. UI only. */
   "batch.scan": z.object({ folder: z.string().min(1).max(1000), recursive: z.boolean().default(false) }),
   /**
-   * Starts a batch: a proposed one (id), or a new one from files and a task. The user's click only:
-   * never for the CLI token or a device token (USER_ONLY_METHODS).
+   * Starts a batch: a proposed one (id), or a new one from files and a task. The user's click, at the PC or on a
+   * paired device with send (from a saved or recent configuration only); never the CLI token.
    */
   "batch.start": z.object({
     id: z.string().optional(),
@@ -295,6 +358,11 @@ export const RequestSchemas = {
   /** Pushes { type: "batch" } messages with the whole batch on every change. UI only. */
   "batch.subscribe": z.object({}),
   "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
+  /**
+   * Applies the set to a copy and leaves the originals unchanged: files to a copy folder (default
+   * <project>/_t3lab-copies/<setId>/), Revit to a saved copy of the model. USER_ONLY_METHODS.
+   */
+  "changeset.applyToCopy": z.object({ changeSetId: z.string(), folder: z.string().min(1).max(1000).optional() }),
   /** Memories of a project and the global ones (screen 5). UI only. */
   "memory.list": z.object({ projectId: z.string().optional() }),
   /** Adds a memory the user wrote or confirmed ("Remember this"). projectId null: global. UI only. */
@@ -305,7 +373,7 @@ export const RequestSchemas = {
     status: z.enum(MEMORY_STATUSES).default("active"),
     source: z.object({ conversationId: z.string(), messageId: z.string() }).optional(),
   }),
-  /** Edits, accepts (status active) or archives a memory. UI only. */
+  /** Edits, accepts (status active) or archives a memory. UI; a device with approve may only accept a proposal. */
   "memory.update": z.object({
     id: z.string(),
     projectId: z.string().nullable().optional(),
@@ -372,6 +440,26 @@ export const RequestSchemas = {
   "remote.tailscaleServe": z.object({}),
   /** Runs `tailscale serve --https=443 off`. Only from the user's click. UI only. */
   "remote.tailscaleStop": z.object({}),
+  /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
+  ...ApsRequestSchemas,
+  /** Clash reports and the issues made from them (clash.ts). */
+  ...ClashRequestSchemas,
+  /** Fallback lists per model account and the projects' stored cloud consents (4.5). UI only. */
+  "fallback.get": z.object({}),
+  /** Sets one account's ordered fallback list (accounts and models from the live lists) and queue wait. UI only. */
+  "fallback.set": FallbackSetSchema,
+  /** Forgets a project's "always" consent for one cloud account (or all of them). UI only. */
+  "fallback.forget": z.object({ projectId: z.string().min(1), accountId: z.string().optional() }),
+  /** The answer to a "Send this chat to <cloud host>?" card. UI only: never a device or the CLI. */
+  "consent.respond": ConsentRespondSchema,
+  /** Consent cards still open, for a UI that connects late. UI only. */
+  "consent.pending": z.object({}),
+  /** Adds or replaces a "process (JSON)" agent the user configured (process-agents.json). UI only. */
+  "agents.saveProcess": z.object({ config: ProcessAgentConfigSchema }),
+  /** Removes a process agent the user added in the app. UI only. */
+  "agents.removeProcess": z.object({ id: z.string().min(1).max(40) }),
+  /** The process agent's saved settings, for the edit form. UI only. */
+  "agents.processConfig": z.object({ id: z.string().min(1).max(40) }),
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -414,8 +502,16 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results {
+export interface Results extends ApsResults, ClashResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
+  "fallback.get": FallbackSettings;
+  "fallback.set": FallbackEntry;
+  "fallback.forget": { ok: boolean };
+  "consent.respond": { ok: boolean };
+  "consent.pending": BusEvent<ConsentRequestedPayload>[];
+  "agents.saveProcess": AgentDescriptor;
+  "agents.removeProcess": { ok: boolean };
+  "agents.processConfig": ProcessAgentConfig;
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "project.list": Project[];
@@ -428,6 +524,16 @@ export interface Results {
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
+  "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.addRule": PermissionRule;
+  "permissions.updateRule": PermissionRule;
+  "permissions.deleteRule": { ok: boolean };
+  "permissions.setMode": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.explain": ToolPermissionRow[];
+  "checks.get": { checks: CheckDef[]; file?: string; defaults: boolean };
+  "checks.set": { checks: CheckDef[]; file?: string; defaults: boolean };
+  "report.export": ReportFile;
+  "changeset.applyToCopy": ChangeSet;
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;
   "agents.check": AgentCheck;
@@ -444,11 +550,21 @@ export interface Results {
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   /** pending: permission requests; questions: ask_user questions still open (both from every chat). */
-  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[] };
+  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[] };
   "tools.servers": ToolServerInfo[];
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;
   "mcpCatalog.disconnect": McpCatalogItem;
+  "mcpCatalog.install": McpCatalogItem;
+  "mcpCatalog.uninstall": McpCatalogItem;
+  "mcpCatalog.sources": McpCatalogSources;
+  "mcpCatalog.reload": McpCatalogSources;
+  "autocadAddin.status": AutocadAddinStatus;
+  "autocadAddin.install": AutocadAddinResult;
+  "autocadAddin.uninstall": AutocadAddinResult;
+  "skills.list": Skill[];
+  "skills.save": Skill;
+  "skills.delete": { ok: true };
   "revitAddin.status": RevitAddinStatus;
   "revitAddin.install": RevitAddinResult;
   "revitAddin.uninstall": RevitAddinResult;
@@ -474,6 +590,9 @@ export interface Results {
   "knowledge.localModel": LocalModelStatus;
   "knowledge.installLocalModel": LocalModelStatus;
   "knowledge.network": KnowledgeNetworkInfo;
+  "knowledge.tables": KnowledgeTables;
+  "knowledge.vectorMap": VectorMap;
+  "knowledge.probe": VectorProbe;
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
   "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };

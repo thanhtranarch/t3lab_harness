@@ -286,8 +286,8 @@ describe("knowledge service", () => {
     const base = kb.create(p.id, "E");
     await expect(kb.addSources(base.id, ["../x"])).rejects.toThrow(/outside/);
     await expect(kb.addSources(base.id, ["missing.txt"])).rejects.toThrow(/Not found/);
-    writeFileSync(join(root, "model.ifc"), "x");
-    await expect(kb.addSources(base.id, ["model.ifc"])).rejects.toThrow(/not a PDF, Word, Excel or text file/);
+    writeFileSync(join(root, "model.rvt"), "x");
+    await expect(kb.addSources(base.id, ["model.rvt"])).rejects.toThrow(/not a PDF, Word, Excel, DXF, IFC or text file/);
     await kb.addSources(base.id, ["bad.pdf", "bin.txt", "ok.md"]);
     await kb.idle();
     const docs = kb.get(base.id).documents;

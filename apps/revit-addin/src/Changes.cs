@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
@@ -132,6 +133,115 @@ namespace T3Lab.Revit
             return o;
         }
 
+        /// <summary>
+        /// changes.applyToCopy ("Apply to a copy", 5.8): the open document is not changed. The saved
+        /// model file is copied to "path", the copy is opened in the background, the operations run
+        /// there in one transaction group, the checks' data is read ("warnings", "inspect"), and the
+        /// copy is saved and closed. Refused for a workshared document that is not detached (a copy of a
+        /// local or central file still belongs to the central model), for a document that was never
+        /// saved or has unsaved changes (the copy is made from the file on disk), and when "path" exists.
+        /// </summary>
+        public static object ApplyToCopy(UIApplication app, Document doc, Dictionary<string, object?> p)
+        {
+            if (p.TryGetValue("notAfter", out object? na) && na is long notAfter && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > notAfter)
+            {
+                throw new InvalidOperationException("Revit was busy for too long, so no copy was made. Nothing was changed. Try again.");
+            }
+            if (doc.IsWorkshared && !doc.IsDetached)
+            {
+                throw new InvalidOperationException("\"" + doc.Title + "\" is workshared. A copy of a local or central file still belongs to its central model, so Apply to a copy is refused for it. Open the model detached (Open → Detach from Central), save it, and try again. Nothing was changed.");
+            }
+            if (string.IsNullOrEmpty(doc.PathName)) throw new InvalidOperationException("\"" + doc.Title + "\" was never saved, so there is no file to copy. Save it first. Nothing was changed.");
+            if (doc.IsModified) throw new InvalidOperationException("\"" + doc.Title + "\" has unsaved changes. The copy is made from the file on disk, so save the document first. Nothing was changed.");
+            string to = p.TryGetValue("path", out object? tv) && tv is string ts && ts.Length > 0 ? ts : throw new InvalidOperationException("path is required");
+            if (File.Exists(to)) throw new InvalidOperationException(to + " already exists. Nothing was overwritten.");
+            List<Op> ops = ReadOps(p);
+            string label = p.TryGetValue("label", out object? lv) && lv is string l && l.Length > 0 ? l : "T3Lab changes";
+            bool countWarnings = p.TryGetValue("warnings", out object? wv) && wv is bool wb && wb;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(to) ?? ".");
+            // A detached workshared document is opened detached again from a temporary copy and saved as a new central at "path".
+            bool detached = doc.IsWorkshared;
+            string source = detached ? to + ".t3lab-source.rvt" : to;
+            File.Copy(doc.PathName, source, false);
+            var options = new OpenOptions { Audit = false };
+            if (detached)
+            {
+                options.DetachFromCentralOption = DetachFromCentralOption.DetachAndPreserveWorksets;
+                options.SetOpenWorksetsConfiguration(new WorksetConfiguration(WorksetConfigurationOption.OpenAllWorksets));
+            }
+            var o = new Dictionary<string, object?>();
+            var rows = new List<Dictionary<string, object?>>();
+            Document? copy = null;
+            bool saved = false;
+            try
+            {
+                copy = Batch.OpenTransient(app, source, options);
+                if (countWarnings) o["warningsBefore"] = (long)copy.GetWarnings().Count;
+                int applied = 0;
+                using (var group = new TransactionGroup(copy, label))
+                {
+                    group.Start();
+                    try
+                    {
+                        foreach (Op op in ops)
+                        {
+                            Dictionary<string, object?> row = ApplyOne(copy, op, label);
+                            if ((string?)row["status"] == "applied") applied++;
+                            rows.Add(row);
+                        }
+                    }
+                    catch
+                    {
+                        group.RollBack();
+                        throw;
+                    }
+                    if (applied > 0) group.Assimilate();
+                    else group.RollBack();
+                }
+                if (countWarnings) o["warningsAfter"] = (long)copy.GetWarnings().Count;
+                var inspected = new Dictionary<string, object?>();
+                if (p.TryGetValue("inspect", out object? iv) && iv is List<object?> queries)
+                {
+                    foreach (Dictionary<string, object?> q in queries.OfType<Dictionary<string, object?>>())
+                    {
+                        string key = q.TryGetValue("key", out object? k) && k is string ks ? ks : "";
+                        try
+                        {
+                            inspected[key] = Inspect.Query(copy, q, out long _);
+                        }
+                        catch (Exception ex)
+                        {
+                            inspected[key] = new Dictionary<string, object?> { ["error"] = ex.Message };
+                        }
+                    }
+                }
+                o["inspected"] = inspected;
+                if (applied > 0)
+                {
+                    if (detached)
+                    {
+                        var so = new SaveAsOptions { OverwriteExistingFile = false, MaximumBackups = 1 };
+                        so.SetWorksharingOptions(new WorksharingSaveAsOptions { SaveAsCentral = true });
+                        copy.SaveAs(to, so);
+                    }
+                    else copy.Save();
+                    saved = true;
+                }
+            }
+            finally
+            {
+                if (copy != null && copy.IsValidObject) copy.Close(false);
+                Batch.EndTransient();
+                if (detached && File.Exists(source)) File.Delete(source);
+                // Nothing reached the copy: do not leave a file that looks like one.
+                if (!saved && !detached && File.Exists(to)) File.Delete(to);
+            }
+            o["rows"] = rows;
+            o["savedTo"] = saved ? to : null;
+            return o;
+        }
+
         // ---------- one operation ----------
 
         static Dictionary<string, object?> PreviewOne(Document doc, Op op)
@@ -149,6 +259,9 @@ namespace T3Lab.Revit
             }
             row["category"] = t.Element.Category?.Name;
             row["elementName"] = ElementName(t.Element);
+            row["uniqueId"] = t.Element.UniqueId;
+            string? ifc = Methods.Value(t.Element.get_Parameter(BuiltInParameter.IFC_GUID));
+            if (!string.IsNullOrEmpty(ifc)) row["ifcGuid"] = ifc;
             row["parameter"] = t.Param.Definition.Name;
             object? beforeRaw = Raw(t.Param);
             row["before"] = Methods.Value(t.Param);

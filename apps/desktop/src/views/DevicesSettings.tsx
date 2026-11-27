@@ -1,4 +1,4 @@
-import { DEVICE_SCOPES, DEVICE_SCOPE_HINT, DEVICE_SCOPE_LABEL, ROUTE_LABEL, pairingUrl, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "@t3lab/protocol";
+import { DEVICE_RUN_EVERYTHING_NOTE, DEVICE_SCOPES, DEVICE_SCOPE_HINT, DEVICE_SCOPE_LABEL, ROUTE_LABEL, pairingUrl, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { QrCode } from "./QrCode";
@@ -83,6 +83,36 @@ function DeviceRow({ d, onChange }: { d: Device; onChange: () => void }) {
  * Settings → Devices (screen 20, 9.7): pair a phone or browser with a one-time code and QR,
  * the two routes (Wi-Fi / LAN listener and Tailscale), the device list and the audit trail.
  */
+/** Said once: devices paired before the owner's decision keep their scopes, so they gained the new methods. */
+export function RunEverythingNote({ seen: seenProp, onDismiss }: { seen?: boolean; onDismiss?: () => void } = {}) {
+  const KEY = "t3lab.devices.runEverythingNote";
+  const [seen, setSeen] = useState(() => {
+    if (seenProp !== undefined) return seenProp;
+    try {
+      return localStorage.getItem(KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (seen) return null;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(KEY, "1");
+    } catch {
+      // not kept: the note shows again next time
+    }
+    setSeen(true);
+    onDismiss?.();
+  };
+  return (
+    <div className="device-note t3-card" role="note">
+      <i className="codicon codicon-info" aria-hidden="true" />
+      <span><b>{DEVICE_RUN_EVERYTHING_NOTE}.</b> Devices you paired before keep their access, so with Send and Approve they can now do this too. Change or revoke them below.</span>
+      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={dismiss}>OK, hide this</button>
+    </div>
+  );
+}
+
 export function DevicesSettings() {
   const core = useCore();
   const [status, setStatus] = useState<RemoteStatus>();
@@ -270,6 +300,7 @@ export function DevicesSettings() {
       </table>
 
       <h3 className="t3-title section">Paired devices</h3>
+      {devices.length > 0 && <RunEverythingNote />}
       {devices.length === 0 ? (
         <p className="t3-muted">No devices yet.</p>
       ) : (
@@ -291,8 +322,10 @@ export function DevicesSettings() {
         </table>
       )}
       <p className="t3-faint hint note">
-        A device never gets settings, providers, keys, accounts, tool servers, the MCP catalogue, run guards, Improve, memory, knowledge or drawings. Revit changes are
-        applied at the PC. Devices unused for 30 days must pair again. Revoke cuts a device off at once.
+        With send, a device writes prompts, picks the agent and model, runs pipelines, parallel runs and batches (saved or recent ones), and hands off a chat. With
+        approve, it answers approvals and questions, accepts memory proposals and applies file and Revit change sets and batch writes. It never gets settings,
+        provider keys or accounts, tool servers, the MCP catalogue, run guards, Improve, pairing, the updater or the add-in install, pipeline editing, knowledge
+        base management, or memory editing outside proposals. Devices unused for 30 days must pair again. Revoke cuts a device off at once.
       </p>
 
       {audit.length > 0 && (

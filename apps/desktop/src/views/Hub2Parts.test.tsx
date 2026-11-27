@@ -78,18 +78,19 @@ describe("phone Approvals tab (9.7)", () => {
   const h = { ...base, type: "permission.requested", payload: { requestId: "p1", callId: "x", toolId: "hub__handoff", server: "hub", name: "handoff", args: { agentId: "fake2", agentLabel: "Second Agent" }, risk: "write" } } as BusEvent<PermissionRequestedPayload>;
   const m = { ...base, type: "memory.proposed", payload: { memory: { id: "m", projectId: "p", kind: "fact", body: "Doors are 900 mm", status: "proposed", createdAt: "", updatedAt: "" }, agentLabel: "Fake Agent" } } as BusEvent<MemoryProposedPayload>;
   const view = (canApprove: boolean) => renderToStaticMarkup(<RemoteApprovalsView waiting={[h]} questions={[q]} proposals={[m]} canApprove={canApprove} onResolved={noop} onOpenChat={noop} titleOf={() => "Walls"} onDecide={noop} onAnswer={noop} />);
-  it("shows questions with answers, the handoff confirmation and memory proposals read-only", () => {
+  it("shows questions with answers, the handoff confirmation and memory proposals with Accept, Edit and Reject", () => {
     const html = view(true);
     expect(html).toContain("Question from Fake Agent");
     expect(html).toContain(">L2<");
     expect(html).toContain("wants to hand this chat to <b>Second Agent</b>");
     expect(html).toContain("Doors are 900 mm");
-    expect(html).toContain("Accept or reject it at the PC");
-    expect(html).not.toContain(">Accept<");
+    for (const t of [">Accept<", ">Edit<", ">Reject<"]) expect(html).toContain(t);
+    expect(html).toContain("Memories that are already active are edited at the PC");
   });
   it("without the approve scope: no answer buttons", () => {
     const html = view(false);
     expect(html).not.toContain(">L2<");
     expect(html).toContain("This device may not approve or answer.");
+    expect(html).not.toContain(">Accept<");
   });
 });

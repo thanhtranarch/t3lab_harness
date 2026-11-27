@@ -14,8 +14,14 @@ export const KNOWLEDGE_TEXT_EXTENSIONS = [".txt", ".md", ".markdown", ".csv", ".
 /** Word and Excel files, read in the Core (no Python needed). */
 export const KNOWLEDGE_OFFICE_EXTENSIONS = [".docx", ".xlsx"] as const;
 
+/**
+ * DXF drawings and IFC models, read by the knowledge worker when the user turned on
+ * "CAD/IFC formats" (Connections, Knowledge worker). DWG is not read: export DXF.
+ */
+export const KNOWLEDGE_CAD_EXTENSIONS = [".dxf", ".ifc"] as const;
+
 /** web: a page fetched by URL when the user pressed Add (or Refresh); its path is the URL. */
-export type KnowledgeDocKind = "pdf" | "text" | "docx" | "xlsx" | "web";
+export type KnowledgeDocKind = "pdf" | "text" | "docx" | "xlsx" | "web" | "dxf" | "ifc";
 
 /**
  * queued: waits for the background job; parsing: being read; indexed: keyword searchable;
@@ -59,6 +65,16 @@ export interface KnowledgeDocument {
   /** Web pages: the address and when it was fetched (ISO time). */
   url?: string;
   fetchedAt?: string;
+  /** PDFs: tables found in the text layer (stored as markdown chunks). */
+  tables?: number;
+  /** While a DXF, IFC or PDF is read by the worker: how far it is. */
+  progress?: KnowledgeProgress;
+}
+
+export interface KnowledgeProgress {
+  stage: string;
+  done: number;
+  total: number;
 }
 
 /** The embedding model of a knowledge base (2.6). Changing it means embedding every chunk again. */
@@ -180,7 +196,7 @@ export interface KnowledgeHit {
   ref?: DrawingRef;
   /** Document kind (older hits have none: pdf or text). */
   kind?: KnowledgeDocKind;
-  /** XLSX: the cell range of the chunk, "Sheet1!A12:F30". */
+  /** XLSX: the cell range, "Sheet1!A12:F30". DXF: "layout A1, layer A-ANNO". IFC: "IfcWall 2O2Fr$t4X7Zf8NOew3FLOH" or "Level 1, IfcWall". */
   range?: string;
   /** Web pages: the address. */
   url?: string;
@@ -280,6 +296,8 @@ export interface KnowledgeChunk {
   ordinal: number;
   page: number | null;
   line: number | null;
+  /** XLSX cell range, DXF layout and layer, IFC storey and class, PDF "table 2". */
+  range?: string;
   heading: string;
   tokens: number;
   embedded: boolean;
@@ -298,3 +316,81 @@ export const looksLikeEmbeddingModel = (id: string): boolean => /embed|bge|\be5\
 
 /** Provider kinds with an embeddings endpoint. Anthropic has none (2.6). */
 export const EMBEDDING_PROVIDER_KINDS: readonly ProviderKind[] = ["openai", "openai-compatible", "ollama", "gemini"];
+
+/** A table found in a PDF's text layer (v1 formats). Cells as read, header first. */
+export interface KnowledgeTable {
+  page: number;
+  /** 1-based within the page. */
+  index: number;
+  /** PDF points of the page as shown (as DrawingRef). */
+  box: SheetBox;
+  rows: string[][];
+  truncated?: boolean;
+}
+
+export interface KnowledgeTables {
+  documentId: string;
+  path: string;
+  tables: KnowledgeTable[];
+  /** Pages without a text layer: their tables are not read (OCR boxes are not enough to find cells). */
+  scanned: number[];
+}
+
+/** 2D map of a base's vectors (8.4): PCA by default, UMAP when that extra is installed. */
+export type VectorMapMethod = "pca" | "umap";
+
+export interface VectorMapPoint {
+  chunkId: number;
+  documentId: string;
+  x: number;
+  y: number;
+  /** k-means cluster on the vectors (for colour). */
+  cluster: number;
+  page?: number;
+  /** Text files: first line of the chunk. */
+  line?: number;
+  range?: string;
+  heading: string;
+  /** The first 200 characters, for the hover card. */
+  preview: string;
+}
+
+export interface VectorMap {
+  kbId: string;
+  method: VectorMapMethod;
+  /** Hash of the vector set: the map is cached under it. */
+  key: string;
+  /** Model the vectors came from. */
+  model: string;
+  points: VectorMapPoint[];
+  documents: { id: string; path: string; kind: KnowledgeDocKind; chunks: number; vectors: number }[];
+  clusters: number;
+  /** PCA: share of the variance on each axis. */
+  explained?: number[];
+  hints: {
+    /** Chunk pairs with cosine above 0.98. */
+    duplicates: { a: number; b: number; similarity: number }[];
+    /** Chunks far from all their neighbours. */
+    outliers: number[];
+    /** Documents with chunks but no vectors (model not run yet, or an embedding error). */
+    noVectors: { documentId: string; path: string; chunks: number; vectors: number }[];
+  };
+  /** More vectors than the map shows: a sample was drawn. */
+  sampled?: { shown: number; total: number };
+  cached: boolean;
+  ms: number;
+}
+
+/** A query placed on the map: its point, its nearest chunks and what hybrid search returns. */
+export interface VectorProbe {
+  query: string;
+  method: VectorMapMethod;
+  key: string;
+  x: number;
+  y: number;
+  /** Nearest chunks by cosine similarity, best first. */
+  neighbours: { chunkId: number; rank: number; similarity: number }[];
+  /** Hybrid search hits (keyword + meaning, fused), best first. */
+  hybrid: { chunkId: number; rank: number; score: number; match: "keyword" | "vector" | "both"; similarity?: number }[];
+  note?: string;
+}

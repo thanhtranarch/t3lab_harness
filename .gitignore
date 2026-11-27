@@ -23,6 +23,8 @@ apps/desktop/src-tauri/resources/
 .cache/
 apps/revit-addin/bin/
 apps/revit-addin/obj/
+apps/autocad-addin/**/bin/
+apps/autocad-addin/**/obj/
 
 # Python worker
 .venv/

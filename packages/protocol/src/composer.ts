@@ -39,6 +39,8 @@ const DrawingRefSchema = z.object({
 export const AttachmentRefSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("file"), path: z.string().min(1).max(1000) }),
   z.object({ kind: z.literal("knowledge"), documentId: z.string().min(1).max(100) }),
+  /** A skill picked with `$`: the Core reads the skill file and fills in the arguments. */
+  z.object({ kind: z.literal("skill"), id: z.string().min(1).max(200), args: z.record(z.string(), z.string().max(2000)).default({}) }),
   z.object({
     kind: z.literal("text"),
     name: z.string().trim().min(1).max(300),
@@ -75,7 +77,9 @@ export interface MessageAttachment {
   kbName?: string;
   /** How the answer should cite it, e.g. "[Fire spec.pdf]". */
   citation?: string;
-  origin?: "upload" | "pdf" | "search";
+  origin?: "upload" | "pdf" | "search" | "skill";
+  /** A skill attachment: the skill id ("project:check-sheet-naming") and the arguments it was filled in with. */
+  skill?: { id: string; source: string; args: Record<string, string>; agent?: string };
   /** Bytes on disk. */
   size?: number;
   pages?: number;
@@ -109,7 +113,8 @@ export const ATTACHMENT_TAG = "<attachment";
 export function attachmentModelText(a: MessageAttachment): string {
   const attrs = [`name="${a.name.replace(/"/g, "'")}"`];
   if (a.path) attrs.push(`path="${a.path.replace(/"/g, "'")}"`);
-  attrs.push(`type="${a.kind === "knowledge" ? "knowledge document" : a.format === "pdf" ? "pdf text" : a.origin === "search" ? "knowledge search" : "text"}"`);
+  attrs.push(`type="${a.kind === "knowledge" ? "knowledge document" : a.format === "pdf" ? "pdf text" : a.origin === "search" ? "knowledge search" : a.origin === "skill" ? "skill" : "text"}"`);
+  if (a.skill) attrs.push(`skill="${a.skill.id.replace(/"/g, "'")}"`);
   if (a.pages) attrs.push(`pages="${a.pages}"`);
   const lines = [`${ATTACHMENT_TAG} ${attrs.join(" ")}>`];
   if (a.note) lines.push(`(${a.note})`);

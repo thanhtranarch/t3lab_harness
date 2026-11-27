@@ -20,4 +20,11 @@ server.registerTool(
   },
 );
 
+// Only for the catalogue install tests (the stub npm / uv start the server with DEMO_WHERE=1).
+if (process.env.DEMO_WHERE) server.registerTool(
+  "where",
+  { title: "Where", description: "Working folder, arguments and DEMO_WHERE of this server", inputSchema: {}, annotations: { readOnlyHint: true } },
+  async () => ({ content: [{ type: "text", text: JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), env: process.env.DEMO_WHERE ?? null }) }] }),
+);
+
 await server.connect(new StdioServerTransport());

@@ -19,7 +19,12 @@ export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; r
         return (
           <div key={cs.id} className="change-bar" role="status" aria-label={cs.document ? `Revit changes in ${revitDocumentName(cs.document)}` : "File changes"}>
             <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
-            {cs.target === "revit" ? (
+            {cs.target === "autocad" ? (
+              <>
+                <span><b>{sum.pending} AutoCAD {sum.pending === 1 ? "change" : "changes"}</b> in <span className="t3-data">{cs.document ? revitDocumentName(cs.document) : "AutoCAD"}</span></span>
+                <span className="t3-faint hint">Staged, not in the drawing yet</span>
+              </>
+            ) : cs.target === "revit" ? (
               <>
                 <span>
                   <b>{sum.pending} {sum.pending === 1 ? "change" : "changes"}</b> to {els} {els === 1 ? "element" : "elements"} in{" "}

@@ -1,0 +1,620 @@
+[
+ {
+  "id": "01M8EBME6BNF3JD4HX1GXK4QN2",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.011Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME6A84MM85REQXX74A2S",
+   "role": "user",
+   "text": "list files"
+  }
+ },
+ {
+  "id": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.011Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBME6FRC0NT9FCVFT3E06G",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.015Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6EVQKWKKM0FX3M5RRM",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBME6G3AZ157TBVZWB8Q20",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.016Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6EVQKWKKM0FX3M5RRM",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 1,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "tokensPerSec": null,
+   "finishReason": "tool_calls"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6G46RSZ0738PJ8QEZ9",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.016Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME6CEJD3XFZTR4S0R9P3",
+   "role": "assistant",
+   "text": "I'll use a tool for that.",
+   "model": "mock-echo",
+   "accountId": "mock",
+   "toolCalls": [
+    {
+     "id": "mock_call_1795778296016",
+     "name": "files__list",
+     "args": {
+      "path": "."
+     }
+    }
+   ]
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6HBZB2ZNZH0M75DRYX",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.017Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "type": "tool.call",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "files__list",
+   "label": "List folder"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296016",
+   "toolId": "files__list",
+   "server": "files",
+   "name": "list",
+   "args": {
+    "path": "."
+   },
+   "risk": "read"
+  }
+ },
+ {
+  "id": "01M8EBME6N26QW44CX1FTKJTXW",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.020Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6HBZB2ZNZH0M75DRYX",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "files__list",
+   "label": "List folder"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296016",
+   "toolId": "files__list",
+   "text": "notes.txt",
+   "isError": false,
+   "durationMs": 3
+  }
+ },
+ {
+  "id": "01M8EBME6PSQCBQN93N63CWBPA",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:16.022Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6P6Q6HVG0635648SXQ",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBME6QY4G9HTR68WKY0QC8",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:16.023Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6P6Q6HVG0635648SXQ",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 7,
+   "tokensPerSec": 7000,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 7,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6Q0X4QWZ8MRV75GFSP",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:16.023Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME6NVYJ038HN02TYSYNV",
+   "role": "assistant",
+   "text": "The tool returned:\nnotes.txt",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 7,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6RHGXG7JXX9EE0J6TH",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:16.024Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6AN43M15RVR8BQSHB2",
+  "causedBy": "01M8EBME6BKNKK4K6KZ0G29HW6",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 7
+  },
+  "meta": {
+   "durationMs": 13
+  }
+ },
+ {
+  "id": "01M8EBME6T7KG31G0YFPF737H7",
+  "seq": 12,
+  "ts": "2026-11-27T11:18:16.026Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME6TMHQF8HM18TP3YSK0",
+   "role": "user",
+   "text": "write a note"
+  }
+ },
+ {
+  "id": "01M8EBME6TFC4J93716V7VRXW6",
+  "seq": 13,
+  "ts": "2026-11-27T11:18:16.026Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBME6WEY25VHGWDRTVHZH5",
+  "seq": 14,
+  "ts": "2026-11-27T11:18:16.028Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6WWTYEE1VDPMGY44D1",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBME6X7F6JYGBGCPFQ9CYA",
+  "seq": 15,
+  "ts": "2026-11-27T11:18:16.029Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME6WWTYEE1VDPMGY44D1",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 1,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "tokensPerSec": null,
+   "finishReason": "tool_calls"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6X5CE6R0MM45Z1X6EY",
+  "seq": 16,
+  "ts": "2026-11-27T11:18:16.029Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME6VH8KWATXQABSEWC6F",
+   "role": "assistant",
+   "text": "I'll use a tool for that.",
+   "model": "mock-echo",
+   "accountId": "mock",
+   "toolCalls": [
+    {
+     "id": "mock_call_1795778296029",
+     "name": "files__write",
+     "args": {
+      "path": "notes/mock-note.txt",
+      "text": "Note written by the offline mock at 2026-11-27T11:18:16.029Z"
+     }
+    }
+   ]
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME6YGREBDZ7ZRKYNYAC5",
+  "seq": 17,
+  "ts": "2026-11-27T11:18:16.030Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "type": "tool.call",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "files__write",
+   "label": "Write text file"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296029",
+   "toolId": "files__write",
+   "server": "files",
+   "name": "write",
+   "args": {
+    "path": "notes/mock-note.txt",
+    "text": "Note written by the offline mock at 2026-11-27T11:18:16.029Z"
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBME6YV9G3DEFHTWEJ44R7",
+  "seq": 18,
+  "ts": "2026-11-27T11:18:16.030Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6YGREBDZ7ZRKYNYAC5",
+  "type": "permission.requested",
+  "from": {
+   "kind": "system",
+   "id": "permissions",
+   "label": "Permissions"
+  },
+  "to": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBME6YF8Q5ZCSZEBDEEGF3",
+   "callId": "mock_call_1795778296029",
+   "toolId": "files__write",
+   "server": "files",
+   "name": "write",
+   "args": {
+    "path": "notes/mock-note.txt",
+    "text": "Note written by the offline mock at 2026-11-27T11:18:16.029Z"
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBME6Z79ZE15D7MX1F7TKJ",
+  "seq": 19,
+  "ts": "2026-11-27T11:18:16.031Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6YGREBDZ7ZRKYNYAC5",
+  "type": "permission.resolved",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBME6YF8Q5ZCSZEBDEEGF3",
+   "callId": "mock_call_1795778296029",
+   "decision": "allow_once"
+  }
+ },
+ {
+  "id": "01M8EBME7212NB4WR59X53238J",
+  "seq": 20,
+  "ts": "2026-11-27T11:18:16.034Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6YGREBDZ7ZRKYNYAC5",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "files__write",
+   "label": "Write text file"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296029",
+   "toolId": "files__write",
+   "text": "Wrote 60 characters to notes/mock-note.txt",
+   "isError": false,
+   "durationMs": 4
+  }
+ },
+ {
+  "id": "01M8EBME73YD0Z89ZHANBCPXBP",
+  "seq": 21,
+  "ts": "2026-11-27T11:18:16.035Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME73VCR2BGS6AF6H4NCV",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBME74FC1JW1QMVKKBZBDE",
+  "seq": 22,
+  "ts": "2026-11-27T11:18:16.036Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBME73VCR2BGS6AF6H4NCV",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "chat",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 16,
+   "tokensPerSec": 16000,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 16,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME74WXTGDTWB4RJ53JF2",
+  "seq": 23,
+  "ts": "2026-11-27T11:18:16.036Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBME72A3F1VJETT1KSRPM0",
+   "role": "assistant",
+   "text": "The tool returned:\nWrote 60 characters to notes/mock-note.txt",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 16,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBME74TGZTRTCRR6PMCCA4",
+  "seq": 24,
+  "ts": "2026-11-27T11:18:16.036Z",
+  "conversationId": "conv_01M8EBME5SDSASQR599KXD50W4",
+  "runId": "run_01M8EBME6TYFAQ72GJHRCZYKZG",
+  "causedBy": "01M8EBME6TFC4J93716V7VRXW6",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 16
+  },
+  "meta": {
+   "durationMs": 9
+  }
+ }
+]

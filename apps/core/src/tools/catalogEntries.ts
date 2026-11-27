@@ -1,9 +1,22 @@
 /**
- * Built-in MCP catalogue entries (docs/architecture.md 6.2). Plain data: one generic
- * manager (mcpCatalog.ts) reads them, there is no code per server.
+ * MCP catalogue entries (docs/architecture.md 6.2). Plain data: one generic manager
+ * (mcpCatalog.ts) reads them, there is no code per server.
+ *
+ * - Bridge entries (T3Lab Revit MCP, T3Lab CAD MCP) are installed by their own installers;
+ *   the app finds the bridge and a Python and connects.
+ * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
+ *   made by the bundled uv) or `npx` (an npm package installed by the bundled Node's npm). Each
+ *   pins the exact version and a hash of the package (the wheel's sha256, or npm's sha512
+ *   integrity) and carries a lock file in which every dependency is pinned with a hash too:
+ *   requirements with `--hash` lines (`uv pip install --require-hashes`) or a package-lock.json
+ *   (`npm ci`). The built-in ones are in catalog/builtin.json; signed files can add more.
  */
-export interface CatalogEntry {
-  /** MCP server id: the name the server's own installer registers in AI apps. */
+import { z } from "zod";
+import builtinCatalog from "./catalog/builtin.json" with { type: "json" };
+import { sha256 } from "./catalogSign.js";
+
+interface EntryBase {
+  /** MCP server id. For bridge entries, the name the server's own installer registers in AI apps. */
   id: string;
   name: string;
   publisher: string;
@@ -12,6 +25,13 @@ export interface CatalogEntry {
   /** Operating systems the server runs on. */
   platforms: NodeJS.Platform[];
   repoUrl: string;
+  trust: "first-party" | "verified" | "community";
+  license?: string;
+  network: "none" | "localhost" | "internet";
+}
+
+export interface BridgeEntry extends EntryBase {
+  runtime: { kind: "bridge" };
   /** From the server's README. Shown with a Copy button; the app never runs it. */
   install: { command: string; note?: string };
   /** Where the installer puts the bridge, as path parts under %APPDATA%. */
@@ -22,7 +42,117 @@ export interface CatalogEntry {
   args: string[];
 }
 
-export const T3LAB_CATALOG: CatalogEntry[] = [
+const exactVersion = z.string().regex(/^\d+(\.\d+){1,3}([-.+][0-9A-Za-z.-]+)?$/, "an exact version, not a range");
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const lock = z.object({ sha256: sha256Hex, text: z.string().min(1).max(500_000) });
+
+export const PackageEntrySchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/),
+    name: z.string().min(1).max(100),
+    publisher: z.string().min(1).max(100),
+    description: z.string().min(1).max(500),
+    needs: z.string().max(300).default(""),
+    platforms: z.array(z.enum(["win32", "linux", "darwin"])).min(1),
+    repoUrl: z.string().url().startsWith("https://"),
+    trust: z.enum(["first-party", "verified", "community"]),
+    license: z.string().min(1).max(100),
+    network: z.enum(["none", "localhost", "internet"]),
+    /** project: runs with the project folder as its working folder ("{project}" in args is that folder). */
+    scope: z.enum(["project", "global"]),
+    runtime: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("uvx"),
+        package: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+        version: exactVersion,
+        python: z.string().regex(/^3\.\d{1,2}$/),
+        /** The package's own wheel on PyPI. */
+        wheel: z.object({ file: z.string().endsWith(".whl"), sha256: sha256Hex }),
+        /** Console script the package installs, e.g. mcp-server-fetch. */
+        command: z.string().regex(/^[A-Za-z0-9._-]+$/),
+        /** requirements.txt with a --hash for every file (uv pip compile --generate-hashes). */
+        requirements: lock,
+      }),
+      z.object({
+        kind: z.literal("npx"),
+        package: z.string().regex(/^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/),
+        version: exactVersion,
+        /** npm registry integrity of the package tarball. */
+        integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/),
+        /** The bin file inside the package, e.g. dist/index.js. */
+        bin: z.string().regex(/^[A-Za-z0-9._/-]+$/).refine((p) => !p.split("/").includes(".."), "no .."),
+        /** package-lock.json (npm install --package-lock-only): every package with its integrity. */
+        lock,
+      }),
+    ]),
+    /** Arguments; "{project}" is the project folder. */
+    args: z.array(z.string().max(500)).max(40).default([]),
+    /** Non-secret environment for the server. */
+    env: z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(2000)).default({}),
+    /** What was checked, e.g. "PyPI 2026-11-11, MIT, wheel sha256". */
+    verified: z.string().max(1000),
+  })
+  .superRefine((e, ctx) => {
+    const bad = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${e.id}: ${message}` });
+    const r = e.runtime;
+    const text = r.kind === "uvx" ? r.requirements.text : r.lock.text;
+    const hash = r.kind === "uvx" ? r.requirements.sha256 : r.lock.sha256;
+    if (sha256(text) !== hash) return bad("the lock file does not match its sha256");
+    if (e.scope === "global" && e.args.some((a) => a.includes("{project}"))) bad("{project} needs scope project");
+    if (r.kind === "uvx") {
+      // PyPI names compare without case and with - . _ the same (PEP 503).
+      const norm = (n: string) => n.toLowerCase().replace(/[._-]+/g, "-");
+      const line = text.split(/\r?\n/).findIndex((l) => {
+        const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)/.exec(l);
+        return !!m && norm(m[1]!) === norm(r.package) && m[2] === r.version;
+      });
+      if (line < 0) return bad(`the requirements do not pin ${r.package}==${r.version}`);
+      if (!text.includes(`--hash=sha256:${r.wheel.sha256}`)) bad("the requirements do not carry the wheel's sha256");
+      // Every requirement line must carry hashes, so uv can install with --require-hashes.
+      const reqs = text.split(/\r?\n/).filter((l) => /^[A-Za-z0-9]/.test(l));
+      if (reqs.some((l) => !/==/.test(l))) bad("every requirement must be pinned with ==");
+      if (!/--hash=sha256:/.test(text)) bad("the requirements have no hashes");
+    } else {
+      let parsed: { packages?: Record<string, { version?: string; integrity?: string; resolved?: string; link?: boolean }> };
+      try {
+        parsed = JSON.parse(text) as typeof parsed;
+      } catch {
+        return bad("the package-lock.json is not JSON");
+      }
+      const pkgs = parsed.packages ?? {};
+      const top = pkgs[`node_modules/${r.package}`];
+      if (!top || top.version !== r.version || top.integrity !== r.integrity) return bad(`the package-lock.json does not pin ${r.package}@${r.version} with its integrity`);
+      for (const [path, p] of Object.entries(pkgs)) {
+        if (!path) continue;
+        if (p.link || !p.integrity || !/^sha512-/.test(p.integrity)) bad(`${path} in the package-lock.json has no sha512 integrity`);
+        if (p.resolved && !p.resolved.startsWith("https://registry.npmjs.org/")) bad(`${path} is not from registry.npmjs.org`);
+      }
+    }
+  });
+
+export type PackageEntry = z.infer<typeof PackageEntrySchema>;
+export type CatalogEntry = BridgeEntry | PackageEntry;
+
+/** A catalogue file: the built-in one or a signed one in the data folder. */
+export const CatalogFileSchema = z.object({
+  format: z.literal("t3lab-mcp-catalog"),
+  version: z.literal(1),
+  /** When it was made (ISO date). */
+  issued: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
+  entries: z.array(PackageEntrySchema).max(200),
+});
+export type CatalogFile = z.infer<typeof CatalogFileSchema>;
+
+export const isPackageEntry = (e: CatalogEntry): e is PackageEntry => e.runtime.kind !== "bridge";
+
+/** Packages pinned in an entry's lock file. */
+export function lockedPackages(e: PackageEntry): number {
+  if (e.runtime.kind === "uvx") return e.runtime.requirements.text.split(/\r?\n/).filter((l) => /^[A-Za-z0-9][^ ]*==/.test(l)).length;
+  const p = (JSON.parse(e.runtime.lock.text) as { packages?: Record<string, unknown> }).packages ?? {};
+  return Object.keys(p).filter(Boolean).length;
+}
+
+export const T3LAB_CATALOG: BridgeEntry[] = [
   {
     id: "t3lab-revit-mcp",
     name: "T3Lab Revit MCP",
@@ -31,8 +161,11 @@ export const T3LAB_CATALOG: CatalogEntry[] = [
     needs: "Revit 2022–2027 with the T3Lab Revit MCP add-in",
     platforms: ["win32"],
     repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-revit",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
     install: {
-      command: "irm https://raw.githubusercontent.com/thanhtranarch/t3lab_revitmcp/main/install.ps1 | iex",
+      command: "irm https://raw.githubusercontent.com/thanhtranarch/t3lab_mcp-revit/main/install.ps1 | iex",
       note: "Run in PowerShell, then restart Revit. It installs the add-in, the bridge and Python if needed.",
     },
     bridge: ["T3LabRevitMCP", "bridge.py"],
@@ -47,6 +180,9 @@ export const T3LAB_CATALOG: CatalogEntry[] = [
     needs: "AutoCAD or Civil 3D 2022–2027 with the T3Lab CAD add-in",
     platforms: ["win32"],
     repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-cad",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
     install: {
       command: "powershell -ExecutionPolicy Bypass -File scripts/install.ps1",
       note: "Run in a copy of the repo (needs .NET SDK 10 and Python 3), then restart AutoCAD. Or in Revit with T3Lab Revit MCP: T3Lab › MCP Control › Connect › AutoCAD.",
@@ -56,3 +192,9 @@ export const T3LAB_CATALOG: CatalogEntry[] = [
     args: ["-I", "{bridge}"],
   },
 ];
+
+/** The package entries that ship with the app, checked at start like any other catalogue file. */
+export function builtinPackages(): { entries: PackageEntry[]; error?: string } {
+  const r = CatalogFileSchema.safeParse(builtinCatalog);
+  return r.success ? { entries: r.data.entries } : { entries: [], error: `Built-in catalogue is not valid: ${r.error.issues.map((i) => i.message).join("; ")}` };
+}

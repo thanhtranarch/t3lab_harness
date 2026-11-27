@@ -3,6 +3,7 @@
  * events of one run, so the Core and the UI compute the same card from the store.
  */
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
+import type { CheckResult } from "./checks.js";
 import type { DrawingRef } from "./drawings.js";
 import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
@@ -10,6 +11,7 @@ import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayl
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
 import type { AgentHandoffPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
+import type { ModelFallbackPayload } from "./fallback.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
@@ -39,10 +41,13 @@ export interface RunSource {
  * A check result found in tool results.
  * revit_warnings: Revit warning counts, first seen (before) and last seen (after).
  * guard: the run guard that stopped the run.
+ * changeset: a check of the project's checks.json that ran after a change set this run made was
+ * applied (or applied to a copy), with its failures (element ids, files).
  */
 export type RunCheck =
   | { kind: "revit_warnings"; before: number; after: number }
-  | { kind: "guard"; code: GuardCode; message: string };
+  | { kind: "guard"; code: GuardCode; message: string }
+  | { kind: "changeset"; changeSetId: string; name?: string; result: CheckResult };
 
 /** One bar of the timeline. Times are ms from the run start. */
 export interface TimelineSpan {
@@ -123,6 +128,19 @@ export interface RunSummary {
   orchestrations: RunOrchestration[];
   /** Handoffs (Hub 2): in, this run continued a chat handed to it; out, this run handed the chat on. */
   handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
+  /** Requests that moved to a fallback account before they started (4.5), in order. */
+  fallbacks: RunFallback[];
+}
+
+/** One model.fallback of the run. */
+export interface RunFallback {
+  fromLabel: string;
+  toLabel: string;
+  toModel: string;
+  reason: ModelFallbackPayload["reason"];
+  consent: ModelFallbackPayload["consent"];
+  toLocal?: boolean;
+  atMs: number;
 }
 
 /** A pipeline or a parallel + judge run of a run. */
@@ -149,6 +167,8 @@ export interface RunChangeStats {
   written: number;
   pending: number;
   applied: number;
+  /** Written to a copy by "Apply to a copy" (not to the project folder or the open model). */
+  copied: number;
   dropped: number;
   added: number;
   removed: number;
@@ -164,6 +184,8 @@ export interface RunChangeSet extends RunChangeStats {
   /** Revit sets: the document, and its short name for the card ("B.rvt"). */
   document?: RevitDocumentRef;
   name?: string;
+  /** Applied to a copy: where the copy is. */
+  copy?: string;
 }
 
 const ms = (ts: string) => {
@@ -243,6 +265,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const orchestrations = new Map<string, RunOrchestration>();
   /** Spans of pipeline steps and parallel children, by orchestration and index. */
   const partSpans = new Map<string, TimelineSpan>();
+  const fallbacks: RunFallback[] = [];
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -472,6 +495,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         }
         break;
       }
+      case "model.fallback": {
+        const p = e.payload as ModelFallbackPayload;
+        const at = rel(e.ts);
+        fallbacks.push({ fromLabel: p.from.label, toLabel: p.to.label, toModel: p.to.model, reason: p.reason, consent: p.consent, ...(p.toLocal ? { toLocal: true } : {}), atMs: at });
+        timeline.push({ lane: "model", label: `Fallback: ${p.from.label} to ${p.to.label}`, startMs: at, endMs: at, status: "error" });
+        break;
+      }
       case "agent.handoff": {
         const p = e.payload as AgentHandoffPayload;
         handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
@@ -564,15 +594,19 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         target: cur.target,
         open: cur.state === "open",
         ...(cur.document ? { document: cur.document, name: revitDocumentName(cur.document) } : {}),
+        ...(cur.copy ? { copy: cur.copy.path } : {}),
         ...changeStats(items),
       });
+      // Checks that ran after this set was applied (5.8): results with element ids and files.
+      const name = cur.document ? revitDocumentName(cur.document) : undefined;
+      for (const r of cur.checks ?? []) checks.push({ kind: "changeset", changeSetId: cur.id, ...(name ? { name } : {}), result: r });
     }
     if (sets.length) {
       const sum = (k: keyof RunChangeStats) => sets.reduce((n, x) => n + x[k], 0);
       changes = {
         changeSetId: sets[0]!.changeSetId,
         open: sets[0]!.open,
-        files: sum("files"), staged: sum("staged"), written: sum("written"), pending: sum("pending"), applied: sum("applied"),
+        files: sum("files"), staged: sum("staged"), written: sum("written"), pending: sum("pending"), applied: sum("applied"), copied: sum("copied"),
         dropped: sum("dropped"), added: sum("added"), removed: sum("removed"), elements: sum("elements"),
         sets,
       };
@@ -627,6 +661,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     ...(sp.parent ? { parent: sp.parent } : {}),
     orchestrations: [...orchestrations.values()],
     ...(handoff ? { handoff } : {}),
+    fallbacks,
   };
 }
 
@@ -641,6 +676,7 @@ function changeStats(items: readonly ChangeItem[]): RunChangeStats {
     written: items.filter((i) => i.mode === "written").length,
     pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
     applied: items.filter((i) => i.status === "applied").length,
+    copied: items.filter((i) => i.status === "copied").length,
     dropped: items.length - live.length,
     added: liveFiles.reduce((n, i) => n + i.added, 0),
     removed: liveFiles.reduce((n, i) => n + i.removed, 0),
