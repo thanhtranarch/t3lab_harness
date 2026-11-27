@@ -50,7 +50,7 @@ export class MemoryStore {
   /** The project's memories and the global ones, project first, oldest first in each. Without a project: global only. */
   list(projectId?: string | null, status?: MemoryStatus): Memory[] {
     const rows = this.db
-      .prepare(`SELECT * FROM memory WHERE (project_id IS NULL OR project_id = ?) ${status ? "AND status = ?" : ""} ORDER BY project_id IS NULL, created_at, id`)
+      .prepare(`SELECT * FROM memory WHERE (project_id IS NULL OR project_id = ?) ${status ? "AND status = ?" : ""} ORDER BY project_id IS NULL, created_at, rowid`)
       .all(...(status ? [projectId ?? null, status] : [projectId ?? null])) as unknown as MemoryRow[];
     return rows.map(toMemory);
   }
