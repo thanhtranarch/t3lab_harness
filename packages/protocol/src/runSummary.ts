@@ -10,6 +10,7 @@ import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayl
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
 import type { AgentHandoffPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
+import type { ModelFallbackPayload } from "./fallback.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
@@ -123,6 +124,19 @@ export interface RunSummary {
   orchestrations: RunOrchestration[];
   /** Handoffs (Hub 2): in, this run continued a chat handed to it; out, this run handed the chat on. */
   handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
+  /** Requests that moved to a fallback account before they started (4.5), in order. */
+  fallbacks: RunFallback[];
+}
+
+/** One model.fallback of the run. */
+export interface RunFallback {
+  fromLabel: string;
+  toLabel: string;
+  toModel: string;
+  reason: ModelFallbackPayload["reason"];
+  consent: ModelFallbackPayload["consent"];
+  toLocal?: boolean;
+  atMs: number;
 }
 
 /** A pipeline or a parallel + judge run of a run. */
@@ -243,6 +257,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const orchestrations = new Map<string, RunOrchestration>();
   /** Spans of pipeline steps and parallel children, by orchestration and index. */
   const partSpans = new Map<string, TimelineSpan>();
+  const fallbacks: RunFallback[] = [];
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -472,6 +487,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         }
         break;
       }
+      case "model.fallback": {
+        const p = e.payload as ModelFallbackPayload;
+        const at = rel(e.ts);
+        fallbacks.push({ fromLabel: p.from.label, toLabel: p.to.label, toModel: p.to.model, reason: p.reason, consent: p.consent, ...(p.toLocal ? { toLocal: true } : {}), atMs: at });
+        timeline.push({ lane: "model", label: `Fallback: ${p.from.label} to ${p.to.label}`, startMs: at, endMs: at, status: "error" });
+        break;
+      }
       case "agent.handoff": {
         const p = e.payload as AgentHandoffPayload;
         handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
@@ -627,6 +649,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     ...(sp.parent ? { parent: sp.parent } : {}),
     orchestrations: [...orchestrations.values()],
     ...(handoff ? { handoff } : {}),
+    fallbacks,
   };
 }
 

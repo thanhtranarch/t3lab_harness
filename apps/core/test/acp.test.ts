@@ -217,7 +217,13 @@ describe("external agents in the app (step 6)", () => {
     expect(new AgentStateStore(file).enabled("codex", false)).toBe(true); // saved
     expect(agent.setEnabled(false)).toMatchObject({ enabled: false, status: "unavailable" });
     expect(agent.setEnabled(true)).toMatchObject({ status: "ready" }); // the notice is asked once
-    expect(KNOWN_AGENTS.every((k) => k.config.enabled === false && !/gemini|antigravity/i.test(k.config.command))).toBe(true);
+    expect(KNOWN_AGENTS.every((k) => k.config.enabled === false)).toBe(true);
+    // A Google entry (Gemini CLI, v1) keeps rule 9: the strongest warning, off, never delegated to.
+    const gem = KNOWN_AGENTS.find((k) => k.config.id === "gemini-cli")!;
+    const g = new AcpAgent({ ...gem.config, command: process.execPath }, { clientVersion: "t", state, meta: gem.meta });
+    expect(g.descriptor).toMatchObject({ googleLogin: true, enabled: false });
+    expect(g.descriptor.warning).toMatch(/account suspension/);
+    expect(gem.config.args).toEqual(["--acp"]);
   });
 
   it("warns about Google sign-ins and keeps them off", async () => {

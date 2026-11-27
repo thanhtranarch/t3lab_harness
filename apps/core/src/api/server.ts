@@ -39,6 +39,9 @@ import type { AddinInstaller } from "../addin/install.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
+import type { FallbackStore } from "../providers/fallback.js";
+import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
+import type { AgentRegistry } from "../agents/runtime.js";
 
 export interface ServerDeps {
   host: string;
@@ -99,6 +102,10 @@ export interface ServerDeps {
   /** Clash sets and the issues made from them. */
   clashes?: ClashService;
   issues?: IssueStore;
+  /** Fallback lists and project consents (4.5). Editing and consent answers are for the UI token only. */
+  fallback?: FallbackStore;
+  /** Process (JSON) agents added in the app (5.5). UI token only. */
+  processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -112,7 +119,11 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  * user's actions too: the UI token or a paired device (DEVICE_SCOPE_METHODS, with the checks in
  * deviceChecks below); never the CLI token. Agents may propose a batch (revit.propose_batch).
  */
-export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
+  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  // Sending a chat off this PC (4.5) and adding a program to run are the user's decisions at the desktop.
+  "consent.respond", "consent.pending", "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+]);
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
@@ -591,6 +602,61 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const s = RequestSchemas["hub.setSettings"].parse(raw).settings;
           if (s.delegateModel && !d.providers.get(s.delegateModel.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.delegateModel.accountId}`);
           return d.hubSettings.set(s);
+        }
+        case "fallback.get":
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          return d.fallback.get();
+        case "fallback.set": {
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          const q = RequestSchemas["fallback.set"].parse(raw);
+          if (!d.providers.account(q.accountId)) throw new RpcFailure("not_found", "Unknown provider account");
+          for (const t of q.entry.list) if (!d.providers.account(t.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${t.accountId}`);
+          try {
+            return d.fallback.set(q.accountId, q.entry);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "fallback.forget": {
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          const q = p as unknown as { projectId: string; accountId?: string };
+          d.fallback.forgetProject(q.projectId, q.accountId);
+          return { ok: true };
+        }
+        case "consent.respond": {
+          const q = p as unknown as { consentId: string; decision: "allow_chat" | "allow_project" | "deny" };
+          return { ok: d.runner.respondConsent(q.consentId, q.decision) };
+        }
+        case "consent.pending":
+          return d.runner.pendingConsents();
+        case "agents.saveProcess": {
+          const pa = d.processAgents;
+          if (!pa) throw new RpcFailure("internal", "Process agents are not available");
+          const q = RequestSchemas["agents.saveProcess"].parse(raw);
+          const cfg = q.config;
+          const have = pa.agents.get(cfg.id);
+          if (have && !(have instanceof ProcessJsonAgent && pa.store.get(cfg.id))) throw new RpcFailure("bad_request", `The id "${cfg.id}" is already used by another agent`);
+          if (have) await d.runner.closeSessions(cfg.id);
+          pa.store.save(cfg);
+          pa.agents.remove(cfg.id);
+          const agent = new ProcessJsonAgent(cfg, { ...pa.opts, editable: true });
+          pa.agents.add(agent);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.removeProcess": {
+          const pa = d.processAgents;
+          if (!pa) throw new RpcFailure("internal", "Process agents are not available");
+          const id = (p as unknown as { id: string }).id;
+          if (!pa.store.get(id)) throw new RpcFailure("not_found", "Only process agents added in the app can be removed here");
+          await d.runner.closeSessions(id);
+          pa.store.remove(id);
+          pa.agents.remove(id);
+          return { ok: true };
+        }
+        case "agents.processConfig": {
+          const cfg = d.processAgents?.store.get((p as unknown as { id: string }).id);
+          if (!cfg) throw new RpcFailure("not_found", "Unknown process agent");
+          return cfg;
         }
         case "agents.setEnabled":
         case "agents.check": {

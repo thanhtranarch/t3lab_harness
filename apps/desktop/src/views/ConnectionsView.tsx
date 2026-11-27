@@ -3,6 +3,8 @@ import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parse
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
+import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
+import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
 import { McpCatalogPanel } from "./McpCatalogPanel";
 import { OcrEngine } from "./OcrEngine";
 import { RevitAddinPanel } from "./RevitAddinPanel";
@@ -182,6 +184,11 @@ export function ConnectionsView() {
   const [adding, setAdding] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string>();
   const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
+  /** Fallback lists (4.5); read from the Core's own file, no network. */
+  const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
+  const [editingFallback, setEditingFallback] = useState<string>();
+  const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
+  useEffect(loadFallback, [loadFallback]);
   // The queues change while chats run; a local call, so polling while the page is open is cheap.
   useEffect(() => {
     const load = () => core.call("queue.list", {}).then((l) => setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])))).catch(() => {});
@@ -232,6 +239,7 @@ export function ConnectionsView() {
             <th>Sign-in</th>
             <th>Status</th>
             <th>Queue</th>
+            <th title="Where requests go when this account is down (4.5)">Fallback</th>
             <th className="n">Models</th>
             <th />
           </tr>
@@ -250,6 +258,11 @@ export function ConnectionsView() {
                   )}
                 </td>
                 <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">No queue</span>}</td>
+                <td><div className="fallback-cell">
+                  <span className={fallback.accounts[a.id]?.list.length ? "" : "t3-faint"}>{fallbackSummary(fallback.accounts[a.id], accounts)}</span>
+                  {!!fallback.accounts[a.id]?.queueWaitMs && <span className="t3-faint t3-data">after {Math.round(fallback.accounts[a.id]!.queueWaitMs! / 1000)} s in the queue</span>}
+                  <span><button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>Set fallback</button></span>
+                </div></td>
                 <td className="n">{models[a.id]?.length ?? ""}</td>
                 <td className="row-actions">
                   <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>Check connection</button>
@@ -268,6 +281,15 @@ export function ConnectionsView() {
           })}
         </tbody>
       </table>
+      {editingFallback && accounts.find((a) => a.id === editingFallback) && (
+        <FallbackForm key={editingFallback} account={accounts.find((a) => a.id === editingFallback)!} accounts={accounts} entry={fallback.accounts[editingFallback]} hasQueue={!!queues[editingFallback]}
+          onClose={() => setEditingFallback(undefined)}
+          onSaved={() => {
+            setEditingFallback(undefined);
+            loadFallback();
+          }} />
+      )}
+      <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
       {info?.accountsError && (
         <div className="run-error notice server-notice" role="alert"><b>Model servers were not loaded.</b> {info.accountsError}</div>
       )}

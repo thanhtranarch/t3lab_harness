@@ -11,6 +11,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
+import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "@t3lab/protocol";
 
 export const AcpAgentConfigSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, "lower-case letters, digits, - and _ (at most 40)").refine((s) => s !== "native", "native is the built-in agent"),
@@ -26,9 +27,11 @@ export const AcpAgentConfigSchema = z.object({
 
 export type AcpAgentConfig = z.infer<typeof AcpAgentConfigSchema>;
 
-const FileSchema = z.object({ agents: z.array(AcpAgentConfigSchema).default([]) });
+/** An entry with `"type": "process"` is a limited process (JSON) agent (5.5); everything else is ACP. */
+const EntrySchema = z.union([ProcessAgentConfigSchema, AcpAgentConfigSchema.extend({ type: z.literal("acp").optional() })]);
+const FileSchema = z.object({ agents: z.array(EntrySchema).default([]) });
 
-export function loadAgentsConfig(path: string): { agents: AcpAgentConfig[]; error?: string } {
+export function loadAgentsConfig(path: string): { agents: AcpAgentConfig[]; processAgents?: ProcessAgentConfig[]; error?: string } {
   if (!existsSync(path)) return { agents: [] };
   try {
     const parsed = FileSchema.safeParse(JSON.parse(readFileSync(path, "utf8")));
@@ -38,7 +41,9 @@ export function loadAgentsConfig(path: string): { agents: AcpAgentConfig[]; erro
       if (ids.has(a.id)) return { agents: [], error: `agents: the id "${a.id}" is used twice` };
       ids.add(a.id);
     }
-    return { agents: parsed.data.agents };
+    const proc = parsed.data.agents.filter((a): a is ProcessAgentConfig => a.type === "process");
+    const acp = parsed.data.agents.filter((a) => a.type !== "process").map(({ type: _t, ...a }) => a as AcpAgentConfig);
+    return { agents: acp, ...(proc.length ? { processAgents: proc } : {}) };
   } catch (err) {
     return { agents: [], error: err instanceof Error ? err.message : String(err) };
   }

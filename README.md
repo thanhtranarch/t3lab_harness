@@ -216,6 +216,8 @@ T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://
 - **Health checks are passive:** the harness only looks for the program; it never runs it to check.
 - **Record traffic for test fixtures:** `T3_ACP_RECORD=<folder>` writes every ACP message as JSON lines.
 - **Connections, Agents:** every agent with where it comes from (built in, a known program, agents.json), where its program was found or how to install it, a **Check version** button (runs only `--version`), and **Turn on / Turn off**. Known programs (your Codex and your Claude Code through their ACP adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`) are listed but **off** until you turn them on. Turning an agent on shows its notice (whose plan and terms apply) and needs a tick; Gemini CLI and Antigravity entries get a strong warning, because Google's terms forbid their sign-in in other software. Turning an agent off stops its running turn and ends its sessions. Only agents that are on appear in the chat's picker.
+- **More known programs (v1):** Gemini CLI (`gemini --acp`, with a Gemini API key only; the Google sign-in warning applies and it is never a delegation target), OpenCode (`opencode acp`), goose (`goose acp`), Qwen Code (`qwen --acp`), GitHub Copilot CLI (`copilot --acp`), Mistral Vibe (`vibe-acp`) and Auggie (`auggie --acp`). Each command was checked against the vendor's own docs (docs/architecture.md 5.5); all are off until you turn them on.
+- **Command agents (JSON), limited:** for a CLI without ACP, **Connections → Agents → Add a command agent (JSON)** runs a command once per message in the project folder, for example `claude -p {{prompt}} --output-format json`, and reads one JSON result (the answer field, an optional error field), or JSON lines when the command streams (`--output-format stream-json`: a text-piece field and the final line's type). Templates for Claude Code print mode and Gemini CLI headless mode are filled in for you. Such an agent is marked **Limited**: it gets no harness tools, asks no approvals and writes nothing through the harness (the program's own tools run under its own rules). Your message is one argument (or goes to its stdin), never through a shell; on Windows a `.cmd` program must read it from stdin. The run guards apply: its own timeout, the run's wall clock and idle limit, and **Stop**, which kills the process and the processes it started. Saved in `process-agents.json`; an `agents.json` entry with `"type": "process"` works too.
 - **Harness tools for agents:** an agent starts with `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token: it can call tools, never approve them) and, in the installed app, the bundled `t3lab` on its PATH; the first message of a session carries the short `t3lab` note. The stdio servers of mcp.json are passed in `session/new`, and the agent starts its own copies.
 
 ## Hub (agents calling each other)
@@ -307,7 +309,27 @@ Each chat run ends with a small **Run summary** card (docs/architecture.md 12.2,
 
 - **Rows:** model or agent, wall time (and how much of it waited for your approval), model turns with tokens in and out, tool calls (failed, not allowed, did not finish, time), approvals (asked, allowed, denied), the files this run staged or wrote with a **Review** button while the change set is open, Revit warning counts before and after when a tool result has them (`{"warnings": [...]}` or `{"warningCount": n}`), the run guard that stopped the run, and sources: sheets the tool results pointed to, deduplicated, which open in the Drawings view.
 - **Timeline:** a time axis with one row for model turns, one for tool calls and one for approvals, bars by duration, and a table with the same data under it.
-- **Not built yet:** naming-rule check results (no naming tool reports them yet), knowledge sources beyond `knowledge.result` events with sheet refs (step 10), a `run.summary` RPC (the UI computes the card from the events it already has), the live view and sequence diagram (screens 7 and 8).
+- **Fallbacks:** a row per request that moved to another account (4.5): which account answered, why, and whose consent allowed it.
+- **Not built yet:** naming-rule check results (no naming tool reports them yet), knowledge sources beyond `knowledge.result` events with sheet refs (step 10), a `run.summary` RPC (the UI computes the card from the events it already has).
+
+## Live graph, sequence diagram and replay
+
+Three tabs over every chat: **Chat**, **Live graph** and **Sequence** (docs/architecture.md 5.7, screens 7 and 8). Both views are built only from the run's events, with pure functions in `packages/protocol` (`buildGraph`, `layoutGraph`, `buildSequence`, `toMermaid`), so they show the same after a reload and on any client that can read the chat.
+
+- **Live graph ("Agents – live view"):** a node per actor: you, the Assistant, external agents, model accounts, tool servers, Revit; each agent with its state (working, running a tool, needs approval, done, failed, stopped). Each link carries its event count; the newest one lights up and shows its last message. Delegations, pipeline steps, parallel answers and the judge are nested boxes. Columns by depth (you, the chat's agents, their delegates, then models and tools), drawn as SVG with no graph library. The events of the delegates' chats are followed live. A table under it holds the same data. **Show** picks the whole chat or one run.
+- **Sequence:** participants in order of first appearance, solid arrows for asks and dashed for answers, a note for each approval, fallback and stop, and a `par` frame with one branch per answer of a parallel run. Filters: hide model calls (on by default), hide tool detail. Click an arrow or a link to see its event.
+- **Mermaid export:** **Copy Mermaid** or **Save as .mmd** writes `sequenceDiagram` text you can paste into docs. Labels are cut to about 60 characters and every `# ; % & < >` is written as a Mermaid entity code (`#59;`), so a label can never end a line, start a comment or add HTML.
+- **Replay:** **Replay a run…** steps through a finished run's events (its delegates' too) with play, pause, step, a scrubber and speed (0.5× to 8×). The chat, the graph and the sequence all show the state at that moment. It is read-only: nothing is sent and nothing runs again; the composer and the approval cards are hidden until **Back to live**.
+- A paired phone with the read scope can read the same events (`conversation.events`); it has no new RPC.
+
+## Fallback server (local server down)
+
+Each model account can name an ordered list of other accounts and models (picked from each provider's live model list) in **Connections → Providers → Set fallback** (docs/architecture.md 4.5).
+
+- **When:** the account does not answer, answers with an error that says "try again" (429, 5xx), or a request waited in its queue longer than the time you set. A request that already started to answer is never moved; an error that will not go away (a bad key, a bad request) is not moved either. The rest of that run stays on the account that answered.
+- **Local → cloud asks first:** the first time in a chat, a card asks **"Send this chat to <cloud host>? It leaves this PC."** with **Send for this chat**, **Always for "<project>"** (stored in `fallback.json`, listed under Providers with **Forget**) and **Don't send**. Without your yes the request fails with a clear message and nothing leaves the PC. Local → local (this PC, the office network) and cloud → cloud ask nothing; cloud → local is only noted.
+- **What you see:** a note in the chat ("Local server is down — answered by <account> (cloud)."), a **Fallback** row in the run summary, a mark on the timeline, a `model.fallback` event (from, to, reason, consent) and a link to the fallback model in the live graph.
+- Only the desktop app can change the lists or answer the card (`fallback.*`, `consent.respond`); the CLI token and phones cannot.
 
 ## Improve (self-improvement)
 
@@ -350,7 +372,8 @@ A PC next to Revit has one GPU. Each **local** account (this PC or the office ne
 - **Run time guard:** time spent waiting in the queue does not count, like time waiting for your approval. The idle guard starts when the request reaches the server.
 - **Numbers per request:** the events `model.queued` (place in line), `model.request` (sent, with the queue wait) and `model.response` (queue wait, time to first token, duration, tokens in and out, output tokens per second) never carry the prompt or the answer. The chat shows them under each answer, and Improve → Real use shows the averages per model.
 - The RPCs `queue.list` and `queue.set` are for the desktop UI only; the CLI token cannot call them.
-- **Not built yet:** fallback to another server when one is down (v1), the embedding job (step 11) as a background caller.
+- **Fallback:** see "Fallback server" above; a queue wait limit per account moves a waiting request to the next account in its list.
+- **Not built yet:** the embedding job (step 11) as a background caller.
 
 ## MCP servers
 

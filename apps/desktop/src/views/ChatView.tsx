@@ -17,6 +17,9 @@ import { MemoryForm, type MemoryDraft } from "./MemoryForm";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
+import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
+import { ChatTabs, ConsentCard, ReplayBar, RunViews, fallbackState, type ChatTab } from "./LiveView";
+import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
@@ -174,7 +177,18 @@ export function ChatView() {
   const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [editing, setEditing] = useState(false);
   const [convs, setConvs] = useState<Conversation[]>([]);
-  const [thread, setThread] = useState<ThreadState>(emptyThread);
+  const [liveThread, setThread] = useState<ThreadState>(emptyThread);
+  /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
+  const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
+  const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
+  const [tab, setTab] = useState<ChatTab>("chat");
+  /** Replay of a finished run: read-only, it only picks how many events are shown. */
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
+  const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
+  const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
+  const replayThread = useMemo(() => (replay ? shownEvents.filter((e) => e.conversationId === current).reduce(reduceThread, emptyThread) : undefined), [replay, shownEvents, current]);
+  const thread = replayThread ?? liveThread;
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [accountId, setAccountId] = useState<string>("");
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -451,9 +465,13 @@ export function ChatView() {
     if (!current) return;
     setThread(emptyThread);
     setChildEvents({});
+    setConvEvents([]);
+    setKidEvents({});
+    setReplay(null);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
+      if (!EPHEMERAL_EVENT_TYPES.has(e.type)) setConvEvents((x) => (x.some((y) => y.id === e.id) ? x : [...x, e]));
       if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
       if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
     });
@@ -467,6 +485,35 @@ export function ChatView() {
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools]);
+
+  // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
+  // followed live, so the graph and the sequence show their agents working (5.7). Read only.
+  const kidIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const e of allEvents) {
+      const p = e.payload as { childConversationId?: string; judge?: { childConversationId?: string } };
+      if (p?.childConversationId && p.childConversationId !== current) ids.add(p.childConversationId);
+      if (p?.judge?.childConversationId && p.judge.childConversationId !== current) ids.add(p.judge.childConversationId);
+    }
+    return [...ids].sort();
+  }, [allEvents, current]);
+  const kidKey = kidIds.join("|");
+  useEffect(() => {
+    if (!kidIds.length) return;
+    const mine = new Set(kidIds);
+    const off = core.onEvent((e) => {
+      if (!mine.has(e.conversationId) || EPHEMERAL_EVENT_TYPES.has(e.type)) return;
+      setKidEvents((x) => {
+        const list = x[e.conversationId] ?? [];
+        return list.some((y) => y.id === e.id) ? x : { ...x, [e.conversationId]: [...list, e] };
+      });
+    });
+    for (const id of kidIds) void core.subscribe(id).catch(() => {});
+    return () => {
+      off();
+      for (const id of kidIds) void core.unsubscribe(id).catch(() => {});
+    };
+  }, [core, kidKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The estimate of the next request: project instructions, memories, the chat, the draft's attachments (no provider call).
   const pendingRefs = useMemo(() => draft.attachments.filter((a) => !a.error).map((a) => a.ref), [draft.attachments]);
@@ -639,6 +686,22 @@ export function ChatView() {
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
   const question = pendingQuestion(thread);
+  /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
+  const fb = useMemo(() => fallbackState(shownEvents.filter((e) => e.conversationId === current)), [shownEvents, current]);
+  const runsToReplay = useMemo(() => (current ? finishedRuns(allEvents, current) : []), [allEvents, current]);
+  const live = !replay;
+  /** The first assistant message of each run, where its fallback notes go. */
+  const noteAt = useMemo(() => {
+    const at = new Map<string, string>();
+    for (const m of thread.messages) if (m.role === "assistant" && m.runId && !at.has(m.runId)) at.set(m.runId, m.id);
+    return at;
+  }, [thread.messages]);
+  const noteRow = (n: { id: string; text: string }) => (
+    <div key={n.id} className="fallback-note" role="note">
+      <i className="codicon codicon-arrow-swap" aria-hidden="true" />
+      <span>{n.text}</span>
+    </div>
+  );
   const meter = contextMeter(snap, selectedModel?.contextWindow);
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
@@ -694,7 +757,25 @@ export function ChatView() {
       </aside>
 
       <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label="Chat">
-        <div className="msgs" ref={scroller}>
+        <div className="chat-top">
+        <div className="chat-head">
+          <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
+          <span className="grow" />
+          {!replay && runsToReplay.length > 0 && (
+            <select className="replay-pick" aria-label="Replay a run" value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+              <option value="">Replay a run…</option>
+              {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
+            </select>
+          )}
+        </div>
+        {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? "Run"} />}
+        </div>
+        {tab !== "chat" && current && (
+          <div className="msgs msgs--views">
+            <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? "chat"} live={live} />
+          </div>
+        )}
+        <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
@@ -730,6 +811,7 @@ export function ChatView() {
             </div>
           ) : (
             <Fragment key={m.id}>
+            {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
             <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? "Summarised: the model gets the summary, not this message" : undefined}>
               {m.role === "assistant" && (
                 <div className="who">
@@ -811,17 +893,23 @@ export function ChatView() {
               <span className="t3-faint">The run starts when the server is free. Stop removes it from the queue.</span>
             </div>
           )}
-          {question && (
+          {fb.notes.filter((n) => !n.runId || !noteAt.has(n.runId)).map(noteRow)}
+          {fb.pending.map((c) => (
+            <div key={c.consentId} className="turn">
+              <ConsentCard c={c} readOnly={!live} onDecide={(decision) => void core.call("consent.respond", { consentId: c.consentId, decision }).catch(() => {})} />
+            </div>
+          ))}
+          {question && live && (
             <div className="turn">
               <QuestionCard key={question.questionId} question={question} onAnswer={(answer) => void core.call("question.respond", { questionId: question.questionId, answer }).catch(() => {})} />
             </div>
           )}
-          {asking && (
+          {asking && live && (
             <div className="turn">
               <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
             </div>
           )}
-          {stopped && (
+          {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
               <p className="run-error-text"><b>The run was stopped.</b> {stopped.message}</p>
               <div className="perm-actions">
@@ -838,7 +926,7 @@ export function ChatView() {
           )}
         </div>
 
-        <div className="composer">
+        <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
@@ -916,6 +1004,7 @@ export function ChatView() {
                 </button>
               )}
               {!usesModel && agent && <span className="t3-faint hint agent-note">Uses {agent.name}'s own sign-in and model</span>}
+              {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>Limited: no harness tools or approvals</span>}
               {usesModel && selectedModel?.caps.reasoning && (
                 <select aria-label="Effort" value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
                   <option value="">Default effort</option>

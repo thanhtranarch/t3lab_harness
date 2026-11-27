@@ -53,6 +53,8 @@ import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
+import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
+import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 
 export const VERSION = "0.1.0";
 
@@ -70,6 +72,8 @@ export interface Core {
   hub: Hub;
   /** Port of the Hub listener (5.4). */
   hubPort: number;
+  /** Fallback lists and stored project consents (4.5). */
+  fallback: FallbackStore;
   close(): Promise<void>;
 }
 
@@ -201,7 +205,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
   const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
-  const loadedAgents: { agents: AcpAgentConfig[]; error?: string } = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
+  const loadedAgents: ReturnType<typeof loadAgentsConfig> = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
   if (loadedAgents.error) {
     agentsConfig.error = loadedAgents.error;
     console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
@@ -225,7 +229,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const known = KNOWN_AGENTS.find((k) => k.config.id === a.id);
       agents.add(new AcpAgent(a, { ...shared, meta: known ? { ...known.meta, source: "config" } : { source: "config" } }));
     }
+    // Limited process (JSON) agents (5.5): from agents.json ("type": "process") and those added in the app.
+    for (const a of loadedAgents.processAgents ?? []) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv }));
   }
+  const processAgents = new ProcessAgentStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "process-agents.json"));
+  if (processAgents.loadError) console.error(`[core] ${processAgents.loadError}`);
+  for (const a of processAgents.all()) if (!agents.get(a.id)) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv, editable: true }));
+  const processAgentOpts = { state, env: agentEnv };
 
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
@@ -247,9 +257,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
   const toolHost = tools;
+  // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
+  const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
+  if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
+  const consents = new ConsentBroker();
   const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
   const composer = new Composer(store, drawings, kb);
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents } });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
@@ -284,7 +298,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents } });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -312,6 +326,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     runner,
     hub,
     hubPort: hubListener.port,
+    fallback,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();

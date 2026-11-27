@@ -1,0 +1,1514 @@
+[
+ {
+  "id": "01M8EBMEZHQM3SWD141X8GJCKM",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.817Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "message.created",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEZH674T55DAZQP8YDX3",
+   "role": "user",
+   "text": "Ask 3 agents in parallel, judged by Fake Agent: par-write and write a note"
+  }
+ },
+ {
+  "id": "01M8EBMEZHWYBAPNHYNM30G77N",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.817Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "run.started",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "agentId": "hub:parallel",
+   "coordinator": "parallel",
+   "accountId": "mock",
+   "model": "mock-echo"
+  }
+ },
+ {
+  "id": "01M8EBMEZN9TCM2ENZK8SMJKE3",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.821Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "task": "par-write and write a note",
+   "rubric": "pick B",
+   "agents": [
+    {
+     "agentId": "fake",
+     "label": "Fake Agent"
+    },
+    {
+     "agentId": "fake2",
+     "label": "Second Agent"
+    },
+    {
+     "agentId": "native",
+     "label": "Assistant"
+    }
+   ],
+   "judge": {
+    "agentId": "fake",
+    "label": "Fake Agent"
+   },
+   "by": "user"
+  }
+ },
+ {
+  "id": "01M8EBMEZTRG67F4694BSJB09Z",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.826Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 0,
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "childConversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+   "childRunId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMF00SZZ4VJPN2QMTGE5J",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.832Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 1,
+   "agentId": "fake2",
+   "agentLabel": "Second Agent",
+   "childConversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+   "childRunId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMF010WT2T3HV9CFNHQ0Z",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.833Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 2,
+   "agentId": "native",
+   "agentLabel": "Assistant",
+   "childConversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+   "childRunId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+   "status": "running"
+  }
+ },
+ {
+  "id": "01M8EBMF08Q9N1ZX0KBT7G9H3C",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.840Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "native",
+   "label": "Assistant"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 2,
+   "agentId": "native",
+   "agentLabel": "Assistant",
+   "childConversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+   "childRunId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+   "status": "finished",
+   "text": "The tool returned:\nStaged notes/mock-note.txt (60 characters, new file) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 6,
+    "turns": 2,
+    "tokensIn": 0,
+    "tokensOut": 59,
+    "toolCalls": 1,
+    "approvals": 0,
+    "changes": 1
+   },
+   "changeSetIds": [
+    "cs_01M8EBMF0410RE0706ZXE5EV4S"
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMF6319EJE6RZ35AS2ZTR",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:17.027Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMF63ZPF82RPSCKPQMETB",
+  "type": "permission.requested",
+  "from": {
+   "kind": "system",
+   "id": "permissions",
+   "label": "Permissions"
+  },
+  "to": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBMF63PZGH13A7JCKY0JCA",
+   "callId": "acp_01M8EBMF63B60WQ4BGAKANHPVX",
+   "toolId": "fake__fs_write",
+   "server": "fake",
+   "name": "write file",
+   "args": {
+    "path": "shared.md",
+    "characters": 12
+   },
+   "risk": "write",
+   "via": {
+    "agentId": "fake",
+    "label": "Fake Agent",
+    "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+    "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF64G10C7JF915773KX2",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:17.028Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMF63ZPF82RPSCKPQMETB",
+  "type": "permission.resolved",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBMF63PZGH13A7JCKY0JCA",
+   "callId": "acp_01M8EBMF63B60WQ4BGAKANHPVX",
+   "decision": "allow_once"
+  }
+ },
+ {
+  "id": "01M8EBMF6D7XTYP1M7SB0PYM7V",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:17.037Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 0,
+   "agentId": "fake",
+   "agentLabel": "Fake Agent",
+   "childConversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+   "childRunId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+   "status": "finished",
+   "text": "Answer from fake.",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 209,
+    "turns": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "toolCalls": 2,
+    "approvals": 1,
+    "changes": 1
+   },
+   "changeSetIds": [
+    "cs_01M8EBMF6427RW2TBRZ2W5AV38"
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMF6V202WMEG2JB30JGPZ",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:17.051Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMF6TJWTK2NHT8PW0N7XF",
+  "type": "permission.requested",
+  "from": {
+   "kind": "system",
+   "id": "permissions",
+   "label": "Permissions"
+  },
+  "to": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBMF6T4AG2JW2J2WY4NVXN",
+   "callId": "acp_01M8EBMF6TD13ZARBN9SBQVCNW",
+   "toolId": "fake2__fs_write",
+   "server": "fake2",
+   "name": "write file",
+   "args": {
+    "path": "shared.md",
+    "characters": 13
+   },
+   "risk": "write",
+   "via": {
+    "agentId": "fake2",
+    "label": "Second Agent",
+    "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+    "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF6VG6ZK56PFEMYNBK0Y",
+  "seq": 12,
+  "ts": "2026-11-27T11:18:17.051Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMF6TJWTK2NHT8PW0N7XF",
+  "type": "permission.resolved",
+  "from": {
+   "kind": "user",
+   "id": "user",
+   "label": "You"
+  },
+  "payload": {
+   "requestId": "perm_01M8EBMF6T4AG2JW2J2WY4NVXN",
+   "callId": "acp_01M8EBMF6TD13ZARBN9SBQVCNW",
+   "decision": "allow_once"
+  }
+ },
+ {
+  "id": "01M8EBMF6ZQJQ2BYZH1DMXP45A",
+  "seq": 13,
+  "ts": "2026-11-27T11:18:17.055Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.child",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "index": 1,
+   "agentId": "fake2",
+   "agentLabel": "Second Agent",
+   "childConversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+   "childRunId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+   "status": "finished",
+   "text": "Answer from fake2.",
+   "summary": {
+    "status": "finished",
+    "endCode": "stop",
+    "wallMs": 226,
+    "turns": 1,
+    "tokensIn": 0,
+    "tokensOut": 0,
+    "toolCalls": 2,
+    "approvals": 1,
+    "changes": 1
+   },
+   "changeSetIds": [
+    "cs_01M8EBMF6VBPD26Y2AT8W09W6R"
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMFEJFCQDZXMFBRMHNSE2",
+  "seq": 14,
+  "ts": "2026-11-27T11:18:17.298Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "type": "parallel.judged",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "orchestrationId": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+   "status": "finished",
+   "judge": {
+    "agentId": "fake",
+    "label": "Fake Agent",
+    "childConversationId": "conv_01M8EBMF6ZDR80SWBDHE66P7ZN",
+    "childRunId": "run_01M8EBMF704YHTBA0DZA8058T8",
+    "summary": {
+     "status": "finished",
+     "endCode": "stop",
+     "wallMs": 240,
+     "turns": 1,
+     "tokensIn": 0,
+     "tokensOut": 0,
+     "toolCalls": 0,
+     "approvals": 0,
+     "changes": 0
+    }
+   },
+   "choice": 1,
+   "merged": false,
+   "reason": "The rubric asked for B.",
+   "text": "Answer from fake2.",
+   "kept": [
+    {
+     "index": 1,
+     "changeSetIds": [
+      "cs_01M8EBMF6VBPD26Y2AT8W09W6R"
+     ],
+     "childConversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T"
+    }
+   ],
+   "discarded": [
+    {
+     "index": 0,
+     "changeSetIds": [
+      "cs_01M8EBMF6427RW2TBRZ2W5AV38"
+     ],
+     "childConversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+     "note": "Discarded: Fake Agent chose answer B (Second Agent), not A (Fake Agent). The rubric asked for B."
+    },
+    {
+     "index": 2,
+     "changeSetIds": [
+      "cs_01M8EBMF0410RE0706ZXE5EV4S"
+     ],
+     "childConversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+     "note": "Discarded: Fake Agent chose answer B (Second Agent), not C (Assistant). The rubric asked for B."
+    }
+   ]
+  }
+ },
+ {
+  "id": "01M8EBMFEJ1YD30MJ44Y18V3SE",
+  "seq": 15,
+  "ts": "2026-11-27T11:18:17.298Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "causedBy": "01M8EBMEZHWYBAPNHYNM30G77N",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFEJB70Z2ZQ7R7Q7VBV5",
+   "role": "assistant",
+   "text": "Chosen: answer B (Second Agent). The rubric asked for B.\n\nAnswer from fake2.\n\nSecond Agent's 1 change set stays open for the user's review; the other answers' changes were discarded."
+  }
+ },
+ {
+  "id": "01M8EBMFEK62HCZVPYBYWCX8VN",
+  "seq": 16,
+  "ts": "2026-11-27T11:18:17.299Z",
+  "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+  "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+  "causedBy": "01M8EBMEZHWYBAPNHYNM30G77N",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 482
+  }
+ },
+ {
+  "id": "01M8EBMEZPTE7A62NPSYJEBWAB",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.822Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEZPYTJ0W96CNYC7Z8DD",
+   "role": "user",
+   "text": "Task from Parallel + judge, given to 3 agents at once through T3Lab Harness; a judge (Fake Agent) compares the answers:\npar-write and write a note\n\nThe judge's rubric:\npick B\n\nAnswer with the result only. Your file and Revit changes are staged in your own chat for the user's review; nothing is applied."
+  }
+ },
+ {
+  "id": "01M8EBMEZP6GN1F80FYC2RPG2X",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.822Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "agentId": "fake",
+   "parent": {
+    "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+    "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+    "label": "Parallel + judge",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+    "kind": "parallel",
+    "index": 0
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF620T3MYB20BP28PTN7",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:17.026Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "type": "tool.call",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "fake:edit",
+   "label": "Write fake.md"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF625W1MSVR46K4ZCNX3",
+   "toolId": "fake__edit",
+   "server": "fake",
+   "name": "Write fake.md",
+   "args": {
+    "path": "fake.md"
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBMF63ZPF82RPSCKPQMETB",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:17.027Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "type": "tool.call",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "files:write",
+   "label": "Write file"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF63B60WQ4BGAKANHPVX",
+   "toolId": "fake__fs_write",
+   "server": "fake",
+   "name": "write file",
+   "args": {
+    "path": "shared.md",
+    "characters": 12
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBMF64VGPX183AR61K0D9G",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:17.028Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "type": "changeset.updated",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "changeSet": {
+    "id": "cs_01M8EBMF6427RW2TBRZ2W5AV38",
+    "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+    "target": "files",
+    "state": "open",
+    "items": [
+     {
+      "id": "chg_01M8EBMF64DCAGMQ4B3PBD9NCZ",
+      "kind": "file",
+      "path": "shared.md",
+      "op": "create",
+      "mode": "staged",
+      "status": "pending",
+      "excluded": false,
+      "from": {
+       "kind": "agent",
+       "id": "fake",
+       "label": "Fake Agent"
+      },
+      "beforeSize": null,
+      "afterSize": 12,
+      "added": 1,
+      "removed": 0,
+      "updatedAt": "2026-11-27T11:18:17.028Z"
+     }
+    ],
+    "createdAt": "2026-11-27T11:18:17.028Z",
+    "updatedAt": "2026-11-27T11:18:17.028Z"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF652WMYCZ21Q7XFNQTA",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:17.029Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMF63ZPF82RPSCKPQMETB",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "files:write",
+   "label": "Write file"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF63B60WQ4BGAKANHPVX",
+   "toolId": "fake__fs_write",
+   "text": "Wrote 12 characters to shared.md",
+   "isError": false,
+   "durationMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF66DG0BPSTGDA2VTSPZ",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:17.030Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMF620T3MYB20BP28PTN7",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "fake:edit",
+   "label": "Write fake.md"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF625W1MSVR46K4ZCNX3",
+   "toolId": "fake__edit",
+   "text": "Done",
+   "isError": false,
+   "durationMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF67DC5QBD7WFJ68RC3Z",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:17.031Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMEZP6GN1F80FYC2RPG2X",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF5ZVH7EZ85HG1WRDWTD",
+   "role": "assistant",
+   "text": "Answer from fake."
+  }
+ },
+ {
+  "id": "01M8EBMF68TYSEFDP50ZM5YQGQ",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:17.031Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "runId": "run_01M8EBMEZPDE2TH16PJBTRT25P",
+  "causedBy": "01M8EBMEZP6GN1F80FYC2RPG2X",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 209
+  }
+ },
+ {
+  "id": "01M8EBMFEHWJ9X48634CA546QC",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:17.297Z",
+  "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+  "type": "changeset.discarded",
+  "from": {
+   "kind": "system",
+   "id": "hub",
+   "label": "Hub"
+  },
+  "payload": {
+   "changeSet": {
+    "id": "cs_01M8EBMF6427RW2TBRZ2W5AV38",
+    "conversationId": "conv_01M8EBMEZNR8AD5S22XZYJVP79",
+    "target": "files",
+    "state": "discarded",
+    "items": [
+     {
+      "id": "chg_01M8EBMF64DCAGMQ4B3PBD9NCZ",
+      "kind": "file",
+      "path": "shared.md",
+      "op": "create",
+      "mode": "staged",
+      "status": "discarded",
+      "excluded": false,
+      "from": {
+       "kind": "agent",
+       "id": "fake",
+       "label": "Fake Agent"
+      },
+      "beforeSize": null,
+      "afterSize": 12,
+      "added": 1,
+      "removed": 0,
+      "updatedAt": "2026-11-27T11:18:17.297Z"
+     }
+    ],
+    "createdAt": "2026-11-27T11:18:17.028Z",
+    "updatedAt": "2026-11-27T11:18:17.297Z",
+    "note": "Discarded: Fake Agent chose answer B (Second Agent), not A (Fake Agent). The rubric asked for B."
+   }
+  }
+ },
+ {
+  "id": "01M8EBMEZVZTT2BA7FJHJQF11K",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.827Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMEZVW7F1ZGFMT03GAGT4",
+   "role": "user",
+   "text": "Task from Parallel + judge, given to 3 agents at once through T3Lab Harness; a judge (Fake Agent) compares the answers:\npar-write and write a note\n\nThe judge's rubric:\npick B\n\nAnswer with the result only. Your file and Revit changes are staged in your own chat for the user's review; nothing is applied."
+  }
+ },
+ {
+  "id": "01M8EBMEZW4J5DDXVNJ1P3T4PD",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.828Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "agentId": "fake2",
+   "parent": {
+    "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+    "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+    "label": "Parallel + judge",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+    "kind": "parallel",
+    "index": 1
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF6TK7N0TND8EPSJ72AQ",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:17.050Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "type": "tool.call",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "fake2:edit",
+   "label": "Write fake2.md"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF6TXP9WF3GAE8GEF60P",
+   "toolId": "fake2__edit",
+   "server": "fake2",
+   "name": "Write fake2.md",
+   "args": {
+    "path": "fake2.md"
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBMF6TJWTK2NHT8PW0N7XF",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:17.050Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "type": "tool.call",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "files:write",
+   "label": "Write file"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF6TD13ZARBN9SBQVCNW",
+   "toolId": "fake2__fs_write",
+   "server": "fake2",
+   "name": "write file",
+   "args": {
+    "path": "shared.md",
+    "characters": 13
+   },
+   "risk": "write"
+  }
+ },
+ {
+  "id": "01M8EBMF6W4A9PRS4D2PP23H90",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:17.052Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "type": "changeset.updated",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "changeSet": {
+    "id": "cs_01M8EBMF6VBPD26Y2AT8W09W6R",
+    "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+    "target": "files",
+    "state": "open",
+    "items": [
+     {
+      "id": "chg_01M8EBMF6VAN3XDASE85NQF8XG",
+      "kind": "file",
+      "path": "shared.md",
+      "op": "create",
+      "mode": "staged",
+      "status": "pending",
+      "excluded": false,
+      "from": {
+       "kind": "agent",
+       "id": "fake2",
+       "label": "Second Agent"
+      },
+      "beforeSize": null,
+      "afterSize": 13,
+      "added": 1,
+      "removed": 0,
+      "updatedAt": "2026-11-27T11:18:17.052Z"
+     }
+    ],
+    "createdAt": "2026-11-27T11:18:17.051Z",
+    "updatedAt": "2026-11-27T11:18:17.052Z"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF6WSD7R2H07FBQS4VAQ",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:17.052Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMF6TJWTK2NHT8PW0N7XF",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "files:write",
+   "label": "Write file"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF6TD13ZARBN9SBQVCNW",
+   "toolId": "fake2__fs_write",
+   "text": "Wrote 13 characters to shared.md",
+   "isError": false,
+   "durationMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF6YZSN0SMWV28V16F5G",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:17.054Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMF6TK7N0TND8EPSJ72AQ",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "fake2:edit",
+   "label": "Write fake2.md"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "callId": "acp_01M8EBMF6TXP9WF3GAE8GEF60P",
+   "toolId": "fake2__edit",
+   "text": "Done",
+   "isError": false,
+   "durationMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF6Y2J98Y8MM8FX6CQD9",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:17.054Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMEZW4J5DDXVNJ1P3T4PD",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF6QSNZF0BPG6YGY3TQT",
+   "role": "assistant",
+   "text": "Answer from fake2."
+  }
+ },
+ {
+  "id": "01M8EBMF6Y7NMJSB764FWGWWRN",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:17.054Z",
+  "conversationId": "conv_01M8EBMEZVV8T4XFCYBS9CCM3T",
+  "runId": "run_01M8EBMEZVDTFX6KAPT9YPVGJK",
+  "causedBy": "01M8EBMEZW4J5DDXVNJ1P3T4PD",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake2",
+   "label": "Second Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 226
+  }
+ },
+ {
+  "id": "01M8EBMF0135AKMPCP3A8F15WR",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:16.833Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF0113S5SPD65K271EAR",
+   "role": "user",
+   "text": "Task from Parallel + judge, given to 3 agents at once through T3Lab Harness; a judge (Fake Agent) compares the answers:\npar-write and write a note\n\nThe judge's rubric:\npick B\n\nAnswer with the result only. Your file and Revit changes are staged in your own chat for the user's review; nothing is applied."
+  }
+ },
+ {
+  "id": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:16.833Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "accountId": "mock",
+   "model": "mock-echo",
+   "parent": {
+    "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+    "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+    "label": "Parallel + judge",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+    "kind": "parallel",
+    "index": 2
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF02CJYJ76S1F1XY66J2",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:16.834Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMF02H39VAATYK8YMDMTX",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF034J603K5WBR99VZGC",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:16.835Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMF02H39VAATYK8YMDMTX",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "tokensPerSec": null,
+   "finishReason": "tool_calls"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBMF0306CDX4HYR6HQRXNC",
+  "seq": 5,
+  "ts": "2026-11-27T11:18:16.835Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF01C23Q7JK9C96R1Y89",
+   "role": "assistant",
+   "text": "I'll use a tool for that.",
+   "model": "mock-echo",
+   "accountId": "mock",
+   "toolCalls": [
+    {
+     "id": "mock_call_1795778296834",
+     "name": "files__write",
+     "args": {
+      "path": "notes/mock-note.txt",
+      "text": "Note written by the offline mock at 2026-11-27T11:18:16.834Z"
+     }
+    }
+   ]
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBMF03D6KFF8JJNTSN2FWF",
+  "seq": 6,
+  "ts": "2026-11-27T11:18:16.835Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "type": "tool.call",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "to": {
+   "kind": "tool",
+   "id": "files__write",
+   "label": "Write text file"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296834",
+   "toolId": "files__write",
+   "server": "files",
+   "name": "write",
+   "args": {
+    "path": "notes/mock-note.txt",
+    "text": "Note written by the offline mock at 2026-11-27T11:18:16.834Z"
+   },
+   "risk": "write",
+   "staged": true
+  }
+ },
+ {
+  "id": "01M8EBMF04BD2V2EWNQEV7DVWT",
+  "seq": 7,
+  "ts": "2026-11-27T11:18:16.836Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "type": "changeset.updated",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "changeSet": {
+    "id": "cs_01M8EBMF0410RE0706ZXE5EV4S",
+    "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+    "target": "files",
+    "state": "open",
+    "items": [
+     {
+      "id": "chg_01M8EBMF044KVC69K85HS0Q7Z5",
+      "kind": "file",
+      "path": "notes/mock-note.txt",
+      "op": "create",
+      "mode": "staged",
+      "status": "pending",
+      "excluded": false,
+      "from": {
+       "kind": "model",
+       "id": "mock:mock-echo",
+       "label": "mock-echo"
+      },
+      "beforeSize": null,
+      "afterSize": 60,
+      "added": 1,
+      "removed": 0,
+      "updatedAt": "2026-11-27T11:18:16.836Z"
+     }
+    ],
+    "createdAt": "2026-11-27T11:18:16.836Z",
+    "updatedAt": "2026-11-27T11:18:16.836Z"
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF05VGHZJ28FHZKD1TJR",
+  "seq": 8,
+  "ts": "2026-11-27T11:18:16.837Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF03D6KFF8JJNTSN2FWF",
+  "type": "tool.result",
+  "from": {
+   "kind": "tool",
+   "id": "files__write",
+   "label": "Write text file"
+  },
+  "to": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "callId": "mock_call_1795778296834",
+   "toolId": "files__write",
+   "text": "Staged notes/mock-note.txt (60 characters, new file) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.",
+   "isError": false,
+   "durationMs": 2
+  }
+ },
+ {
+  "id": "01M8EBMF06KZNWS7YR28JC47V7",
+  "seq": 9,
+  "ts": "2026-11-27T11:18:16.838Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "model.request",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMF05FMVHED0JYH8YJQXD",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0
+  }
+ },
+ {
+  "id": "01M8EBMF0701YYXX7472HAG9T8",
+  "seq": 10,
+  "ts": "2026-11-27T11:18:16.839Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "model.response",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "requestId": "req_01M8EBMF05FMVHED0JYH8YJQXD",
+   "accountId": "mock",
+   "model": "mock-echo",
+   "priority": "agent",
+   "queuedMs": 0,
+   "ttftMs": 0,
+   "durationMs": 1,
+   "inputTokens": 0,
+   "outputTokens": 59,
+   "tokensPerSec": 59000,
+   "finishReason": "stop"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 59,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBMF07NYJ38RSDJW0ZH8HF",
+  "seq": 11,
+  "ts": "2026-11-27T11:18:16.839Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "message.created",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF05GBW51DX5PBCAREDM",
+   "role": "assistant",
+   "text": "The tool returned:\nStaged notes/mock-note.txt (60 characters, new file) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.",
+   "model": "mock-echo",
+   "accountId": "mock"
+  },
+  "meta": {
+   "tokensIn": 0,
+   "tokensOut": 59,
+   "durationMs": 1
+  }
+ },
+ {
+  "id": "01M8EBMF08SJ226GN8JJH4YHFK",
+  "seq": 12,
+  "ts": "2026-11-27T11:18:16.839Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "runId": "run_01M8EBMF01AT5XRXXEC0DAAF78",
+  "causedBy": "01M8EBMF0135ZP2GSHJ8XT4JKQ",
+  "type": "run.finished",
+  "from": {
+   "kind": "model",
+   "id": "mock:mock-echo",
+   "label": "mock-echo"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 59
+  },
+  "meta": {
+   "durationMs": 6
+  }
+ },
+ {
+  "id": "01M8EBMFEJCVG6H2HHX40RBQ3M",
+  "seq": 13,
+  "ts": "2026-11-27T11:18:17.298Z",
+  "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+  "type": "changeset.discarded",
+  "from": {
+   "kind": "system",
+   "id": "hub",
+   "label": "Hub"
+  },
+  "payload": {
+   "changeSet": {
+    "id": "cs_01M8EBMF0410RE0706ZXE5EV4S",
+    "conversationId": "conv_01M8EBMF01F7WV22K2SRP8NNKZ",
+    "target": "files",
+    "state": "discarded",
+    "items": [
+     {
+      "id": "chg_01M8EBMF044KVC69K85HS0Q7Z5",
+      "kind": "file",
+      "path": "notes/mock-note.txt",
+      "op": "create",
+      "mode": "staged",
+      "status": "discarded",
+      "excluded": false,
+      "from": {
+       "kind": "model",
+       "id": "mock:mock-echo",
+       "label": "mock-echo"
+      },
+      "beforeSize": null,
+      "afterSize": 60,
+      "added": 1,
+      "removed": 0,
+      "updatedAt": "2026-11-27T11:18:17.298Z"
+     }
+    ],
+    "createdAt": "2026-11-27T11:18:16.836Z",
+    "updatedAt": "2026-11-27T11:18:17.298Z",
+    "note": "Discarded: Fake Agent chose answer B (Second Agent), not C (Assistant). The rubric asked for B."
+   }
+  }
+ },
+ {
+  "id": "01M8EBMF70TVV1NAJKVAXHNQFE",
+  "seq": 1,
+  "ts": "2026-11-27T11:18:17.056Z",
+  "conversationId": "conv_01M8EBMF6ZDR80SWBDHE66P7ZN",
+  "runId": "run_01M8EBMF704YHTBA0DZA8058T8",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMF709GFJ5S3PRMDA8AB4",
+   "role": "user",
+   "text": "You are the judge of a parallel run in T3Lab Harness. Several agents got the same task. Compare their answers against the rubric and pick the best one, or merge them.\n\nTask:\npar-write and write a note\n\nRubric:\npick B\n\nAnswer A (Fake Agent):\nAnswer from fake.\n\nAnswer B (Second Agent):\nAnswer from fake2.\n\nAnswer C (Assistant):\nThe tool returned:\nStaged notes/mock-note.txt (60 characters, new file) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.\n\nReply with one line: CHOICE: <letter> or CHOICE: MERGE BASE <letter>, then a line REASON: <one or two sentences>. With MERGE, write the merged answer after the REASON line; the base letter names the agent whose file and Revit changes are kept for review."
+  }
+ },
+ {
+  "id": "01M8EBMF703MB5NDD3WKDZVY8X",
+  "seq": 2,
+  "ts": "2026-11-27T11:18:17.056Z",
+  "conversationId": "conv_01M8EBMF6ZDR80SWBDHE66P7ZN",
+  "runId": "run_01M8EBMF704YHTBA0DZA8058T8",
+  "type": "run.started",
+  "from": {
+   "kind": "agent",
+   "id": "hub:parallel",
+   "label": "Parallel + judge"
+  },
+  "to": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "agentId": "fake",
+   "parent": {
+    "runId": "run_01M8EBMEZH2JSM30D38ZTP6Y9B",
+    "conversationId": "conv_01M8EBMEZ3EN8KM0K34541TH89",
+    "label": "Parallel + judge",
+    "depth": 1
+   },
+   "orchestration": {
+    "id": "orc_01M8EBMEZNGJ760TEJQGWH0X5D",
+    "kind": "judge",
+    "index": 3
+   }
+  }
+ },
+ {
+  "id": "01M8EBMFEGQ7DQMHE23Q1N9JP8",
+  "seq": 3,
+  "ts": "2026-11-27T11:18:17.296Z",
+  "conversationId": "conv_01M8EBMF6ZDR80SWBDHE66P7ZN",
+  "runId": "run_01M8EBMF704YHTBA0DZA8058T8",
+  "causedBy": "01M8EBMF703MB5NDD3WKDZVY8X",
+  "type": "message.created",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "messageId": "msg_01M8EBMFECQ3VV9QHF04BQK78A",
+   "role": "assistant",
+   "text": "CHOICE: B\nREASON: The rubric asked for B."
+  }
+ },
+ {
+  "id": "01M8EBMFEG238MNN01CDWT7NGH",
+  "seq": 4,
+  "ts": "2026-11-27T11:18:17.296Z",
+  "conversationId": "conv_01M8EBMF6ZDR80SWBDHE66P7ZN",
+  "runId": "run_01M8EBMF704YHTBA0DZA8058T8",
+  "causedBy": "01M8EBMF703MB5NDD3WKDZVY8X",
+  "type": "run.finished",
+  "from": {
+   "kind": "agent",
+   "id": "fake",
+   "label": "Fake Agent"
+  },
+  "payload": {
+   "finishReason": "stop",
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "meta": {
+   "durationMs": 240
+  }
+ }
+]

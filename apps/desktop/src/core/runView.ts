@@ -65,6 +65,12 @@ export function summaryRows(s: RunSummary): { label: string; value: string; chan
   for (const o of s.orchestrations) rows.push({ label: o.kind === "pipeline" ? "Pipeline" : "Parallel", value: orchestrationLine(o) });
   if (s.handoff?.in) rows.push({ label: "Continued from", value: `${s.handoff.in.fromLabel} (handoff)` });
   if (s.handoff?.out) rows.push({ label: "Handed to", value: s.handoff.out.toLabel });
+  // Fallback server (4.5): which account answered instead, and why.
+  for (const f of s.fallbacks ?? []) {
+    const why = f.reason === "unreachable" ? "did not answer" : f.reason === "queue_wait" ? "queue wait too long" : "server error";
+    const consent = f.consent === "chat" ? ", you allowed it for this chat" : f.consent === "project" ? ", allowed for this project" : f.toLocal ? ", answers may differ" : "";
+    rows.push({ label: "Fallback", value: `${f.fromLabel} ${why}: answered by ${f.toLabel} (${f.toModel})${consent}` });
+  }
   if (s.questions.asked) rows.push({ label: "Questions", value: `${s.questions.asked} asked, ${s.questions.answered} answered` });
   if (s.parent) rows.push({ label: "Asked by", value: s.parent.label });
   for (const c of s.checks) {

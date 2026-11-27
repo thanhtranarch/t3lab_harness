@@ -19,6 +19,8 @@ import {
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import { chatWithFallback, type FallbackStore } from "../providers/fallback.js";
+import type { FallbackTarget, ModelFallbackPayload } from "@t3lab/protocol";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
 
@@ -58,6 +60,8 @@ export interface NativeAgentOptions {
   maxSteps?: number;
   /** The active profile (self-improvement); read at every turn, so an applied change works at once. */
   settings?: () => NativeSettings | undefined;
+  /** Fallback lists per account (4.5). Without it, a request goes to its account only. */
+  fallback?: FallbackStore;
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -95,6 +99,7 @@ export class NativeAgent implements AgentRuntime {
   };
   private readonly maxSteps: number;
   private readonly settings: () => NativeSettings | undefined;
+  private readonly fallback: FallbackStore | undefined;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -103,6 +108,7 @@ export class NativeAgent implements AgentRuntime {
   ) {
     this.maxSteps = opts.maxSteps ?? 16;
     this.settings = opts.settings ?? (() => undefined);
+    this.fallback = opts.fallback;
   }
 
   async start(): Promise<AgentSession> {
@@ -139,6 +145,8 @@ export class NativeAgent implements AgentRuntime {
     const g = ctx.guards;
     const lim = g.limits;
     const loops = new ToolLoopTracker();
+    /** After a fallback, the rest of the turn stays on the account that answered (4.5). */
+    let use: FallbackTarget = { accountId, model: input.model };
 
     if (maxSteps <= 0) return { finishReason: "error", failed: { code: "max_steps", message: "No model turns were left for this delegated run.", retryable: true } };
 
@@ -173,21 +181,12 @@ export class NativeAgent implements AgentRuntime {
       let paused = false;
 
       // Through the account's queue (4.5): model.queued while it waits, then model.request and model.response with the numbers.
-      const requestId = `req_${ulid()}`;
-      const req = { requestId, accountId, model: input.model, priority: ctx.priority };
-      const server = this.providers.account(accountId)?.label ?? accountId;
-      const stream = this.providers.chat(
-        accountId,
-        {
-          model: input.model,
-          messages,
-          signal: ctx.signal,
-          ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
-          ...(effort ? { reasoning: effort } : {}),
-        },
-        {
+      const hooks = (t: FallbackTarget) => {
+        const req = { requestId: `req_${ulid()}`, accountId: t.accountId, model: t.model, priority: ctx.priority };
+        const server = this.providers.account(t.accountId)?.label ?? t.accountId;
+        return {
           priority: ctx.priority,
-          onQueued: (ahead) => {
+          onQueued: (ahead: number) => {
             // Waiting in the queue does not count for the wall clock (5.6).
             if (!paused) {
               paused = true;
@@ -199,20 +198,36 @@ export class NativeAgent implements AgentRuntime {
             if (paused) g.waitEnd();
             paused = false;
           },
-          onRequest: (queuedMs) => {
+          onRequest: (queuedMs: number) => {
             stepStart = Date.now();
+            idle?.stop();
             idle = g.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => g.stop("stream_idle", `Stopped: no data from the model for ${fmtDuration(ms)}.`));
             ctx.emit<ModelRequestPayload>({ type: "model.request", from: model, causedBy: ctx.startedId, payload: { ...req, queuedMs } });
           },
-          onResponse: (n) => {
+          onResponse: (n: Omit<ModelResponsePayload, "requestId" | "accountId" | "model" | "priority">) => {
             ctx.emit<ModelResponsePayload>({
               type: "model.response", from: model, causedBy: ctx.startedId,
               payload: { ...req, ...n },
               meta: { tokensIn: n.inputTokens, tokensOut: n.outputTokens, durationMs: n.durationMs },
             });
           },
-        },
-      );
+        };
+      };
+      const request = {
+        model: use.model,
+        messages,
+        signal: ctx.signal,
+        ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
+        ...(effort ? { reasoning: effort } : {}),
+      };
+      const onFallback = (p: ModelFallbackPayload) => void ctx.emit<ModelFallbackPayload>({ type: "model.fallback", from: model, causedBy: ctx.startedId, payload: p });
+      const stream = this.fallback
+        ? chatWithFallback({
+            registry: this.providers, store: this.fallback, primary: use, req: request, hooks,
+            control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
+            onUse: (t) => (use = t),
+          })
+        : this.providers.chat(use.accountId, request, hooks(use));
       try {
         for await (const ev of untilAborted(stream, ctx.signal)) {
           idle?.kick();
@@ -265,7 +280,7 @@ export class NativeAgent implements AgentRuntime {
           type: "message.created",
           from: model,
           causedBy: ctx.startedId,
-          payload: { messageId, role: "assistant", text, model: input.model, accountId: input.accountId!, ...(reasoning.length ? { reasoning } : {}), ...(calls.length ? { toolCalls: calls } : {}) },
+          payload: { messageId, role: "assistant", text, model: use.model, accountId: use.accountId, ...(reasoning.length ? { reasoning } : {}), ...(calls.length ? { toolCalls: calls } : {}) },
           meta: { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, durationMs: Date.now() - stepStart },
         });
       }

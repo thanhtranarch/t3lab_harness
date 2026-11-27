@@ -5,6 +5,7 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
+import type { FallbackReason, FallbackSide } from "@t3lab/protocol";
 import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
@@ -93,6 +94,11 @@ export interface TurnContext {
    * the tool.call event it belongs to.
    */
   askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
+  /**
+   * A model request would fall back from a local server to a cloud account (4.5): asks the user
+   * once per chat (or uses "always for this project"). Missing: nobody can answer, so it is refused.
+   */
+  consent?(from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string): Promise<"chat" | "project" | "deny">;
   /** Place of this run's model requests in a local server's queue (4.5): chat, agent or background. */
   priority: InferencePriority;
   /** The run guards (5.6): limits for this run, and stop() to end it with a guard code. */
@@ -141,6 +147,10 @@ export class AgentRegistry {
 
   get(id: string): AgentRuntime | undefined {
     return this.agents.get(id);
+  }
+
+  remove(id: string): boolean {
+    return this.agents.delete(id);
   }
 
   /** The built-in agent first, then the others in the order they were added. */

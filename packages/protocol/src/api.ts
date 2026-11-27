@@ -23,6 +23,8 @@ import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } 
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
+import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
+import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
@@ -397,6 +399,22 @@ export const RequestSchemas = {
   ...ApsRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
   ...ClashRequestSchemas,
+  /** Fallback lists per model account and the projects' stored cloud consents (4.5). UI only. */
+  "fallback.get": z.object({}),
+  /** Sets one account's ordered fallback list (accounts and models from the live lists) and queue wait. UI only. */
+  "fallback.set": FallbackSetSchema,
+  /** Forgets a project's "always" consent for one cloud account (or all of them). UI only. */
+  "fallback.forget": z.object({ projectId: z.string().min(1), accountId: z.string().optional() }),
+  /** The answer to a "Send this chat to <cloud host>?" card. UI only: never a device or the CLI. */
+  "consent.respond": ConsentRespondSchema,
+  /** Consent cards still open, for a UI that connects late. UI only. */
+  "consent.pending": z.object({}),
+  /** Adds or replaces a "process (JSON)" agent the user configured (process-agents.json). UI only. */
+  "agents.saveProcess": z.object({ config: ProcessAgentConfigSchema }),
+  /** Removes a process agent the user added in the app. UI only. */
+  "agents.removeProcess": z.object({ id: z.string().min(1).max(40) }),
+  /** The process agent's saved settings, for the edit form. UI only. */
+  "agents.processConfig": z.object({ id: z.string().min(1).max(40) }),
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -441,6 +459,14 @@ export interface ProviderAccount {
 
 export interface Results extends ApsResults, ClashResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
+  "fallback.get": FallbackSettings;
+  "fallback.set": FallbackEntry;
+  "fallback.forget": { ok: boolean };
+  "consent.respond": { ok: boolean };
+  "consent.pending": BusEvent<ConsentRequestedPayload>[];
+  "agents.saveProcess": AgentDescriptor;
+  "agents.removeProcess": { ok: boolean };
+  "agents.processConfig": ProcessAgentConfig;
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "project.list": Project[];

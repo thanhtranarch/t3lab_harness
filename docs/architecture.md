@@ -618,6 +618,43 @@ because a BIM workstation has **one** GPU, and Revit already uses much of the ma
 The Harness does not load-balance across several GPUs and does not start or manage model
 servers. That stays the job of Ollama, LM Studio or the office server.
 
+**Built in v1: fallback server and the consent rule [DECISION]** (code in
+`apps/core/src/providers/fallback.ts`, protocol in `packages/protocol/src/fallback.ts`):
+
+- **An ordered list, not one account.** Each account may name up to 4 fallbacks, each an account
+  and a model picked from that provider's live model list (never a model id in the code), and a
+  queue wait limit (1–600 s, or none). Stored in `fallback.json` in the data folder with the
+  projects' consents; edited in Connections → Providers → Set fallback (`fallback.get` / `set` /
+  `forget`, UI token only).
+- **When a request moves:** the account is unreachable (a connection error, code `network`),
+  answers with a retryable error before any output (429, 5xx), or the request waited in the
+  account's queue longer than its limit (the wait is aborted and the slot freed). Errors that
+  will not go away (`auth`, `not_found`, a bad request) never move. "Down" therefore also covers
+  "too busy to wait for", which the user sets; overflow load-balancing is still not a goal.
+- **A request that started is never moved:** stream events are held back until the first text,
+  reasoning or tool call; after that they pass through and an error ends the request as before.
+- **Sticky for the turn:** after a fallback, the rest of the native agent's turn (its later
+  model calls) stays on the account that answered; the next message starts at the primary again.
+- **Consent (the 4.5 rule, as asked by the owner for v1):** local → cloud needs the user's yes.
+  The first time in a chat, a card in the chat the user looks at (`consent.requested`,
+  `consent.resolved`; delegated runs ask in the parent chat): "Send this chat to <cloud host>? It
+  leaves this PC", with **Send for this chat** (kept in memory: a restart asks again), **Always
+  for this project** (stored) and **Don't send**. Denied, Stop, or no project: the request fails
+  with `fallback_refused` and a clear message, and the remaining cloud entries of the list are
+  skipped (local ones are still tried). The wall clock pauses while the card waits.
+  `consent.respond` is UI token only: never a phone or the CLI token. This replaces the earlier
+  "turn it on per project first" idea: the card is the switch, "always" is the per-project one.
+- **No consent:** local → local (this PC ↔ office network) and cloud → cloud. Cloud → local
+  needs none; `model.fallback.toLocal` marks it and the chat says answers may differ.
+- **Recorded:** `model.fallback` (from, to with label / where / host, reason `unreachable` /
+  `error` / `queue_wait`, detail, consent `not_needed` / `chat` / `project`) in the run's events;
+  `RunSummary.fallbacks`, a mark in the timeline, a chat note ("Local server is down — answered by
+  <account> (cloud)."), and an edge to the fallback model in the live graph (5.7).
+- **Scope:** the native agent's model calls (chat, delegates, pipeline steps, parallel children).
+  Background callers (compaction, rerank, evals) keep their account; external agents bring
+  their own models. A privacy mode "local only" (screen 4) is not built yet; when it is, it
+  should refuse the card outright.
+
 ### 4.6 Picking a local model: BIM eval set and hardware guidance
 
 Users ask "which local model is good enough, and can it run on my PC without a GPU?" We answer
@@ -659,7 +696,7 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 | Protocol | What it is | Use in the Harness |
 |---|---|---|
 | **MCP** (Model Context Protocol) | Standard way to give tools/resources/prompts to a model or agent. | All tools. Also how agents call **back** into the Harness (Hub MCP server). |
-| **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself; Claude Code and Codex CLI have ACP adapters **[VERIFY current package names and flags]**. |
+| **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself (`gemini --acp`); Claude Code and Codex CLI have ACP adapters (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`), checked 2026-11-27 (5.5). |
 | **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2: connect to remote agents, and maybe publish Harness agents on the LAN. Not needed on one machine. |
 | **Internal bus** | Our own event stream inside the Core. | Everything is translated to it. It is the single source for the live view, the sequence diagram, and replay. |
 
@@ -972,6 +1009,51 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
   reports it), so the UI can say "your plan limit is reached" instead of "failed".
 - **Tests use replay fixtures** recorded from the real agent, plus a small fake ACP agent in CI.
 
+**Built in v1: more ACP agents and the process (JSON) fallback [DECISION]:**
+
+- **Pre-filled entries** (`apps/core/src/agents/known.ts`), all off until the user turns them
+  on and accepts the notice; each command was checked on 2026-11-27 against the vendor's own
+  docs or repository (and the npm package's `bin` with `npm view`):
+
+  | Entry | Command | Checked against |
+  |---|---|---|
+  | Codex (kept) | `codex-acp` (`@agentclientprotocol/codex-acp`) | github.com/agentclientprotocol/codex-acp README; listed on agentclientprotocol.com/overview/agents |
+  | Claude Code (kept) | `claude-agent-acp` (`@agentclientprotocol/claude-agent-acp`) | github.com/agentclientprotocol/claude-agent-acp README |
+  | Gemini CLI | `gemini --acp` | geminicli.com/docs/cli/acp-mode and `docs/cli/acp-mode.md` in google-gemini/gemini-cli: the flag is `--acp` now (the older `--experimental-acp` is not in the docs) |
+  | OpenCode | `opencode acp` | opencode.ai/docs/acp |
+  | goose | `goose acp` | README of block/goose ("Build an app over ACP") |
+  | Qwen Code | `qwen --acp` | qwenlm.github.io/qwen-code-docs/en/users/integration-zed |
+  | GitHub Copilot CLI | `copilot --acp` (`@github/copilot`) | docs.github.com/en/copilot/reference/acp-server |
+  | Mistral Vibe | `vibe-acp` (`uv tool install mistral-vibe`) | `docs/acp-setup.md` in mistralai/mistral-vibe |
+  | Auggie | `auggie --acp` (`@augmentcode/auggie`) | docs.augmentcode.com/cli/acp |
+
+  Skipped: Kimi CLI (its README says the CLI is replaced by a new one, so the command may
+  change), Cursor, Kiro and the rest of the ACP agent list (not checked one by one yet).
+  Gemini CLI keeps 4.3 rule 9: it is a Google entry (`googleLogin`), gets the strongest
+  warning, is off, and is never a delegation, pipeline, parallel or handoff target; the install
+  text says to use a Gemini API key.
+- **Process (JSON) agent, the step 7 fallback:** agent kind `process`
+  (`apps/core/src/agents/process.ts`, schema `ProcessAgentConfigSchema` in
+  `packages/protocol/src/processAgent.ts`). It runs a command once per message in the project
+  folder (`{{prompt}}` in the arguments becomes the message as **one argument**, no shell; or the
+  message goes to stdin), reads one JSON result (`resultPath`, optional `errorPath`; the last JSON
+  line when the program prints other lines first) or JSON lines (`textPath` streamed into the
+  chat, `resultType` marks the final line). It has no harness tools, no permission round trip and
+  no writes through the harness, so the descriptor carries `limited` and the UI shows a
+  **Limited** tag in Connections → Agents and in the composer. Same guards as other external
+  agents: its own timeout (default 10 minutes), the run's wall clock and idle limit, and Stop,
+  which kills the process and the processes it started (process group on Linux and macOS,
+  `taskkill /T` on Windows). On Windows a `.cmd` shim runs through `cmd.exe`, so it must take the
+  message on stdin; with "arguments" it is refused with a clear message. No history is sent:
+  each message stands alone. Configured by the user, from templates checked against the docs
+  (Claude Code print mode `-p … --output-format json` / `stream-json`, Gemini CLI headless
+  `-p … --output-format json`) in Connections → Agents → Add a command agent (JSON), stored in
+  `process-agents.json` (`agents.saveProcess` / `removeProcess` / `processConfig`, UI token
+  only), or as an `agents.json` entry with `"type": "process"`. No known entry is pre-filled:
+  every program with a JSON mode that we checked also has an ACP entry, which is the better path.
+- **The CLI token gains nothing:** none of the new RPCs is in `CLI_METHODS`, and they are in
+  `USER_ONLY_METHODS`.
+
 #### CLI vs MCP for external agents: token cost and when to use each
 
 An external agent can reach Harness tools (project files, PDF, later Revit and knowledge) in
@@ -1085,6 +1167,47 @@ split what is left of the budget equally with the judge.
   - The live view uses our own SVG renderer (fast, appends as events arrive). **Export**
     produces Mermaid text, so users can paste it into docs.
 - **Replay:** because the store is append-only, any old run can be played again step by step.
+
+**Built in v1 [DECISION]** (protocol `packages/protocol/src/graph.ts` and `sequence.ts`, UI
+`apps/desktop/src/views/LiveView.tsx`, `RunGraph.tsx`, `SequenceView.tsx`, `core/replay.ts`):
+
+- **Pure functions over events from several chats:** `buildGraph(events, {runIds?})`,
+  `layoutGraph(graph)`, `buildSequence(events, {runIds?, hideModel?, hideTools?})` and
+  `toMermaid(model)`. The input is the chat's events plus those of its child chats (delegates,
+  pipeline steps, parallel children, the judge), which the chat view follows live with
+  `events.subscribe`; runs are linked by `run.started.parent` and grouped by `agent.delegated`,
+  `pipeline.*` and `parallel.*` events. Tested on fixtures recorded from real Core runs
+  (`packages/protocol/fixtures/graph/`, written by `apps/core/test/graphFixtures.test.ts` with
+  `T3_RECORD_FIXTURES=1`): delegate, pipeline, parallel, handoff, tool calls and approvals.
+- **Graph nodes:** the user, one node per agent per group (a native run's model actor is its
+  agent "Assistant"; a judge that also answered is a second node "… (judge)"), one node per model
+  (account + model, from `model.request` / `response` / `fallback`), one per tool server (Revit,
+  Files, Hub, an MCP server, an external agent's own tools). Node status comes from the run's
+  events (working, running a tool, needs approval, waiting for you, queued, done, failed,
+  stopped); `agent.status` is not emitted, so it is not needed. **Edges** are undirected pairs
+  with a count, the kinds seen and the last event (its label and direction); the newest one is
+  lit. **Groups:** delegate, pipeline → steps, parallel → answers and judge.
+- **Layout without a graph library:** columns by depth (user, the chat's agents, their delegates,
+  … , then models and tools), one row per agent in depth-first group order, so each group is a
+  band of rows and nested groups never overlap; curves between columns. Deterministic: the same
+  events give the same picture.
+- **Sequence:** the 5.7 rules above, plus notes for fallbacks, consent cards, guard stops and the
+  judge's choice; a child run's prompt is the arrow from its parent (the `agent_delegate` call to
+  the Hub stays visible). "Overlap in time with the same parentId" is replaced by the explicit
+  `parallel.*` events: each parallel child is one `par` branch.
+- **Mermaid escaping:** participants get safe aliases (U, A1, M1, T1); every label has `# ; % & <
+  >` written as entity codes (`#59;`), line breaks become spaces, a label that is only a keyword
+  (`end`, `par`, …) gets a trailing entity, so no label can end a statement, open a comment or
+  add HTML. Copy, or save as `.mmd` (a download in the browser and the desktop app). SVG / PNG
+  export is not built.
+- **Replay:** a pure reducer (play, pause, step, seek, speed 0.5×–8×, real gaps between events
+  clamped to 80 ms–1.5 s) over one finished root run and its family. The chat view, the graph
+  and the sequence show the state at the cursor; the composer, approval, question and consent
+  actions are hidden. It never calls the Core: read-only by construction.
+- **Devices:** the views read `conversation.events`, which the phone's read scope already has;
+  no new RPC, so devices may view but never act. The phone UI does not show the views yet.
+- **Not built:** the isometric "agent run" stack of DESIGN.md, zoom, SVG / PNG export, an event
+  search, keyboard focus on graph nodes (links and arrows are focusable).
 
 Example of an exported diagram (user asks a question about walls in the open Revit model):
 
@@ -2388,6 +2511,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Phones run everything | The owner's decision of 2026-11-27 ("a paired phone may run everything"): `DEVICE_SCOPE_METHODS` grew. `send`: agent / provider account / live model picker (lists without program paths, server addresses or key references), `pipeline.list` / `pipeline.run`, `parallel.run`, `chat.handoff`, `batch.start` (saved or recent configuration only) / `list` / `get` / `subscribe` / `cancel`, `composer.suggest` / `resolve` (project folder, no PDF upload), `knowledge.search` / `chunks`, `drawings.open` and the PDF route with the device token. `approve`: Revit change set apply / select / exclude / discard, memory proposal accept (with an edit) / reject (proposals only), batch write exclude / apply (default copy folder or in place) / discard. `DEVICE_NEVER_METHODS` and its test; the CLI token and Hub tokens unchanged; `batch.start` / `batch.apply` left `USER_ONLY_METHODS` (UI token or device). `approvals.subscribe` returns waiting memory proposals. Every new device action is audited. Phone UI at 375 px: model picker sheet, "⋯" sheet (Run pipeline, Run in parallel, Hand off to…), `/` and `@` in the composer, citation chips with the passage and Open sheet (pdf.js loaded on demand), memory proposal cards, Revit change set review as cards per element, batch write review, a Batch entry (list, Start / Run again, progress, report); the device list says once "Phones can now run pipelines, batches and Revit changes". Confirmed defaults: judge merge keeps the base answer's sets; 3 proposals per run, 2,000-token handoff summary, 8 pipeline steps. Server tests (`deviceRun.test.ts`: Revit apply with the fake add-in, memory proposals, pipeline / parallel / handoff, batches, cited sheet), scope tests (`devices.test.ts`), desktop tests (`RemoteParts.test.tsx`), Playwright check (iPhone 13 profile over the LAN listener). **Desktop-only on purpose:** active memory editing, pipeline editing, new batch files and folders, other copy folders, files from the phone, settings and secrets |
 | v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
 | v1: APS/ACC, model viewer, clash import | **APS sign-in:** OAuth 2.0 PKCE for a public client (the user's own APS app Client ID, no secret), loopback redirect `http://127.0.0.1:<port>/aps/callback` served by the Core only while a sign-in waits (fixed port, default 47390, because APS matches the callback exactly), `state` and Host checks, scopes `data:read viewables:read`; access token in memory, refresh token rotated and saved in the keychain through the Shell's new `T3_SECRET_SET` stdout line (memory only without the Shell), used at the next user action, never at start-up; sign-out revokes both tokens. Endpoints checked against Autodesk's docs (6.7). Every APS call recorded and listed in Settings → Network calls. **Autodesk Docs** (Models → Autodesk Docs): hubs → projects → top folders → contents → versions, folder search, read-only; Download asks with the name, size and target `aps/<file>` and never replaces without a tick (signed S3 URL without a token, 2 GB cap). Agent tools `aps.list`, `aps.search` (read) and `aps.download` (new risk `network`: asks, chat runs only, refused for the CLI before any prompt); RPCs `aps.*` for the UI token, devices may list only. **Model viewer:** local IFC with web-ifc 0.0.79 (MPL-2.0, WASM bundled) and three.js 0.187.0 (MIT) in a lazy chunk: spatial tree with filter, pick in 3D or tree, properties and property sets, select by GlobalId with a camera flight and a red clash sphere; the IFC is served from the project folder with the UI token (`/models/file`). Cloud models in the **APS Viewer 7.131.1** from Autodesk's CDN inside a Core-served frame with its own CSP (the app keeps "no remote scripts"; Tauri adds only `frame-src http://127.0.0.1:*`). **Clash import:** Navisworks XML, HTML (Tabular) best-effort and generic CSV (a small XML reader, no DTD or entities); clash sets as JSON in `data/clashes`; Clashes view with text, status and test filters, group by test, Show in model (IFC by GlobalId), Show in Revit (ElementId through the bridge's `revit.select`), Make issues into the shared `Issue` type (`packages/protocol/src/issues.ts`, JSON in `data/issues`); agent tool `clash.list`. No migration. Tests: PKCE, the sign-in against a fake APS on localhost (state, Host, denied sign-in, wrong verifier), refresh with rotation and the 401 retry, saved sign-in used on demand, sign-out revoke, Data Management listing and search, download with confirm and overwrite, the tools and CLI refusals, the viewer page CSP, the IFC route, the Shell secret line; clash XML / HTML / CSV parsing and clash → issues; the network test with APS RPCs; desktop: the IFC model wrapper on a generated IFC4 file (tree, properties, meshes), the APS Viewer message bridge, the clash view reducer; Rust: the secret line and the UI refusal; a Playwright run with a fake APS (screenshots). **Not done:** a run against real APS and ACC, the real Viewer in the frame (tested with a stub), large IFC files (geometry is streamed once, no web worker), BCF export (the issue export step), select by ElementId in the IFC viewer, IFC from a Revit link |
+| v1: live agent graph, sequence diagram, replay, fallback server, more ACP agents | **Run views (5.7):** Chat / Live graph / Sequence tabs over every chat; `buildGraph` + `layoutGraph` (actors with live status, edges with last message and count, delegate / pipeline / parallel groups, layered SVG, no graph library) and `buildSequence` + `toMermaid` (participants, arrows, notes, `par` per parallel child; Mermaid entity escaping; copy and save as `.mmd`) in `packages/protocol`, tested on event fixtures recorded from real runs; child chats followed live; replay of a finished run (play, pause, step, scrubber, speed) that drives the chat, graph and sequence and never calls the Core. **Fallback server (4.5):** ordered fallback list per account (account + model from the live list) and queue wait limit in `fallback.json`, Connections → Providers → Set fallback; moves only before output on unreachable, retryable error or queue wait; local → cloud asks once per chat with "Always for this project" stored, else fails with `fallback_refused`; `model.fallback` in events, run summary, timeline, chat note and graph. **ACP agents (5.5):** pre-filled Gemini CLI (`--acp`, Google rule kept), OpenCode, goose, Qwen Code, Copilot CLI, Mistral Vibe, Auggie, each checked against vendor docs; the limited process (JSON) agent type (json / stream-json, timeout, Stop kills the process tree, templates, `process-agents.json`). New RPCs are UI token only; the CLI token and devices gain no mutating RPC. No migration |
 
 #### Next steps, in order (each one is one small PR)
 

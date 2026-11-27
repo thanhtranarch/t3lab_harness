@@ -37,6 +37,8 @@ import type { ChangeSets, RevitRow } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
+import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
+import type { ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
 
 export interface SendInput {
   conversationId: string;
@@ -111,6 +113,8 @@ export interface RunnerOptions {
   context?: ContextEngine;
   /** The Hub (5.4): tokens for external agents' sessions. Can also be set later with setHub(). */
   hub?: HubLink;
+  /** Fallback lists and the consent questions for local → cloud (4.5). */
+  fallback?: { store: FallbackStore; consents: ConsentBroker };
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -238,6 +242,11 @@ export class Runner {
   private readonly priority: InferencePriority;
   private readonly context: ContextEngine | undefined;
   private hub: HubLink | undefined;
+  private readonly fallback: RunnerOptions["fallback"];
+  /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
+  private readonly chatConsents = new Map<string, Set<string>>();
+  /** consent.requested events still open, so a UI that connects late can show them. */
+  private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
 
@@ -255,8 +264,9 @@ export class Runner {
     this.priority = opts.priority ?? "chat";
     this.context = opts.context;
     this.hub = opts.hub;
+    this.fallback = opts.fallback;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
   }
 
@@ -382,6 +392,7 @@ export class Runner {
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
+            ...(this.fallback ? { consent: (from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string) => this.askConsent(tc, from, to, reason, detail) } : {}),
             guards: guard,
             priority: input.priority ?? this.priority,
             // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
@@ -657,6 +668,55 @@ export class Runner {
     if (!this.permissions) return "deny";
     const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
     return this.askUser(tc, { ...req, server: HUB_TOOL_SERVER, risk: "write" }, causedBy);
+  }
+
+  /**
+   * Local → cloud fallback (4.5): allowed for this chat, or "always" for the project, or asked now
+   * with a card in the chat the user looks at. Waiting does not count for the wall clock.
+   */
+  private async askConsent(tc: ToolCtx, from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string): Promise<"chat" | "project" | "deny"> {
+    const fb = this.fallback;
+    if (!fb) return "deny";
+    const home = tc.home.conversationId;
+    const projectId = tc.run?.projectId ?? this.store.getConversation(home)?.projectId ?? null;
+    if (this.chatConsents.get(home)?.has(to.accountId)) return "chat";
+    if (fb.store.projectAllows(projectId, to.accountId)) return "project";
+    const delegated = tc.home.runId !== tc.base.runId;
+    const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
+    const project = projectId ? this.store.getProject(projectId) : undefined;
+    const { consentId, decision } = fb.consents.ask(tc.signal);
+    const asked = this.bus.publish<ConsentRequestedPayload>({
+      ...where, type: "consent.requested", from: SYSTEM, to: USER,
+      payload: { consentId, kind: "cloud_fallback", from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) },
+    });
+    this.openConsents.set(consentId, asked);
+    const resume = this.waitForUser(tc.run);
+    let d: Awaited<typeof decision>;
+    try {
+      d = await decision;
+    } finally {
+      resume();
+      this.openConsents.delete(consentId);
+    }
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d } });
+    if (d === "deny") return "deny";
+    if (d === "allow_project" && projectId) {
+      fb.store.allowProject(projectId, to.accountId);
+      return "project";
+    }
+    let set = this.chatConsents.get(home);
+    if (!set) this.chatConsents.set(home, (set = new Set()));
+    set.add(to.accountId);
+    return "chat";
+  }
+
+  /** Answers a consent card (consent.respond, UI token only). */
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny"): boolean {
+    return this.fallback?.consents.respond(consentId, decision) ?? false;
+  }
+
+  pendingConsents(): BusEvent<ConsentRequestedPayload>[] {
+    return [...this.openConsents.values()];
   }
 
   pendingApprovals(): BusEvent<PermissionRequestedPayload>[] {
