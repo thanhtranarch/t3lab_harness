@@ -36,6 +36,9 @@ export const EVENT_TYPES = [
   "memory.write",
   "context.compacted",
   "plan.updated",
+  "changeset.updated",
+  "changeset.applied",
+  "changeset.discarded",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { continueRequest, emptyThread, guardStop, pendingPermission, reduceThread } from "./thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -101,5 +101,22 @@ describe("reduceThread", () => {
     s = reduceThread(s, ev("run.failed", { code: "auth", message: "Bad key", retryable: false }));
     expect(guardStop(s)).toBeUndefined();
     expect(continueRequest(s)).toBeUndefined();
+  });
+
+  it("shows the open change set from changeset events, and hides it once applied or discarded", () => {
+    const item = (id: string, over: Record<string, unknown> = {}) => ({ id, kind: "file", path: `${id}.txt`, op: "create", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" }, beforeSize: null, afterSize: 3, added: 2, removed: 1, updatedAt: "", ...over });
+    const set = (state: string, items: unknown[]) => ({ changeSet: { id: "cs1", conversationId: "c", target: "files", state, items, createdAt: "", updatedAt: "" } });
+    let s = reduceThread(emptyThread, ev("tool.call", { callId: "w1", toolId: "files__write", server: "files", name: "write", args: { path: "a.txt" }, risk: "write", staged: true }));
+    expect(s.tools.w1!.staged).toBe(true);
+    expect(openChangeSet(s)).toBeUndefined();
+    s = reduceThread(s, ev("changeset.updated", set("open", [item("a"), item("b", { excluded: true }), item("c", { mode: "written", status: "applied" })])));
+    const open = openChangeSet(s)!;
+    expect(open.id).toBe("cs1");
+    expect(changeSummary(open)).toEqual({ files: 3, added: 6, removed: 3, pending: 1, written: 1 });
+    s = reduceThread(s, ev("changeset.applied", set("applied", [item("a", { status: "applied" })])));
+    expect(openChangeSet(s)).toBeUndefined();
+    expect(s.changeSet?.state).toBe("applied");
+    s = reduceThread(s, ev("changeset.updated", set("open", [])));
+    expect(openChangeSet(s)).toBeUndefined();
   });
 });

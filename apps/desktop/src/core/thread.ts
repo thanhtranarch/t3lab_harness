@@ -1,6 +1,8 @@
 import { isGuardStop } from "@t3lab/protocol";
 import type {
   BusEvent,
+  ChangeSet,
+  ChangeSetEventPayload,
   DrawingRef,
   ImageAttachment,
   MessageCreatedPayload,
@@ -32,6 +34,8 @@ export interface ThreadTool {
   durationMs?: number;
   /** Sheets the result points to, shown as buttons that open the viewer. */
   refs?: DrawingRef[];
+  /** The write went to the change set, not the project folder. */
+  staged?: boolean;
 }
 
 export interface ThreadMessage {
@@ -61,6 +65,8 @@ export interface ThreadState {
   lastUsage?: { inputTokens: number; outputTokens: number };
   /** Agent, account and model of the latest run, so Continue goes to the same one. */
   lastRun?: RunStartedPayload;
+  /** The latest change set of the chat (5.8), from its last changeset.* event. */
+  changeSet?: ChangeSet;
 }
 
 export const emptyThread: ThreadState = { messages: [], tools: {} };
@@ -78,6 +84,25 @@ export function continueRequest(state: ThreadState): { text: string; agentId?: s
     text: "Continue.",
     ...(r.agentId && r.agentId !== "native" ? { agentId: r.agentId } : {}),
     ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}),
+  };
+}
+
+/** The change set the change bar shows: the open one, if it has anything to review. */
+export function openChangeSet(state: ThreadState): ChangeSet | undefined {
+  const cs = state.changeSet;
+  return cs?.state === "open" && cs.items.length > 0 ? cs : undefined;
+}
+
+/** Numbers for the change bar: files, lines, and how many are still waiting for Apply. */
+export function changeSummary(cs: ChangeSet): { files: number; added: number; removed: number; pending: number; written: number } {
+  const live = cs.items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+  const pending = cs.items.filter((i) => i.mode === "staged" && i.status === "pending" && !i.excluded);
+  return {
+    files: new Set(live.map((i) => i.path)).size,
+    added: live.reduce((n, i) => n + i.added, 0),
+    removed: live.reduce((n, i) => n + i.removed, 0),
+    pending: pending.length,
+    written: cs.items.filter((i) => i.mode === "written" && i.status === "applied").length,
   };
 }
 
@@ -120,7 +145,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running" }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}) }, base);
       if (state.tools[p.callId]) return next;
       // An external agent reports its own tool calls: put them under the message it is writing.
       const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
@@ -180,6 +205,10 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       }
       return next;
     }
+    case "changeset.updated":
+    case "changeset.applied":
+    case "changeset.discarded":
+      return { ...state, changeSet: (e.payload as ChangeSetEventPayload).changeSet };
     default:
       return state;
   }

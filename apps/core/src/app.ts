@@ -27,6 +27,7 @@ import { KNOWN_AGENTS } from "./agents/known.js";
 import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
+import { ChangeSets } from "./changesets/changesets.js";
 
 export const VERSION = "0.2.0";
 
@@ -142,8 +143,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get() });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, improve, guards });
+  // Change sets (5.8): overlays and snapshots in data/changesets; memory only in tests.
+  const changes = new ChangeSets({
+    dir: opts.db ? null : join(cfg.dataDir, "changesets"),
+    bus,
+    rootFor: (conversationId) => {
+      const conv = store.getConversation(conversationId);
+      return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
+    },
+  });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, improve, guards, changes });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

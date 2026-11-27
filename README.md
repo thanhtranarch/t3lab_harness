@@ -11,8 +11,8 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
-| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), file change sets (staged writes with review, undo for external agents), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; change bar and change set review with a text diff; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
 Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), knowledge search, memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
@@ -147,6 +147,18 @@ A watchdog stops a run when a model loops, repeats itself, stops answering or ru
 - **Change them** in **Settings, Run guards**. They are saved in `guards.json` in the data folder. A value of 0 turns a guard off.
 - **Per account:** the model guards (tool loop, repeating text, no answer, idle, budget) can be turned off for one provider account or external agent, for an unusual server. Tool timeouts, run time and the step limit still apply.
 - **External agents** get only the idle (no `session/update` for the limit), tool timeout (an action open too long) and run time guards, because we do not see their model calls. A stop sends `session/cancel`.
+
+## Change sets (review before files are written)
+
+When the assistant writes a file with the built-in Files tools, the file is **staged**, not written. Each chat has at most one open change set (docs/architecture.md 5.8).
+
+- **Staging:** `files.write` puts the new text in the overlay (`changesets/<chat>/<set>/files/` in the data folder) and tells the model it is staged. It does not ask first: nothing reaches the project folder until you press **Apply**. Later reads in the chat see the staged text, and listings show staged new files.
+- **Change bar:** above the composer, with the number of files and lines. **Review** opens the panel on the right: the list of files (tick to include, untick to leave one out) and a text diff of the selected file. **Apply** writes the ticked files; **Discard** drops them.
+- **Conflict check:** if a file changed on disk after it was staged, Apply does not write it, marks it "changed on disk" and writes the others.
+- **External agents** (Codex, Claude Code…) write at once after you allow each write. Before the write the Core keeps a copy of the old text (or notes that the file did not exist). The change set lists these files with **Undo**, which puts the old text back (or deletes a new file) if nobody changed the file since. Old files over 2 MB and model files (`.rvt`, `.dwg`, `.ifc`…) are not copied, so they cannot be undone. This is a review after the write, not a preview.
+- **Events:** `changeset.updated`, `changeset.applied` and `changeset.discarded` carry the whole set, so the chat and a reload show the state.
+- **Turn it off** in **Settings, Change sets**: each write then asks and goes to the folder at once, as before. Apply, Discard and Undo are for the desktop UI only; the CLI token cannot call them.
+- **Not built yet:** Revit change sets (step 9), a folder snapshot for writes an external agent makes with its own tools outside ACP `fs/write_text_file`, "apply anyway" for a conflict, export as an issue report.
 
 ## Improve (self-improvement)
 

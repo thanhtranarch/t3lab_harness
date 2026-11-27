@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
+import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
@@ -116,6 +117,20 @@ export const RequestSchemas = {
   "guards.get": z.object({}),
   /** Saves all run guard settings at once. UI only. */
   "guards.set": z.object({ settings: GuardSettingsSchema }),
+  /** Change sets of a conversation (5.8): the open one and earlier ones, newest first. UI only. */
+  "changeset.list": z.object({ conversationId: z.string() }),
+  /** Both sides of one item, for the diff. UI only. */
+  "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
+  "changeset.apply": z.object({ changeSetId: z.string() }),
+  /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
+  "changeset.discard": z.object({ changeSetId: z.string() }),
+  /** Leaves one staged item out of Apply, or puts it back. UI only. */
+  "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
+  /** Restores the file as it was before an external agent wrote it. UI only. */
+  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  "changeset.settings": z.object({}),
+  "changeset.setSettings": z.object({ settings: z.object({ stageWrites: z.boolean() }) }),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
@@ -216,6 +231,14 @@ export interface Results {
   "perf.stats": PerfStats;
   "guards.get": { settings: GuardSettings; defaults: GuardSettings };
   "guards.set": GuardSettings;
+  "changeset.list": ChangeSet[];
+  "changeset.content": ChangeItemContent;
+  "changeset.apply": ChangeSet;
+  "changeset.discard": ChangeSet;
+  "changeset.exclude": ChangeSet;
+  "changeset.undo": ChangeSet;
+  "changeset.settings": ChangeSetSettings;
+  "changeset.setSettings": ChangeSetSettings;
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;

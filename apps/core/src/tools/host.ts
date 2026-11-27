@@ -44,7 +44,7 @@ export class ToolHost {
     const out: ToolInfo[] = [];
     for (const s of this.servers.values()) {
       for (const t of s.listTools()) {
-        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk });
+        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk, ...(t.staged ? { staged: true } : {}) });
       }
     }
     return out;

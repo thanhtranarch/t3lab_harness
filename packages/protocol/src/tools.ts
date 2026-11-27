@@ -17,6 +17,8 @@ export interface ToolInfo {
   description: string;
   inputSchema: JsonSchema;
   risk: ToolRisk;
+  /** With change sets on (5.8), this write tool only proposes: the change waits in the chat's change set. */
+  staged?: boolean;
 }
 
 export interface ToolServerInfo {
@@ -37,6 +39,8 @@ export interface ToolCallPayload {
   name: string;
   args: unknown;
   risk: ToolRisk;
+  /** The call goes to the change set instead of the project folder, so it does not ask. */
+  staged?: boolean;
 }
 
 export interface ToolResultPayload {

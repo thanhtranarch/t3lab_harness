@@ -2,6 +2,7 @@ import type { ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
 import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { ChangeSetSettings } from "./ChangeSetSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 
 /**
@@ -100,6 +101,9 @@ export function SettingsView() {
 
       <h2 className="t3-title section" id="run-guards">Run guards</h2>
       <RunGuardsSettings />
+
+      <h2 className="t3-title section" id="change-sets">Change sets</h2>
+      <ChangeSetSettings />
 
       <h2 className="t3-title section">Data on this PC</h2>
       <table className="t3-table">

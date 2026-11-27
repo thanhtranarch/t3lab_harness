@@ -6,6 +6,8 @@ export interface ToolDef {
   description: string;
   inputSchema: JsonSchema;
   risk: ToolRisk;
+  /** Writes go to the change set when the call context has one (5.8). */
+  staged?: boolean;
 }
 
 export interface ToolOutput {
@@ -20,6 +22,18 @@ export interface CallContext {
   /** Folder of the conversation's project, if set. */
   rootFolder: string | null;
   signal?: AbortSignal;
+  /** Set when writes must go to the conversation's change set instead of the folder (5.8). */
+  staging?: Staging;
+}
+
+/** The change set overlay as a tool sees it. Paths are relative to the project folder. */
+export interface Staging {
+  /** Puts the new text in the change set; returns a line for the model. */
+  stage(path: string, text: string): Promise<string>;
+  /** The staged text of a file, if a write to it is waiting for review. */
+  read(path: string): string | undefined;
+  /** Staged files, for listings. */
+  paths(): string[];
 }
 
 /** A source of tools: a built-in module or one MCP server. */

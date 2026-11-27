@@ -1,8 +1,9 @@
 import type { AgentDescriptor, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { continueRequest, emptyThread, guardStop, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
+import { ChangeSetPanel } from "./ChangeSetPanel";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -48,7 +49,7 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
 }
 
 function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: DrawingRef) => void }) {
-  const [cls, label] = TOOL_STATUS[tool.status];
+  const [cls, label] = tool.staged && tool.status === "done" ? ["t3-status--warn", "Staged for review"] : TOOL_STATUS[tool.status];
   return (
     <>
     <details className="tool-row">
@@ -151,6 +152,8 @@ export function ChatView() {
   const modelPicker = useRef<HTMLSelectElement>(null);
   const agentPicker = useRef<HTMLSelectElement>(null);
   const [, setOpenChat] = useOpenChat();
+  /** The change set review panel is open (screen 19). */
+  const [reviewing, setReviewing] = useState(false);
 
   // The approvals dock skips requests of the chat on screen; this view shows those inline.
   useEffect(() => {
@@ -201,6 +204,7 @@ export function ChatView() {
 
   // Follow the selected conversation's events.
   useEffect(() => {
+    setReviewing(false);
     if (!current) return;
     setThread(emptyThread);
     const off = core.onEvent((e) => {
@@ -313,6 +317,8 @@ export function ChatView() {
   const selectedModel = models.find((m) => m.id === model);
   const asking = pendingPermission(thread);
   const stopped = guardStop(thread);
+  const changes = openChangeSet(thread);
+  const changeSum = changes && changeSummary(changes);
 
   return (
     <>
@@ -359,7 +365,7 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className="chat t3-tile" aria-label="Chat">
+      <main className={`chat t3-tile${reviewing && thread.changeSet ? " chat--review" : ""}`} aria-label="Chat">
         <div className="msgs" ref={scroller}>
           {thread.messages.length === 0 && (
             <div className="empty-view">
@@ -428,6 +434,20 @@ export function ChatView() {
         </div>
 
         <div className="composer">
+          {changes && changeSum && (
+            <div className="change-bar" role="status">
+              <i className="codicon codicon-diff" aria-hidden="true" />
+              <span>
+                <b>{changeSum.files} {changeSum.files === 1 ? "file" : "files"} changed</b>{" "}
+                <span className="t3-data t3-faint">+{changeSum.added} −{changeSum.removed}</span>
+              </span>
+              <span className="t3-faint hint">
+                {changeSum.pending > 0 ? "Staged, not in the project folder yet" : "Already written by the agent. You can undo it"}
+              </span>
+              <span className="grow" />
+              <button className="t3-btn t3-btn--sm" aria-pressed={reviewing} onClick={() => setReviewing((x) => !x)}>{reviewing ? "Hide review" : "Review"}</button>
+            </div>
+          )}
           <div className="box">
             {draft.images.length > 0 && (
               <div className="att-row att-row--draft">
@@ -488,6 +508,7 @@ export function ChatView() {
             </div>
           </div>
         </div>
+        {reviewing && thread.changeSet && <ChangeSetPanel changeSet={thread.changeSet} onClose={() => setReviewing(false)} />}
       </main>
     </>
   );

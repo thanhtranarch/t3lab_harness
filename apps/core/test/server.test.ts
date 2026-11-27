@@ -98,6 +98,9 @@ describe("Core API", () => {
     await client.call("project.update", { id: project!.id, rootFolder: mkdtempSync(join(tmpdir(), "t3-ws-")) });
     const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
     await client.call("events.subscribe", { conversationId: conv.id });
+    // Change sets are on by default; with them off the write asks and goes to the folder.
+    expect(await client.call("changeset.settings")).toEqual({ stageWrites: true });
+    await client.call("changeset.setSettings", { settings: { stageWrites: false } });
     await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "please write a note" });
     const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
     await client.until(() => events().some((e) => e.type === "permission.requested"));
@@ -109,6 +112,45 @@ describe("Core API", () => {
     expect(result.text).toMatch(/^Wrote \d+ characters to notes\/mock-note.txt$/);
     expect(((await client.call("tools.servers")) as { id: string; status: string }[])[0]).toMatchObject({ id: "files", status: "ready" });
     client.ws.close();
+  });
+
+  it("stages a write in a change set, shows it in events, and applies it only on the user's action", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    const { existsSync, mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "t3-ws-"));
+    await client.call("project.update", { id: project!.id, rootFolder: root });
+    const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "please write a note" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(events().some((e) => e.type === "permission.requested")).toBe(false);
+    expect(events().some((e) => e.type === "changeset.updated")).toBe(true);
+    expect(existsSync(join(root, "notes/mock-note.txt"))).toBe(false);
+
+    const [set] = (await client.call("changeset.list", { conversationId: conv.id })) as { id: string; items: { id: string; path: string }[] }[];
+    expect(set!.items[0]!.path).toBe("notes/mock-note.txt");
+    const content = (await client.call("changeset.content", { changeSetId: set!.id, itemId: set!.items[0]!.id })) as { before: null; after: string };
+    expect(content.before).toBeNull();
+
+    // The CLI token (external agents) can never apply, discard or undo.
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    for (const m of ["changeset.apply", "changeset.discard", "changeset.undo", "changeset.exclude", "changeset.list", "changeset.setSettings"]) {
+      await expect(cli.call(m, { changeSetId: set!.id, itemId: "x", excluded: true, conversationId: conv.id, settings: { stageWrites: false } })).rejects.toThrow(/CLI token cannot/);
+    }
+
+    await client.call("changeset.apply", { changeSetId: set!.id });
+    expect(readFileSync(join(root, "notes/mock-note.txt"), "utf8")).toBe(content.after);
+    await client.until(() => events().some((e) => e.type === "changeset.applied"));
+    await expect(client.call("changeset.apply", { changeSetId: "cs_NOPE" })).rejects.toThrow(/not found/);
+    client.ws.close();
+    cli.ws.close();
   });
 
   it("validates params and names unknown methods", async () => {

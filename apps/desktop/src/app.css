@@ -232,3 +232,35 @@ body { overflow: hidden; }
 .agent-notice > .t3-label { display: block; }
 td > .t3-status { white-space: nowrap; }
 .net-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+
+/* Change bar above the composer (screen 2) and change set review (screen 19, 5.8) */
+.hint.warn { color: var(--t3-warn); }
+.change-bar { max-width: 80ch; margin: 0 auto var(--t3-sp-3); display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; padding: 6px 8px 6px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-proposal) 40%, transparent); font-size: var(--t3-fs-sm); }
+.change-bar .codicon { color: var(--t3-proposal); font-size: 16px; }
+.chat--review { grid-template-columns: minmax(0, 1fr) minmax(340px, 46%); }
+.chat--review .msgs, .chat--review .composer { grid-column: 1; }
+.review { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; min-height: 0; overflow: hidden; border-left: 1px solid var(--t3-line); }
+.review-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 8px 16px; }
+.review-note { padding: 0 16px 8px; }
+.review-items { list-style: none; margin: 0; padding: 0 8px 8px; max-height: 32vh; overflow: auto; border-bottom: 1px solid var(--t3-line); }
+.review-item { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: var(--t3-r-sm); }
+.review-item[aria-current="true"] { background: var(--t3-surface-3); }
+.review-check { width: 16px; flex: none; accent-color: var(--t3-proposal); }
+.review-pick { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 5px 4px; border: 0; background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
+.review-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-sub { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--t3-fs-sm); }
+.review-diff { min-height: 0; overflow: auto; padding: 8px 12px; }
+.review-diff-head { display: grid; gap: 4px; margin-bottom: 8px; }
+.review-err { padding: 0 16px; }
+.review-actions { padding: 10px 16px 14px; border-top: 1px solid var(--t3-line); }
+.diff { font-size: var(--t3-fs-sm); border-radius: var(--t3-r-xs); background: var(--t3-surface-1); overflow: auto; }
+.diff-line { display: grid; grid-template-columns: 3.5em 3.5em 1.5em minmax(0, 1fr); line-height: 1.55; }
+.diff-no { color: var(--t3-text-3); text-align: right; padding-right: 6px; user-select: none; }
+.diff-sign { color: var(--t3-text-3); text-align: center; user-select: none; }
+.diff-text { white-space: pre-wrap; word-break: break-word; padding-right: 8px; }
+/* Added lines carry the "proposed change" colour; removed lines are grey, since red means an error. */
+.diff-line--add { background: color-mix(in srgb, var(--t3-proposal) 16%, transparent); }
+.diff-line--add .diff-sign { color: var(--t3-proposal); }
+.diff-line--del { background: var(--t3-surface-3); color: var(--t3-text-2); }
+.diff-line--del .diff-text { text-decoration: line-through; text-decoration-color: var(--t3-text-3); }
+.diff-skip { padding: 2px 12px; color: var(--t3-text-3); background: var(--t3-surface-2); font-size: var(--t3-fs-micro); }

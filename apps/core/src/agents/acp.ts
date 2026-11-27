@@ -495,8 +495,19 @@ class AcpSession implements AgentSession {
       done("The user did not allow this write.", true);
       throw new acp.RequestError(-32603, `The user did not allow writing ${rel}`);
     }
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, params.content, "utf8");
+    try {
+      if (turn.ctx.writeFile) {
+        // Keeps the old text first, so the user can Undo this write from the change set.
+        await turn.ctx.writeFile(rel, params.content, this.me);
+      } else {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, params.content, "utf8");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      done(msg, true);
+      throw new acp.RequestError(-32603, msg);
+    }
     done(`Wrote ${params.content.length} characters to ${rel}`, false);
     return {};
   }

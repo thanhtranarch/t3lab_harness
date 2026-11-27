@@ -58,6 +58,12 @@ export interface TurnContext {
   askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
   /** The run guards (5.6): limits for this run, and stop() to end it with a guard code. */
   guards: RunGuards;
+  /**
+   * Writes a file the user allowed an external agent to write, after keeping a
+   * snapshot of the old text so the user can Undo it (5.8). Path relative to the
+   * project folder. Missing when there are no change sets: write directly.
+   */
+  writeFile?(path: string, text: string, from: Actor): Promise<void>;
 }
 
 /** How a turn ended; the Runner turns it into run.finished or run.failed. */

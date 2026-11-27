@@ -8,6 +8,7 @@ import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { GuardStore } from "../orchestrator/guards.js";
+import { ChangeSetError, type ChangeSets } from "../changesets/changesets.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
@@ -41,6 +42,8 @@ export interface ServerDeps {
   knowledge: KnowledgeWorker;
   improve: ImproveService;
   guards: GuardStore;
+  /** Change sets. Apply, discard, exclude and undo are the user's actions: never in CLI_METHODS. */
+  changes?: ChangeSets;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -306,6 +309,40 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { settings: d.guards.get(), defaults: DEFAULT_GUARDS };
         case "guards.set":
           return d.guards.set(RequestSchemas["guards.set"].parse(raw).settings);
+        case "changeset.list":
+        case "changeset.content":
+        case "changeset.apply":
+        case "changeset.discard":
+        case "changeset.exclude":
+        case "changeset.undo":
+        case "changeset.settings":
+        case "changeset.setSettings": {
+          if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; excluded: boolean; settings: { stageWrites: boolean } };
+          try {
+            switch (method) {
+              case "changeset.list":
+                return d.changes.list(q.conversationId);
+              case "changeset.content":
+                return d.changes.content(q.changeSetId, q.itemId);
+              case "changeset.apply":
+                return await d.changes.apply(q.changeSetId);
+              case "changeset.discard":
+                return await d.changes.discard(q.changeSetId);
+              case "changeset.exclude":
+                return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
+              case "changeset.undo":
+                return await d.changes.undo(q.changeSetId, q.itemId);
+              case "changeset.settings":
+                return d.changes.settings();
+              default:
+                return d.changes.setSettings(q.settings);
+            }
+          } catch (err) {
+            if (err instanceof ChangeSetError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "providers.list":
           return d.providers.list();
         case "provider.models": {

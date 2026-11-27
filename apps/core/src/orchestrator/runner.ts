@@ -28,6 +28,7 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
+import type { ChangeSets } from "../changesets/changesets.js";
 import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 
 export interface SendInput {
@@ -59,6 +60,8 @@ export interface RunnerOptions {
   nativeSettings?: () => NativeSettings | undefined;
   /** The run guard settings (5.6), read at the start of every run and tool call. */
   guards?: () => GuardSettings;
+  /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
+  changes?: ChangeSets;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -121,6 +124,7 @@ export class Runner {
   /** The watchdog of each active run. */
   private readonly guards = new Map<string, RunGuard>();
   private readonly guardSettings: () => GuardSettings;
+  private readonly changes: ChangeSets | undefined;
 
   constructor(
     private readonly store: Store,
@@ -132,6 +136,7 @@ export class Runner {
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
+    this.changes = opts.changes;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
     }
@@ -225,9 +230,10 @@ export class Runner {
             signal: ac.signal,
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
-            runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal),
+            runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal, this.changes?.settings().stageWrites ?? false),
             askPermission: (req, causedBy) => this.agentPermission(base, req, causedBy, ac.signal),
             guards: guard,
+            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => this.changes!.writeWithUndo(input.conversationId, path, text, from, runId).then(() => {}) } : {}),
           },
         );
       } catch (err) {
@@ -271,6 +277,7 @@ export class Runner {
     rootFolder: string | null,
     call: { id: string; name: string; args: unknown },
     signal: AbortSignal,
+    stage = false,
   ): Promise<ToolRunResult> {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
@@ -287,12 +294,14 @@ export class Runner {
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
 
+    // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
+    const staged = stage && !!tool.staged && !!this.changes && !!rootFolder;
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
-      payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk },
+      payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}) },
     });
 
-    if (this.permissions?.needsAsk(conversationId, tool) ?? tool.risk !== "read") {
+    if (!staged && (this.permissions?.needsAsk(conversationId, tool) ?? tool.risk !== "read")) {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
@@ -320,7 +329,9 @@ export class Runner {
       }, limit);
     });
     try {
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal }), late]);
+      // Reads see the overlay whenever staging is on; writes of staged tools go to it.
+      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(conversationId, model, base.runId) } : {};
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal, ...staging }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs);
       if (timedOut) this.guards.get(base.runId)?.stop("tool_timeout", out.text);
       return r;
