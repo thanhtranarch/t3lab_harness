@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread } from "./thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, runCards } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -118,5 +118,32 @@ describe("reduceThread", () => {
     expect(s.changeSet?.state).toBe("applied");
     s = reduceThread(s, ev("changeset.updated", set("open", [])));
     expect(openChangeSet(s)).toBeUndefined();
+  });
+
+  it("keeps run events and places a summary card after the last message of each ended run", () => {
+    const at = (s: number) => ({ ts: new Date(Date.UTC(2026, 10, 27, 10, 0, s)).toISOString() });
+    let s = emptyThread;
+    s = reduceThread(s, ev("message.created", { messageId: "u1", role: "user", text: "list files" }, { runId: "r1", ...at(0) }));
+    s = reduceThread(s, ev("run.started", { accountId: "mock", model: "m" }, { runId: "r1", ...at(0) }));
+    s = reduceThread(s, ev("message.delta", { messageId: "a1", text: "I'll" }, { runId: "r1", ...at(1) }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "I'll use a tool.", toolCalls: [{ id: "t1", name: "files__list", args: {} }] }, { runId: "r1", ...at(1), meta: { tokensIn: 10, tokensOut: 5, durationMs: 1000 } }));
+    expect(s.runEvents.r1!.map((e) => e.type)).toEqual(["message.created", "run.started", "message.created"]);
+    expect(runCards(s)).toEqual([]);
+    s = reduceThread(s, ev("tool.call", { callId: "t1", toolId: "files__list", server: "files", name: "list", args: {}, risk: "read" }, { runId: "r1", ...at(1) }));
+    s = reduceThread(s, ev("tool.result", { callId: "t1", toolId: "files__list", text: "a.txt", isError: false, durationMs: 1000 }, { runId: "r1", ...at(2) }));
+    s = reduceThread(s, ev("message.created", { messageId: "a2", role: "assistant", text: "a.txt" }, { runId: "r1", ...at(3), meta: { tokensIn: 20, tokensOut: 5, durationMs: 1000 } }));
+    s = reduceThread(s, ev("run.finished", { finishReason: "stop" }, { runId: "r1", ...at(3) }));
+    // A CLI call has no run events and gets no card.
+    s = reduceThread(s, ev("tool.call", { callId: "k1", toolId: "files__list", server: "files", name: "list", args: {}, risk: "read" }, { runId: "cli_1", from: { kind: "agent", id: "cli:x", label: "x (CLI)" } }));
+    const cards = runCards(s);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ afterMessageId: "a2", summary: { runId: "r1", status: "finished", wallMs: 3000, turns: { count: 2, tokensIn: 30, tokensOut: 10 }, tools: { calls: 1 } } });
+  });
+
+  it("puts the card of a run that failed before any answer after the user's message", () => {
+    let s = reduceThread(emptyThread, ev("message.created", { messageId: "u1", role: "user", text: "hi" }, { runId: "r1" }));
+    s = reduceThread(s, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("run.failed", { code: "auth", message: "bad key", retryable: false }, { runId: "r1" }));
+    expect(runCards(s).map((c) => [c.afterMessageId, c.summary.status])).toEqual([["u1", "failed"]]);
   });
 });

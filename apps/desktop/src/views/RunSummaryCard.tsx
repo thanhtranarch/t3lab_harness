@@ -1,0 +1,122 @@
+import type { DrawingRef, RunSummary } from "@t3lab/protocol";
+import { useState } from "react";
+import { axisTicks, fmtDuration, fmtTokens, LANES, RUN_STATUS, SPAN_STATUS, summaryRows } from "../core/runView";
+
+/** The run timeline: one row per actor with bars by duration, and a table with the same data. */
+function RunTimeline({ s }: { s: RunSummary }) {
+  const total = Math.max(s.wallMs, ...s.timeline.map((t) => t.endMs), 1);
+  const ticks = axisTicks(total);
+  const pct = (v: number) => `${(v / total) * 100}%`;
+  const lanes = LANES.filter((l) => s.timeline.some((t) => t.lane === l.lane));
+  const modelCls = s.actor.kind === "model" ? "tl-bar--model" : "tl-bar--agent";
+  return (
+    <div className="tl">
+      <div className="tl-chart" role="img" aria-label="Run timeline. The table below has the same data.">
+        {lanes.map((l) => (
+          <div key={l.lane} className="tl-lane">
+            <span className="t3-label tl-lane-label">{l.label}</span>
+            <div className="tl-track">
+              {s.timeline.filter((t) => t.lane === l.lane).map((t, i) => (
+                <span
+                  key={i}
+                  className={`tl-bar ${t.lane === "model" ? modelCls : t.lane === "tool" ? "tl-bar--tool" : "tl-bar--approval"} tl-bar--${t.status}`}
+                  style={{ left: pct(t.startMs), width: pct(t.endMs - t.startMs) }}
+                  title={`${t.label}: ${fmtDuration(t.endMs - t.startMs)}, ${SPAN_STATUS[t.status].toLowerCase()}`}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="tl-lane tl-axis">
+          <span className="t3-label tl-lane-label">Time</span>
+          <div className="tl-track">
+            {ticks.map((t) => (
+              <span key={t} className="t3-data t3-faint tl-tick" style={{ left: pct(t) }}>{fmtDuration(t)}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <table className="t3-table tl-table">
+        <thead>
+          <tr>
+            <th>Row</th>
+            <th>Item</th>
+            <th className="n">Start</th>
+            <th className="n">Duration</th>
+            <th className="n">Tokens</th>
+            <th>State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {s.timeline.map((t, i) => (
+            <tr key={i}>
+              <td>{LANES.find((l) => l.lane === t.lane)!.label}</td>
+              <td className="t3-data">{t.label}</td>
+              <td className="n">{fmtDuration(t.startMs)}</td>
+              <td className="n">{fmtDuration(t.endMs - t.startMs)}</td>
+              <td className="n">{t.tokensIn !== undefined || t.tokensOut !== undefined ? `${fmtTokens(t.tokensIn ?? 0)} in, ${fmtTokens(t.tokensOut ?? 0)} out` : ""}</td>
+              <td>{SPAN_STATUS[t.status]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The summary card at the end of a run (screen 2): quiet label / value rows, sources, timeline on request. */
+export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [cls, label] = RUN_STATUS[s.status];
+  const rows = summaryRows(s);
+  const sheets = s.sources.slice(0, 8);
+  return (
+    <section className="run-sum" aria-label="Run summary">
+      <div className="run-sum-head">
+        <span className="t3-label">Run summary</span>
+        <span className={`t3-status ${cls}`}>{label}</span>
+        <span className="grow" />
+        {s.timeline.length > 0 && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+            <i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" />
+            Timeline
+          </button>
+        )}
+      </div>
+      <dl className="run-kv">
+        {rows.map((r) => (
+          <div key={r.label} className="run-kv-row">
+            <dt className="t3-label">{r.label}</dt>
+            <dd>
+              <span className={r.label === "Run guard" || r.label === "Error" ? "" : "t3-data"}>{r.value}</span>
+              {r.label === "Changes" && s.changes?.open && onReview && (
+                <button className="t3-btn t3-btn--sm run-kv-action" onClick={onReview}>Review</button>
+              )}
+            </dd>
+          </div>
+        ))}
+        {s.tools.byTool.length > 1 && (
+          <div className="run-kv-row">
+            <dt className="t3-label">By tool</dt>
+            <dd className="t3-data t3-faint">{s.tools.byTool.map((t) => `${t.server ? `${t.server}.` : ""}${t.name} ${t.calls}`).join(", ")}</dd>
+          </div>
+        )}
+        {sheets.length > 0 && (
+          <div className="run-kv-row">
+            <dt className="t3-label">Sources</dt>
+            <dd className="refs run-sources">
+              {sheets.map((r) => (
+                <button key={`${r.kind}:${r.ref.path}:${r.ref.page}`} className="t3-btn t3-btn--sm ref-btn" title={`${r.ref.path}, page ${r.ref.page}`} onClick={() => onOpenRef(r.ref)}>
+                  <i className={`codicon ${r.kind === "sheet" ? "codicon-file-pdf" : "codicon-book"}`} aria-hidden="true" />
+                  <span className="t3-data">{r.ref.label ?? `Page ${r.ref.page}`}</span>
+                </button>
+              ))}
+              {s.sources.length > sheets.length && <span className="t3-faint t3-data">{s.sources.length - sheets.length} more</span>}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {open && <RunTimeline s={s} />}
+    </section>
+  );
+}

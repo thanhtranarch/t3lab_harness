@@ -1,0 +1,362 @@
+/**
+ * Run summary and timeline (docs/architecture.md 12.2 step 14): a pure function of the
+ * events of one run, so the Core and the UI compute the same card from the store.
+ */
+import type { ChangeItem, ChangeSet, ChangeSetEventPayload } from "./changesets.js";
+import type { DrawingRef } from "./drawings.js";
+import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
+import { isGuardStop, type GuardCode } from "./guards.js";
+import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
+
+export type RunStatus = "running" | "finished" | "failed" | "cancelled";
+
+/** One tool, with its calls in this run. timeMs is the time it ran, without waiting for approval. */
+export interface RunToolStat {
+  name: string;
+  server?: string;
+  calls: number;
+  failed: number;
+  denied: number;
+  timeMs: number;
+}
+
+/** A place the run looked at: a sheet in a drawing set, or a knowledge document. */
+export interface RunSource {
+  kind: "sheet" | "knowledge";
+  ref: DrawingRef;
+  /** How many results pointed here. */
+  hits: number;
+}
+
+/**
+ * A check result found in tool results.
+ * revit_warnings: Revit warning counts, first seen (before) and last seen (after).
+ * guard: the run guard that stopped the run.
+ */
+export type RunCheck =
+  | { kind: "revit_warnings"; before: number; after: number }
+  | { kind: "guard"; code: GuardCode; message: string };
+
+/** One bar of the timeline. Times are ms from the run start. */
+export interface TimelineSpan {
+  lane: "model" | "tool" | "approval";
+  label: string;
+  startMs: number;
+  endMs: number;
+  status: "ok" | "error" | "denied" | "open" | "stopped";
+  /** Tokens in and out of a model turn. */
+  tokensIn?: number;
+  tokensOut?: number;
+}
+
+export interface RunSummary {
+  runId: string;
+  conversationId: string;
+  /** Who did the work: a model of ours, an external agent, or an agent through the CLI. */
+  actor: { kind: "model" | "agent" | "cli"; id: string; label: string };
+  agentId?: string;
+  accountId?: string;
+  model?: string;
+  status: RunStatus;
+  /** finishReason of a finished run, or the code of a failed one. */
+  endCode?: string;
+  endMessage?: string;
+  startedAt: string;
+  endedAt?: string;
+  /** Wall time from start to end (to the last event while running). */
+  wallMs: number;
+  turns: { count: number; tokensIn: number; tokensOut: number; timeMs: number };
+  tools: { calls: number; failed: number; denied: number; stopped: number; timeMs: number; byTool: RunToolStat[] };
+  approvals: { asked: number; allowed: number; denied: number; open: number; waitMs: number };
+  /** Change set items this run staged or wrote, with their latest state. */
+  changes?: {
+    changeSetId: string;
+    open: boolean;
+    files: number;
+    staged: number;
+    written: number;
+    pending: number;
+    applied: number;
+    dropped: number;
+    added: number;
+    removed: number;
+  };
+  sources: RunSource[];
+  checks: RunCheck[];
+  timeline: TimelineSpan[];
+}
+
+const ms = (ts: string) => {
+  const t = Date.parse(ts);
+  return Number.isFinite(t) ? t : 0;
+};
+
+/** Counts of Revit warnings in a JSON tool result: { warnings: [...] | n } or { warningCount: n }. */
+function revitWarnings(text: string): number | undefined {
+  if (!/warning/i.test(text)) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (Array.isArray(v)) return undefined;
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  for (const k of ["warningCount", "warningsCount", "warnings"]) {
+    const x = o[k];
+    if (typeof x === "number" && Number.isFinite(x)) return x;
+    if (Array.isArray(x)) return x.length;
+  }
+  return undefined;
+}
+
+/**
+ * Builds the summary of one run from its events, in store order.
+ * `runId` picks the run when the list holds a whole conversation (default: the first run seen).
+ * `latest` is the chat's current change set, so items applied after the run show as applied.
+ */
+export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string; latest?: ChangeSet } = {}): RunSummary | undefined {
+  const runId = opts.runId ?? events.find((e) => e.runId)?.runId;
+  if (!runId) return undefined;
+  const evs = events.filter((e) => e.runId === runId);
+  if (!evs.length) return undefined;
+
+  const first = evs[0]!;
+  const started = evs.find((e) => e.type === "run.started");
+  const sp = (started?.payload ?? {}) as RunStartedPayload;
+  const t0 = ms((started ?? first).ts);
+  const rel = (ts: string) => Math.max(0, ms(ts) - t0);
+  const end = evs.find((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled");
+  const last = end ?? evs[evs.length - 1]!;
+
+  // Who did the work.
+  let actor: RunSummary["actor"];
+  if (!started) {
+    const call = evs.find((e) => e.type === "tool.call");
+    const f = call?.from ?? first.from;
+    actor = { kind: "cli", id: f.id, label: f.label ?? f.id };
+  } else if (started.to?.kind === "agent") {
+    actor = { kind: "agent", id: started.to.id, label: started.to.label ?? started.to.id };
+  } else {
+    const label = sp.model ?? started.to?.label ?? "Model";
+    actor = { kind: "model", id: started.to?.id ?? label, label };
+  }
+
+  const status: RunStatus = !end ? (started ? "running" : "finished")
+    : end.type === "run.finished" ? "finished" : end.type === "run.failed" ? "failed" : "cancelled";
+
+  const timeline: TimelineSpan[] = [];
+  const turns = { count: 0, tokensIn: 0, tokensOut: 0, timeMs: 0 };
+  const byTool = new Map<string, RunToolStat>();
+  const calls = new Map<string, { call: ToolCallPayload; start: number; runFrom: number; span: TimelineSpan; done: boolean }>();
+  const asks = new Map<string, { start: number; span: TimelineSpan }>();
+  const approvals = { asked: 0, allowed: 0, denied: 0, open: 0, waitMs: 0 };
+  const tools = { calls: 0, failed: 0, denied: 0, stopped: 0, timeMs: 0 };
+  const sources = new Map<string, RunSource>();
+  const warnings: number[] = [];
+  const touched = new Set<string>();
+  let set: ChangeSet | undefined;
+
+  const addSources = (kind: RunSource["kind"], refs: DrawingRef[] | undefined) => {
+    for (const r of refs ?? []) {
+      const key = `${kind}|${r.path}|${r.page}`;
+      const cur = sources.get(key);
+      if (cur) cur.hits++;
+      else sources.set(key, { kind, ref: { path: r.path, page: r.page, ...(r.label ? { label: r.label } : {}), ...(r.box ? { box: r.box } : {}) }, hits: 1 });
+    }
+  };
+
+  for (const e of evs) {
+    switch (e.type) {
+      case "message.created": {
+        const p = e.payload as MessageCreatedPayload;
+        if (p.role !== "assistant") break;
+        const tIn = e.meta?.tokensIn ?? 0;
+        const tOut = e.meta?.tokensOut ?? 0;
+        const dur = typeof e.meta?.durationMs === "number" ? e.meta.durationMs : 0;
+        turns.count++;
+        turns.tokensIn += tIn;
+        turns.tokensOut += tOut;
+        turns.timeMs += dur;
+        const endMs = rel(e.ts);
+        // An external agent's message comes at the end of its turn with no duration: the turn ran since the last turn ended.
+        const prevEnd = timeline.filter((s) => s.lane === "model").at(-1)?.endMs ?? 0;
+        const startMs = dur ? Math.max(0, endMs - dur) : Math.min(endMs, prevEnd);
+        timeline.push({ lane: "model", label: `Turn ${turns.count}`, startMs, endMs, status: "ok", ...(e.meta?.tokensIn !== undefined ? { tokensIn: tIn } : {}), ...(e.meta?.tokensOut !== undefined ? { tokensOut: tOut } : {}) });
+        break;
+      }
+      case "tool.call": {
+        const p = e.payload as ToolCallPayload;
+        if (calls.has(p.callId)) break;
+        tools.calls++;
+        const key = p.server && p.server !== "?" ? `${p.server}.${p.name}` : p.name;
+        const stat = byTool.get(key) ?? { name: p.name, ...(p.server && p.server !== "?" ? { server: p.server } : {}), calls: 0, failed: 0, denied: 0, timeMs: 0 };
+        stat.calls++;
+        byTool.set(key, stat);
+        const start = rel(e.ts);
+        const span: TimelineSpan = { lane: "tool", label: key, startMs: start, endMs: start, status: "open" };
+        timeline.push(span);
+        calls.set(p.callId, { call: p, start, runFrom: start, span, done: false });
+        break;
+      }
+      case "permission.requested": {
+        const p = e.payload as PermissionRequestedPayload;
+        approvals.asked++;
+        const start = rel(e.ts);
+        const span: TimelineSpan = { lane: "approval", label: p.server && p.server !== "?" ? `${p.server}.${p.name}` : p.name, startMs: start, endMs: start, status: "open" };
+        timeline.push(span);
+        asks.set(p.requestId, { start, span });
+        break;
+      }
+      case "permission.resolved": {
+        const p = e.payload as PermissionResolvedPayload;
+        const a = asks.get(p.requestId);
+        const at = rel(e.ts);
+        if (p.decision === "deny") approvals.denied++;
+        else approvals.allowed++;
+        if (a) {
+          a.span.endMs = at;
+          a.span.status = p.decision === "deny" ? "denied" : "ok";
+          approvals.waitMs += at - a.start;
+          asks.delete(p.requestId);
+        }
+        const c = calls.get(p.callId);
+        if (c) {
+          c.runFrom = at;
+          if (p.decision === "deny") c.span.status = "denied";
+        }
+        break;
+      }
+      case "tool.result":
+      case "tool.error": {
+        const p = e.payload as ToolResultPayload;
+        const c = calls.get(p.callId);
+        if (!c || c.done) break;
+        c.done = true;
+        const at = rel(e.ts);
+        c.span.endMs = at;
+        const key = c.span.label;
+        const stat = byTool.get(key)!;
+        if (c.span.status === "denied") {
+          tools.denied++;
+          stat.denied++;
+        } else {
+          const ran = Math.max(0, at - c.runFrom);
+          tools.timeMs += ran;
+          stat.timeMs += ran;
+          if (p.isError) {
+            tools.failed++;
+            stat.failed++;
+            c.span.status = "error";
+          } else c.span.status = "ok";
+          addSources("sheet", p.refs);
+          if (c.call.server === "revit" || /revit|warning/i.test(c.call.name)) {
+            const n = revitWarnings(p.text);
+            if (n !== undefined) warnings.push(n);
+          }
+        }
+        break;
+      }
+      case "knowledge.result": {
+        addSources("knowledge", (e.payload as { refs?: DrawingRef[] }).refs);
+        break;
+      }
+      case "changeset.updated":
+      case "changeset.applied":
+      case "changeset.discarded": {
+        const cs = (e.payload as ChangeSetEventPayload).changeSet;
+        // Items this run staged or wrote: new ones, or ones changed after the run started.
+        const before = new Map((set?.id === cs.id ? set.items : []).map((i) => [i.id, i.updatedAt]));
+        for (const i of cs.items) {
+          if (!before.has(i.id) ? ms(i.updatedAt) >= t0 : before.get(i.id) !== i.updatedAt) touched.add(i.id);
+        }
+        set = cs;
+        break;
+      }
+    }
+  }
+
+  // Whatever is still open when the run ended did not finish.
+  const endAt = rel(last.ts);
+  for (const c of calls.values()) {
+    if (c.done) continue;
+    if (status === "running") c.span.endMs = endAt;
+    else {
+      c.span.endMs = endAt;
+      c.span.status = c.span.status === "denied" ? "denied" : "stopped";
+      tools.stopped++;
+    }
+  }
+  for (const a of asks.values()) {
+    a.span.endMs = endAt;
+    approvals.waitMs += endAt - a.start;
+    if (status === "running") approvals.open++;
+    else a.span.status = "stopped";
+  }
+
+  const checks: RunCheck[] = [];
+  if (warnings.length) checks.push({ kind: "revit_warnings", before: warnings[0]!, after: warnings[warnings.length - 1]! });
+  if (end?.type === "run.failed") {
+    const f = end.payload as RunFailedPayload;
+    if (isGuardStop(f.code)) checks.push({ kind: "guard", code: f.code, message: f.message });
+  }
+
+  let changes: RunSummary["changes"];
+  if (set && touched.size) {
+    const cur = opts.latest?.id === set.id ? opts.latest : set;
+    const items: ChangeItem[] = cur.items.filter((i) => touched.has(i.id));
+    const live = items.filter((i) => i.status !== "discarded" && i.status !== "undone");
+    changes = {
+      changeSetId: set.id,
+      open: cur.state === "open",
+      files: new Set(items.map((i) => i.path)).size,
+      staged: items.filter((i) => i.mode === "staged").length,
+      written: items.filter((i) => i.mode === "written").length,
+      pending: items.filter((i) => i.status === "pending" && !i.excluded).length,
+      applied: items.filter((i) => i.status === "applied").length,
+      dropped: items.length - live.length,
+      added: live.reduce((n, i) => n + i.added, 0),
+      removed: live.reduce((n, i) => n + i.removed, 0),
+    };
+  }
+
+  // Tokens come from the turns; a run without turn meta may still report them at the end.
+  if (end?.type === "run.finished" && turns.tokensIn + turns.tokensOut === 0) {
+    const f = end.payload as RunFinishedPayload;
+    turns.tokensIn = f.inputTokens ?? 0;
+    turns.tokensOut = f.outputTokens ?? 0;
+  }
+
+  const fail = end?.type === "run.failed" ? (end.payload as RunFailedPayload) : undefined;
+  const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
+  timeline.sort((a, b) => a.startMs - b.startMs);
+
+  return {
+    runId,
+    conversationId: first.conversationId,
+    actor,
+    ...(sp.agentId ? { agentId: sp.agentId } : {}),
+    ...(sp.accountId ? { accountId: sp.accountId } : {}),
+    ...(sp.model ? { model: sp.model } : {}),
+    status,
+    ...(fail ? { endCode: fail.code, endMessage: fail.message } : fin ? { endCode: fin.finishReason } : {}),
+    startedAt: (started ?? first).ts,
+    ...(end ? { endedAt: end.ts } : {}),
+    wallMs: endAt,
+    turns,
+    tools: { ...tools, byTool: [...byTool.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name)) },
+    approvals,
+    ...(changes ? { changes } : {}),
+    sources: [...sources.values()],
+    checks,
+    timeline,
+  };
+}
+
+/** Run ids of a conversation's events, in order of first appearance. */
+export function runIds(events: readonly BusEvent[]): string[] {
+  const seen = new Set<string>();
+  for (const e of events) if (e.runId) seen.add(e.runId);
+  return [...seen];
+}

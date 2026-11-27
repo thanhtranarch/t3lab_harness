@@ -1,4 +1,4 @@
-import { isGuardStop } from "@t3lab/protocol";
+import { EPHEMERAL_EVENT_TYPES, isGuardStop, summarizeRun } from "@t3lab/protocol";
 import type {
   BusEvent,
   ChangeSet,
@@ -11,6 +11,7 @@ import type {
   RunFailedPayload,
   RunFinishedPayload,
   RunStartedPayload,
+  RunSummary,
   ToolCallPayload,
   ToolResultPayload,
   ToolRisk,
@@ -54,6 +55,8 @@ export interface ThreadMessage {
   who?: string;
   /** Tool calls this message made, in order. Details are in ThreadState.tools. */
   toolCallIds?: string[];
+  /** The run this message belongs to. */
+  runId?: string;
 }
 
 export interface ThreadState {
@@ -67,9 +70,34 @@ export interface ThreadState {
   lastRun?: RunStartedPayload;
   /** The latest change set of the chat (5.8), from its last changeset.* event. */
   changeSet?: ChangeSet;
+  /** Stored events of each run, for the run summary card (step 14). */
+  runEvents: Record<string, BusEvent[]>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {} };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {} };
+
+/**
+ * Summary cards to show: one per ended chat run, placed after the last message of the run.
+ * Calls an agent made through the CLI have no run events and get no card.
+ */
+export function runCards(state: ThreadState): { afterMessageId: string; summary: RunSummary }[] {
+  const out: { afterMessageId: string; summary: RunSummary }[] = [];
+  for (const [runId, evs] of Object.entries(state.runEvents)) {
+    if (!evs.some((e) => e.type === "run.started")) continue;
+    const summary = summarizeRun(evs, { runId, ...(state.changeSet ? { latest: state.changeSet } : {}) });
+    if (!summary || summary.status === "running") continue;
+    const last = [...state.messages].reverse().find((m) => m.runId === runId);
+    if (last) out.push({ afterMessageId: last.id, summary });
+  }
+  return out;
+}
+
+/** Keeps the stored events of runs, then folds the event into the chat state. */
+export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+  const next = foldThread(state, e);
+  if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
+  return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
+}
 
 /** The run guard (watchdog) that stopped the last run, if one did. */
 export function guardStop(state: ThreadState): RunFailedPayload | undefined {
@@ -118,7 +146,7 @@ const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>,
 };
 
 /** Folds bus events into what the chat view shows. Pure, so it is easy to test. */
-export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+function foldThread(state: ThreadState, e: BusEvent): ThreadState {
   switch (e.type) {
     case "message.created": {
       const p = e.payload as MessageCreatedPayload;
@@ -132,6 +160,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(e.meta?.tokensOut !== undefined ? { tokensOut: e.meta.tokensOut } : {}),
         ...(typeof e.meta?.durationMs === "number" ? { durationMs: e.meta.durationMs } : {}),
         ...(p.toolCalls?.length ? { toolCallIds: p.toolCalls.map((c) => c.id) } : {}),
+        ...(e.runId ? { runId: e.runId } : {}),
       };
       let tools = state.tools;
       for (const c of p.toolCalls ?? []) {
@@ -153,7 +182,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
         return { ...next, messages: next.messages.map((m) => (m === streaming ? { ...m, toolCallIds: [...(m.toolCallIds ?? []), p.callId] } : m)) };
       }
       // A call no model message asked for came from an agent through the CLI: give it its own row.
-      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId] };
+      const row: ThreadMessage = { id: `call:${p.callId}`, role: "assistant", text: "", reasoning: "", streaming: false, who: e.from.label ?? e.from.id, toolCallIds: [p.callId], ...(e.runId ? { runId: e.runId } : {}) };
       return { ...next, messages: [...next.messages, row] };
     }
     case "permission.requested": {
@@ -177,7 +206,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const field = e.type === "message.delta" ? "text" : "reasoning";
       const i = state.messages.findIndex((m) => m.id === messageId);
       if (i === -1) {
-        const fresh: ThreadMessage = { id: messageId, role: "assistant", text: "", reasoning: "", streaming: true, ...(state.activeRun ? { model: state.activeRun.model } : {}) };
+        const fresh: ThreadMessage = { id: messageId, role: "assistant", text: "", reasoning: "", streaming: true, ...(state.activeRun ? { model: state.activeRun.model } : {}), ...(e.runId ? { runId: e.runId } : {}) };
         fresh[field] = text;
         return { ...state, messages: [...state.messages, fresh], ...(state.activeRun ? { activeRun: { ...state.activeRun, messageId } } : {}) };
       }

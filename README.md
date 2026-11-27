@@ -12,7 +12,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
 | Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, knowledge search, file change sets (staged writes with review, undo for external agents), Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
-| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, test search); change bar and change set review with a text diff; Connections view with providers, tool servers and tools; other views are placeholders |
+| UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, test search); change bar and change set review with a text diff; a run summary card with a timeline after each run; Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
 Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
@@ -169,6 +169,14 @@ When the assistant writes a file with the built-in Files tools, the file is **st
 - **Events:** `changeset.updated`, `changeset.applied` and `changeset.discarded` carry the whole set, so the chat and a reload show the state.
 - **Turn it off** in **Settings, Change sets**: each write then asks and goes to the folder at once, as before. Apply, Discard and Undo are for the desktop UI only; the CLI token cannot call them.
 - **Not built yet:** Revit change sets (step 9), a folder snapshot for writes an external agent makes with its own tools outside ACP `fs/write_text_file`, "apply anyway" for a conflict, export as an issue report.
+
+## Run summary and timeline
+
+Each chat run ends with a small **Run summary** card (docs/architecture.md 12.2, step 14). It is a pure function of the run's events (`summarizeRun` in `packages/protocol`), so it shows the same after a reload and the Core can use it too.
+
+- **Rows:** model or agent, wall time (and how much of it waited for your approval), model turns with tokens in and out, tool calls (failed, not allowed, did not finish, time), approvals (asked, allowed, denied), the files this run staged or wrote with a **Review** button while the change set is open, Revit warning counts before and after when a tool result has them (`{"warnings": [...]}` or `{"warningCount": n}`), the run guard that stopped the run, and sources: sheets the tool results pointed to, deduplicated, which open in the Drawings view.
+- **Timeline:** a time axis with one row for model turns, one for tool calls and one for approvals, bars by duration, and a table with the same data under it.
+- **Not built yet:** naming-rule check results (no naming tool reports them yet), knowledge sources beyond `knowledge.result` events with sheet refs (step 10), a `run.summary` RPC (the UI computes the card from the events it already has), the live view and sequence diagram (screens 7 and 8).
 
 ## Improve (self-improvement)
 

@@ -1,9 +1,10 @@
 import type { AgentDescriptor, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, pendingPermission, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
+import { RunSummaryCard } from "./RunSummaryCard";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -319,6 +320,8 @@ export function ChatView() {
   const stopped = guardStop(thread);
   const changes = openChangeSet(thread);
   const changeSum = changes && changeSummary(changes);
+  /** Run summary cards, by the message they follow. */
+  const cards = useMemo(() => new Map(runCards(thread).map((c) => [c.afterMessageId, c.summary])), [thread]);
 
   return (
     <>
@@ -376,7 +379,8 @@ export function ChatView() {
             </div>
           )}
           {thread.messages.map((m) => (
-            <div key={m.id} className={`turn turn--${m.role}`}>
+            <Fragment key={m.id}>
+            <div className={`turn turn--${m.role}`}>
               {m.role === "assistant" && (
                 <div className="who">
                   <b>{m.who ?? "Assistant"}</b>
@@ -410,6 +414,12 @@ export function ChatView() {
                 </div>
               )}
             </div>
+            {cards.get(m.id) && (
+              <div className="turn">
+                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={() => setReviewing(true)} />
+              </div>
+            )}
+            </Fragment>
           ))}
           {asking && (
             <div className="turn">
