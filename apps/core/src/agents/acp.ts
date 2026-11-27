@@ -21,6 +21,7 @@ import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Actor, AgentCheck, AgentDescriptor, MessageCreatedPayload, PermissionDecision, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
+import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
 import type { AcpAgentConfig } from "./config.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.js";
@@ -175,6 +176,8 @@ interface OpenCall {
   eventId: string;
   title: string;
   kind: string;
+  /** The tool timeout of this call (5.6). */
+  timer?: NodeJS.Timeout;
 }
 
 interface Turn {
@@ -183,6 +186,8 @@ interface Turn {
   text: string;
   thought: string;
   calls: Map<string, OpenCall>;
+  /** No session/update for the limit ends the turn (stream_idle). */
+  idle?: IdleTimer;
 }
 
 class AcpSession implements AgentSession {
@@ -291,6 +296,11 @@ class AcpSession implements AgentSession {
     if (!this.live || !this.conn) return { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.name} is not running`, retryable: true } };
     const turn: Turn = { ctx, messageId: `msg_${ulid()}`, text: "", thought: "", calls: new Map() };
     this.turn = turn;
+    // Guards for external agents (5.6): idle, tool timeout and the Runner's wall clock. We do not see
+    // their model calls. A stop aborts ctx.signal, which sends session/cancel below.
+    // While an action runs, its own timeout applies instead of the idle limit.
+    const lim = ctx.guards.limits;
+    turn.idle = ctx.guards.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => ctx.guards.stop("stream_idle", `Stopped: ${this.cfg.name} sent nothing for ${fmtDuration(ms)}.`), () => turn.calls.size > 0);
     const blocks: acp.ContentBlock[] = [];
     let note = "";
     if (input.images?.length) {
@@ -339,6 +349,7 @@ class AcpSession implements AgentSession {
 
   /** Closes what the turn left open and records the agent's message. */
   private finishTurn(turn: Turn, note: string): void {
+    turn.idle?.stop();
     for (const c of turn.calls.values()) this.result(turn, c, "This action did not finish: the turn ended first.", true);
     turn.calls.clear();
     const text = turn.text + note;
@@ -356,6 +367,7 @@ class AcpSession implements AgentSession {
   private onUpdate(n: acp.SessionNotification): void {
     const turn = this.turn;
     if (!turn || n.sessionId !== this.sessionId) return; // replays or another session's updates
+    turn.idle?.kick();
     const u = n.update;
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
@@ -397,9 +409,20 @@ class AcpSession implements AgentSession {
       to: { kind: "tool", id: `${this.cfg.id}:${kind}`, label: title || kind },
       payload: { callId, toolId: `${this.cfg.id}__${kind}`, server: this.cfg.id, name: title || kind, args: rawInput ?? {}, risk: READ_KINDS.has(kind) ? "read" : "write" },
     });
-    const c = { callId, eventId: ev.id, title: title || kind, kind };
+    const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind };
     turn.calls.set(toolCallId, c);
+    this.armCall(turn, c);
     return c;
+  }
+
+  /** Starts the call's tool timeout. Revit actions get the longer limit. */
+  private armCall(turn: Turn, c: OpenCall): void {
+    const lim = turn.ctx.guards.limits;
+    const limit = /revit/i.test(`${c.title} ${c.kind}`) ? lim.revitToolTimeoutMs : lim.toolTimeoutMs;
+    if (!limit) return;
+    clearTimeout(c.timer);
+    c.timer = setTimeout(() => turn.ctx.guards.stop("tool_timeout", `Stopped: ${this.cfg.name}'s action "${c.title}" ran longer than ${fmtDuration(limit)}.`), limit);
+    c.timer.unref?.();
   }
 
   private result(turn: Turn, c: OpenCall, text: string, isError: boolean): void {
@@ -410,6 +433,7 @@ class AcpSession implements AgentSession {
       causedBy: c.eventId,
       payload: { callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, text: text.slice(0, 20_000), isError, durationMs: 0 },
     });
+    clearTimeout(c.timer);
     for (const [k, v] of turn.calls) if (v === c) turn.calls.delete(k);
   }
 
@@ -418,8 +442,12 @@ class AcpSession implements AgentSession {
     if (!turn || params.sessionId !== this.sessionId) return { outcome: { outcome: "cancelled" } };
     const t = params.toolCall;
     const c = this.call(turn, t.toolCallId, t.title ?? "", t.kind ?? "other", t.rawInput);
+    // Time waiting for the user does not count for the action's timeout.
+    clearTimeout(c.timer);
     const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {} }, c.eventId);
     if (signal.aborted || turn.ctx.signal.aborted) return { outcome: { outcome: "cancelled" } };
+    if (turn.calls.has(t.toolCallId)) this.armCall(turn, c);
+    turn.idle?.kick();
     const pick = (...kinds: acp.PermissionOptionKind[]) => kinds.map((k) => params.options.find((o) => o.kind === k)).find(Boolean);
     // Never "always": the harness remembers "allow for this chat" itself.
     const option = decision === "deny" ? pick("reject_once", "reject_always") : pick("allow_once");

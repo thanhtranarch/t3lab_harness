@@ -1,0 +1,228 @@
+/**
+ * Run guards, the "watchdog" (docs/architecture.md 5.6). The Runner makes one RunGuard
+ * per run and gives it to the agent in the TurnContext. A guard that fires stops the
+ * run: it aborts the run's signal, so the provider request is cancelled upstream (the
+ * GPU is free) and running tools are told to stop. The run then ends with run.failed
+ * and the guard's code. Guards never retry by themselves.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { DEFAULT_GUARDS, GuardSettingsSchema, type GuardCode, type GuardSettings, type RunFailedPayload } from "@t3lab/protocol";
+
+/** The limits of one run, after the per-account switch. */
+export type GuardLimits = Omit<GuardSettings, "disabledAccounts">;
+
+/** Limits for a run with this provider account or external agent. */
+export function limitsFor(s: GuardSettings, ...ids: (string | undefined)[]): GuardLimits {
+  const { disabledAccounts, ...limits } = s;
+  if (!ids.some((id) => id && disabledAccounts.includes(id))) return limits;
+  // Unusual servers: the model guards are off; tool timeouts and the wall clock stay.
+  return { ...limits, toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, budgetTokens: null };
+}
+
+/** "90 s", "2 min", "1.5 h". */
+export function fmtDuration(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 120_000) return `${Math.round(ms / 100) / 10} s`;
+  if (ms < 2 * 3_600_000) return `${Math.round(ms / 6_000) / 10} min`;
+  return `${Math.round(ms / 360_000) / 10} h`;
+}
+
+/** The user's guard settings in the data folder (guards.json); memory only without a file. */
+export class GuardStore {
+  private data: GuardSettings = { ...DEFAULT_GUARDS };
+
+  constructor(private readonly file?: string) {
+    if (!file) return;
+    try {
+      const saved = GuardSettingsSchema.partial().safeParse(JSON.parse(readFileSync(file, "utf8")));
+      if (saved.success) this.data = { ...DEFAULT_GUARDS, ...saved.data };
+    } catch {
+      // first start
+    }
+  }
+
+  get(): GuardSettings {
+    return { ...this.data, disabledAccounts: [...this.data.disabledAccounts] };
+  }
+
+  set(s: GuardSettings): GuardSettings {
+    this.data = GuardSettingsSchema.parse(s);
+    if (this.file) {
+      mkdirSync(dirname(this.file), { recursive: true });
+      writeFileSync(this.file, JSON.stringify(this.data, null, 1));
+    }
+    return this.get();
+  }
+}
+
+export interface IdleTimer {
+  /** Data arrived: start the wait again, with the "after the first token" limit. */
+  kick(): void;
+  stop(): void;
+}
+
+/** What an agent sees of the run's guards (TurnContext.guards). */
+export interface RunGuards {
+  readonly limits: GuardLimits;
+  /** Stops the run with this code. The first stop wins; a run the user stopped stays cancelled. */
+  stop(code: GuardCode, message: string): void;
+  /** True while the run waits for the user's approval. */
+  readonly waiting: boolean;
+  /**
+   * Fires `onIdle` when no kick() comes for the limit: `firstMs` until the first kick,
+   * `nextMs` after it (0 = off). While `holdWhile()` is true (for example a tool call
+   * is open, or the user is asked) the wait starts again instead of firing.
+   */
+  idleTimer(firstMs: number, nextMs: number, onIdle: (ms: number) => void, holdWhile?: () => boolean): IdleTimer;
+}
+
+export class RunGuard implements RunGuards {
+  failure: RunFailedPayload | undefined;
+  private waits = 0;
+  private clock: NodeJS.Timeout | undefined;
+  private clockLeft = 0;
+  private clockFrom = 0;
+  private readonly timers = new Set<NodeJS.Timeout>();
+
+  constructor(
+    readonly limits: GuardLimits,
+    private readonly ac: AbortController,
+  ) {}
+
+  get waiting(): boolean {
+    return this.waits > 0;
+  }
+
+  stop(code: GuardCode, message: string): void {
+    if (this.failure || this.ac.signal.aborted) return;
+    this.failure = { code, message, retryable: true };
+    this.ac.abort();
+  }
+
+  /** Starts the wall clock (run_timeout). */
+  start(): void {
+    if (!this.limits.runTimeoutMs) return;
+    this.clockLeft = this.limits.runTimeoutMs;
+    this.arm();
+  }
+
+  private arm(): void {
+    this.clockFrom = Date.now();
+    this.clock = setTimeout(() => this.stop("run_timeout", `Stopped: the run took longer than ${fmtDuration(this.limits.runTimeoutMs)}. Time spent waiting for your approval is not counted.`), this.clockLeft);
+    this.clock.unref?.();
+  }
+
+  /** The run waits for the user: the wall clock pauses until waitEnd(). */
+  waitStart(): void {
+    if (this.waits++ > 0 || !this.clock) return;
+    clearTimeout(this.clock);
+    this.clock = undefined;
+    this.clockLeft = Math.max(0, this.clockLeft - (Date.now() - this.clockFrom));
+  }
+
+  waitEnd(): void {
+    if (--this.waits > 0 || !this.limits.runTimeoutMs || this.failure || this.ac.signal.aborted) return;
+    this.arm();
+  }
+
+  idleTimer(firstMs: number, nextMs: number, onIdle: (ms: number) => void, holdWhile?: () => boolean): IdleTimer {
+    let t: NodeJS.Timeout | undefined;
+    let first = true;
+    const clear = () => {
+      if (t) {
+        clearTimeout(t);
+        this.timers.delete(t);
+      }
+      t = undefined;
+    };
+    const arm = () => {
+      clear();
+      const limit = first ? firstMs : nextMs;
+      if (!limit || this.ac.signal.aborted) return;
+      t = setTimeout(() => {
+        this.timers.delete(t!);
+        if (this.waiting || holdWhile?.()) arm();
+        else onIdle(limit);
+      }, limit);
+      t.unref?.();
+      this.timers.add(t);
+    };
+    arm();
+    return {
+      kick: () => {
+        first = false;
+        arm();
+      },
+      stop: clear,
+    };
+  }
+
+  /** Stops every timer of the run. */
+  dispose(): void {
+    if (this.clock) clearTimeout(this.clock);
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+}
+
+/** Repeat check: the tail of the text is the same block at least this many times... */
+const MIN_REPEATS = 8;
+/** ...covering at least this many characters (so "ha ha" is not a loop)... */
+const MIN_SPAN = 800;
+/** ...with a block of at most this many characters. */
+const MAX_BLOCK = 2000;
+const NEEDLE = 16;
+
+/**
+ * Finds a block that repeats back to back at the end of `text`. Cheap: it looks for
+ * earlier places of the last 16 characters and checks only those block lengths.
+ * Returns where the repetition starts after the first copy, so the caller can keep one.
+ */
+export function repeatingTail(text: string): { block: string; count: number; keep: number } | undefined {
+  const n = text.length;
+  if (n < MIN_SPAN) return undefined;
+  const needle = text.slice(n - NEEDLE);
+  let pos = text.lastIndexOf(needle, n - NEEDLE - 1);
+  for (let tries = 0; pos >= 0 && tries < 4; tries++) {
+    const p = n - NEEDLE - pos;
+    if (p > MAX_BLOCK) break;
+    const block = text.slice(n - p);
+    let count = 1;
+    while ((count + 1) * p <= n && text.startsWith(block, n - (count + 1) * p)) count++;
+    if (count >= MIN_REPEATS && count * p >= MIN_SPAN) return { block, count, keep: n - (count - 1) * p };
+    pos = text.lastIndexOf(needle, pos - 1);
+  }
+  return undefined;
+}
+
+/** Same input, any key order. */
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+/** Tool loop check over one run: the same call 3 times in a row, or the same failing call twice. */
+export class ToolLoopTracker {
+  private last = "";
+  private streak = 0;
+  private readonly failed = new Set<string>();
+
+  /** Before a call runs. Returns the stop message when this call would be the third in a row. */
+  before(call: { name: string; args: unknown }): string | undefined {
+    const sig = `${call.name} ${stableJson(call.args)}`;
+    this.streak = sig === this.last ? this.streak + 1 : 1;
+    this.last = sig;
+    return this.streak >= 3 ? `Stopped: the model called ${call.name} with the same input 3 times in a row.` : undefined;
+  }
+
+  /** After a call ran. Returns the stop message when the same call failed before. */
+  after(call: { name: string; args: unknown }, isError: boolean): string | undefined {
+    if (!isError) return undefined;
+    const sig = `${call.name} ${stableJson(call.args)}`;
+    if (this.failed.has(sig)) return `Stopped: ${call.name} failed twice with the same input.`;
+    this.failed.add(sig);
+    return undefined;
+  }
+}

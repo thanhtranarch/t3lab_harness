@@ -2,6 +2,7 @@ import type { ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
 import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { RunGuardsSettings } from "./RunGuardsSettings";
 
 /**
  * Settings, starting with "Network calls" (docs/architecture.md 9.6): what can leave this PC,
@@ -96,6 +97,9 @@ export function SettingsView() {
         </tbody>
       </table>
       <p className="t3-faint hint note">A test in the build checks this: the Core, started with no keys and used with the offline mock, opens no connection outside this PC.</p>
+
+      <h2 className="t3-title section" id="run-guards">Run guards</h2>
+      <RunGuardsSettings />
 
       <h2 className="t3-title section">Data on this PC</h2>
       <table className="t3-table">

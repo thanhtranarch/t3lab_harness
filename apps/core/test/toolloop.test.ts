@@ -112,7 +112,9 @@ describe("tool loop", () => {
   });
 
   it("stops after the step limit", async () => {
-    const loop = () => callTool(`t${Math.random()}`, "files__list", {});
+    // A different folder each time, so the tool loop guard does not stop it first.
+    let n = 0;
+    const loop = () => callTool(`t${++n}`, "files__list", { path: `dir${n}` });
     const { adapter } = scripted([loop, loop, loop, loop]);
     const { store, runner, conv } = setup(adapter, 3);
     await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "go" }).done;

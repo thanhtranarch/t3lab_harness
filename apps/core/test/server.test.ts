@@ -230,4 +230,23 @@ describe("Core API", () => {
     client.ws.close();
     cli.ws.close();
   });
+
+  it("reads and saves the run guard settings, for the UI token only", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const { settings, defaults } = (await client.call("guards.get")) as { settings: Record<string, unknown>; defaults: Record<string, unknown> };
+    expect(settings).toEqual(defaults);
+    expect(defaults).toMatchObject({ toolLoop: true, idleFirstMs: 300_000, idleNextMs: 120_000, budgetTokens: null });
+    const saved = await client.call("guards.set", { settings: { ...settings, budgetTokens: 20_000, disabledAccounts: ["mock"] } });
+    expect(saved).toMatchObject({ budgetTokens: 20_000, disabledAccounts: ["mock"] });
+    expect(((await client.call("guards.get")) as { settings: unknown }).settings).toEqual(saved);
+    await expect(client.call("guards.set", { settings: { ...settings, runTimeoutMs: -5 } })).rejects.toThrow(/runTimeoutMs/);
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    await expect(cli.call("guards.get")).rejects.toThrow(/CLI token cannot/);
+    await expect(cli.call("guards.set", { settings })).rejects.toThrow(/CLI token cannot/);
+    client.ws.close();
+    cli.ws.close();
+  });
 });

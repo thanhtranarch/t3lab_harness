@@ -5,6 +5,7 @@ import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
+import { GuardStore } from "./orchestrator/guards.js";
 import { Runner } from "./orchestrator/runner.js";
 import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
@@ -119,8 +120,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
   }
 
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, permissions, drawings, knowledge, improve });
+  // Run guard settings (5.6), in guards.json; memory only in tests.
+  const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get() });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, permissions, drawings, knowledge, improve, guards });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

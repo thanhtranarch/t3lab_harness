@@ -7,3 +7,4 @@ export * from "./drawings.js";
 export * from "./agents.js";
 export * from "./improve.js";
 export * from "./servers.js";
+export * from "./guards.js";

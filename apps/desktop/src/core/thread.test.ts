@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { emptyThread, pendingPermission, reduceThread } from "./thread";
+import { continueRequest, emptyThread, guardStop, pendingPermission, reduceThread } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -81,5 +81,25 @@ describe("reduceThread", () => {
     const s = reduceThread(emptyThread, ev("tool.call", { callId: "c1", toolId: "files__read", server: "files", name: "read", args: { path: "a" }, risk: "read" }, { from: { kind: "agent", id: "cli:codex", label: "codex (CLI)" } }));
     expect(s.messages).toEqual([{ id: "call:c1", role: "assistant", text: "", reasoning: "", streaming: false, who: "codex (CLI)", toolCallIds: ["c1"] }]);
     expect(s.tools.c1!.status).toBe("running");
+  });
+
+  it("knows a guard stop and continues with the same agent and model", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "ollama", model: "qwen" }, { runId: "r1" }));
+    s = reduceThread(s, ev("run.failed", { code: "repeat_output", message: "Stopped: the model kept repeating the same text.", retryable: true }));
+    expect(guardStop(s)?.code).toBe("repeat_output");
+    expect(continueRequest(s)).toEqual({ text: "Continue.", accountId: "ollama", model: "qwen" });
+    // The next run clears the stop.
+    s = reduceThread(s, ev("run.started", { agentId: "codex" }, { runId: "r2" }));
+    expect(guardStop(s)).toBeUndefined();
+    expect(continueRequest(s)).toBeUndefined();
+    s = reduceThread(s, ev("run.failed", { code: "stream_idle", message: "Stopped: Codex sent nothing for 2 min.", retryable: true }));
+    expect(continueRequest(s)).toEqual({ text: "Continue.", agentId: "codex" });
+  });
+
+  it("does not offer Continue for other errors", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("run.failed", { code: "auth", message: "Bad key", retryable: false }));
+    expect(guardStop(s)).toBeUndefined();
+    expect(continueRequest(s)).toBeUndefined();
   });
 });

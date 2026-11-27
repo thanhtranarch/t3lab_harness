@@ -11,7 +11,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, run guards (watchdog), projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
@@ -128,6 +128,25 @@ T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://
 - **Record traffic for test fixtures:** `T3_ACP_RECORD=<folder>` writes every ACP message as JSON lines.
 - **Connections, Agents:** every agent with where it comes from (built in, a known program, agents.json), where its program was found or how to install it, a **Check version** button (runs only `--version`), and **Turn on / Turn off**. Known programs (your Codex and your Claude Code through their ACP adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`) are listed but **off** until you turn them on. Turning an agent on shows its notice (whose plan and terms apply) and needs a tick; Gemini CLI and Antigravity entries get a strong warning, because Google's terms forbid their sign-in in other software. Turning an agent off stops its running turn and ends its sessions. Only agents that are on appear in the chat's picker.
 - **Harness tools for agents:** an agent starts with `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token: it can call tools, never approve them) and, in the installed app, the bundled `t3lab` on its PATH; the first message of a session carries the short `t3lab` note. The stdio servers of mcp.json are passed in `session/new`, and the agent starts its own copies.
+
+## Run guards (watchdog)
+
+A watchdog stops a run when a model loops, repeats itself, stops answering or runs too long, so it does not hold the GPU or spend tokens. A stop cancels the model request upstream, closes open tool calls and never retries by itself. The chat shows why it stopped, with **Continue** (sends "Continue." to the same agent and model) and **Choose another model**.
+
+| Guard | Stops the run when | Default | Code |
+|---|---|---|---|
+| Step limit | Model turns per run (agent profile in Improve) | 16 | `max_steps` |
+| Tool loop | The same tool with the same input 3 times in a row, or the same failing call twice | on | `tool_loop` |
+| Repeating text | The text or reasoning repeats the same block many times | on | `repeat_output` |
+| Reasoning without answer | Reasoning in one turn passes a size with no text and no tool call | 80,000 characters | `no_answer` |
+| Idle stream | No data from the model before the first token / after it | 5 min / 2 min | `stream_idle` |
+| Tool timeout | One tool call runs too long (Revit tools get a longer limit) | 2 min (Revit 10 min) | `tool_timeout` |
+| Budget | Tokens in and out of one run | off | `budget` |
+| Run time | The whole run, not counting time waiting for your approval | 30 min | `run_timeout` |
+
+- **Change them** in **Settings, Run guards**. They are saved in `guards.json` in the data folder. A value of 0 turns a guard off.
+- **Per account:** the model guards (tool loop, repeating text, no answer, idle, budget) can be turned off for one provider account or external agent, for an unusual server. Tool timeouts, run time and the step limit still apply.
+- **External agents** get only the idle (no `session/update` for the limit), tool timeout (an action open too long) and run time guards, because we do not see their model calls. A stop sends `session/cancel`.
 
 ## Improve (self-improvement)
 

@@ -48,6 +48,16 @@ body { overflow: hidden; }
 .reasoning summary { cursor: pointer; color: var(--t3-text-3); }
 .reasoning p { white-space: pre-wrap; margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--t3-line-strong); }
 .run-error { max-width: 75ch; margin: 0 auto; padding: 10px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-error) 45%, transparent); }
+/* A run guard stop is a safety stop, not an error: amber, like the approval card. */
+.run-error--guard { display: grid; gap: var(--t3-sp-4); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.run-error-text { margin: 0; }
+
+/* Settings → Run guards */
+.guard-num { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.guard-num .t3-input { width: 110px; }
+.guard-switch { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.scroll-view .guard-sub { margin-top: var(--t3-sp-8); }
+.guard-actions { margin-top: var(--t3-sp-6); flex-wrap: wrap; }
 
 .composer { padding: var(--t3-sp-4) var(--t3-sp-6) var(--t3-sp-6); }
 .box { max-width: 80ch; margin: 0 auto; border-radius: 12px; background: var(--t3-surface-2); border: 1px solid var(--t3-line); }

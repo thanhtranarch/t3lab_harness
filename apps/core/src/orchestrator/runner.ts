@@ -1,10 +1,12 @@
 import {
+  DEFAULT_GUARDS,
   NATIVE_AGENT_ID,
   type Actor,
   type AgentDescriptor,
   type BusEvent,
   type ChatMessage,
   type DrawingRef,
+  type GuardSettings,
   type ImageAttachment,
   type MessageCreatedPayload,
   type PermissionDecision,
@@ -25,6 +27,8 @@ import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
+import type { ToolOutput } from "../tools/types.js";
+import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
 
 export interface SendInput {
   conversationId: string;
@@ -53,6 +57,8 @@ export interface RunnerOptions {
   agents?: AgentRegistry;
   /** The active profile of the native agent (self-improvement). */
   nativeSettings?: () => NativeSettings | undefined;
+  /** The run guard settings (5.6), read at the start of every run and tool call. */
+  guards?: () => GuardSettings;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -112,6 +118,9 @@ export class Runner {
   private readonly sessions = new Map<string, Promise<AgentSession>>();
   /** Which agent each active run uses, so a kill switch can stop its runs. */
   private readonly runInfo = new Map<string, { agentId: string }>();
+  /** The watchdog of each active run. */
+  private readonly guards = new Map<string, RunGuard>();
+  private readonly guardSettings: () => GuardSettings;
 
   constructor(
     private readonly store: Store,
@@ -122,6 +131,7 @@ export class Runner {
     opts: RunnerOptions = {},
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
+    this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
     }
@@ -185,6 +195,9 @@ export class Runner {
     const ac = new AbortController();
     this.active.set(runId, ac);
     this.runInfo.set(runId, { agentId });
+    const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId, agentId), ac);
+    this.guards.set(runId, guard);
+    guard.start();
     const t0 = Date.now();
     const rootFolder = project?.rootFolder ?? null;
 
@@ -214,6 +227,7 @@ export class Runner {
             history: () => this.history(input.conversationId),
             runTool: (call, from) => this.runTool(base, from, input.conversationId, rootFolder, call, ac.signal),
             askPermission: (req, causedBy) => this.agentPermission(base, req, causedBy, ac.signal),
+            guards: guard,
           },
         );
       } catch (err) {
@@ -221,10 +235,15 @@ export class Runner {
       } finally {
         this.active.delete(runId);
         this.runInfo.delete(runId);
+        this.guards.delete(runId);
+        guard.dispose();
       }
 
       const usage = { inputTokens: outcome.inputTokens ?? 0, outputTokens: outcome.outputTokens ?? 0 };
-      if (ac.signal.aborted) {
+      // A guard aborts the run too, but the run ends as failed with the guard's code, not as cancelled.
+      if (guard.failure) {
+        this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
+      } else if (ac.signal.aborted) {
         this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
       } else if (outcome.failed) {
         this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: outcome.failed });
@@ -283,8 +302,32 @@ export class Runner {
       }
     }
 
-    const out = await this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal });
-    return result(out.text, out.isError, callEv.id, out.refs);
+    // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
+    const s = this.guardSettings();
+    const limit = tool.server === "revit" ? s.revitToolTimeoutMs : s.toolTimeoutMs;
+    const tc = new AbortController();
+    const onAbort = () => tc.abort();
+    if (signal.aborted) tc.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
+    const late = new Promise<ToolOutput>((resolve) => {
+      if (!limit) return;
+      timer = setTimeout(() => {
+        timedOut = true;
+        tc.abort();
+        resolve({ text: `Stopped: ${tool.title ?? tool.name} ran longer than ${fmtDuration(limit)}.`, isError: true });
+      }, limit);
+    });
+    try {
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId, rootFolder, signal: tc.signal }), late]);
+      const r = result(out.text, out.isError, callEv.id, out.refs);
+      if (timedOut) this.guards.get(base.runId)?.stop("tool_timeout", out.text);
+      return r;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    }
   }
 
   /** Asks the user through the Permission Engine and records the question and the answer. */
@@ -292,8 +335,16 @@ export class Runner {
     const { requestId, decision } = this.permissions!.ask(base.conversationId, req.toolId, signal);
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...base, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req } });
     this.openApprovals.set(requestId, asked);
-    const d = await decision;
-    this.openApprovals.delete(requestId);
+    // Time spent waiting for the user does not count for the wall clock.
+    const guard = this.guards.get(base.runId);
+    guard?.waitStart();
+    let d: PermissionDecision;
+    try {
+      d = await decision;
+    } finally {
+      guard?.waitEnd();
+      this.openApprovals.delete(requestId);
+    }
     this.bus.publish<PermissionResolvedPayload>({ ...base, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d } });
     return d;
   }

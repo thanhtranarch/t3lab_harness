@@ -1,7 +1,7 @@
 import type { AgentDescriptor, Conversation, DrawingRef, ImageAttachment, ModelInfo, PermissionDecision, Project, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
-import { emptyThread, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
+import { continueRequest, emptyThread, guardStop, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
@@ -148,6 +148,8 @@ export function ChatView() {
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   const scroller = useRef<HTMLDivElement>(null);
+  const modelPicker = useRef<HTMLSelectElement>(null);
+  const agentPicker = useRef<HTMLSelectElement>(null);
   const [, setOpenChat] = useOpenChat();
 
   // The approvals dock skips requests of the chat on screen; this view shows those inline.
@@ -283,6 +285,24 @@ export function ChatView() {
     }
   };
 
+  /** After a guard stop: "Continue." to the same agent and model, in the same chat. */
+  const continueRun = async () => {
+    const req = continueRequest(thread);
+    if (!req || !current) return;
+    setSendError(undefined);
+    try {
+      await core.call("chat.send", { conversationId: current, ...req });
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** After a guard stop: put the focus on the model picker (or the agent picker for an external agent). */
+  const chooseModel = () => {
+    if (!thread.lastRun?.model && agentPicker.current) agentPicker.current.focus();
+    else (modelPicker.current ?? agentPicker.current)?.focus();
+  };
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -292,6 +312,7 @@ export function ChatView() {
 
   const selectedModel = models.find((m) => m.id === model);
   const asking = pendingPermission(thread);
+  const stopped = guardStop(thread);
 
   return (
     <>
@@ -389,7 +410,16 @@ export function ChatView() {
               <PermissionCard key={asking.callId} tool={asking} onDecide={(d) => decide(asking.requestId, d)} />
             </div>
           )}
-          {thread.lastError && (
+          {stopped && (
+            <div className="run-error run-error--guard" role="alert">
+              <p className="run-error-text"><b>The run was stopped.</b> {stopped.message}</p>
+              <div className="perm-actions">
+                <button className="t3-btn t3-btn--sm" onClick={() => void continueRun()}>Continue</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={chooseModel}>Choose another model</button>
+              </div>
+            </div>
+          )}
+          {thread.lastError && !stopped && (
             <div className="run-error" role="alert">
               <b>The run failed.</b> {thread.lastError.message}
               {thread.lastError.retryable && <span className="t3-muted"> You can send the message again.</span>}
@@ -418,7 +448,7 @@ export function ChatView() {
             <textarea id="prompt" rows={2} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder="Ask about the drawings or the model. Enter sends, Shift+Enter adds a line." />
             <div className="foot">
               {agents.length > 1 && (
-                <select aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
+                <select ref={agentPicker} aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
@@ -431,7 +461,7 @@ export function ChatView() {
                       <option key={a.id} value={a.id}>{a.label}</option>
                     ))}
                   </select>
-                  <select aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                  <select ref={modelPicker} aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
                     {models.length === 0 && <option value="">{modelError ? "Not reachable" : "Loading models"}</option>}
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>{m.displayName}</option>

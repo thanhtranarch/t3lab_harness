@@ -5,8 +5,40 @@
  */
 import { NATIVE_AGENT_ID, type Actor, type AgentDescriptor, type AgentProfile, type ChatMessage, type MessageCreatedPayload, type RunFailedPayload, type ToolSpec } from "@t3lab/protocol";
 import { ulid } from "ulid";
+import { ToolLoopTracker, fmtDuration, repeatingTail } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
+
+/** Characters of new text between two repeat checks (the check is cheap, but not free). */
+const REPEAT_CHECK_EVERY = 256;
+
+/**
+ * The stream's events until the signal aborts. A stopped run leaves at once, even when
+ * an adapter is stuck waiting for its server; the adapter's own request is aborted by
+ * the same signal.
+ */
+export async function* untilAborted<T>(stream: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
+  const it = stream[Symbol.asyncIterator]();
+  let onAbort = () => {};
+  const aborted = new Promise<IteratorResult<T>>((resolve) => {
+    onAbort = () => resolve({ done: true, value: undefined });
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    for (;;) {
+      const next = it.next();
+      next.catch(() => {}); // after an abort nobody waits for it any more
+      const r = await Promise.race([next, aborted]);
+      if (r.done) return;
+      yield r.value;
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    // Let the adapter clean up; do not wait for an adapter that is stuck.
+    void Promise.resolve(it.return?.()).catch(() => {});
+  }
+}
 
 export interface NativeAgentOptions {
   /** Model turns per run before stopping, so a tool loop cannot run forever. */
@@ -82,13 +114,23 @@ export class NativeAgent implements AgentRuntime {
       return h;
     };
 
+    // Run guards (5.6). A guard calls ctx.guards.stop(), which aborts the request upstream.
+    const g = ctx.guards;
+    const lim = g.limits;
+    const loops = new ToolLoopTracker();
+    let spent = 0;
+
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       const messageId = `msg_${ulid()}`;
       let text = "";
+      let thought = "";
+      let checkedText = 0;
+      let checkedThought = 0;
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
       const stepStart = Date.now();
+      const idle = g.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => g.stop("stream_idle", `Stopped: no data from the model for ${fmtDuration(ms)}.`));
 
       const stream = adapter.chat({
         model: input.model,
@@ -97,25 +139,51 @@ export class NativeAgent implements AgentRuntime {
         ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
         ...(effort ? { reasoning: effort } : {}),
       });
-      for await (const ev of stream) {
-        if (ev.type === "text_delta") {
-          text += ev.text;
-          ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
-        } else if (ev.type === "reasoning_delta") {
-          ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
-        } else if (ev.type === "reasoning_block") {
-          reasoning.push({ text: ev.text, opaque: ev.opaque });
-        } else if (ev.type === "tool_call_start") {
-          names.set(ev.id, ev.name);
-        } else if (ev.type === "tool_call_end") {
-          calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
-        } else if (ev.type === "usage") {
-          usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-        } else if (ev.type === "finish") {
-          finishReason = ev.reason;
-        } else if (ev.type === "error") {
-          failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+      try {
+        for await (const ev of untilAborted(stream, ctx.signal)) {
+          idle.kick();
+          if (ev.type === "text_delta") {
+            text += ev.text;
+            ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
+            if (lim.repeatOutput && text.length - checkedText >= REPEAT_CHECK_EVERY) {
+              checkedText = text.length;
+              const rep = repeatingTail(text);
+              if (rep) {
+                text = text.slice(0, rep.keep); // keep one copy, so Continue does not feed the loop
+                g.stop("repeat_output", "Stopped: the model kept repeating the same text.");
+              }
+            }
+          } else if (ev.type === "reasoning_delta") {
+            thought += ev.text;
+            ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
+            if (lim.repeatOutput && thought.length - checkedThought >= REPEAT_CHECK_EVERY) {
+              checkedThought = thought.length;
+              if (repeatingTail(thought)) g.stop("repeat_output", "Stopped: the model's reasoning kept repeating the same text.");
+            }
+            if (lim.noAnswerChars && !text && !names.size && thought.length > lim.noAnswerChars) {
+              g.stop("no_answer", `Stopped: the model reasoned for ${thought.length} characters without an answer or a tool call.`);
+            }
+          } else if (ev.type === "reasoning_block") {
+            reasoning.push({ text: ev.text, opaque: ev.opaque });
+          } else if (ev.type === "tool_call_start") {
+            names.set(ev.id, ev.name);
+          } else if (ev.type === "tool_call_end") {
+            calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
+          } else if (ev.type === "usage") {
+            usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
+            spent += ev.inputTokens + ev.outputTokens;
+          } else if (ev.type === "finish") {
+            finishReason = ev.reason;
+          } else if (ev.type === "error") {
+            failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+          }
+          if (ctx.signal.aborted) break;
         }
+      } catch (err) {
+        // A stopped request may end with an abort error; anything else is a real failure.
+        if (!ctx.signal.aborted) throw err;
+      } finally {
+        idle.stop();
       }
 
       if (text || reasoning.length || calls.length) {
@@ -129,8 +197,24 @@ export class NativeAgent implements AgentRuntime {
       }
       if (failed || ctx.signal.aborted || calls.length === 0) break;
 
+      if (lim.budgetTokens && spent > lim.budgetTokens) {
+        g.stop("budget", `Stopped: the run used ${spent} tokens, more than the budget of ${lim.budgetTokens}.`);
+        break;
+      }
+
       // Run every tool call of this turn, then give all results back in one go.
-      for (const call of calls) await ctx.runTool(call, model);
+      for (const call of calls) {
+        const looped = lim.toolLoop ? loops.before(call) : undefined;
+        if (looped) {
+          g.stop("tool_loop", looped);
+          break;
+        }
+        const r = await ctx.runTool(call, model);
+        const again = lim.toolLoop ? loops.after(call, r.isError) : undefined;
+        if (again) g.stop("tool_loop", again);
+        if (ctx.signal.aborted) break;
+      }
+      if (ctx.signal.aborted) break;
       if (step === maxSteps - 1) {
         failed = { code: "max_steps", message: `Stopped after ${maxSteps} model turns. Ask again to continue.`, retryable: true };
       }

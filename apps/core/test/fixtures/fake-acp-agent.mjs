@@ -1,5 +1,5 @@
 // A small ACP agent for tests, written with the official SDK. What it does depends on
-// the prompt text: "hello", "write", "escape", "wait", "quota", "crash", "image".
+// the prompt text: "hello", "write", "escape", "wait", "silent", "slowtool", "quota", "crash", "image".
 // FAKE_ACP_AUTH=1 makes session/new ask for a login; FAKE_ACP_VERSION sets the protocol version.
 import { Readable, Writable } from "node:stream";
 import { join } from "node:path";
@@ -37,6 +37,17 @@ const app = acp
       return { stopReason: "end_turn" };
     }
     if (text.includes("quota")) throw new acp.RequestError(-32603, "You have hit your usage limit. Try again at 5pm.");
+    if (text.includes("silent")) {
+      // Sends nothing at all until it is cancelled (an agent that hangs).
+      await new Promise((r) => (cancelled = r));
+      return { stopReason: "cancelled" };
+    }
+    if (text.includes("slowtool")) {
+      // Starts an action that never finishes, and sends nothing more until it is cancelled.
+      await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "b1", title: "Run the full model check", kind: "execute", status: "in_progress", rawInput: { command: "check --all" } });
+      await new Promise((r) => (cancelled = r));
+      return { stopReason: "cancelled" };
+    }
     if (text.includes("wait")) {
       await say("Working");
       await new Promise((r) => (cancelled = r));

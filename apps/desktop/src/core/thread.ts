@@ -1,3 +1,4 @@
+import { isGuardStop } from "@t3lab/protocol";
 import type {
   BusEvent,
   DrawingRef,
@@ -58,9 +59,27 @@ export interface ThreadState {
   activeRun?: { runId: string; model: string; messageId?: string };
   lastError?: RunFailedPayload;
   lastUsage?: { inputTokens: number; outputTokens: number };
+  /** Agent, account and model of the latest run, so Continue goes to the same one. */
+  lastRun?: RunStartedPayload;
 }
 
 export const emptyThread: ThreadState = { messages: [], tools: {} };
+
+/** The run guard (watchdog) that stopped the last run, if one did. */
+export function guardStop(state: ThreadState): RunFailedPayload | undefined {
+  return state.lastError && isGuardStop(state.lastError.code) ? state.lastError : undefined;
+}
+
+/** What Continue sends after a guard stop: "Continue." to the same agent and model. */
+export function continueRequest(state: ThreadState): { text: string; agentId?: string; accountId?: string; model?: string } | undefined {
+  if (!guardStop(state) || state.activeRun) return undefined;
+  const r = state.lastRun ?? {};
+  return {
+    text: "Continue.",
+    ...(r.agentId && r.agentId !== "native" ? { agentId: r.agentId } : {}),
+    ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}),
+  };
+}
 
 /** The permission card to show: the first call still waiting for the user. */
 export function pendingPermission(state: ThreadState): ThreadTool | undefined {
@@ -143,7 +162,7 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
       // An external agent has no model of ours: label the run with the agent's name.
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" } };
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p };
     }
     case "run.finished":
     case "run.failed":

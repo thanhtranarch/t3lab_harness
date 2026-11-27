@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
+import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { ServerWhere } from "./servers.js";
@@ -104,6 +105,10 @@ export const RequestSchemas = {
   "improve.cancel": z.object({ id: z.string() }),
   /** Speed, tokens and errors from real use, per model and per tool. */
   "perf.stats": z.object({ days: z.number().int().min(1).max(365).default(30) }),
+  /** Run guards (the watchdog): the current settings and the defaults. UI only. */
+  "guards.get": z.object({}),
+  /** Saves all run guard settings at once. UI only. */
+  "guards.set": z.object({ settings: GuardSettingsSchema }),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
@@ -199,6 +204,8 @@ export interface Results {
   "improve.dismiss": ImproveProposal;
   "improve.cancel": { ok: boolean };
   "perf.stats": PerfStats;
+  "guards.get": { settings: GuardSettings; defaults: GuardSettings };
+  "guards.set": GuardSettings;
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;

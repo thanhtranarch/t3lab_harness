@@ -4,6 +4,7 @@
  * session only does the turn, through a context that publishes its events and runs
  * tools with the same Permission Engine for every kind of agent.
  */
+import type { RunGuards } from "../orchestrator/guards.js";
 import type { Actor, AgentCheck, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
 
 export interface AgentStartOptions {
@@ -55,6 +56,8 @@ export interface TurnContext {
    * the tool.call event it belongs to.
    */
   askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown }, causedBy?: string): Promise<PermissionDecision>;
+  /** The run guards (5.6): limits for this run, and stop() to end it with a guard code. */
+  guards: RunGuards;
 }
 
 /** How a turn ended; the Runner turns it into run.finished or run.failed. */

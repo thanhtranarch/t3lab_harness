@@ -1,3 +1,4 @@
+import { DEFAULT_GUARDS, type GuardSettings } from "@t3lab/protocol";
 import type { BusEvent, MessageCreatedPayload, PermissionRequestedPayload, RunFailedPayload, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,12 +24,13 @@ afterEach(async () => {
   runners = [];
 });
 
-function setup(agentCfg = cfg(), opts: { recordDir?: string } = {}) {
+function setup(agentCfg = cfg(), opts: { recordDir?: string } = {}, guards: Partial<GuardSettings> = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const permissions = new PermissionEngine();
   const agents = new AgentRegistry().add(new AcpAgent(agentCfg, { clientVersion: "test", ...opts }));
-  const runner = new Runner(store, bus, new ProviderRegistry(), undefined, permissions, { agents });
+  const settings = { ...DEFAULT_GUARDS, ...guards };
+  const runner = new Runner(store, bus, new ProviderRegistry(), undefined, permissions, { agents, guards: () => settings });
   runners.push(runner);
   const root = mkdtempSync(join(tmpdir(), "t3-acp-"));
   writeFileSync(join(root, "notes.txt"), "line one\nCorridor clear height 2.6 m\nline three\n");
@@ -248,6 +250,53 @@ describe("external agents in the app (step 6)", () => {
     const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "wait" });
     await new Promise((res) => setTimeout(res, 800));
     await runner.closeSessions("fake");
+    await r.done;
+    expect(ofRun(store.events(conv.id), r.runId).at(-1)!.type).toBe("run.cancelled");
+  }, 20_000);
+});
+
+describe("run guards for external agents (5.6)", () => {
+  const failure = (events: BusEvent[], runId: string) => {
+    const e = ofRun(events, runId).at(-1)!;
+    expect(e.type).toBe("run.failed");
+    return e.payload as RunFailedPayload;
+  };
+
+  it("idle before anything arrives: cancels the turn with session/cancel; the session keeps working", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 300 });
+    const r = await send("silent");
+    expect(failure(store.events(conv.id), r.runId)).toMatchObject({ code: "stream_idle", retryable: true, message: expect.stringMatching(/Fake ACP sent nothing for 300 ms/) });
+    // The agent answered the cancel, so the same session takes the next prompt.
+    const again = await send("hello");
+    expect(ofRun(store.events(conv.id), again.runId).at(-1)!.type).toBe("run.finished");
+  }, 20_000);
+
+  it("idle after the first update uses the second limit", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 60_000, idleNextMs: 300 });
+    const r = await send("wait");
+    expect(failure(store.events(conv.id), r.runId).code).toBe("stream_idle");
+    expect((last(ofRun(store.events(conv.id), r.runId), "message.created")!.payload as MessageCreatedPayload).text).toBe("Working");
+  }, 20_000);
+
+  it("an action open longer than the tool limit fails with tool_timeout (idle waits while it runs) and its row is closed", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { idleNextMs: 100, toolTimeoutMs: 500 });
+    const r = await send("slowtool");
+    const events = ofRun(store.events(conv.id), r.runId);
+    expect(failure(store.events(conv.id), r.runId)).toMatchObject({ code: "tool_timeout", message: expect.stringMatching(/"Run the full model check" ran longer than 500 ms/) });
+    expect(last(events, "tool.error")).toBeTruthy();
+  }, 20_000);
+
+  it("the wall clock stops a long turn with run_timeout", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 0, idleNextMs: 0, runTimeoutMs: 400 });
+    const r = await send("wait");
+    expect(failure(store.events(conv.id), r.runId).code).toBe("run_timeout");
+  }, 20_000);
+
+  it("can turn the idle guard off for one agent", async () => {
+    const { store, conv, runner } = setup(cfg(), {}, { idleFirstMs: 100, disabledAccounts: ["fake"] });
+    const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "silent" });
+    await new Promise((res) => setTimeout(res, 1500));
+    runner.cancel(r.runId);
     await r.done;
     expect(ofRun(store.events(conv.id), r.runId).at(-1)!.type).toBe("run.cancelled");
   }, 20_000);

@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
+import { DEFAULT_GUARDS, DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type RpcError, type ServerMessage } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
+import type { GuardStore } from "../orchestrator/guards.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
@@ -36,6 +37,7 @@ export interface ServerDeps {
   drawings: DrawingIndex;
   knowledge: KnowledgeWorker;
   improve: ImproveService;
+  guards: GuardStore;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -284,6 +286,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "guards.get":
+          return { settings: d.guards.get(), defaults: DEFAULT_GUARDS };
+        case "guards.set":
+          return d.guards.set(RequestSchemas["guards.set"].parse(raw).settings);
         case "providers.list":
           return d.providers.list();
         case "provider.models": {
