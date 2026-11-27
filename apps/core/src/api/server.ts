@@ -12,6 +12,7 @@ import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
+import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 
@@ -33,6 +34,8 @@ export interface ServerDeps {
   /** Custom model servers. Account editing is for the UI token only, never in CLI_METHODS. */
   servers?: CustomServers;
   tools: ToolHost;
+  /** Built-in MCP catalogue. Connect and disconnect are for the UI token only, never in CLI_METHODS. */
+  catalog?: McpCatalog;
   permissions: PermissionEngine;
   drawings: DrawingIndex;
   knowledge: KnowledgeWorker;
@@ -223,6 +226,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "tools.servers":
           return d.tools.serverInfo();
+        case "mcpCatalog.list":
+        case "mcpCatalog.connect":
+        case "mcpCatalog.disconnect": {
+          if (!d.catalog) throw new RpcFailure("internal", "The MCP catalogue is not available");
+          if (method === "mcpCatalog.list") return d.catalog.list();
+          const q = p as unknown as { id: string; bridgePath?: string };
+          try {
+            return method === "mcpCatalog.connect" ? await d.catalog.connect(q.id, q.bridgePath) : await d.catalog.disconnect(q.id);
+          } catch (err) {
+            if (err instanceof CatalogError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "ocr.status":
           return d.knowledge.status();
         case "ocr.install":

@@ -15,7 +15,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install, knowledge search, memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), knowledge search, memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -193,6 +193,22 @@ Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\
 ```
 
 A tool runs without asking only if the server marks it `readOnlyHint` or you list it in `trustedReadTools`. Every other tool asks first: allow once, allow for this chat, or deny.
+
+## T3Lab MCP servers (Revit, AutoCAD)
+
+Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small built-in catalogue (`apps/core/src/tools/catalogEntries.ts`, data only):
+
+| Server | Id | Needs | Bridge |
+|---|---|---|---|
+| T3Lab Revit MCP ([t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit)) | `t3lab-revit-mcp` | Revit 2022–2027 with its add-in | `%APPDATA%\T3LabRevitMCP\bridge.py` |
+| T3Lab CAD MCP ([t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad)) | `t3lab-autocad` | AutoCAD / Civil 3D 2022–2027 with its add-in | `%APPDATA%\T3LabCAD\bridge.py` |
+
+- **Install** with each server's own installer; the row shows the command from its README with a Copy button. The app never downloads or runs an installer.
+- **Detection is passive:** it looks for the bridge file and a Python (Revit: the embedded `%APPDATA%\T3LabRevitMCP\python\python.exe` first; then `py -3`, `python`, `python3` on PATH, Store aliases last) and runs nothing. States: Not installed, Ready to connect, Connected (with tool count), Error; on Linux and macOS, Windows only.
+- **Connect** starts `<python> -I <bridge.py>` at once, no restart. **Bridge elsewhere** connects a bridge at another path. Tools marked `readOnlyHint` by the server run at once; the rest ask first. External agents get connected servers in `session/new`, like mcp.json servers.
+- The choice is kept in `mcp-catalog.json` in the data folder (`{ "connected": [{ "id": "t3lab-revit-mcp" }] }`), separate from your hand-written mcp.json; Python and the bridge are found again at each start. **Disconnect** stops the server and removes it from the file. A server with the same id in mcp.json is left to mcp.json.
+- RPCs `mcpCatalog.list`, `mcpCatalog.connect`, `mcpCatalog.disconnect`: UI token only.
+- Development on Linux: start the Core from source with `T3_MCP_CATALOG_PLATFORM=win32` and a fake `APPDATA` to see the Windows states (ignored by the built Core).
 
 ## Build the installer (Windows)
 

@@ -1,7 +1,8 @@
 import type { HealthResult, ModelInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
+import { McpCatalogPanel } from "./McpCatalogPanel";
 import { OcrEngine } from "./OcrEngine";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
@@ -164,12 +165,15 @@ export function ConnectionsView() {
       setTimeout(() => setCopied(false), 1500);
     }).catch(() => {});
 
-  useEffect(() => {
-    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
+  const loadTools = useCallback(() => {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
     core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
-    core.call("core.info", {}).then(setInfo).catch(() => {});
   }, [core]);
+  useEffect(() => {
+    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
+    loadTools();
+    core.call("core.info", {}).then(setInfo).catch(() => {});
+  }, [core, loadTools]);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));
@@ -245,6 +249,13 @@ export function ConnectionsView() {
 
       <h2 className="t3-title section">Agents</h2>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
+
+      <h2 className="t3-title section">T3Lab MCP servers</h2>
+      <p className="t3-muted lead">
+        T3Lab's own servers for Revit and AutoCAD. Install them with their own installer, then press Connect: the tools are ready at once, and external agents get them too.
+        The app only looks for the installed files; it never downloads or runs an installer. Tools that only read run at once; the others ask you first.
+      </p>
+      <McpCatalogPanel onChange={loadTools} />
 
       <h2 className="t3-title section">Tool servers</h2>
       <p className="t3-muted lead">

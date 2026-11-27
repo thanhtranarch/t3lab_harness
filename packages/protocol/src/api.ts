@@ -10,6 +10,7 @@ import type { BusEvent } from "./events.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
+import type { McpCatalogItem } from "./mcpCatalog.js";
 import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
@@ -75,6 +76,12 @@ export const RequestSchemas = {
   /** Pushes permission events of every conversation to this client, so approvals show wherever the user is. */
   "approvals.subscribe": z.object({}),
   "tools.servers": z.object({}),
+  /** The built-in MCP catalogue with what was found on this PC. Passive: reads files only. UI only. */
+  "mcpCatalog.list": z.object({}),
+  /** Adds a catalogue server and starts it now; remembered for the next start. UI only. */
+  "mcpCatalog.connect": z.object({ id: z.string().min(1).max(100), bridgePath: z.string().min(1).max(1000).optional() }),
+  /** Stops a catalogue server and forgets it. UI only. */
+  "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** PDF files in the project folder (all subfolders). */
   "drawings.list": z.object({ projectId: z.string() }),
   /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
@@ -186,6 +193,9 @@ export interface Results {
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };
   "tools.servers": ToolServerInfo[];
+  "mcpCatalog.list": McpCatalogItem[];
+  "mcpCatalog.connect": McpCatalogItem;
+  "mcpCatalog.disconnect": McpCatalogItem;
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
   "drawings.ocr": DrawingSet;

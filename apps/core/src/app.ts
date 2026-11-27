@@ -14,6 +14,7 @@ import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
+import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostBridge } from "./bridge/hostBridge.js";
 import { RevitServer } from "./tools/revit.js";
 import { DrawingIndex } from "./drawings/index.js";
@@ -49,6 +50,13 @@ export interface CoreOptions {
   /** External agents; tests pass their own. Otherwise read from agents.json (not with db ":memory:"). */
   agents?: AgentRegistry;
   maxSteps?: number;
+  /** Environment of the built-in MCP catalogue (APPDATA, PATH, platform); tests pass a fake one. */
+  catalog?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; file?: string | null };
+}
+
+/** mcp.json and catalogue servers in the shape ACP's session/new takes. */
+export function toAcpMcp(servers: McpServerConfig[]) {
+  return servers.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
 }
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
@@ -71,8 +79,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let mcpForAgents: McpServerConfig[] = [];
   let bridge: HostBridge | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
-  if (!tools) {
-    tools = new ToolHost();
+  const builtTools = !tools;
+  tools ??= new ToolHost();
+  // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
+  const catalog = new McpCatalog({
+    tools,
+    file: opts.catalog?.file !== undefined ? opts.catalog.file : opts.db ? null : join(cfg.dataDir, "mcp-catalog.json"),
+    ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
+    ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
+    mcpJsonIds: () => mcpForAgents.map((m) => m.id),
+  });
+  catalog.load();
+  if (catalog.loadError) console.error(`[core] ${catalog.loadError}`);
+  if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
     bridge = new HostBridge(cfg.bridgePath);
@@ -86,6 +105,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       console.error(`[core] MCP config not loaded: ${mcp.error}`);
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
+    catalog.addSaved();
     await tools.startAll();
   }
 
@@ -107,7 +127,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     T3_CORE_TOKEN: cfg.cliToken,
     ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
   });
-  const agentMcp = () => mcpForAgents.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
+  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers()]);
   const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   if (!opts.agents && !opts.db) {
     const state = new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
@@ -123,7 +143,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get() });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, permissions, drawings, knowledge, improve, guards });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, improve, guards });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

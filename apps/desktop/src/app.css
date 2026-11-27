@@ -122,6 +122,16 @@ body { overflow: hidden; }
 .runs-on { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions .t3-btn + .t3-btn { margin-left: 6px; }
+.catalog-repo { font-size: var(--t3-fs-sm); margin-top: 2px; user-select: all; }
+.catalog tr:has(+ .catalog-more) td { border-bottom: 0; }
+.catalog .catalog-more td { padding-top: 0; }
+.catalog tbody tr.catalog-more:hover td { background: none; }
+.catalog-more .hint + .hint, .catalog-more .hint + div, .catalog-more div + div { margin-top: var(--t3-sp-3); }
+.catalog-install { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3) var(--t3-sp-4); }
+.catalog-install code { padding: 2px var(--t3-sp-3); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); overflow-wrap: anywhere; }
+.catalog-install .hint { flex-basis: 100%; }
+.catalog-path { display: flex; gap: var(--t3-sp-3); align-items: center; max-width: 80ch; }
+.catalog-path .t3-input { flex: 1; }
 .add-server { margin-top: var(--t3-sp-5); }
 .scroll-view .server-notice { margin: var(--t3-sp-5) 0 0; }
 .server-form { margin-top: var(--t3-sp-5); padding: var(--t3-sp-6); max-width: 64ch; display: grid; gap: var(--t3-sp-5); }
