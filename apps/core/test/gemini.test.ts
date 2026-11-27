@@ -366,7 +366,7 @@ describe("Gemini account", () => {
     vi.stubGlobal("fetch", spy);
     const cfg = loadConfig({ T3_DATA_DIR: "/tmp/t3-gemini-test", T3_CORE_PORT: "0" });
     const r = ProviderRegistry.fromConfig(cfg, { get: (n) => (n === "GEMINI_API_KEY" ? "k" : undefined) });
-    expect(r.list()).toContainEqual({ id: "gemini", kind: "gemini", label: "Gemini API", credential: "env" });
+    expect(r.list()).toContainEqual({ id: "gemini", kind: "gemini", label: "Gemini API", credential: "env", baseUrl: "https://generativelanguage.googleapis.com/v1beta", where: "cloud" });
     expect(r.get("gemini")?.kind).toBe("gemini");
     expect(spy).not.toHaveBeenCalled();
     expect(ProviderRegistry.fromConfig(cfg, { get: () => undefined }).get("gemini")).toBeUndefined();
