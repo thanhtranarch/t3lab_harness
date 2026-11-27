@@ -25,6 +25,13 @@ describe("reduceThread", () => {
     expect(s.lastUsage).toEqual({ inputTokens: 2, outputTokens: 3 });
   });
 
+  it("keeps what the user attached on the message (rebuilt from message.created)", () => {
+    const att = { kind: "file", format: "pdf", name: "fire.pdf", path: "Specs/fire.pdf", text: "EI 60", chars: 5, truncated: false, tokens: 30, refs: [{ path: "Specs/fire.pdf", page: 1 }] };
+    const s = reduceThread(emptyThread, ev("message.created", { messageId: "u1", role: "user", text: "check", attachments: [att] }));
+    expect(s.messages[0]!.attachments).toEqual([att]);
+    expect(reduceThread(emptyThread, ev("message.created", { messageId: "u2", role: "user", text: "x" })).messages[0]!.attachments).toBeUndefined();
+  });
+
   it("shows 'Waiting for <server>, N ahead' while queued and the request numbers on the reply", () => {
     const model = { kind: "model" as const, id: "gpu:m", label: "m" };
     let s = reduceThread(emptyThread, ev("run.started", { accountId: "gpu", model: "m" }, { runId: "r1" }));

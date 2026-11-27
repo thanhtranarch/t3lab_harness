@@ -9,7 +9,7 @@
  * image. Real counts differ per provider and language; the estimate is only used
  * for the meter and to decide when to summarise.
  */
-import type { BusEvent, ChatMessage, ContextBlock, Memory, MessageCreatedPayload, ToolResultPayload, ToolSpec } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, attachmentModelText, type BusEvent, type ChatMessage, type ContextBlock, type Memory, type MessageAttachment, type MessageCreatedPayload, type ToolResultPayload, type ToolSpec } from "@t3lab/protocol";
 import { limitToolResults } from "../agents/native.js";
 import { closeOpenToolCalls } from "../orchestrator/runner.js";
 
@@ -46,6 +46,8 @@ export function eventToMessage(e: BusEvent): ChatMessage | undefined {
       parts.push({ type: "image", mediaType: img.mediaType, data: img.data });
       if (img.label) parts.push({ type: "text", text: `[Image ${i + 1}: ${img.label}]` });
     });
+    // Attached files and documents come before the question too, each as one tagged text block (step 17).
+    for (const a of p.attachments ?? []) parts.push({ type: "text", text: attachmentModelText(a) });
     if (p.text) parts.push({ type: "text", text: p.text });
     for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
     return { role: p.role, parts };
@@ -62,6 +64,8 @@ export interface Turn {
   fromSeq: number;
   toSeq: number;
   messages: ChatMessage[];
+  /** What the user attached to the turn's message (files, documents, text), as stored in message.created. */
+  attachments?: MessageAttachment[];
 }
 
 export const HISTORY_EVENT_TYPES = ["message.created", "tool.result", "tool.error"] as const;
@@ -74,7 +78,8 @@ export function turnsFromEvents(events: BusEvent[], afterSeq = 0): Turn[] {
     const m = eventToMessage(e);
     if (!m) continue;
     const last = turns.at(-1);
-    if (!last || m.role === "user") turns.push({ fromSeq: e.seq, toSeq: e.seq, messages: [m] });
+    const att = e.type === "message.created" ? (e.payload as MessageCreatedPayload).attachments : undefined;
+    if (!last || m.role === "user") turns.push({ fromSeq: e.seq, toSeq: e.seq, messages: [m], ...(att?.length ? { attachments: att } : {}) });
     else {
       last.toSeq = e.seq;
       last.messages.push(m);
@@ -99,6 +104,8 @@ export interface AssemblyInput {
   tools?: ToolSpec[];
   /** Tool results longer than this are cut (agent profile). */
   toolResultChars?: number;
+  /** Attachments in the composer, not sent yet: counted in their own block, not in the messages. */
+  pending?: MessageAttachment[];
 }
 
 export interface Assembled {
@@ -137,13 +144,22 @@ export function assemble(input: AssemblyInput): Assembled {
   messages.push(...history);
   const tools = input.tools ?? [];
   if (tools.length) blocks.push({ kind: "tools", label: "Tool definitions", tokens: estimateTools(tools), count: tools.length });
-  blocks.push({ kind: "history", label: "Conversation", tokens: chat.reduce((n, m) => n + estimateMessage(m), 0), count: chat.length });
+  // Attachments are part of their user message; the inspector shows them as their own block.
+  const sent = input.turns.flatMap((t) => t.attachments ?? []);
+  const attTokens = (list: MessageAttachment[]) => list.reduce((n, a) => n + estimateText(attachmentModelText(a)), 0);
+  const items = (list: MessageAttachment[], prefix: string) => list.map((a, i) => ({ id: `${prefix}${i}`, text: a.name, tokens: estimateText(attachmentModelText(a)) }));
+  const sentTokens = attTokens(sent);
+  blocks.push({ kind: "history", label: "Conversation", tokens: chat.reduce((n, m) => n + estimateMessage(m), 0) - sentTokens, count: chat.length });
+  if (sent.length) blocks.push({ kind: "attachments", label: "Attachments", tokens: sentTokens, count: sent.length, items: items(sent, "sent") });
+  const pending = input.pending ?? [];
+  if (pending.length) blocks.push({ kind: "attachments", label: "Attachments, not sent yet", tokens: attTokens(pending), count: pending.length, items: items(pending, "draft"), pending: true });
   if (results.length) blocks.push({ kind: "toolResults", label: "Tool results", tokens: results.reduce((n, m) => n + estimateMessage(m), 0), count: results.length });
   return { messages, blocks, tokens: blocks.reduce((n, b) => n + b.tokens, 0) };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const textOf = (m: ChatMessage) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(" ").replace(/\s+/g, " ").trim();
+/** The plain text of a message, without attachment blocks (summaries keep the question, not the file). */
+const textOf = (m: ChatMessage) => m.parts.flatMap((p) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? [p.text] : [])).join(" ").replace(/\s+/g, " ").trim();
 
 /** Longest summary kept; the oldest lines go first. */
 export const MAX_SUMMARY_CHARS = 6000;

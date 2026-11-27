@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, menuKey, menuReducer, mentionRef, parseCommand, refKey, removeMention, searchAttachment, uploadKind, uploadRefusal } from "./composer";
+
+describe("trigger detection", () => {
+  it("opens commands only for / at the start, before a space", () => {
+    expect(detectTrigger("/", 1)).toEqual({ kind: "slash", query: "", start: 0, end: 1 });
+    expect(detectTrigger("/Sea", 4)).toEqual({ kind: "slash", query: "sea", start: 0, end: 4 });
+    expect(detectTrigger("/search fire", 12)).toBeUndefined();
+    expect(detectTrigger("see /new", 8)).toBeUndefined();
+    expect(detectTrigger("a/b", 3)).toBeUndefined();
+  });
+
+  it("opens mentions for @ at the start of a word, anywhere", () => {
+    expect(detectTrigger("@", 1)).toEqual({ kind: "mention", query: "", start: 0, end: 1 });
+    expect(detectTrigger("compare @A-10 with", 13)).toEqual({ kind: "mention", query: "A-10", start: 8, end: 13 });
+    expect(detectTrigger("mail me@site.com", 16)).toBeUndefined();
+    expect(detectTrigger("@done next", 10)).toBeUndefined();
+    // Only the text before the caret counts.
+    expect(detectTrigger("@fire spec", 5)).toMatchObject({ kind: "mention", query: "fire" });
+  });
+
+  it("replaces the trigger with the pick", () => {
+    const t = detectTrigger("check @fi please", 9)!;
+    expect(applyPick("check @fi please", t, "@fire.pdf ")).toEqual({ text: "check @fire.pdf  please", caret: 16 });
+    expect(applyPick("/se", detectTrigger("/se", 3)!, "/search ")).toEqual({ text: "/search ", caret: 8 });
+  });
+});
+
+describe("commands", () => {
+  it("filters by prefix first, then by contained text", () => {
+    expect(filterCommands("").map((c) => c.name)).toEqual(COMMANDS.map((c) => c.name));
+    expect(filterCommands("s").map((c) => c.name)).toEqual(["search", "stop"]);
+    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "help"]);
+    expect(filterCommands("zzz")).toEqual([]);
+  });
+
+  it("parses known commands with their argument", () => {
+    expect(parseCommand("/search  fire walls ")).toMatchObject({ command: { name: "search" }, arg: "fire walls" });
+    expect(parseCommand("/REMEMBER Levels are L01\nand L02")).toMatchObject({ command: { name: "remember" }, arg: "Levels are L01\nand L02" });
+    expect(parseCommand("/new")).toMatchObject({ command: { name: "new" }, arg: "" });
+    expect(parseCommand("/unknown x")).toBeUndefined();
+    expect(parseCommand("hello /new")).toBeUndefined();
+  });
+});
+
+describe("menu keys", () => {
+  it("moves with wrap-around, keeps the highlight while it fits, and closes", () => {
+    let s = menuReducer(closedMenu, { type: "show", count: 3 });
+    expect(s).toEqual({ open: true, index: 0, count: 3 });
+    s = menuReducer(s, { type: "up" });
+    expect(s.index).toBe(2);
+    s = menuReducer(s, { type: "down" });
+    expect(s.index).toBe(0);
+    s = menuReducer(menuReducer(s, { type: "down" }), { type: "show", count: 5 });
+    expect(s.index).toBe(1);
+    expect(menuReducer(s, { type: "show", count: 1 }).index).toBe(0);
+    expect(menuReducer(s, { type: "hover", index: 4 }).index).toBe(4);
+    expect(menuReducer(s, { type: "hover", index: 9 }).index).toBe(1);
+    expect(menuReducer(s, { type: "show", count: 0 })).toEqual(closedMenu);
+    expect(menuReducer(s, { type: "hide" })).toEqual(closedMenu);
+    expect(menuReducer(closedMenu, { type: "down" })).toEqual(closedMenu);
+    expect(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape", "a"].map(menuKey)).toEqual(["down", "up", "pick", "pick", "close", undefined]);
+  });
+});
+
+describe("attachments", () => {
+  it("turns picks into refs with one key each", () => {
+    const f = mentionRef({ kind: "file", path: "Specs/fire.pdf", name: "fire.pdf", format: "pdf" });
+    expect(f).toEqual({ kind: "file", path: "Specs/fire.pdf" });
+    expect(refKey({ kind: "file", path: "Specs\\fire.pdf" })).toBe(refKey(f));
+    expect(mentionRef({ kind: "knowledge", documentId: "d1", kbId: "k", kbName: "Specs", path: "a.md", name: "a.md", status: "indexed" })).toEqual({ kind: "knowledge", documentId: "d1" });
+  });
+
+  it("takes the @name out of the text when its chip is removed", () => {
+    expect(removeMention("Check @fire.pdf against @brief.md now", "fire.pdf")).toBe("Check against @brief.md now");
+    expect(removeMention("@a.md", "a.md")).toBe("");
+    expect(removeMention("see @a.mdx", "a.md")).toBe("see @a.mdx");
+    expect(removeMention("mail x@a.md", "a.md")).toBe("mail x@a.md");
+  });
+
+  it("builds the /search attachment with citations and sheet refs", () => {
+    const hit = { chunkId: 1, kbId: "k", kbName: "Specs", documentId: "d", path: "Specs/fire.pdf", title: "Fire", page: 14, heading: "3 Fire safety", snippet: "", marks: [], text: " EI 60 walls ", score: 1, ref: { path: "Specs/fire.pdf", page: 14 } };
+    const a = searchAttachment("EI 60", [hit]);
+    expect(a).toMatchObject({ kind: "text", origin: "search", name: "Search: EI 60", refs: [{ path: "Specs/fire.pdf", page: 14 }] });
+    expect(a.kind === "text" && a.text).toContain("1. [fire.pdf, p. 14] 3 Fire safety\nEI 60 walls");
+    expect(searchAttachment("x", [])).toMatchObject({ text: 'No passages were found for "x" in the project\'s knowledge bases.' });
+  });
+
+  it("knows what a file from disk is and refuses big or unknown ones", () => {
+    expect(uploadKind("a.png", "image/png")).toBe("image");
+    expect(uploadKind("Spec.PDF", "")).toBe("pdf");
+    expect(uploadKind("notes.md", "")).toBe("text");
+    expect(uploadKind("model.rvt", "")).toBeUndefined();
+    expect(uploadRefusal("model.rvt", "", 10)).toMatch(/cannot be attached/);
+    expect(uploadRefusal("big.pdf", "application/pdf", 30 * 1048576)).toBe("big.pdf is 30.0 MB. PDFs up to 10.0 MB can be attached from this PC; put larger ones in the project folder and mention them with @.");
+    expect(uploadRefusal("log.txt", "text/plain", 3 * 1048576)).toMatch(/Text files up to 2.0 MB/);
+    expect(uploadRefusal("ok.txt", "text/plain", 1000)).toBeUndefined();
+  });
+
+  it("shows size and tokens on the chip", () => {
+    const tok = (n: number) => String(n);
+    expect(chipMeta(undefined, tok)).toBe("Reading…");
+    expect(chipMeta({ kind: "file", format: "pdf", name: "a.pdf", size: 2048, pages: 3, text: "", chars: 0, truncated: true, tokens: 500 }, tok)).toBe("2 KB, 3 pages, about 500 tokens, cut");
+    expect(chipMeta({ kind: "knowledge", format: "reference", name: "a.pdf", text: "", chars: 0, truncated: false, tokens: 40 }, tok)).toBe("reference, about 40 tokens");
+  });
+});

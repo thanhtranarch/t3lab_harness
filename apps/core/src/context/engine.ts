@@ -14,6 +14,7 @@ import {
   type ContextCompactedPayload,
   type ContextSettings,
   type ContextSnapshot,
+  type MessageAttachment,
   type ModelInfo,
   type ProviderAdapter,
   type ToolSpec,
@@ -133,7 +134,7 @@ export class ContextEngine {
     return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq) };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[] }): Assembled {
+  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[] }): Assembled {
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
@@ -142,6 +143,7 @@ export class ContextEngine {
       turns: s.turns,
       ...(o.tools ? { tools: o.tools } : {}),
       ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
+      ...(o.pending?.length ? { pending: o.pending } : {}),
     });
   }
 
@@ -184,10 +186,10 @@ export class ContextEngine {
   }
 
   /** The estimate for the next request (meter, Context Inspector). Never calls a provider. */
-  async inspect(q: { projectId?: string; conversationId?: string; accountId?: string; model?: string }): Promise<ContextSnapshot> {
+  async inspect(q: { projectId?: string; conversationId?: string; accountId?: string; model?: string; pending?: MessageAttachment[] }): Promise<ContextSnapshot> {
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [] });
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}) });
     return this.snapshot(a, await this.window(q.accountId, q.model, false), s);
   }
 

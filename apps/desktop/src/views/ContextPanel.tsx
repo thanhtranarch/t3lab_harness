@@ -30,7 +30,7 @@ export function ContextPanel({ snap, modelWindow, onClose }: { snap: ContextSnap
             </thead>
             <tbody>
               {snap.blocks.map((b) => (
-                <tr key={b.kind}>
+                <tr key={`${b.kind}${b.pending ? ":pending" : ""}`} className={b.pending ? "ctx-pending" : undefined}>
                   <td>
                     {b.label}
                     {b.count !== undefined && <span className="t3-faint"> ({b.count})</span>}

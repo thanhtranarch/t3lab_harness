@@ -19,7 +19,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import type { Actor, AgentCheck, AgentDescriptor, MessageCreatedPayload, PermissionDecision, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
+import { pathToFileURL } from "node:url";
+import { attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
@@ -190,6 +191,21 @@ interface Turn {
   idle?: IdleTimer;
 }
 
+/**
+ * Attachments as ACP content blocks (step 17). A project file with text goes as an embedded
+ * `resource` (file URI, its text) when the agent says it takes embedded context; everything
+ * else, and every agent that does not, gets the same tagged text block the native agent reads.
+ */
+export function attachmentBlocks(list: MessageAttachment[], cwd: string, embedded: boolean): acp.ContentBlock[] {
+  return list.map((a): acp.ContentBlock => {
+    if (embedded && a.kind === "file" && a.path && a.text) {
+      const note = [a.note, a.truncated ? `Cut at ${a.text.length} of ${a.chars} characters.` : ""].filter(Boolean).join(" ");
+      return { type: "resource", resource: { uri: pathToFileURL(join(cwd, a.path)).href, mimeType: "text/plain", text: note ? `(${note})\n${a.text}` : a.text } };
+    }
+    return { type: "text", text: attachmentModelText(a) };
+  });
+}
+
 class AcpSession implements AgentSession {
   private proc: ChildProcess | undefined;
   private conn: acp.ClientConnection | undefined;
@@ -315,6 +331,7 @@ class AcpSession implements AgentSession {
     const guide = this.firstTurn ? this.opts.guide?.() : undefined;
     this.firstTurn = false;
     if (guide) blocks.push({ type: "text", text: guide });
+    blocks.push(...attachmentBlocks(input.attachments ?? [], this.cwd, !!this.caps.promptCapabilities?.embeddedContext));
     blocks.push({ type: "text", text: input.text });
 
     const conn = this.conn;

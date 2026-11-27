@@ -1,4 +1,4 @@
-import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /**
  * Offline provider for development and tests. It answers by restating the
@@ -29,11 +29,13 @@ export class MockAdapter implements ProviderAdapter {
     }
     // Offline demo of the tool loop: "list files" and "write a note" call the built-in Files tools,
     // "find D-104 on the drawings" calls the Drawings search.
-    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").toLowerCase();
+    // Attachment blocks are the user's files, not their words: leave them out of what the mock reads.
+    const words = (p: ChatRequest["messages"][number]["parts"][number]) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? p.text : "");
+    const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
     // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
-    const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+    const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
     const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
     const plan = setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
@@ -50,9 +52,11 @@ export class MockAdapter implements ProviderAdapter {
       return;
     }
     const last = [...req.messages].reverse().find((m) => m.role === "user");
-    const said = last?.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() ?? "";
+    const said = last?.parts.map(words).join(" ").trim() ?? "";
     const images = last?.parts.filter((p) => p.type === "image").length ?? 0;
-    yield* this.say(`You said: "${said}"${images ? ` and attached ${images} image${images === 1 ? "" : "s"}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools.`, req, said);
+    const files = (last?.parts ?? []).flatMap((p) => (p.type === "text" && p.text.startsWith(ATTACHMENT_TAG) ? [/name="([^"]*)"/.exec(p.text)?.[1] ?? "file"] : []));
+    const att = [images ? `${images} image${images === 1 ? "" : "s"}` : "", files.length ? files.join(", ") : ""].filter(Boolean).join(" and ");
+    yield* this.say(`You said: "${said}"${att ? ` and attached ${att}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools.`, req, said);
   }
 
   private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {

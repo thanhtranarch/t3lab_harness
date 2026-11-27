@@ -16,6 +16,7 @@ import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit } f
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
+import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -57,6 +58,8 @@ export const RequestSchemas = {
     model: z.string().min(1).optional(),
     text: z.string().min(1).max(200_000),
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES).optional(),
+    /** `@` mentions and files from disk (step 17). The Core resolves them and refuses paths outside the project folder. */
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
@@ -194,7 +197,18 @@ export const RequestSchemas = {
    * What the next request of the native agent would hold, per block (Context Inspector,
    * context meter). Pure estimate: no provider call. UI only.
    */
-  "context.inspect": z.object({ projectId: z.string().optional(), conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional() }),
+  "context.inspect": z.object({
+    projectId: z.string().optional(), conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
+    /** Attachments in the composer, not sent yet: counted as a pending block. */
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
+  }),
+  /** The `@` picker: project files (same rules and ignore list as the files tool) and knowledge documents. UI only. */
+  "composer.suggest": z.object({ projectId: z.string(), query: z.string().max(200).default(""), limit: z.number().int().min(1).max(50).default(12) }),
+  /**
+   * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
+   * disk comes back as a text attachment holding its text layer. UI only.
+   */
+  "composer.resolve": z.object({ projectId: z.string().optional(), attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
   "providers.list": z.object({}),
@@ -327,6 +341,8 @@ export interface Results {
   "memory.update": Memory;
   "memory.delete": { ok: boolean };
   "context.inspect": ContextSnapshot;
+  "composer.suggest": MentionSuggestion[];
+  "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];

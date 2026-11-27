@@ -403,3 +403,35 @@ td > .t3-status { white-space: nowrap; }
 .mem-body { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.55; }
 .mem-settings { max-width: 120ch; }
 .mem-actions { margin-top: var(--t3-sp-5); align-items: center; }
+
+/* Composer keys (step 17): the / and @ list, attachment chips, help */
+.box { position: relative; }
+.box--drop { border-color: var(--t3-focus); border-style: dashed; }
+.cmenu {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 5; max-height: 320px; overflow: auto; padding: 4px;
+  background: var(--t3-overlay); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); box-shadow: var(--t3-shadow-pop);
+}
+.cmenu-row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--t3-r-sm); cursor: pointer; white-space: nowrap; overflow: hidden; }
+.cmenu-row[aria-selected="true"] { background: var(--t3-surface-3); }
+.cmenu-name { flex: none; }
+.cmenu-sum, .cmenu-path { overflow: hidden; text-overflow: ellipsis; font-size: var(--t3-fs-sm); }
+.cmenu-empty { padding: 6px 8px; margin: 0; font-size: var(--t3-fs-sm); }
+.chips--draft { padding: 8px 8px 0; display: grid; gap: 4px; }
+.chips--draft .hint { margin: 0; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.chip-list--end { justify-content: flex-end; margin-bottom: 6px; }
+.att-chip { height: 24px; max-width: 100%; padding-right: 2px; }
+.att-chip::before { display: none; }
+.att-chip .codicon { font-size: 13px; color: var(--t3-text-3); }
+.att-chip-name { overflow: hidden; text-overflow: ellipsis; max-width: 28ch; }
+.att-chip--err { --c: var(--t3-error); }
+.att-chip--err .codicon-file, .att-chip--err .codicon-file-pdf { color: var(--t3-error); }
+.att-chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: var(--t3-r-pill); background: none; color: var(--t3-text-3); cursor: pointer; }
+.att-chip-x:hover { background: var(--t3-surface-3); color: var(--t3-text); }
+.chelp { max-width: 80ch; margin: 0 auto 8px; padding: var(--t3-sp-5); }
+.chelp-head { display: flex; align-items: center; }
+.chelp-list { display: grid; gap: 4px; margin: 8px 0; }
+.chelp-list div { display: grid; grid-template-columns: 16ch 1fr; gap: 8px; }
+.chelp-list dd { margin: 0; }
+.remember--composer { max-width: 80ch; margin: 0 auto 8px; }
+.ctx-pending td:first-child { color: var(--t3-text-2); }

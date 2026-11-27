@@ -5,7 +5,7 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
 export interface ContextRequest {
@@ -26,6 +26,8 @@ export interface AgentStartOptions {
 export interface AgentPrompt {
   text: string;
   images?: ImageAttachment[];
+  /** Attachments of the user message (step 17). The native agent reads them from the history; external agents get them as content blocks. */
+  attachments?: MessageAttachment[];
   /** Set for agents whose caps.choosesModel is true. */
   accountId?: string;
   model?: string;

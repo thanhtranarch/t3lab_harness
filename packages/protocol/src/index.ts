@@ -15,3 +15,4 @@ export * from "./knowledge.js";
 export * from "./runSummary.js";
 export * from "./queue.js";
 export * from "./memory.js";
+export * from "./composer.js";

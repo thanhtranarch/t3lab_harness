@@ -176,6 +176,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     switch (e.type) {
       case "message.created": {
         const p = e.payload as MessageCreatedPayload;
+        // Attachments of the user message are sources too: a PDF opens its sheet, search hits their pages.
+        for (const a of p.attachments ?? []) addSources(a.kind === "file" && a.format === "pdf" ? "sheet" : "knowledge", a.refs);
         if (p.role !== "assistant") break;
         const tIn = e.meta?.tokensIn ?? 0;
         const tOut = e.meta?.tokensOut ?? 0;

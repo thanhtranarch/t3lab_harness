@@ -7,6 +7,7 @@ import type {
   ChangeSetTarget,
   DrawingRef,
   ImageAttachment,
+  MessageAttachment,
   MessageCreatedPayload,
   ModelQueuedPayload,
   ModelResponsePayload,
@@ -48,6 +49,8 @@ export interface ThreadMessage {
   role: "user" | "assistant";
   text: string;
   reasoning: string;
+  /** Files, documents and text the user attached (step 17). */
+  attachments?: MessageAttachment[];
   /** Images the user attached. */
   images?: ImageAttachment[];
   model?: string;
@@ -184,6 +187,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         id: p.messageId, role: p.role, text: p.text, reasoning: (p.reasoning ?? []).map((r) => r.text).join("\n\n"), streaming: false,
         ...(p.model ? { model: p.model } : {}),
         ...(p.images?.length ? { images: p.images } : {}),
+        ...(p.attachments?.length ? { attachments: p.attachments } : {}),
         // An external agent answers under its own name.
         ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),

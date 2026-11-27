@@ -8,6 +8,7 @@ import {
   type DrawingRef,
   type GuardSettings,
   type ImageAttachment,
+  type MessageAttachment,
   type InferencePriority,
   type MessageCreatedPayload,
   type PermissionDecision,
@@ -43,6 +44,8 @@ export interface SendInput {
   model?: string;
   text: string;
   images?: ImageAttachment[];
+  /** Files, knowledge documents and text the user attached, already resolved by the Composer (step 17). */
+  attachments?: MessageAttachment[];
   reasoning?: ReasoningLevel;
   /** Place in a local server's queue (4.5). The Runner's default when left out. */
   priority?: InferencePriority;
@@ -191,7 +194,7 @@ export class Runner {
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}) } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}) } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: USER, to: target,
       payload: { ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}) },
@@ -222,7 +225,7 @@ export class Runner {
           session.catch(() => this.sessions.delete(key)); // a failed start is tried again next time
         }
         outcome = await (await session).prompt(
-          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}) },
+          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}) },
           {
             runId,
             conversationId: input.conversationId,

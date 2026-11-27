@@ -68,7 +68,7 @@ interface HitRow {
 }
 
 const toDoc = (r: DocRow, embedded: number): KnowledgeDocument => ({
-  id: r.id, kbId: r.kb_id, path: r.path, kind: r.kind, status: r.status, pages: r.pages, chunks: r.chunks, scannedPages: r.scanned_pages, size: r.size,
+  id: r.id, kbId: r.kb_id, path: r.path, ...(r.title ? { title: r.title } : {}), kind: r.kind, status: r.status, pages: r.pages, chunks: r.chunks, scannedPages: r.scanned_pages, size: r.size,
   ...(r.error ? { error: r.error } : {}), indexedAt: r.indexed_at, embedded, ...(r.embed_error ? { embedError: r.embed_error } : {}),
 });
 const embeddingOf = (r: KbRow): KnowledgeEmbedding | null => (r.embedding_json ? (JSON.parse(r.embedding_json) as KnowledgeEmbedding) : null);

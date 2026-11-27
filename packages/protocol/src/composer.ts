@@ -1,0 +1,126 @@
+/**
+ * Composer (docs/architecture.md 11, screen 2; roadmap step 17): `@` mentions of
+ * project files and knowledge documents, and text or PDF files picked from disk.
+ *
+ * The UI sends what the user attached as references (AttachmentRef). The Core
+ * resolves them into MessageAttachment: the text the model gets, capped, with its
+ * size and token estimate. The resolved attachments are stored in message.created,
+ * so the history, the context meter and the run summary all see the same thing.
+ */
+import { z } from "zod";
+import type { DrawingRef } from "./drawings.js";
+
+/** Characters of one attachment given to the model; the rest is cut, and the model is told so. */
+export const MAX_ATTACHMENT_CHARS = 20_000;
+/** Attachments (besides images) on one message. */
+export const MAX_ATTACHMENTS = 8;
+/** Project text files larger than this are refused, not read. */
+export const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
+/** Text files picked from disk or dropped: larger ones are refused. */
+export const MAX_TEXT_UPLOAD_BYTES = 2 * 1024 * 1024;
+/** PDFs picked from disk or dropped: larger ones are refused (put them in the project folder). */
+export const MAX_PDF_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** Base64 characters of a PDF upload. */
+export const MAX_PDF_UPLOAD_BASE64 = Math.ceil(MAX_PDF_UPLOAD_BYTES / 3) * 4;
+
+const DrawingRefSchema = z.object({
+  path: z.string().min(1).max(1000),
+  page: z.number().int().min(1),
+  label: z.string().max(300).optional(),
+  box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
+});
+
+/**
+ * What the UI attaches:
+ * - file: a file of the project folder (an `@` mention), resolved and checked in the Core;
+ * - knowledge: a knowledge base document of the chat's project, sent as a reference;
+ * - text: text the user gave (a dropped text file, the extracted text of a dropped PDF, /search hits).
+ */
+export const AttachmentRefSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("file"), path: z.string().min(1).max(1000) }),
+  z.object({ kind: z.literal("knowledge"), documentId: z.string().min(1).max(100) }),
+  z.object({
+    kind: z.literal("text"),
+    name: z.string().trim().min(1).max(300),
+    text: z.string().max(MAX_TEXT_UPLOAD_BYTES),
+    /** Where the text came from: a file from disk, a PDF from disk (its text), or a knowledge search. */
+    origin: z.enum(["upload", "pdf", "search"]).default("upload"),
+    /** Size of the file on disk, in bytes. */
+    size: z.number().int().min(0).optional(),
+    pages: z.number().int().min(0).optional(),
+    scannedPages: z.number().int().min(0).optional(),
+    /** Sheets the text points to (search hits), so the run summary lists them as sources. */
+    refs: z.array(DrawingRefSchema).max(50).optional(),
+  }),
+]);
+export type AttachmentRef = z.input<typeof AttachmentRefSchema>;
+
+/** A PDF picked from disk, for composer.resolve only: the Core reads its text layer and returns a text attachment. */
+export const PdfUploadSchema = z.object({
+  name: z.string().trim().min(1).max(300),
+  data: z.string().min(1).max(MAX_PDF_UPLOAD_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
+});
+
+/** One attachment as the model gets it and the chat shows it. */
+export interface MessageAttachment {
+  kind: "file" | "knowledge" | "text";
+  /** text: plain text. pdf: the text layer of a PDF. reference: a pointer, no content (knowledge documents). */
+  format: "text" | "pdf" | "reference";
+  /** File name or a short title, shown on the chip. */
+  name: string;
+  /** Project-relative path, forward slashes (project files and knowledge documents). */
+  path?: string;
+  documentId?: string;
+  kbId?: string;
+  kbName?: string;
+  /** How the answer should cite it, e.g. "[Fire spec.pdf]". */
+  citation?: string;
+  origin?: "upload" | "pdf" | "search";
+  /** Bytes on disk. */
+  size?: number;
+  pages?: number;
+  /** PDF pages without a text layer. */
+  scannedPages?: number;
+  /** What the model gets (already cut to MAX_ATTACHMENT_CHARS). */
+  text: string;
+  /** Characters before cutting. */
+  chars: number;
+  truncated: boolean;
+  /** A short line for the user and the model, e.g. "No text layer: read it with OCR in the Drawings view." */
+  note?: string;
+  /** Estimated tokens of the model text (about 4 characters per token). */
+  tokens: number;
+  /** Sheets to open: the first page of a PDF, or the hits of a search. */
+  refs?: DrawingRef[];
+}
+
+/** composer.resolve answers each attachment with the resolved one or why it was refused. */
+export type ResolvedAttachment = { attachment: MessageAttachment; error?: undefined } | { attachment?: undefined; error: string };
+
+/** One row of the `@` picker. */
+export type MentionSuggestion =
+  | { kind: "file"; path: string; name: string; size?: number; format: "text" | "pdf" }
+  | { kind: "knowledge"; documentId: string; kbId: string; kbName: string; path: string; name: string; title?: string; pages?: number | null; status: string };
+
+/** The opening tag of an attachment block in the model text; the summary skips these. */
+export const ATTACHMENT_TAG = "<attachment";
+
+/** The text the model reads for one attachment: a tagged block with its name, source and any note. */
+export function attachmentModelText(a: MessageAttachment): string {
+  const attrs = [`name="${a.name.replace(/"/g, "'")}"`];
+  if (a.path) attrs.push(`path="${a.path.replace(/"/g, "'")}"`);
+  attrs.push(`type="${a.kind === "knowledge" ? "knowledge document" : a.format === "pdf" ? "pdf text" : a.origin === "search" ? "knowledge search" : "text"}"`);
+  if (a.pages) attrs.push(`pages="${a.pages}"`);
+  const lines = [`${ATTACHMENT_TAG} ${attrs.join(" ")}>`];
+  if (a.note) lines.push(`(${a.note})`);
+  if (a.text) lines.push(a.text);
+  if (a.truncated) lines.push(`(Cut at ${MAX_ATTACHMENT_CHARS.toLocaleString("en-US")} of ${a.chars.toLocaleString("en-US")} characters.${a.path ? " Read the rest with the files or drawings tools." : ""})`);
+  lines.push("</attachment>");
+  return lines.join("\n");
+}
+
+/** "[Spec.pdf, p. 14]" or "[notes.md, line 12]": the citation form answers use for knowledge. */
+export function knowledgeCitation(h: { path: string; page?: number | undefined; line?: number | undefined }): string {
+  const name = h.path.split("/").pop() ?? h.path;
+  return `[${name}${h.page ? `, p. ${h.page}` : h.line ? `, line ${h.line}` : ""}]`;
+}

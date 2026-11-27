@@ -19,6 +19,7 @@ import type { PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
+import { ComposerError, type Composer } from "../composer/attachments.js";
 
 export interface ServerDeps {
   host: string;
@@ -53,6 +54,8 @@ export interface ServerDeps {
   memories?: MemoryStore;
   context?: ContextEngine;
   contextSettings?: ContextSettingsStore;
+  /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
+  composer?: Composer;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -106,8 +109,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     }
     res.writeHead(404).end();
   });
-  // Big enough for a message with MAX_IMAGES attachments.
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
+  // Big enough for a message with MAX_IMAGES images and MAX_ATTACHMENTS text attachments.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 48 * 1024 * 1024 });
 
   http.on("upgrade", (req, socket, head) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -186,11 +189,23 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: true };
         }
         case "chat.send": {
-          const q = p as unknown as Parameters<Runner["send"]>[0];
+          const { attachments: refs, ...q } = RequestSchemas["chat.send"].parse(raw);
           if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
-          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          const conv = d.store.getConversation(q.conversationId);
+          if (!conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Mentions are resolved and checked here, in the Core: a path outside the project folder is refused.
+          let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
+          if (refs?.length) {
+            if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+            try {
+              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal);
+            } catch (err) {
+              if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
           try {
-            const { runId, messageId } = d.runner.send(q);
+            const { runId, messageId } = d.runner.send({ ...(q as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
             return { runId, messageId };
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
@@ -442,9 +457,36 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "context.inspect": {
           if (!d.context) throw new RpcFailure("internal", "Context is not available");
-          const q = p as unknown as { projectId?: string; conversationId?: string; accountId?: string; model?: string };
-          if (q.conversationId && !d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
-          return d.context.inspect(q);
+          const { attachments: refs, ...q } = RequestSchemas["context.inspect"].parse(raw);
+          const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
+          if (q.conversationId && !conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Draft attachments count in the estimate; ones that would be refused at send are left out.
+          const pending = refs?.length && d.composer
+            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal)).flatMap((r) => (r.attachment ? [r.attachment] : []))
+            : [];
+          return d.context.inspect({ ...(q as { projectId?: string; conversationId?: string; accountId?: string; model?: string }), ...(pending.length ? { pending } : {}) });
+        }
+        case "composer.suggest":
+        case "composer.resolve": {
+          if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+          try {
+            if (method === "composer.suggest") {
+              const q = RequestSchemas["composer.suggest"].parse(raw);
+              return await d.composer.suggest(q.projectId, q.query, q.limit);
+            }
+            const q = RequestSchemas["composer.resolve"].parse(raw);
+            if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal);
+            if (!q.pdf) return { attachments };
+            try {
+              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data) };
+            } catch (err) {
+              return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
+            }
+          } catch (err) {
+            if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "context.settings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");

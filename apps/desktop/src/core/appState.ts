@@ -1,4 +1,5 @@
 import type { DrawingRef, ImageAttachment } from "@t3lab/protocol";
+import type { DraftAttachment } from "./composer";
 import { createContext, useContext } from "react";
 
 export type View = "chat" | "drawings" | "knowledge" | "memory" | "agents" | "improve" | "connections" | "settings";
@@ -7,6 +8,8 @@ export type View = "chat" | "drawings" | "knowledge" | "memory" | "agents" | "im
 export interface Draft {
   text: string;
   images: ImageAttachment[];
+  /** `@` mentions and files from disk, as chips (step 17). */
+  attachments: DraftAttachment[];
 }
 
 /**

@@ -44,7 +44,7 @@ export type ContextSettings = z.infer<typeof ContextSettingsSchema>;
 
 export const DEFAULT_CONTEXT_SETTINGS: ContextSettings = { compactAt: 0.8, keepTurns: 2, windowOverride: null };
 
-export type ContextBlockKind = "harness" | "project" | "memories" | "summary" | "tools" | "history" | "toolResults";
+export type ContextBlockKind = "harness" | "project" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments";
 
 /** One part of what is sent to the model, with its estimated tokens (Context Inspector). */
 export interface ContextBlock {
@@ -53,8 +53,10 @@ export interface ContextBlock {
   tokens: number;
   /** Number of messages, memories or tools in the block. */
   count?: number;
-  /** For memories: each one with its tokens. */
+  /** For memories and attachments: each one with its tokens. */
   items?: { id: string; text: string; tokens: number }[];
+  /** Attachments in the composer that are not sent yet (counted in the estimate of the next request). */
+  pending?: boolean;
 }
 
 /**

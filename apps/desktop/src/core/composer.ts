@@ -1,0 +1,187 @@
+/**
+ * Composer keys (roadmap step 17): `/` commands and `@` mentions. Pure functions,
+ * so they are easy to test; ChatView runs the commands.
+ */
+import {
+  KNOWLEDGE_TEXT_EXTENSIONS,
+  MAX_IMAGE_BASE64,
+  MAX_PDF_UPLOAD_BYTES,
+  MAX_TEXT_UPLOAD_BYTES,
+  knowledgeCitation,
+  type AttachmentRef,
+  type DrawingRef,
+  type KnowledgeHit,
+  type MentionSuggestion,
+  type MessageAttachment,
+} from "@t3lab/protocol";
+
+/** One `/` command. The list is data: add a row here and a case in ChatView's runCommand. */
+export interface SlashCommand {
+  name: string;
+  /** Shown after the name, e.g. "<query>". */
+  arg?: string;
+  /** The command does nothing useful without its argument. */
+  needsArg?: boolean;
+  summary: string;
+}
+
+export const COMMANDS: readonly SlashCommand[] = [
+  { name: "new", summary: "Start a new chat in this project" },
+  { name: "search", arg: "<query>", needsArg: true, summary: "Search the knowledge bases and attach the passages" },
+  { name: "attach", summary: "Attach an image, PDF or text file from this PC" },
+  { name: "remember", arg: "<text>", summary: "Save a memory; opens the form so you can check it first" },
+  { name: "context", summary: "Open the Context Inspector: what the next request holds" },
+  { name: "stop", summary: "Stop the running answer" },
+  { name: "help", summary: "Show the commands and composer keys" },
+];
+
+export type Trigger =
+  | { kind: "slash"; query: string; start: number; end: number }
+  | { kind: "mention"; query: string; start: number; end: number };
+
+/**
+ * What the text before the caret opens: `/name` at the very start of the message
+ * (no space typed yet), or `@query` at the start of a word. Nothing otherwise.
+ */
+export function detectTrigger(text: string, caret: number): Trigger | undefined {
+  const before = text.slice(0, caret);
+  const slash = /^\/([\w-]*)$/.exec(before);
+  if (slash) return { kind: "slash", query: slash[1]!.toLowerCase(), start: 0, end: caret };
+  const at = /(^|\s)@([^\s@]*)$/.exec(before);
+  if (at) {
+    const start = caret - at[2]!.length - 1;
+    return { kind: "mention", query: at[2]!, start, end: caret };
+  }
+  return undefined;
+}
+
+/** Commands whose name starts with the query, then those that contain it. */
+export function filterCommands(query: string, list: readonly SlashCommand[] = COMMANDS): SlashCommand[] {
+  const q = query.toLowerCase();
+  return [...list.filter((c) => c.name.startsWith(q)), ...list.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
+}
+
+/** A message that is a command: `/name` or `/name argument`, with a known name. */
+export function parseCommand(text: string, list: readonly SlashCommand[] = COMMANDS): { command: SlashCommand; arg: string } | undefined {
+  const m = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+  if (!m) return undefined;
+  const command = list.find((c) => c.name === m[1]!.toLowerCase());
+  return command ? { command, arg: (m[2] ?? "").trim() } : undefined;
+}
+
+/** The text after a pick: the trigger is replaced (a command name and a space, or `@name `). */
+export function applyPick(text: string, t: Trigger, insert: string): { text: string; caret: number } {
+  const next = `${text.slice(0, t.start)}${insert}${text.slice(t.end)}`;
+  return { text: next, caret: t.start + insert.length };
+}
+
+/** The text without the first `@name` (and one space after it), when its chip is removed. */
+export function removeMention(text: string, name: string): string {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`(^|\\s)@${esc}(?=\\s|$) ?`), "$1");
+}
+
+/** The keyboard-driven list under the composer. */
+export interface MenuState {
+  open: boolean;
+  index: number;
+  count: number;
+}
+export type MenuAction =
+  | { type: "show"; count: number }
+  | { type: "hide" }
+  | { type: "down" }
+  | { type: "up" }
+  | { type: "hover"; index: number };
+
+export const closedMenu: MenuState = { open: false, index: 0, count: 0 };
+
+/** Arrow keys wrap around; a new list keeps the highlight when it still fits. */
+export function menuReducer(s: MenuState, a: MenuAction): MenuState {
+  switch (a.type) {
+    case "show":
+      return a.count ? { open: true, count: a.count, index: s.open && s.index < a.count ? s.index : 0 } : closedMenu;
+    case "hide":
+      return closedMenu;
+    case "down":
+      return s.open ? { ...s, index: (s.index + 1) % s.count } : s;
+    case "up":
+      return s.open ? { ...s, index: (s.index - 1 + s.count) % s.count } : s;
+    case "hover":
+      return s.open && a.index >= 0 && a.index < s.count ? { ...s, index: a.index } : s;
+  }
+}
+
+/** The key a menu takes: arrows move, Enter or Tab pick, Escape closes. Other keys go to the text. */
+export function menuKey(key: string): "down" | "up" | "pick" | "close" | undefined {
+  if (key === "ArrowDown") return "down";
+  if (key === "ArrowUp") return "up";
+  if (key === "Enter" || key === "Tab") return "pick";
+  if (key === "Escape") return "close";
+  return undefined;
+}
+
+/** What one `@` suggestion attaches. */
+export function mentionRef(s: MentionSuggestion): AttachmentRef {
+  return s.kind === "file" ? { kind: "file", path: s.path } : { kind: "knowledge", documentId: s.documentId };
+}
+
+/** Same thing attached twice is one chip. */
+export function refKey(r: AttachmentRef): string {
+  return r.kind === "file" ? `file:${r.path.replace(/\\/g, "/")}` : r.kind === "knowledge" ? `kb:${r.documentId}` : `text:${r.origin ?? "upload"}:${r.name}`;
+}
+
+/** The text of `/search` hits, with the citations the answer should use. */
+export function searchAttachment(query: string, hits: KnowledgeHit[]): AttachmentRef {
+  const refs: DrawingRef[] = hits.flatMap((h) => (h.ref ? [h.ref] : []));
+  const text = hits.length
+    ? [`Passages from the project's knowledge bases for "${query}", best first. Cite them as shown.`, ...hits.map((h, i) => `${i + 1}. ${knowledgeCitation(h)}${h.heading ? ` ${h.heading}` : ""}\n${h.text.trim()}`)].join("\n\n")
+    : `No passages were found for "${query}" in the project's knowledge bases.`;
+  return { kind: "text", name: `Search: ${query}`.slice(0, 300), origin: "search", text, ...(refs.length ? { refs: refs.slice(0, 50) } : {}) };
+}
+
+export type UploadKind = "image" | "pdf" | "text";
+
+/** What a file from disk is, by type and name; undefined for anything we cannot attach. */
+export function uploadKind(name: string, type: string): UploadKind | undefined {
+  const n = name.toLowerCase();
+  if (["image/png", "image/jpeg", "image/webp"].includes(type)) return "image";
+  if (type === "application/pdf" || n.endsWith(".pdf")) return "pdf";
+  if (type.startsWith("text/") || [...KNOWLEDGE_TEXT_EXTENSIONS, ".ifc"].some((e) => n.endsWith(e))) return "text";
+  return undefined;
+}
+
+export const fmtBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+
+/** Why a file from disk cannot be attached, or undefined if it can. */
+export function uploadRefusal(name: string, type: string, size: number): string | undefined {
+  const kind = uploadKind(name, type);
+  if (!kind) return `${name} cannot be attached. Attach images (PNG, JPEG, WebP), PDFs or text files.`;
+  if (kind === "image" && Math.ceil(size / 3) * 4 > MAX_IMAGE_BASE64) return `${name} is ${fmtBytes(size)}. Images up to ${fmtBytes(Math.floor((MAX_IMAGE_BASE64 / 4) * 3))} can be attached.`;
+  if (kind === "pdf" && size > MAX_PDF_UPLOAD_BYTES) return `${name} is ${fmtBytes(size)}. PDFs up to ${fmtBytes(MAX_PDF_UPLOAD_BYTES)} can be attached from this PC; put larger ones in the project folder and mention them with @.`;
+  if (kind === "text" && size > MAX_TEXT_UPLOAD_BYTES) return `${name} is ${fmtBytes(size)}. Text files up to ${fmtBytes(MAX_TEXT_UPLOAD_BYTES)} can be attached; put larger ones in the project folder or a knowledge base.`;
+  return undefined;
+}
+
+/** Base64 of file bytes, in chunks so a large file does not overflow the call stack. */
+export function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** An attachment in the composer: what will be sent, and what the Core made of it (or why it refused it). */
+export interface DraftAttachment {
+  key: string;
+  ref: AttachmentRef;
+  resolved?: MessageAttachment;
+  error?: string;
+}
+
+/** The chip's meta line: size and estimated tokens, e.g. "12 KB, about 3.1K tokens". */
+export function chipMeta(a: MessageAttachment | undefined, fmtTokens: (n: number) => string): string {
+  if (!a) return "Reading…";
+  const parts = [a.format === "reference" ? "reference" : "", a.size !== undefined ? fmtBytes(a.size) : "", a.pages ? `${a.pages} ${a.pages === 1 ? "page" : "pages"}` : "", `about ${fmtTokens(a.tokens)} tokens`];
+  return parts.filter(Boolean).join(", ") + (a.truncated ? ", cut" : "");
+}

@@ -31,7 +31,7 @@ export function App() {
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
   const [projectId, setProjectId] = useState("");
   const [conversationId, setConversationId] = useState<string>();
-  const [draft, setDraftState] = useState<Draft>({ text: "", images: [] });
+  const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [drawing, setDrawing] = useState<DrawingRef>();
 
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
@@ -40,7 +40,7 @@ export function App() {
     setView("drawings");
   }, []);
   const attachToChat = useCallback((image: ImageAttachment, text?: string) => {
-    setDraftState((d) => ({ text: d.text || text || "", images: [...d.images, image].slice(-MAX_IMAGES) }));
+    setDraftState((d) => ({ ...d, text: d.text || text || "", images: [...d.images, image].slice(-MAX_IMAGES) }));
     setView("chat");
   }, []);
   const switchProject = useCallback(

@@ -36,6 +36,8 @@ export interface KnowledgeDocument {
   kbId: string;
   /** Relative to the project folder, with forward slashes. */
   path: string;
+  /** Title read from the document (first heading or the file name). */
+  title?: string;
   kind: KnowledgeDocKind;
   status: KnowledgeDocStatus;
   /** PDF pages; null for text files. */

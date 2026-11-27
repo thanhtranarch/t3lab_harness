@@ -1,4 +1,4 @@
-import type { DrawingRef, KnowledgeHit, ToolServerInfo } from "@t3lab/protocol";
+import { knowledgeCitation, type DrawingRef, type KnowledgeHit, type ToolServerInfo } from "@t3lab/protocol";
 import type { Store } from "../bus/store.js";
 import { matchRanges } from "../knowledge/chunk.js";
 import type { KnowledgeService } from "../knowledge/service.js";
@@ -9,8 +9,7 @@ const PASSAGE_CHARS = 900;
 
 /** "[Spec.pdf, p. 14]" or "[notes.md, line 12]": the citation form the answer should use. */
 export function citation(h: Pick<KnowledgeHit, "path" | "page" | "line">): string {
-  const name = h.path.split("/").pop() ?? h.path;
-  return `[${name}${h.page ? `, p. ${h.page}` : h.line ? `, line ${h.line}` : ""}]`;
+  return knowledgeCitation(h);
 }
 
 /** The part of a chunk around its first match, at most `max` characters. */
