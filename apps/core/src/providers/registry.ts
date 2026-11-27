@@ -1,6 +1,7 @@
 import type { ProviderAccount, ProviderAdapter } from "@t3lab/protocol";
 import type { CoreConfig } from "../config.js";
 import { AnthropicAdapter } from "./anthropic.js";
+import { GeminiAdapter } from "./gemini.js";
 import { MockAdapter } from "./mock.js";
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
 
@@ -39,6 +40,9 @@ export class ProviderRegistry {
     const openaiKey = secrets.get("OPENAI_API_KEY");
     if (openaiKey)
       r.add({ id: "openai", kind: "openai", label: "OpenAI", credential: "env" }, new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey: openaiKey }));
+    // Gemini API with an API key only. Google consumer sign-in (Gemini CLI OAuth) is not allowed (section 4.3 B).
+    const geminiKey = secrets.get("GEMINI_API_KEY");
+    if (geminiKey) r.add({ id: "gemini", kind: "gemini", label: "Gemini API", credential: "env" }, new GeminiAdapter({ apiKey: geminiKey }));
     r.add({ id: "ollama", kind: "ollama", label: "Ollama (this PC)", credential: "local" }, new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: cfg.ollamaUrl }));
     if (cfg.enableMock) r.add({ id: "mock", kind: "mock", label: "Offline mock", credential: "none" }, new MockAdapter({ chunkDelayMs: 25 }));
     return r;

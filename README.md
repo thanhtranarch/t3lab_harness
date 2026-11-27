@@ -11,11 +11,11 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), offline mock |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), offline mock |
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install, knowledge search, memory, Gemini, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
+Not built yet: Revit write tools, one-click MCP install, knowledge search, memory, code signing and auto-update. See the roadmap in `docs/architecture.md` section 12.2.
 
 ## Run it
 
@@ -36,6 +36,8 @@ pnpm dev:web                  # http://127.0.0.1:5173
 ```
 
 Without any key, choose **Offline mock** in the chat. With Ollama running on this PC, its models appear under **Ollama (this PC)**.
+
+To use Gemini, create an API key in Google AI Studio and set `GEMINI_API_KEY` (in `.env` for dev; the desktop app keeps it in Windows Credential Manager). The account shows up as **Gemini API** in Connections, and its models are listed from the API. This is the official Gemini API with a key, not a sign-in through the Gemini CLI: the Harness does not use Google consumer logins (`docs/architecture.md` 4.3).
 
 To try tools without a key: open the project settings (gear icon), set a project folder, then ask the mock to "list the files" (a read tool, runs at once) or "write a note" (a write tool, asks you first).
 

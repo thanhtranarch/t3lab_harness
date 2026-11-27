@@ -382,7 +382,7 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
 | Works offline | Yes, with local models | No |
 | Policy risk | Low | Medium to high, different per vendor (4.3) |
-| State in the code (2026-11-26) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, mock) | Designed, steps 4–6 in 12.2 |
+| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, Gemini API, mock) | Designed, steps 4–6 in 12.2 |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
 consumer service itself and never sends a plan token to a model API.
@@ -1845,7 +1845,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Install (step 1) | Per-user NSIS installer and portable zip built in CI, with a pinned Node runtime (SHA-256 checked), the Core and the `t3lab` CLI bundled as single files, and third-party notices. CI installs silently for the current user and smoke-tests the installed Core. Portable mode via `portable.flag`. Test "no outbound connection without a user action" and the Settings page "Network calls". **Not done:** code signing, a test on a locked-down company PC |
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
-| Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. (The other risk classes and stored rules of 9.3 are not built) |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
@@ -1878,7 +1878,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | 12 | **Custom model servers** | Add an OpenAI-compatible account by base URL (+ optional key): llama.cpp, vLLM, LM Studio on another port, an office GPU server on the LAN. Label where it runs; flag local / cloud (4.5) | Local-first users need more than the two fixed local servers; needed before the queue |
 | 13 | **Inference queue** | Queue per local server with max concurrent requests, priority chat > agents > background jobs, "waiting, N ahead" state, cancel on stop, per-request timing in events (4.5) | After Knowledge 2, because from then on embeddings and chat compete for one GPU |
 | 14 | **Run summary and timeline** | Summary card per run (duration, tokens, tools, change set, checks such as Revit warnings before / after and naming-rule results, sources) and a simple run timeline | Pure function of events; makes agent work easy to trust |
-| 15 | **Gemini API adapter** | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
+| 15 | **Gemini API adapter** (DONE, see above) | Gemini API key, streaming, tools, images | After knowledge: three providers and local models already cover chat |
 | 16 | **Memory and context** | Manual memories, basic context meter, simple compaction | After knowledge, because both feed the same context assembly (7.3) |
 | 17 | **Composer** | `/` commands, `@` project files and knowledge documents, attachments (image, PDF text) | Needs commands, knowledge and memory to point at |
 | 18 | **Hub MCP server** | `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user` for external agents | First v1 step: agents can now call each other |
