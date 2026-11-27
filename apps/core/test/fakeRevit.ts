@@ -1,4 +1,5 @@
 import net from "node:net";
+import { batchDialogAnswer, type BatchDialog } from "@t3lab/protocol";
 import { encodeFrame, FrameDecoder } from "../src/bridge/framing.js";
 
 type Params = Record<string, unknown>;
@@ -129,6 +130,22 @@ export interface FakeFile {
   fail?: string;
   /** batch.open never answers (a stuck Revit). */
   hang?: boolean;
+  /**
+   * Revit dialogs and failure messages this file raises, answered like BatchDialogs.cs does
+   * (batchDialogAnswer). "open": while it opens (a cancelled one makes batch.open fail, as
+   * OpenDocumentFile throws then); "run": during changes.apply (a cancelled one rolls the
+   * transaction back: no row is applied); "save": while batch.close saves.
+   */
+  dialogs?: FakeDialog[];
+}
+
+export interface FakeDialog {
+  id: string;
+  kind?: "dialog" | "failure";
+  text: string;
+  severity?: "warning" | "error";
+  deletesElements?: boolean;
+  stage?: "open" | "run" | "save";
 }
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -144,7 +161,24 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
   const docs = init.docs;
   const files = init.files ?? {};
   const background = new Map<string, { path: string; doc: FakeDoc }>();
-  const saved: { from: string; mode: "copy" | "inPlace" | "applyToCopy"; to: string; elements: Record<number, FakeElement> }[] = [];
+  const saved: { from: string; mode: "copy" | "inPlace" | "applyToCopy" | "newCentral"; to: string; elements: Record<number, FakeElement> }[] = [];
+  /** The dialog log per file path, handed over (and cleared) by batch.dialogs. */
+  const dialogLog = new Map<string, BatchDialog[]>();
+  /** Shows the file's dialogs of one stage; true when one was cancelled. */
+  const raise = (path: string, stage: "open" | "run" | "save"): BatchDialog | undefined => {
+    let cancelled: BatchDialog | undefined;
+    for (const d of files[path]?.dialogs ?? []) {
+      if ((d.stage ?? "open") !== stage) continue;
+      const kind = d.kind ?? "dialog";
+      const entry: BatchDialog = { id: d.id, kind, text: d.text, stage, ...batchDialogAnswer({ id: d.id, kind, ...(d.severity ? { severity: d.severity } : {}), ...(d.deletesElements ? { deletesElements: true } : {}) }) };
+      const log = dialogLog.get(path) ?? [];
+      log.push(entry);
+      dialogLog.set(path, log);
+      if (entry.outcome === "cancelled") cancelled ??= entry;
+    }
+    return cancelled;
+  };
+  const pathOfHandle = (h: unknown) => (typeof h === "string" ? background.get(h)?.path : undefined);
   let nextHandle = 1;
   const listed = () => docs.filter((d) => !d.linked).map((d) => ({ title: d.title, path: d.path ?? "", workshared: !!d.workshared, readOnly: !!d.readOnly, family: !!d.family, active: !!d.active }));
   const norm = (p: string) => p.replace(/\//g, "\\").toLowerCase();
@@ -242,6 +276,10 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
       if (Number(p.notAfter) < Date.now()) throw new Error("Revit was busy for too long, so these changes were not applied.");
       const d = resolve(p);
       writable(d);
+      const bgPath = pathOfHandle(p.document);
+      // A failure the add-in cancels rolls the whole transaction back.
+      const rolledBack = bgPath ? raise(bgPath, "run") : undefined;
+      if (rolledBack) return { rows: (p.ops as Params[]).map((_, index) => ({ index, status: "failed", message: rolledBack.text })), applied: 0, undoName: null };
       let applied = 0;
       const rows = (p.ops as Params[]).map((op, index) => {
         try {
@@ -312,21 +350,39 @@ export async function fakeRevitApp(path: string, init: { version?: string; docs:
     "batch.open": (p) => {
       const f = files[String(p.path)]!;
       if (f.fail) throw new Error(f.fail);
-      if (p.forWrite && f.workshared) throw new Error("Batch writes never open a workshared model.");
+      // Like Batch.cs: a workshared file opens only detached (worksets kept), for checks and writes.
+      if (f.workshared && !p.detach) throw new Error("A workshared model opens for a batch only detached from its central model.");
       if (f.format !== version && !p.allowUpgrade) throw new Error("Opening it would upgrade it.");
+      const cancelled = raise(String(p.path), "open");
+      if (cancelled) throw new Error(`Revit showed ${cancelled.id}: ${cancelled.text}. It was cancelled, so the file did not open.`);
       const handle = `batch:${nextHandle++}`;
       const title = String(p.path).split(/[\\/]/).pop()!.replace(/\.rvt$/i, "");
-      background.set(handle, { path: String(p.path), doc: { title, path: String(p.path), workshared: !!f.workshared, elements: clone(f.elements), ...(f.warnings ? { warnings: f.warnings } : {}) } });
+      background.set(handle, { path: String(p.path), doc: { title, path: String(p.path), workshared: !!f.workshared, ...(f.workshared ? { detached: true } : {}), elements: clone(f.elements), ...(f.warnings ? { warnings: f.warnings } : {}) } });
       return { handle, title };
+    },
+    "batch.dialogs": (p) => {
+      const path = String(p.path);
+      const out = dialogLog.get(path) ?? [];
+      dialogLog.delete(path);
+      return { dialogs: out };
     },
     "batch.close": (p) => {
       const bg = background.get(String(p.handle));
       if (!bg) throw new Error("Not open");
       background.delete(String(p.handle));
+      if ((p.save === "copy" || p.save === "inPlace") && raise(bg.path, "save")) throw new Error("A dialog while saving was cancelled, so the file was not saved.");
+      if (p.save === "copy" && bg.doc.workshared) {
+        // Like Batch.cs: SaveAs with WorksharingSaveAsOptions.SaveAsCentral = true, from the detached document only.
+        if (!bg.doc.detached) throw new Error("A workshared model is saved by a batch only as a new central model from a detached copy.");
+        if (!p.asCentral) throw new Error("A detached workshared model must be saved as a new central model.");
+        saved.push({ from: bg.path, mode: "newCentral", to: String(p.path), elements: bg.doc.elements });
+        return { savedTo: p.path, savedAs: "newCentral" };
+      }
       if (p.save === "copy") {
         saved.push({ from: bg.path, mode: "copy", to: String(p.path), elements: bg.doc.elements });
-        return { savedTo: p.path };
+        return { savedTo: p.path, savedAs: "copy" };
       }
+      if (p.save === "inPlace" && bg.doc.workshared) throw new Error("A workshared model is never saved in place by a batch.");
       if (p.save === "inPlace") {
         files[bg.path]!.elements = bg.doc.elements;
         saved.push({ from: bg.path, mode: "inPlace", to: bg.path, elements: bg.doc.elements });

@@ -248,6 +248,8 @@ export class Runner {
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
   private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
+  /** The device that answered a consent card, read when consent.resolved is published. */
+  private readonly consentBy = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
 
@@ -715,7 +717,9 @@ export class Runner {
       resume();
       this.openConsents.delete(consentId);
     }
-    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d } });
+    const byDevice = this.consentBy.get(consentId);
+    this.consentBy.delete(consentId);
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) } });
     if (d === "deny") return "deny";
     if (d === "allow_project" && projectId) {
       fb.store.allowProject(projectId, to.accountId);
@@ -727,9 +731,11 @@ export class Runner {
     return "chat";
   }
 
-  /** Answers a consent card (consent.respond, UI token only). */
-  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny"): boolean {
-    return this.fallback?.consents.respond(consentId, decision) ?? false;
+  /** Answers a consent card (consent.respond: the UI token, or a device with approve, whose name is `byDevice`). */
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string): boolean {
+    if (!this.fallback?.consents.has(consentId)) return false;
+    if (byDevice) this.consentBy.set(consentId, byDevice);
+    return this.fallback.consents.respond(consentId, decision);
   }
 
   pendingConsents(): BusEvent<ConsentRequestedPayload>[] {

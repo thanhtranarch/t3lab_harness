@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { join } from "node:path";
 import { AUTOCAD_SERIES, AUTOCAD_YEARS, type AutocadAddinResult, type AutocadAddinStatus, type AutocadYear } from "@t3lab/protocol";
-import type { AddinEnv, AddinFs } from "./install.js";
+import { registryHit, type AddinEnv, type AddinFs } from "./install.js";
 
 export const BUNDLE_DIR = "T3Lab.AutoCAD.bundle";
 export const ACAD_ASSEMBLY = "T3Lab.AutoCAD.dll";
@@ -77,7 +77,9 @@ const isFile = (fs: AddinFs, p: string) => {
 /**
  * Is AutoCAD `year` (or a vertical built on it) installed? AutoCAD's per-user settings folder
  * (%APPDATA%\Autodesk\AutoCAD <year>, made at first start; Civil 3D uses C3D <year>), or
- * acad.exe under Program Files\Autodesk\AutoCAD <year>. No registry.
+ * acad.exe under Program Files\Autodesk\AutoCAD <year>, and last the registry (HKLM/HKCU
+ * SOFTWARE\Autodesk\AutoCAD\R<release>\ACAD-…, or an "AutoCAD <year>" / "Civil 3D <year>" uninstall
+ * entry; read-only, registry.ts).
  */
 export function detectAutocad(env: AddinEnv, year: string, fs: AddinFs = nodeFs): { found: boolean; by?: string } {
   const places: [string, string | undefined, "dir" | "file"][] = [
@@ -86,7 +88,8 @@ export function detectAutocad(env: AddinEnv, year: string, fs: AddinFs = nodeFs)
     ...(env.programFiles ?? []).map((pf): [string, string, "file"] => ["acad.exe", join(pf, "Autodesk", `AutoCAD ${year}`, "acad.exe"), "file"]),
   ];
   for (const [by, p, kind] of places) if (p && (kind === "dir" ? isDir(fs, p) : isFile(fs, p))) return { found: true, by };
-  return { found: false };
+  const reg = registryHit(env, "autocad", year);
+  return reg ? { found: true, by: reg } : { found: false };
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

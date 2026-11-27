@@ -3,87 +3,103 @@
  *
  * Why here and not "HTML → print" in the webview: the same file comes out of the desktop app, the
  * phone (a device with the read scope) and the tests, without a print dialog, and the bytes do not
- * depend on the browser. The cost: the 14 standard PDF fonts, so text outside Windows-1252 (for
- * example Vietnamese letters with two marks) is written without its accents; the note at the foot of
- * each page says so, and the CSV and BCF files keep the full text. Embedding a Unicode font
- * (Noto Sans, OFL) is the next step if that matters.
+ * depend on the browser.
+ *
+ * Text is set in Noto Sans (SIL Open Font License 1.1), Regular and Bold, embedded as TrueType
+ * CIDFontType2 fonts (Identity-H, glyph ids as CIDs) with a ToUnicode map, so every Vietnamese
+ * letter prints with its marks and the text can be selected, copied and searched. The fonts are
+ * subsets for Latin and Vietnamese, vendored and pinned by SHA-256 (ttf.ts, apps/core/assets/fonts).
  */
+import { deflateSync } from "node:zlib";
 import type { IssueRow, IssueReport } from "@t3lab/protocol";
+import { reportFont, type TrueTypeFont } from "./ttf.js";
 
 const W = 842; // A4 landscape, points
 const H = 595;
 const M = 36;
 
-/** Windows-1252 bytes of the letters the PDF fonts have; others lose their accents or become "?". */
-const CP1252: Record<string, number> = {
-  "€": 0x80, "‚": 0x82, "ƒ": 0x83, "„": 0x84, "…": 0x85, "†": 0x86, "‡": 0x87, "ˆ": 0x88, "‰": 0x89, "Š": 0x8a, "‹": 0x8b, "Œ": 0x8c, "Ž": 0x8e,
-  "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "˜": 0x98, "™": 0x99, "š": 0x9a, "›": 0x9b, "œ": 0x9c, "ž": 0x9e, "Ÿ": 0x9f,
-};
-const SWAP: Record<string, string> = { "→": "->", "←": "<-", "−": "-", "≤": "<=", "≥": ">=", "đ": "d", "Đ": "D", "ł": "l", "Ł": "L", " ": " ", " ": " " };
+/** Letters the fonts do not have, written another way. */
+const SWAP: Record<string, string> = { "\t": " ", "→": "->", "←": "<-", "↑": "^", "↓": "v", "≤": "<=", "≥": ">=", "≠": "!=", "×": "x", "✓": "v", "✗": "x" };
 
-/** Text as Windows-1252 bytes. */
-export function winAnsi(s: string): number[] {
-  const out: number[] = [];
-  for (const ch of s.replace(/\r/g, "")) {
-    const c = ch.codePointAt(0)!;
-    if (c === 9) out.push(32);
-    else if (c >= 32 && c < 127) out.push(c);
-    else if (c >= 0xa0 && c <= 0xff) out.push(c);
-    else if (CP1252[ch] !== undefined) out.push(CP1252[ch]!);
-    else if (SWAP[ch]) out.push(...[...SWAP[ch]!].map((x) => x.charCodeAt(0)));
-    else {
-      // Decompose and keep the base letter if the PDF font has it (ệ → e with marks dropped).
-      const base = ch.normalize("NFD").replace(/[̀-ͯ]/g, "");
-      const b = base.normalize("NFC");
-      if (b && b !== ch && [...b].every((x) => { const k = x.codePointAt(0)!; return (k >= 32 && k < 127) || (k >= 0xa0 && k <= 0xff); })) out.push(...[...b].map((x) => x.codePointAt(0)!));
-      else if (c >= 0x0300 && c <= 0x036f) continue;
-      else out.push(63);
+/** One font of the PDF and the glyphs used from it (for the widths and the ToUnicode map). */
+class PdfFont {
+  readonly used = new Map<number, string>();
+  constructor(readonly font: TrueTypeFont) {}
+
+  /** Glyph ids for the text, with the text each glyph stands for. */
+  glyphs(s: string): number[] {
+    const out: number[] = [];
+    const add = (g: number, text: string) => {
+      out.push(g);
+      if (!this.used.has(g)) this.used.set(g, text);
+    };
+    const q = this.font.cmap.get(0x3f) ?? 0;
+    for (const ch of s.replace(/\r/g, "").normalize("NFC")) {
+      const g = this.font.cmap.get(ch.codePointAt(0)!);
+      if (g) {
+        add(g, ch);
+        continue;
+      }
+      const swap = SWAP[ch];
+      if (swap !== undefined) {
+        for (const x of swap) add(this.font.cmap.get(x.codePointAt(0)!) ?? q, x);
+        continue;
+      }
+      // Base letter and combining marks, when the font has them all; else "?".
+      const parts = [...ch.normalize("NFD")];
+      const gs = parts.map((p) => this.font.cmap.get(p.codePointAt(0)!));
+      if (parts.length > 1 && gs.every((g) => g)) gs.forEach((g, i) => add(g!, parts[i]!));
+      else add(q, "?");
     }
+    return out;
   }
-  return out;
+
+  /** Advance width of a glyph in 1/1000 em. */
+  w(g: number): number {
+    return ((this.font.advance[g] ?? 0) * 1000) / this.font.unitsPerEm;
+  }
+
+  width(gs: number[], size: number): number {
+    return (gs.reduce((n, g) => n + this.w(g), 0) * size) / 1000;
+  }
 }
 
-const lit = (bytes: number[]) =>
-  "(" + bytes.map((b) => (b === 0x28 || b === 0x29 || b === 0x5c ? `\\${String.fromCharCode(b)}` : b < 32 || b > 126 ? `\\${b.toString(8).padStart(3, "0")}` : String.fromCharCode(b))).join("") + ")";
+const hex = (gs: number[]) => "<" + gs.map((g) => g.toString(16).padStart(4, "0")).join("") + ">";
+/** A PDF text string in UTF-16BE (for the document info). */
+const utf16 = (s: string) => "<FEFF" + [...Buffer.from(s, "utf16le").swap16()].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase() + ">";
 
-/** Approximate Helvetica width of a character in 1/1000 em (enough to wrap a table cell). */
-function charW(b: number, bold: boolean): number {
-  const ch = String.fromCharCode(b);
-  let w = 556;
-  if (" ".includes(ch)) w = 278;
-  else if ("iljI.,;:'!|".includes(ch)) w = 240;
-  else if ("ftr()[]-".includes(ch)) w = 333;
-  else if ("mwMW".includes(ch)) w = 833;
-  else if (/[A-Z]/.test(ch)) w = 667;
-  return bold ? w * 1.06 : w;
-}
-const textW = (bytes: number[], size: number, bold = false) => (bytes.reduce((n, b) => n + charW(b, bold), 0) * size) / 1000;
-
-/** Splits text into lines that fit `width` points. */
-export function wrap(text: string, width: number, size: number, bold = false): number[][] {
+/** Splits text into lines (glyph ids) that fit `width` points. */
+function wrapGlyphs(f: PdfFont, text: string, width: number, size: number): number[][] {
   const lines: number[][] = [];
+  const space = f.glyphs(" ");
   for (const para of text.split("\n")) {
     let line: number[] = [];
     for (const word of para.split(/\s+/).filter(Boolean)) {
-      let wb = winAnsi(word);
-      const trial = line.length ? [...line, 32, ...wb] : wb;
-      if (textW(trial, size, bold) <= width) {
+      let wg = f.glyphs(word);
+      const trial = line.length ? [...line, ...space, ...wg] : wg;
+      if (f.width(trial, size) <= width) {
         line = trial;
         continue;
       }
       if (line.length) lines.push(line);
       // A word longer than the cell is cut.
-      while (textW(wb, size, bold) > width && wb.length > 1) {
-        let n = wb.length;
-        while (n > 1 && textW(wb.slice(0, n), size, bold) > width) n--;
-        lines.push(wb.slice(0, n));
-        wb = wb.slice(n);
+      while (f.width(wg, size) > width && wg.length > 1) {
+        let n = wg.length;
+        while (n > 1 && f.width(wg.slice(0, n), size) > width) n--;
+        lines.push(wg.slice(0, n));
+        wg = wg.slice(n);
       }
-      line = wb;
+      line = wg;
     }
     lines.push(line);
   }
   return lines.length ? lines : [[]];
+}
+
+/** Splits text into lines that fit `width` points (as text, in the regular or bold font). */
+export function wrap(text: string, width: number, size: number, bold = false): string[] {
+  const f = new PdfFont(reportFont(bold ? "bold" : "regular"));
+  return wrapGlyphs(f, text, width, size).map((gs) => gs.map((g) => f.used.get(g) ?? "").join(""));
 }
 
 interface Col {
@@ -102,22 +118,51 @@ const COLS: Col[] = [
   { title: "Description", width: W - 2 * M - 24 - 48 - 46 - 250 - 150, get: (i) => i.description },
 ];
 
+/** The Type0 font, its CIDFontType2, descriptor, font file and ToUnicode map; returns the objects (first = the Type0 font). */
+function fontObjects(f: PdfFont, first: number, tag: string): string[] {
+  const t = f.font;
+  const k = 1000 / t.unitsPerEm;
+  const name = `${tag}+${t.postScriptName}`;
+  const gids = [...f.used.keys()].sort((a, b) => a - b);
+  const widths = gids.map((g) => `${g} [${Math.round(f.w(g))}]`).join(" ");
+  const bfchar = gids.map((g) => `<${g.toString(16).padStart(4, "0")}> <${[...Buffer.from(f.used.get(g)!, "utf16le").swap16()].map((b) => b.toString(16).padStart(2, "0")).join("")}>`);
+  // bfchar sections hold at most 100 entries each.
+  const sections: string[] = [];
+  for (let i = 0; i < bfchar.length; i += 100) sections.push(`${Math.min(100, bfchar.length - i)} beginbfchar\n${bfchar.slice(i, i + 100).join("\n")}\nendbfchar`);
+  const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${sections.join("\n")}\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend`;
+  const stream = (data: Buffer, extra = "") => {
+    const z = deflateSync(data);
+    return `<< /Length ${z.length} /Filter /FlateDecode${extra} >>\nstream\n${z.toString("latin1")}\nendstream`;
+  };
+  const r = (n: number) => `${first + n} 0 R`;
+  return [
+    `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${r(1)}] /ToUnicode ${r(4)} >>`,
+    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${r(2)} /CIDToGIDMap /Identity /DW 1000 /W [${widths}] >>`,
+    `<< /Type /FontDescriptor /FontName /${name} /Flags 32 /FontBBox [${t.bbox.map((v) => Math.round(v * k)).join(" ")}] /ItalicAngle ${t.italicAngle} /Ascent ${Math.round(t.ascent * k)} /Descent ${Math.round(t.descent * k)} /CapHeight ${Math.round(t.capHeight * k)} /StemV ${t.bold ? 140 : 80}${t.bold ? " /FontWeight 700" : ""} /FontFile2 ${r(3)} >>`,
+    stream(t.data, ` /Length1 ${t.data.length}`),
+    stream(Buffer.from(cmap, "latin1")),
+  ];
+}
+
 /** The report as a PDF file. */
 export function issuesPdf(r: IssueReport): Buffer {
+  const F1 = new PdfFont(reportFont("regular"));
+  const F2 = new PdfFont(reportFont("bold"));
   const pages: string[] = [];
   let ops: string[] = [];
   let y = 0;
   const size = 8;
   const lh = 10;
-  const text = (x: number, yy: number, bytes: number[], s = size, bold = false) => ops.push(`BT /${bold ? "F2" : "F1"} ${s} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td ${lit(bytes)} Tj ET`);
-  const rule = (yy: number, gray = 0.75) => ops.push(`${gray} G 0.5 w ${M} ${yy.toFixed(1)} m ${W - M} ${yy.toFixed(1)} l S`);
-  const foot = () => {
-    text(M, 20, winAnsi(`${r.title} · ${r.createdAt.slice(0, 16).replace("T", " ")} · page ${pages.length + 1}. Letters this PDF font does not have are shown without their accents; the CSV and BCF files keep the full text.`), 7);
+  const textGlyphs = (x: number, yy: number, gs: number[], s = size, bold = false) => {
+    if (gs.length) ops.push(`BT /${bold ? "F2" : "F1"} ${s} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td ${hex(gs)} Tj ET`);
   };
+  const text = (x: number, yy: number, s: string, sz = size, bold = false) => textGlyphs(x, yy, (bold ? F2 : F1).glyphs(s), sz, bold);
+  const rule = (yy: number, gray = 0.75) => ops.push(`${gray} G 0.5 w ${M} ${yy.toFixed(1)} m ${W - M} ${yy.toFixed(1)} l S`);
+  const foot = () => text(M, 20, `${r.title} · ${r.createdAt.slice(0, 16).replace("T", " ")} · page ${pages.length + 1}`, 7);
   const header = () => {
     let x = M;
     for (const c of COLS) {
-      text(x + 2, y, winAnsi(c.title), size, true);
+      text(x + 2, y, c.title, size, true);
       x += c.width;
     }
     y -= 5;
@@ -132,23 +177,23 @@ export function issuesPdf(r: IssueReport): Buffer {
     }
     y = H - M - 10;
     if (first) {
-      text(M, y, winAnsi(r.title), 16, true);
+      text(M, y, r.title, 16, true);
       y -= 20;
       const counts = (["Open", "Info", "Closed"] as const).map((s) => `${r.issues.filter((i) => i.status === s).length} ${s.toLowerCase()}`).join(", ");
-      text(M, y, winAnsi(`${r.issues.length} ${r.issues.length === 1 ? "item" : "items"} (${counts}) · ${r.createdAt.slice(0, 16).replace("T", " ")} · ${r.author === "T3Lab Harness" ? "" : `${r.author} · `}T3Lab Harness`), 9);
+      text(M, y, `${r.issues.length} ${r.issues.length === 1 ? "item" : "items"} (${counts}) · ${r.createdAt.slice(0, 16).replace("T", " ")} · ${r.author === "T3Lab Harness" ? "" : `${r.author} · `}T3Lab Harness`, 9);
       y -= 22;
     }
     header();
   };
   newPage(true);
-  if (!r.issues.length) text(M + 2, y, winAnsi("No issues."), size);
+  if (!r.issues.length) text(M + 2, y, "No issues.", size);
   r.issues.forEach((issue, n) => {
-    const cells = COLS.map((c) => wrap(c.get(issue, n), c.width - 6, size, c.bold));
+    const cells = COLS.map((c) => wrapGlyphs(c.bold ? F2 : F1, c.get(issue, n), c.width - 6, size));
     const rows = Math.min(40, Math.max(...cells.map((c) => c.length)));
     if (y - rows * lh < M + 20) newPage(false);
     let x = M;
     COLS.forEach((c, k) => {
-      cells[k]!.slice(0, rows).forEach((line, j) => text(x + 2, y - j * lh, line, size, c.bold));
+      cells[k]!.slice(0, rows).forEach((line, j) => textGlyphs(x + 2, y - j * lh, line, size, c.bold));
       x += c.width;
     });
     y -= rows * lh;
@@ -159,19 +204,19 @@ export function issuesPdf(r: IssueReport): Buffer {
   foot();
   pages.push(ops.join("\n"));
 
-  // Objects: 1 catalog, 2 pages, 3 Helvetica, 4 Helvetica-Bold, 5 info, then a page and its content per page.
+  // Objects: 1 catalog, 2 pages, 3 info, 4–8 the regular font, 9–13 the bold font, then a page and its content per page.
   const objs: string[] = [];
-  const kids = pages.map((_, i) => `${6 + i * 2} 0 R`).join(" ");
+  const firstPage = 14;
+  const kids = pages.map((_, i) => `${firstPage + i * 2} 0 R`).join(" ");
   objs.push("<< /Type /Catalog /Pages 2 0 R >>");
   objs.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
-  objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-  objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
   const d = r.createdAt.replace(/[-:T]/g, "").slice(0, 14);
-  objs.push(`<< /Title ${lit(winAnsi(r.title))} /Producer (T3Lab Harness) /CreationDate (D:${d}Z) >>`);
+  objs.push(`<< /Title ${utf16(r.title)} /Producer (T3Lab Harness) /CreationDate (D:${d}Z) >>`);
+  objs.push(...fontObjects(F1, 4, "TLABVR"), ...fontObjects(F2, 9, "TLABVB"));
   pages.forEach((content, i) => {
-    const bytes = Buffer.byteLength(content, "latin1");
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`);
-    objs.push(`<< /Length ${bytes} >>\nstream\n${content}\nendstream`);
+    const z = deflateSync(Buffer.from(content, "latin1"));
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 9 0 R >> >> /Contents ${firstPage + 1 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${z.length} /Filter /FlateDecode >>\nstream\n${z.toString("latin1")}\nendstream`);
   });
   let out = "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n";
   const offsets: number[] = [];
@@ -181,6 +226,6 @@ export function issuesPdf(r: IssueReport): Buffer {
   });
   const xref = Buffer.byteLength(out, "latin1");
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
 }

@@ -14,19 +14,29 @@ namespace T3Lab.Revit
     /// background, read or dry-run it with the normal methods (by its "batch:N" handle),
     /// then close it, saving only when the user applied changes.
     ///
-    /// Safety, also checked here and not only in the Harness: a workshared file is never
-    /// opened for writing; it opens detached (worksets kept) for read-only checks, so the
-    /// central model is never touched. A file from an older Revit opens only when the user
-    /// allowed the upgrade. A file already open in this Revit is not opened again.
+    /// Safety, also checked here and not only in the Harness: a workshared file always opens
+    /// DETACHED with its worksets kept (OpenOptions.DetachFromCentralOption =
+    /// DetachFromCentralOption.DetachAndPreserveWorksets), for checks and writes alike, so the
+    /// central model is never opened for editing and never synchronised with. Its writes are saved
+    /// only as a NEW central model at a path in the copy folder (SaveAsOptions.SetWorksharingOptions
+    /// with WorksharingSaveAsOptions.SaveAsCentral = true, which the API requires for a model opened
+    /// detached); "save in place" is refused for it. A file from an older Revit opens only when the
+    /// user allowed the upgrade. A file already open in this Revit is not opened again. Dialogs while
+    /// a file opens, runs or saves are answered by BatchDialogs.
     /// </summary>
     public static class Batch
     {
         static readonly Dictionary<string, Document> Open = new Dictionary<string, Document>();
+        /// <summary>The file each handle was opened from (the dialog log is kept per file).</summary>
+        static readonly Dictionary<string, string> Paths = new Dictionary<string, string>();
         static int next = 1;
         /// <summary>The file being opened right now: its DocumentOpened event must not list it.</summary>
         static string? opening;
 
         public static Document? Find(string handle) => Open.TryGetValue(handle, out Document? d) && d.IsValidObject ? d : null;
+
+        /// <summary>The file a "batch:N" handle was opened from, or null.</summary>
+        public static string? PathOfHandle(string handle) => Paths.TryGetValue(handle, out string? f) ? f : null;
 
         /// <summary>A copy that "Apply to a copy" has open for one request (Changes.ApplyToCopy).</summary>
         static Document? transient;
@@ -100,7 +110,9 @@ namespace T3Lab.Revit
             bool forWrite = Flag(p, "forWrite");
             if (info.IsSavedInLaterVersion) throw new InvalidOperationException("Saved in a newer Revit (" + info.Format + "). It cannot be opened here.");
             if (!info.IsSavedInCurrentVersion && !Flag(p, "allowUpgrade")) throw new InvalidOperationException("Saved in Revit " + info.Format + ". Opening it would upgrade it, and the upgrade was not allowed.");
-            if (forWrite && info.IsWorkshared) throw new InvalidOperationException("Batch writes never open a workshared model.");
+            // A workshared file opens only detached (below), for checks and writes; the Harness asks for it.
+            if (info.IsWorkshared && !Flag(p, "detach")) throw new InvalidOperationException("A workshared model opens for a batch only detached from its central model.");
+            _ = forWrite;
 
             var options = new OpenOptions { Audit = false };
             if (info.IsWorkshared)
@@ -111,14 +123,15 @@ namespace T3Lab.Revit
             ModelPath model = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
             Document doc;
             opening = path;
-            app.Application.FailuresProcessing += DismissWarnings;
             try
             {
-                doc = app.Application.OpenDocumentFile(model, options);
+                using (BatchDialogs.Watch(app, path, "open"))
+                {
+                    doc = app.Application.OpenDocumentFile(model, options);
+                }
             }
             finally
             {
-                app.Application.FailuresProcessing -= DismissWarnings;
                 opening = null;
             }
             // The Harness gave up waiting: do not leave the file open behind its back.
@@ -129,6 +142,7 @@ namespace T3Lab.Revit
             }
             string handle = "batch:" + next++;
             Open[handle] = doc;
+            Paths[handle] = path;
             return new Dictionary<string, object?> { ["handle"] = handle, ["title"] = doc.Title };
         }
 
@@ -147,30 +161,63 @@ namespace T3Lab.Revit
             string handle = p.TryGetValue("handle", out object? h) && h is string hs ? hs : throw new InvalidOperationException("handle is required");
             Document doc = Find(handle) ?? throw new InvalidOperationException("No batch document " + handle + ".");
             string save = p.TryGetValue("save", out object? sv) && sv is string ss ? ss : "none";
+            string file = PathOfHandle(handle) ?? doc.PathName;
             var o = new Dictionary<string, object?>();
             try
             {
                 if (save == "copy" || save == "inPlace")
                 {
-                    if (doc.IsWorkshared) throw new InvalidOperationException("A workshared model is never saved by a batch.");
-                    if (save == "copy")
+                    using (BatchDialogs.Watch(app, file, "save"))
                     {
-                        string to = p.TryGetValue("path", out object? tv) && tv is string ts && ts.Length > 0 ? ts : throw new InvalidOperationException("path is required to save a copy");
-                        if (File.Exists(to)) throw new InvalidOperationException(to + " already exists. Nothing was overwritten.");
-                        Directory.CreateDirectory(Path.GetDirectoryName(to) ?? ".");
-                        doc.SaveAs(to, new SaveAsOptions { OverwriteExistingFile = false, MaximumBackups = 1 });
-                        o["savedTo"] = to;
-                    }
-                    else
-                    {
-                        doc.Save();
-                        o["savedTo"] = doc.PathName;
+                        if (save == "copy")
+                        {
+                            string to = p.TryGetValue("path", out object? tv) && tv is string ts && ts.Length > 0 ? ts : throw new InvalidOperationException("path is required to save a copy");
+                            if (File.Exists(to)) throw new InvalidOperationException(to + " already exists. Nothing was overwritten.");
+                            if (string.Equals(Path.GetFullPath(to), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("A copy is never saved over its original.");
+                            Directory.CreateDirectory(Path.GetDirectoryName(to) ?? ".");
+                            var options = new SaveAsOptions { OverwriteExistingFile = false, MaximumBackups = 1 };
+                            if (doc.IsWorkshared)
+                            {
+                                // Only the detached document (opened with DetachAndPreserveWorksets) is saved, as a NEW central
+                                // model at the copy's path; the original central is not written to or synchronised with.
+                                if (!doc.IsDetached) throw new InvalidOperationException("A workshared model is saved by a batch only as a new central model from a detached copy.");
+                                if (!Flag(p, "asCentral")) throw new InvalidOperationException("A detached workshared model must be saved as a new central model.");
+                                options.SetWorksharingOptions(new WorksharingSaveAsOptions { SaveAsCentral = true });
+                                doc.SaveAs(to, options);
+                                o["savedAs"] = "newCentral";
+                                // Give back what this session holds in the NEW central, so the team can edit it.
+                                try
+                                {
+                                    WorksharingUtils.RelinquishOwnership(doc, new RelinquishOptions(true), new TransactWithCentralOptions());
+                                    o["relinquished"] = true;
+                                }
+                                catch (Exception ex)
+                                {
+                                    o["relinquished"] = false;
+                                    o["relinquishError"] = ex.Message;
+                                }
+                            }
+                            else
+                            {
+                                doc.SaveAs(to, options);
+                                o["savedAs"] = "copy";
+                            }
+                            o["savedTo"] = to;
+                        }
+                        else
+                        {
+                            if (doc.IsWorkshared) throw new InvalidOperationException("A workshared model is never saved in place by a batch.");
+                            doc.Save();
+                            o["savedTo"] = doc.PathName;
+                            o["savedAs"] = "inPlace";
+                        }
                     }
                 }
             }
             finally
             {
                 Open.Remove(handle);
+                Paths.Remove(handle);
                 if (doc.IsValidObject) doc.Close(false);
             }
             return o;
@@ -184,6 +231,7 @@ namespace T3Lab.Revit
             {
                 Document d = Open[handle];
                 Open.Remove(handle);
+                Paths.Remove(handle);
                 try
                 {
                     if (d.IsValidObject) d.Close(false);

@@ -4,7 +4,7 @@
  * and the batch list and report. Pure views: the containers in RemoteRuns.tsx call the Core.
  */
 import {
-  batchCopyFolder, batchCounts, revitDocumentName,
+  BATCH_WORKSHARED_NOTE, batchCopyFolder, batchCounts, revitDocumentName,
   type AgentDescriptor, type BatchFile, type BatchRun, type ChangeSet, type ModelInfo, type ProviderAccount, type RevitChangeItem,
 } from "@t3lab/protocol";
 import { useState, type ReactNode } from "react";
@@ -331,10 +331,12 @@ export function BatchWriteReviewView({ b, busy, error, onExclude, onApply, onDis
   return (
     <div className="remote-batch" role="region" aria-label={`Batch review: ${b.title}`}>
       <p className="t3-muted hint">A dry run in each file staged these changes; nothing is saved yet.</p>
+      {b.files.some((f) => f.info?.workshared && f.status === "done" && !f.excluded && f.rows?.length) && <p className="hint warn" role="note">{BATCH_WORKSHARED_NOTE}</p>}
       {b.files.filter((f) => f.rows?.length || f.refusedRows?.length).map((f) => (
         <section key={f.path} className={`t3-card remote-rv-card${f.excluded ? " rv-out" : ""}`} aria-label={f.name}>
           <div className="remote-rv-head">
             <b>{f.name}</b>
+            {f.info?.workshared && <span className="t3-tag batch-tag">workshared</span>}
             <span className="grow" />
             {f.status === "done" && (
               <label className="remote-tick">
@@ -351,12 +353,13 @@ export function BatchWriteReviewView({ b, busy, error, onExclude, onApply, onDis
           ))}
           {(f.rows?.length ?? 0) > 20 && <p className="t3-faint hint">and {f.rows!.length - 20} more in the report at the PC</p>}
           {f.refusedRows?.map((r, k) => <span key={`x${k}`} className="hint warn">{r.elementId} · {r.parameter}: {r.reason}</span>)}
+          {f.dialogs?.map((d, k) => <span key={`d${k}`} className="hint">Revit dialog <span className="t3-data">{d.id}</span>: {d.answer}</span>)}
         </section>
       ))}
       <fieldset className="remote-save">
         <legend className="t3-label">Save</legend>
         <label className="remote-tick"><input type="radio" name={`save-${b.id}`} checked={mode === "copy"} onChange={() => setMode("copy")} /> A copy to <span className="t3-data">{folder || "the batch folder"}</span></label>
-        <label className="remote-tick"><input type="radio" name={`save-${b.id}`} checked={mode === "inPlace"} disabled={upgraded} onChange={() => setMode("inPlace")} /> In place (changes the original files)</label>
+        <label className="remote-tick"><input type="radio" name={`save-${b.id}`} checked={mode === "inPlace"} disabled={upgraded} onChange={() => setMode("inPlace")} /> In place (changes the original files; workshared files are refused)</label>
         <span className="t3-faint hint">Another folder for the copies is chosen at the PC.</span>
       </fieldset>
       {error && <p className="hint err" role="alert">{error}</p>}

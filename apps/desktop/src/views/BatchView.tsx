@@ -1,4 +1,4 @@
-import { BATCH_CHECKS, BATCH_CHECK_LABELS, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
+import { BATCH_CHECKS, BATCH_CHECK_LABELS, BATCH_WORKSHARED_NOTE, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
 import { ExportButtons } from "./IssueExport";
@@ -212,7 +212,7 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
                 </>
               )}
             </div>
-            <p className="t3-faint hint">Each file gets a dry run that is rolled back; you review the rows per file, then apply. Workshared files are never written.</p>
+            <p className="t3-faint hint">Each file gets a dry run that is rolled back; you review the rows per file, then apply. Workshared files are opened detached and saved only as a new central copy; the original central is never touched.</p>
           </>
         )}
       </section>
@@ -239,18 +239,41 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
 
 /* ---------- one batch ---------- */
 
+/** Revit dialogs and failure messages of a file during the batch, and how they were answered. */
+export function DialogLog({ f }: { f: BatchFile }) {
+  if (!f.dialogs?.length) return null;
+  return (
+    <table className="t3-table batch-sub" aria-label={`Revit dialogs in ${f.name}`}>
+      <thead><tr><th>Revit dialog</th><th>Text</th><th>Answer</th></tr></thead>
+      <tbody>
+        {f.dialogs.map((d, i) => (
+          <tr key={i}>
+            <td className="t3-data">{d.id}</td>
+            <td>{d.text}</td>
+            <td><span className={`t3-status ${d.outcome === "cancelled" ? "t3-status--err" : "t3-status--ok"}`}>{d.answer}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function FileDetails({ b, f }: { b: BatchRun; f: BatchFile }) {
   if (b.task.kind === "check") {
-    if (!f.details?.length) return <p className="t3-faint hint">No details.</p>;
+    if (!f.details?.length) return f.dialogs?.length ? <DialogLog f={f} /> : <p className="t3-faint hint">No details.</p>;
     return (
-      <table className="t3-table batch-sub">
-        <thead><tr><th>Check</th><th>Item</th><th>Value</th></tr></thead>
-        <tbody>{f.details.map((d, i) => <tr key={i}><td>{BATCH_CHECK_LABELS[d.check]}</td><td className="t3-data">{d.item}</td><td className="t3-data">{d.value}</td></tr>)}</tbody>
-      </table>
+      <>
+        <table className="t3-table batch-sub">
+          <thead><tr><th>Check</th><th>Item</th><th>Value</th></tr></thead>
+          <tbody>{f.details.map((d, i) => <tr key={i}><td>{BATCH_CHECK_LABELS[d.check]}</td><td className="t3-data">{d.item}</td><td className="t3-data">{d.value}</td></tr>)}</tbody>
+        </table>
+        <DialogLog f={f} />
+      </>
     );
   }
   return (
     <>
+      <DialogLog f={f} />
       {!!f.rows?.length && (
         <table className="t3-table batch-sub rv-table">
           <thead><tr><th className="n">Element</th><th>Category</th><th>Name</th><th>Parameter</th><th>Before → after</th><th>State</th></tr></thead>
@@ -352,7 +375,7 @@ function BatchDetail({ b }: { b: BatchRun }) {
               const [fc, fl] = FILE[f.status];
               const vals = new Map((f.values ?? []).map((v) => [`${v.check}:${v.metric}`, v.value]));
               const expanded = open === f.path;
-              const note = [f.message, f.detached ? "opened detached" : "", f.upgraded ? "upgraded in memory" : ""].filter(Boolean).join(" · ");
+              const note = [f.message, f.detached ? "opened detached" : "", f.upgraded ? "upgraded in memory" : "", f.dialogs?.length ? `${f.dialogs.length} Revit ${f.dialogs.length === 1 ? "dialog" : "dialogs"}` : ""].filter(Boolean).join(" · ");
               return (
                 <Fragment key={f.path}>
                   <tr className={f.excluded ? "rv-out" : undefined}>
@@ -366,7 +389,7 @@ function BatchDetail({ b }: { b: BatchRun }) {
                     <td className="n t3-data">{f.durationMs !== undefined ? fmtDuration(f.durationMs) : ""}</td>
                     <td className={`batch-note${f.status === "failed" ? " err" : ""}`}>{note}</td>
                     <td>
-                      {(f.details?.length || f.rows?.length || f.refusedRows?.length) ? (
+                      {(f.details?.length || f.rows?.length || f.refusedRows?.length || f.dialogs?.length) ? (
                         <button className="t3-icon-btn" title={expanded ? "Hide details" : "Show details"} aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : f.path)}>
                           <i className={`codicon codicon-chevron-${expanded ? "up" : "down"}`} aria-hidden="true" />
                         </button>
@@ -388,7 +411,8 @@ function BatchDetail({ b }: { b: BatchRun }) {
           <span className="t3-label">Apply</span>
           <label className="batch-check"><input type="radio" name="save" checked={mode === "copy"} onChange={() => setMode("copy")} /> Save a copy to</label>
           {mode === "copy" && <input className="t3-input t3-data" aria-label="Folder for the copies" value={copyFolder} onChange={(e) => setCopyFolder(e.target.value)} />}
-          <label className="batch-check"><input type="radio" name="save" checked={mode === "inPlace"} onChange={() => setMode("inPlace")} /> Save in place (changes the original files; never for upgraded files)</label>
+          <label className="batch-check"><input type="radio" name="save" checked={mode === "inPlace"} onChange={() => setMode("inPlace")} /> Save in place (changes the original files; never for upgraded or workshared files)</label>
+          {b.files.some((f) => f.info?.workshared && f.status === "done" && !f.excluded && f.rows?.length) && <p className="hint warn batch-workshared" role="note">{BATCH_WORKSHARED_NOTE}</p>}
           <p className="t3-faint hint">Each file is opened again, its ticked rows are applied as one transaction group, then it is saved and closed. A row whose value changed since the dry run is skipped.</p>
         </section>
       )}

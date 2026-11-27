@@ -2,6 +2,7 @@
 /**
  * Prepares what the installer ships next to the app (docs/architecture.md 10.1):
  *   resources/core/main.mjs   the Core, bundled into one file
+ *   resources/core/fonts/     Noto Sans (Latin + Vietnamese subsets, OFL.txt) for the PDF reports (apps/core/assets/fonts)
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256, with its npm
  *                             (node/node_modules/npm), which installs npx servers of the MCP catalogue on the user's click
@@ -31,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { AUTOCAD_YEARS, REVIT_YEARS } from "./release-lib.mjs";
+import { collect, licenseProblems, noticesText } from "./third-party.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauri = join(repo, "apps/desktop/src-tauri");
@@ -40,28 +42,6 @@ const target = values.target ?? `${process.platform === "win32" ? "win" : proces
 const isWin = target.startsWith("win");
 
 rmSync(out, { recursive: true, force: true });
-
-/** Licence texts of every npm package inside the bundles (MIT and similar licences require them). */
-function notices(metafiles) {
-  const pkgs = new Map();
-  for (const m of metafiles) {
-    for (const input of Object.keys(m.inputs)) {
-      const i = input.lastIndexOf("node_modules/");
-      if (i === -1) continue;
-      const rest = input.slice(i + "node_modules/".length).split("/");
-      const name = rest[0].startsWith("@") ? `${rest[0]}/${rest[1]}` : rest[0];
-      const dir = join(repo, input.slice(0, i + "node_modules/".length), name);
-      if (!pkgs.has(name)) pkgs.set(name, dir);
-    }
-  }
-  const parts = ["Third-party software bundled in T3Lab Harness (Core and t3lab CLI).", "Node.js itself: see node/LICENSE.", ""];
-  for (const [name, dir] of [...pkgs].sort(([a], [b]) => a.localeCompare(b))) {
-    const pj = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    const file = ["LICENSE", "LICENSE.md", "LICENSE.txt", "license", "LICENCE"].map((f) => join(dir, f)).find((f) => existsSync(f));
-    parts.push("=".repeat(72), `${name} ${pj.version}  (${typeof pj.license === "string" ? pj.license : "see licence text"})`, "", file ? readFileSync(file, "utf8").trim() : "No licence file in the package.", "");
-  }
-  return parts.join("\n");
-}
 
 // ESM output still meets CommonJS packages (ws, MCP SDK deps) that call require(); give them one.
 const banner = { js: "import { createRequire as __t3req } from 'node:module'; const require = __t3req(import.meta.url);" };
@@ -77,9 +57,16 @@ const common = {
   logLevel: "warning",
 };
 
-const core = await build({ ...common, metafile: true, entryPoints: [join(repo, "apps/core/src/main.ts")], outfile: join(out, "core/main.mjs") });
-const cli = await build({ ...common, metafile: true, entryPoints: [join(repo, "apps/cli/src/main.ts")], outfile: join(out, "cli/t3lab.mjs") });
-writeFileSync(join(out, "THIRD_PARTY_NOTICES.txt"), notices([core.metafile, cli.metafile]));
+await build({ ...common, entryPoints: [join(repo, "apps/core/src/main.ts")], outfile: join(out, "core/main.mjs") });
+// The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).
+cpSync(join(repo, "apps/core/assets/fonts"), join(out, "core/fonts"), { recursive: true });
+await build({ ...common, entryPoints: [join(repo, "apps/cli/src/main.ts")], outfile: join(out, "cli/t3lab.mjs") });
+// Every shipped part with its licence text, then the parts downloaded on a click (scripts/third-party.mjs);
+// the UI shows the same list in Settings → About → Licences.
+const thirdParty = collect();
+const licenceProblems = licenseProblems(thirdParty);
+if (licenceProblems.length) throw new Error(`Licence check failed:\n${licenceProblems.join("\n")}`);
+writeFileSync(join(out, "THIRD_PARTY_NOTICES.txt"), noticesText(thirdParty));
 
 // Shims so an agent's shell can run `t3lab` with the bundled Node. They are not put on PATH.
 writeFileSync(join(out, "cli/t3lab.cmd"), '@echo off\r\n"%~dp0..\\node\\node.exe" "%~dp0t3lab.mjs" %*\r\n');

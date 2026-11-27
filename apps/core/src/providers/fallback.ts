@@ -95,7 +95,7 @@ export class FallbackStore {
   }
 }
 
-/** Open consent questions; `consent.respond` (UI token only) answers them. */
+/** Open consent questions; `consent.respond` (the UI token, or a paired device with approve) answers them. */
 export class ConsentBroker {
   private readonly pending = new Map<string, (d: ConsentDecision) => void>();
 

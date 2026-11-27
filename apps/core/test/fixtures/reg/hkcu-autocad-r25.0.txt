@@ -1,0 +1,5 @@
+
+HKEY_CURRENT_USER\SOFTWARE\Autodesk\AutoCAD\R25.0
+    CurVer    REG_SZ    ACAD-8101:409
+    Release    REG_SZ    25.0.47.0
+

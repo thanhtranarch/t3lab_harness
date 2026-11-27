@@ -1,0 +1,27 @@
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7346B4A0-2600-0510-0000-705C0D862004}
+    DisplayName    REG_SZ    Autodesk Revit 2026
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{AA6B6B05-2027-0000-0000-000000000000}
+    DisplayName    REG_SZ    Revit 2027
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{28B89EEF-7101-0409-2102-CF3F3A09B77D}
+    DisplayName    REG_SZ    AutoCAD 2024 - English
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{12345678-0000-0000-0000-000000000001}
+    DisplayName    REG_SZ    Autodesk Civil 3D 2025
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{12345678-0000-0000-0000-000000000002}
+    DisplayName    REG_SZ    AutoCAD LT 2026 - English
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{12345678-0000-0000-0000-000000000003}
+    DisplayName    REG_SZ    Revit Content Libraries 2024
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{12345678-0000-0000-0000-000000000004}
+    DisplayName    REG_SZ    Autodesk Revit Interoperability for 3ds Max 2024
+
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Git_is1
+    DisplayName    REG_SZ    Git
+
+End of search: 8 match(es) found.
+

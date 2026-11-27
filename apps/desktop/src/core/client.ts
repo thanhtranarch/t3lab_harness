@@ -185,6 +185,8 @@ export class CoreClient {
     (r.questions ?? []).forEach(cb);
     // Memory proposals still waiting (a phone with approve accepts or rejects them).
     (r.proposals ?? []).forEach(cb);
+    // Cloud fallback consent cards still open (4.5: a phone with approve may answer them).
+    (r.consents ?? []).forEach(cb);
     return () => this.approvalListeners.delete(cb);
   }
 

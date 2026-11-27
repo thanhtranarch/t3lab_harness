@@ -1,4 +1,4 @@
-import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type BatchRun, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
+import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type BatchRun, type BusEvent, type ConsentRequestedPayload, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RunEverythingNote } from "../views/DevicesSettings";
@@ -111,5 +111,46 @@ describe("desktop device list: the note, once", () => {
     expect(renderToStaticMarkup(<RunEverythingNote seen={false} />)).toContain(`${DEVICE_RUN_EVERYTHING_NOTE}.`);
     expect(DEVICE_RUN_EVERYTHING_NOTE).toBe("Phones can now run pipelines, batches and Revit changes");
     expect(renderToStaticMarkup(<RunEverythingNote seen />)).toBe("");
+  });
+});
+
+describe("phone: the cloud fallback consent card (4.5, 9.7)", () => {
+  const card = {
+    id: "e1", seq: 1, ts: "", conversationId: "c1", runId: "r1", type: "consent.requested", from: "system", to: "user",
+    payload: { consentId: "consent_1", kind: "cloud_fallback", reason: "unreachable", detail: "connect ECONNREFUSED", projectId: "p1", projectName: "Riverside",
+      from: { accountId: "local", model: "m", label: "Ollama (this PC)", where: "this-pc" }, to: { accountId: "cloud", model: "c", label: "Cloud gateway", where: "cloud", host: "api.example.com" } },
+  } as unknown as BusEvent<ConsentRequestedPayload>;
+  const view = (canApprove: boolean, consents = [card]) =>
+    renderToStaticMarkup(<RemoteApprovalsView waiting={[]} consents={consents} canApprove={canApprove} onResolved={noop} onOpenChat={noop} titleOf={() => "Site chat"} onDecide={noop} onAnswer={noop} onConsent={noop} />);
+  it("shows the card in the Approvals tab with all three answers, 'Always for this project' included", () => {
+    const html = view(true);
+    for (const t of ["Send this chat to <b>api.example.com</b>? It leaves this PC.", "Send for this chat", "Always for &quot;Riverside&quot;", "Don&#x27;t send", "Site chat"]) expect(html).toContain(t);
+    expect(primaries(html)).toBe(1);
+    expect(html).not.toContain("Nothing waits for your approval");
+  });
+  it("a device without approve sees the card but no buttons", () => {
+    const html = view(false);
+    expect(html).toContain("Send this chat to <b>api.example.com</b>?");
+    expect(html).not.toContain("Send for this chat");
+    expect(html).toContain("This device may not approve or answer");
+  });
+  it("nothing waiting once it is answered", () => {
+    expect(view(true, [])).toContain("Nothing waits for your approval or answer.");
+  });
+});
+
+describe("phone: workshared batch review", () => {
+  it("says the workshared file is saved as a new central copy and shows the Revit dialogs", () => {
+    const b = batch({
+      state: "review", task: { kind: "write", rules: [{ kind: "setParameter", category: "Walls", parameter: "Comments", value: "Done" }] },
+      files: [{ path: "D:\\Models\\W.rvt", name: "W.rvt", status: "done", info: { format: "2025", workshared: true, central: true, currentVersion: true, laterVersion: false }, detached: true,
+        dialogs: [{ id: "TaskDialog_Unresolved_References", kind: "dialog", text: "2 links not found", answer: "Ignore and continue opening the project", outcome: "continued", stage: "open" }],
+        rows: [{ op: { kind: "setParameter", elementId: 13, parameter: "Comments", value: "Done" }, elementId: 13, category: "Walls", elementName: "Wall", parameter: "Comments", before: null, after: "Done", beforeRaw: null, warnings: [], status: "pending" }] }],
+    });
+    const html = renderToStaticMarkup(<BatchWriteReviewView b={b} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    expect(html).toContain("Workshared: saved as a new central copy; the original central is not touched.");
+    expect(html).toContain("TaskDialog_Unresolved_References");
+    const plain = renderToStaticMarkup(<BatchWriteReviewView b={{ ...b, files: [{ ...b.files[0]!, info: { ...b.files[0]!.info!, workshared: false } }] }} onExclude={noop} onApply={noop} onDiscard={noop} />);
+    expect(plain).not.toContain("Workshared: saved as a new central copy");
   });
 });

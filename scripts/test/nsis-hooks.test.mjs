@@ -25,6 +25,13 @@ describe("NSIS hooks", () => {
     assert.match(text, /!macro NSIS_HOOK_POSTINSTALL[\s\S]*revit-addin\\install\.mjs" install'[\s\S]*!macroend/);
     assert.match(text, /!macro NSIS_HOOK_PREUNINSTALL[\s\S]*\$UpdateMode <> 1[\s\S]*install\.mjs" uninstall'[\s\S]*!macroend/);
     assert.doesNotMatch(text, /Abort|Quit|taskkill/i); // never stops the installer or Revit
+    // Interactive uninstall asks (default Yes), silent and passive remove without asking, an update never removes.
+    const pre = /!macro NSIS_HOOK_PREUNINSTALL([\s\S]*?)!macroend/.exec(text)[1];
+    assert.match(pre, /MessageBox MB_YESNO\|MB_ICONQUESTION\|MB_DEFBUTTON1 "Also remove the T3Lab add-ins for Revit and AutoCAD\?/);
+    assert.match(pre, /\/SD IDYES/);
+    assert.match(pre, /\$\{IfNot\} \$\{Silent\}\s*\$\{AndIf\} \$PassiveMode <> 1\s*MessageBox/);
+    assert.ok(pre.indexOf("$UpdateMode <> 1") < pre.indexOf("MessageBox"), "an update neither asks nor removes");
+    assert.ok(pre.indexOf("MessageBox") < pre.indexOf("uninstall'"), "asks before removing");
   });
 
   it("compile with makensis", { skip: makensis.status !== 0 && "makensis is not installed" }, () => {
@@ -40,6 +47,7 @@ OutFile "${join(dir, "hooktest-installer.exe")}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\\T3Lab Harness"
 Var UpdateMode
+Var PassiveMode
 Section Install
   SetOutPath $INSTDIR
   !ifmacrodef NSIS_HOOK_POSTINSTALL
@@ -49,6 +57,7 @@ Section Install
 SectionEnd
 Function un.onInit
   StrCpy $UpdateMode 0
+  StrCpy $PassiveMode 0
 FunctionEnd
 Section Uninstall
   !ifmacrodef NSIS_HOOK_PREUNINSTALL

@@ -11,7 +11,8 @@ import { ChecksStore } from "../src/checks/checks.js";
 import { openDatabase } from "../src/db/database.js";
 import { guidFrom } from "../src/reports/bcf.js";
 
-import { issuesPdf, winAnsi } from "../src/reports/pdf.js";
+import { issuesPdf, wrap } from "../src/reports/pdf.js";
+import { readPdfText } from "../src/drawings/pdf.js";
 import { ReportService } from "../src/reports/reports.js";
 import { IssueStore } from "../src/issues/store.js";
 import { readZip } from "../src/reports/zip.js";
@@ -306,10 +307,12 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
     const xref = p.slice(start).split("\n");
     const n = Number(xref[1]!.split(" ")[1]);
     for (let i = 1; i < n; i++) expect(p.slice(Number(xref[2 + i]!.slice(0, 10)), Number(xref[2 + i]!.slice(0, 10)) + 10)).toMatch(new RegExp(`^${i} 0 obj`));
-    expect(p).toContain("(Change set: A.rvt)");
-    expect(p).toContain("Walls have Mark and Comments");
-    // Vietnamese letters lose their accents in the PDF fonts; the arrow becomes "->".
-    expect(Buffer.from(winAnsi("Kiểm tra → Đã xong")).toString("latin1")).toBe("Kiem tra -> D\xe3 xong");
+    // The text layer (pdf.js) has the full text, Vietnamese marks and the arrow included.
+    const pdfText = (await readPdfText(new Uint8Array(pdf))).pages.map((pg) => pg.items.map((it) => it.str).join(" ")).join("\n");
+    expect(pdfText).toContain("Change set: A.rvt");
+    expect(pdfText).toContain("Walls have Mark and Comments");
+    expect(pdfText).toContain("Kiểm tra -> Đã xong"); // Noto Sans has no arrows
+    expect(p).not.toMatch(/without their accents/);
 
     const bcf = readZip(file(reports.export({ kind: "changeset", id: set.id }, "bcf")));
     expect(parseXml(bcf.get("bcf.version")!.toString("utf8"))).toMatchObject({ name: "Version", attrs: { VersionId: "2.1" }, children: [{ name: "DetailedVersion", text: "2.1" }] });
@@ -410,4 +413,41 @@ it("keeps report files in data/reports", () => {
   expect(r.file!.startsWith(join(dir, "reports"))).toBe(true);
   expect(r.name.endsWith(".bcfzip")).toBe(true);
   expect(readZip(readFileSync(r.file!)).size).toBe(2 + 2 * 4);
+});
+
+describe("PDF with Vietnamese text (embedded Noto Sans)", () => {
+  const VI = "Kiểm tra bản vẽ — Điều 5: Phòng cháy chữa cháy";
+  type Rows = Parameters<typeof issuesPdf>[0]["issues"];
+  const report = (title: string, issues: Rows) => ({ id: "r1", title, source: { kind: "issues", id: "p" } as const, createdAt: "2026-11-27T10:00:00Z", author: "Người kiểm tra", issues });
+  const textOf = async (pdf: Buffer) => (await readPdfText(new Uint8Array(pdf))).pages.map((pg) => pg.items.map((it) => it.str).join(""));
+
+  it("round-trips through pdf.js with every diacritic, in the regular and the bold font", async () => {
+    const pdf = issuesPdf(report(VI, [{ key: "a", title: VI, status: "Open", type: "Check", description: "Ưu tiên: ỹ ỷ ỵ ữ ự ằ ẳ ẵ ặ ấ ầ ẩ ẫ ậ đ Đ ơ Ơ ư Ư", where: "Tầng 2" }]));
+    const pages = await textOf(pdf);
+    expect(pages).toHaveLength(1);
+    const flat = pages[0]!.normalize("NFC");
+    expect(flat.split(VI).length - 1).toBeGreaterThanOrEqual(2); // the bold title and the issue cell
+    expect(flat).toContain("Ưu tiên: ỹ ỷ ỵ ữ ự ằ ẳ ẵ ặ ấ ầ ẩ ẫ ậ đ Đ ơ Ơ ư Ư");
+    expect(flat).toContain("Tầng 2");
+    expect(flat).toContain("Người kiểm tra");
+    const p = pdf.toString("latin1");
+    // Two embedded CIDFontType2 fonts with a ToUnicode map, no standard fonts and no "accents lost" note.
+    expect(p.match(/\/Subtype \/CIDFontType2/g)).toHaveLength(2);
+    expect(p.match(/\/FontFile2 /g)).toHaveLength(2);
+    expect(p.match(/\/ToUnicode /g)).toHaveLength(2);
+    expect(p).toContain("/BaseFont /TLABVR+NotoSans-Regular");
+    expect(p).toContain("/BaseFont /TLABVB+NotoSans-Bold");
+    expect(p).not.toMatch(/Helvetica|WinAnsiEncoding|accents/);
+    // The title in the document info is UTF-16 too.
+    expect(p).toContain("/Title <FEFF");
+  });
+
+  it("wraps on real glyph widths and cuts long words; unknown letters become ?", async () => {
+    const lines = wrap(`${VI} ${"Đ".repeat(80)}`, 120, 8);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.join(" ").replace(/\s+/g, " ")).toContain("Phòng cháy chữa cháy");
+    const pages = await textOf(issuesPdf(report("中文 ≤ 5", [])));
+    expect(pages[0]).toContain("?? <= 5");
+    expect(pages[0]).toContain("No issues.");
+  });
 });
