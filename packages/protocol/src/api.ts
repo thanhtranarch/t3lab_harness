@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import type { AgentDescriptor } from "./agents.js";
+import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
@@ -19,6 +20,15 @@ export const ImageAttachmentSchema = z.object({
   mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
   data: z.string().min(1).max(MAX_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
   label: z.string().max(300).optional(),
+});
+
+export const AgentProfileSchema = z.object({
+  accountId: z.string().min(1),
+  model: z.string().min(1),
+  reasoning: z.enum(["off", "low", "medium", "high"]),
+  instructions: z.string().max(20_000),
+  maxSteps: z.number().int().min(1).max(64),
+  toolResultChars: z.number().int().min(500).max(200_000),
 });
 
 export const RequestSchemas = {
@@ -68,6 +78,27 @@ export const RequestSchemas = {
   "ocr.status": z.object({}),
   /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
   "ocr.install": z.object({}),
+  /** The native agent's settings, and every earlier version. */
+  "improve.profile": z.object({}),
+  "improve.setProfile": z.object({ profile: AgentProfileSchema }),
+  /** Goes back to the version before the current one. */
+  "improve.undo": z.object({}),
+  "improve.cases": z.object({}),
+  /** Runs the eval set (or some cases) with a profile; poll improve.evalRun for progress. */
+  "improve.runEvals": z.object({ profile: AgentProfileSchema.optional(), caseIds: z.array(z.string()).optional() }),
+  "improve.evalRun": z.object({ id: z.string() }),
+  /**
+   * Tries other settings and proposes the best. With an optimizer model, it reads
+   * the failures and writes candidates; without one, it searches the settings.
+   */
+  "improve.optimize": z.object({ optimizer: z.object({ accountId: z.string(), model: z.string().min(1) }).optional(), candidates: z.number().int().min(1).max(8).default(4) }),
+  "improve.proposal": z.object({ id: z.string() }),
+  "improve.proposals": z.object({}),
+  "improve.apply": z.object({ proposalId: z.string(), candidate: z.number().int().min(0) }),
+  "improve.dismiss": z.object({ proposalId: z.string() }),
+  "improve.cancel": z.object({ id: z.string() }),
+  /** Speed, tokens and errors from real use, per model and per tool. */
+  "perf.stats": z.object({ days: z.number().int().min(1).max(365).default(30) }),
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
@@ -125,6 +156,19 @@ export interface Results {
   "drawings.ocr": DrawingSet;
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
+  "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };
+  "improve.setProfile": ProfileVersion;
+  "improve.undo": ProfileVersion | null;
+  "improve.cases": EvalCase[];
+  "improve.runEvals": EvalRun;
+  "improve.evalRun": EvalRun;
+  "improve.optimize": ImproveProposal;
+  "improve.proposal": ImproveProposal;
+  "improve.proposals": ImproveProposal[];
+  "improve.apply": ProfileVersion;
+  "improve.dismiss": ImproveProposal;
+  "improve.cancel": { ok: boolean };
+  "perf.stats": PerfStats;
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;

@@ -3,7 +3,7 @@
  * the user picks (section 4.2: adapters stream tool calls, the agent runs them).
  * model turn -> tool calls (with permission checks) -> results back to the model -> ...
  */
-import { NATIVE_AGENT_ID, type Actor, type AgentDescriptor, type MessageCreatedPayload, type RunFailedPayload, type ToolSpec } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, type Actor, type AgentDescriptor, type AgentProfile, type ChatMessage, type MessageCreatedPayload, type RunFailedPayload, type ToolSpec } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
@@ -11,6 +11,32 @@ import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome 
 export interface NativeAgentOptions {
   /** Model turns per run before stopping, so a tool loop cannot run forever. */
   maxSteps?: number;
+  /** The active profile (self-improvement); read at every turn, so an applied change works at once. */
+  settings?: () => NativeSettings | undefined;
+}
+
+export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
+
+/** Tool results longer than `max` are cut before they go back to the model (fewer tokens). */
+export function limitToolResults(messages: ChatMessage[], max: number): ChatMessage[] {
+  return messages.map((m) =>
+    m.role !== "tool"
+      ? m
+      : {
+          ...m,
+          parts: m.parts.map((p) =>
+            p.type !== "tool_result"
+              ? p
+              : { ...p, content: p.content.map((c) => (c.type === "text" && c.text.length > max ? { ...c, text: `${c.text.slice(0, max)}\n… cut at ${max} of ${c.text.length} characters` } : c)) },
+          ),
+        },
+  );
+}
+
+/** The harness instructions go first, before the project's. */
+export function withInstructions(messages: ChatMessage[], instructions: string): ChatMessage[] {
+  if (!instructions.trim()) return messages;
+  return [{ role: "system", parts: [{ type: "text", text: instructions }] }, ...messages];
 }
 
 export class NativeAgent implements AgentRuntime {
@@ -23,6 +49,7 @@ export class NativeAgent implements AgentRuntime {
     status: "ready",
   };
   private readonly maxSteps: number;
+  private readonly settings: () => NativeSettings | undefined;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -30,6 +57,7 @@ export class NativeAgent implements AgentRuntime {
     opts: NativeAgentOptions = {},
   ) {
     this.maxSteps = opts.maxSteps ?? 16;
+    this.settings = opts.settings ?? (() => undefined);
   }
 
   async start(): Promise<AgentSession> {
@@ -45,8 +73,16 @@ export class NativeAgent implements AgentRuntime {
     let finishReason = "stop";
     let failed: RunFailedPayload | undefined;
     const specs = this.tools();
+    const set = this.settings();
+    const maxSteps = set?.maxSteps ?? this.maxSteps;
+    const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
+    const history = () => {
+      let h = ctx.history();
+      if (set) h = withInstructions(limitToolResults(h, set.toolResultChars), set.instructions);
+      return h;
+    };
 
-    for (let step = 0; step < this.maxSteps && !ctx.signal.aborted; step++) {
+    for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       const messageId = `msg_${ulid()}`;
       let text = "";
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
@@ -56,10 +92,10 @@ export class NativeAgent implements AgentRuntime {
 
       const stream = adapter.chat({
         model: input.model,
-        messages: ctx.history(),
+        messages: history(),
         signal: ctx.signal,
         ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
-        ...(input.reasoning ? { reasoning: input.reasoning } : {}),
+        ...(effort ? { reasoning: effort } : {}),
       });
       for await (const ev of stream) {
         if (ev.type === "text_delta") {
@@ -95,8 +131,8 @@ export class NativeAgent implements AgentRuntime {
 
       // Run every tool call of this turn, then give all results back in one go.
       for (const call of calls) await ctx.runTool(call, model);
-      if (step === this.maxSteps - 1) {
-        failed = { code: "max_steps", message: `Stopped after ${this.maxSteps} model turns. Ask again to continue.`, retryable: true };
+      if (step === maxSteps - 1) {
+        failed = { code: "max_steps", message: `Stopped after ${maxSteps} model turns. Ask again to continue.`, retryable: true };
       }
     }
     return { finishReason, ...usage, ...(failed ? { failed } : {}) };

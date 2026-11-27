@@ -17,7 +17,7 @@ import {
   type ToolResultPayload,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
-import { NativeAgent } from "../agents/native.js";
+import { NativeAgent, type NativeSettings } from "../agents/native.js";
 import { AgentRegistry, type AgentSession, type EmitInput, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -50,6 +50,8 @@ export interface RunnerOptions {
   maxSteps?: number;
   /** Agents besides the native one (tests, and external agents from step 5). */
   agents?: AgentRegistry;
+  /** The active profile of the native agent (self-improvement). */
+  nativeSettings?: () => NativeSettings | undefined;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -117,7 +119,9 @@ export class Runner {
     opts: RunnerOptions = {},
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
-    if (!this.agents.get(NATIVE_AGENT_ID)) this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], opts.maxSteps ? { maxSteps: opts.maxSteps } : {}));
+    if (!this.agents.get(NATIVE_AGENT_ID)) {
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}) }));
+    }
   }
 
   /** Rebuilds the model history from stored events: messages, tool calls and tool results, in order. */

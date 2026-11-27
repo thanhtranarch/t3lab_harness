@@ -176,3 +176,14 @@ body { overflow: hidden; }
 .ocr-log { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; max-height: 140px; overflow: auto; }
 .ocr-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 8px; padding: 8px 10px; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
 .sheet-tag { margin-left: auto; flex: none; }
+
+/* Improve view */
+.improve-card { padding: var(--t3-sp-5) var(--t3-sp-6); display: grid; gap: var(--t3-sp-4); max-width: 120ch; margin-bottom: var(--t3-sp-6); }
+.improve-card .props { max-width: 90ch; }
+.improve-pre { margin: 0; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+.improve-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--t3-sp-5); }
+.improve-wide, .improve-form > .perm-actions, .improve-form > .hint { grid-column: 1 / -1; }
+.improve-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--t3-sp-5); margin-bottom: var(--t3-sp-4); }
+.improve-row .t3-field { min-width: 200px; }
+.improve-why { max-width: 48ch; }
+.improve-gap { margin-top: var(--t3-sp-5); }

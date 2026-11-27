@@ -1,0 +1,123 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentProfile, BusEvent, EvalCase, EvalCaseResult, EvalCheck, EvalSummary, MessageCreatedPayload, PermissionDecision, RunFailedPayload, RunFinishedPayload, ToolCallPayload } from "@t3lab/protocol";
+import { EventBus } from "../bus/bus.js";
+import { Store } from "../bus/store.js";
+import { openDatabase } from "../db/database.js";
+import { DrawingIndex } from "../drawings/index.js";
+import { Runner } from "../orchestrator/runner.js";
+import type { ProviderRegistry } from "../providers/registry.js";
+import { DrawingsServer } from "../tools/drawings.js";
+import { FilesServer } from "../tools/files.js";
+import { ToolHost } from "../tools/host.js";
+import type { PermissionEngine } from "../tools/permissions.js";
+import { writeEvalProject } from "./cases.js";
+
+const norm = (s: string) => s.normalize("NFC").toLowerCase();
+
+export function checkLabel(c: EvalCheck): string {
+  switch (c.kind) {
+    case "contains":
+      return `mentions "${c.text}"`;
+    case "not_contains":
+      return `does not mention "${c.text}"`;
+    case "regex":
+      return `matches /${c.pattern}/`;
+    case "tool_used":
+      return `uses ${c.tool}`;
+  }
+}
+
+export function runChecks(checks: EvalCheck[], answer: string, toolsUsed: string[]): { label: string; ok: boolean }[] {
+  const a = norm(answer);
+  return checks.map((c) => {
+    const ok =
+      c.kind === "contains" ? a.includes(norm(c.text))
+      : c.kind === "not_contains" ? !a.includes(norm(c.text))
+      : c.kind === "regex" ? new RegExp(c.pattern, "iu").test(answer)
+      : toolsUsed.includes(c.tool);
+    return { label: checkLabel(c), ok };
+  });
+}
+
+export function summarize(results: EvalCaseResult[]): EvalSummary {
+  const n = results.length || 1;
+  const ms = results.map((r) => r.durationMs).sort((a, b) => a - b);
+  return {
+    accuracy: round(results.reduce((s, r) => s + r.score, 0) / n, 3),
+    passed: results.filter((r) => r.score === 1).length,
+    cases: results.length,
+    avgMs: Math.round(ms.reduce((s, v) => s + v, 0) / n),
+    p95Ms: ms[Math.min(ms.length - 1, Math.ceil(ms.length * 0.95) - 1)] ?? 0,
+    tokensPerCase: Math.round(results.reduce((s, r) => s + r.tokensIn + r.tokensOut, 0) / n),
+    toolCallsPerCase: round(results.reduce((s, r) => s + r.toolCalls, 0) / n, 2),
+  };
+}
+
+const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+
+/** Evals only read: any write tool is denied at once, without asking anyone. */
+const denyWrites = {
+  needsAsk: (_c: string, tool: { risk: string }) => tool.risk !== "read",
+  ask: () => ({ requestId: "eval", decision: Promise.resolve<PermissionDecision>("deny") }),
+  respond: () => false,
+} as unknown as PermissionEngine;
+
+export interface EvalDeps {
+  providers: ProviderRegistry;
+  /** Shared, so the sample set is read once per eval run. */
+  drawings?: DrawingIndex;
+}
+
+/**
+ * Runs one case with a profile in a throw-away chat on a fresh copy of the sample
+ * project, and scores the final answer. Nothing touches the user's data.
+ */
+export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal): Promise<EvalCaseResult> {
+  const root = mkdtempSync(join(tmpdir(), "t3-eval-"));
+  const t0 = Date.now();
+  try {
+    writeEvalProject(root);
+    const store = new Store(openDatabase(":memory:"));
+    const bus = new EventBus(store);
+    const tools = new ToolHost();
+    tools.add(new FilesServer());
+    tools.add(new DrawingsServer(deps.drawings ?? new DrawingIndex()));
+    const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
+    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings });
+    const project = store.createProject("Eval sample", "", root);
+    const conv = store.createConversation("Eval", project.id);
+    const run = runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt });
+    const stop = () => runner.cancel(run.runId);
+    signal?.addEventListener("abort", stop, { once: true });
+    await run.done;
+    signal?.removeEventListener("abort", stop);
+
+    const events: BusEvent[] = store.events(conv.id);
+    const answers = events.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => e.payload as MessageCreatedPayload);
+    const answer = answers.map((a) => a.text).filter(Boolean).at(-1) ?? "";
+    const toolsUsed = events.filter((e) => e.type === "tool.call").map((e) => (e.payload as ToolCallPayload).toolId);
+    const end = events.at(-1);
+    const finished = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
+    // Each model turn is billed for its whole input, so the inputs of all turns add up.
+    const tokensIn = events.filter((e) => e.type === "message.created").reduce((s, e) => s + (e.meta?.tokensIn ?? 0), 0);
+    const tokensOut = finished?.outputTokens ?? events.reduce((s, e) => s + (e.meta?.tokensOut ?? 0), 0);
+    const checks = runChecks(c.checks, answer, toolsUsed);
+    const error = end?.type === "run.failed" ? (end.payload as RunFailedPayload).message : end?.type === "run.cancelled" ? "Cancelled" : undefined;
+    return {
+      caseId: c.id,
+      score: error ? 0 : round(checks.filter((x) => x.ok).length / Math.max(1, checks.length), 3),
+      checks,
+      durationMs: Date.now() - t0,
+      tokensIn,
+      tokensOut,
+      toolCalls: toolsUsed.length,
+      steps: answers.length,
+      ...(error ? { error } : {}),
+      answer: answer.slice(0, 2000),
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}

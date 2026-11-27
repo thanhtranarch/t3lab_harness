@@ -4,6 +4,7 @@ import { DRAWING_FILE_ROUTE, RequestSchemas, type BusEvent, type Method, type Rp
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
+import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
@@ -30,6 +31,7 @@ export interface ServerDeps {
   permissions: PermissionEngine;
   drawings: DrawingIndex;
   knowledge: KnowledgeWorker;
+  improve: ImproveService;
 }
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
@@ -206,6 +208,50 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           try {
             if (method === "drawings.ocr") return (await d.drawings.ocr(project.rootFolder, q.path!, q.pages!, life.signal)).set;
             return (await d.drawings.open(project.rootFolder, q.path!)).set;
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "improve.profile":
+          return d.improve.profile();
+        case "improve.cases":
+          return d.improve.cases();
+        case "improve.proposals":
+          return d.improve.listProposals();
+        case "improve.undo":
+          return d.improve.profiles.undo();
+        case "perf.stats":
+          return d.improve.stats((p as unknown as { days: number }).days);
+        case "improve.setProfile":
+        case "improve.runEvals":
+        case "improve.evalRun":
+        case "improve.optimize":
+        case "improve.proposal":
+        case "improve.apply":
+        case "improve.dismiss":
+        case "improve.cancel": {
+          const q = p as unknown as { id: string; proposalId: string; candidate: number };
+          try {
+            switch (method) {
+              case "improve.setProfile":
+                return d.improve.setProfile(RequestSchemas["improve.setProfile"].parse(raw).profile);
+              case "improve.runEvals": {
+                const r = RequestSchemas["improve.runEvals"].parse(raw);
+                return d.improve.runEvals(r.profile, r.caseIds);
+              }
+              case "improve.evalRun":
+                return d.improve.evalRun(q.id);
+              case "improve.optimize":
+                return d.improve.optimize(RequestSchemas["improve.optimize"].parse(raw));
+              case "improve.proposal":
+                return d.improve.proposal(q.id);
+              case "improve.apply":
+                return d.improve.apply(q.proposalId, q.candidate);
+              case "improve.dismiss":
+                return d.improve.dismiss(q.proposalId);
+              default:
+                return { ok: d.improve.cancel(q.id) };
+            }
           } catch (err) {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }

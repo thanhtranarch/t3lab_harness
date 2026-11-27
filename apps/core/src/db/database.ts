@@ -36,6 +36,8 @@ const MIGRATIONS: string[] = [
    );
    ALTER TABLE conversation ADD COLUMN project_id TEXT REFERENCES project(id) ON DELETE SET NULL;
    CREATE INDEX conversation_project ON conversation(project_id);`,
+  // Performance stats read events of one type across all chats.
+  `CREATE INDEX event_type_ts ON event(type, ts);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

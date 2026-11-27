@@ -1,0 +1,122 @@
+/**
+ * Performance benchmark for the self-improvement workflow (and for people):
+ * times the hot paths of the Core, checks them against budgets, and writes
+ * bench-results/latest.json and bench-results/latest.md at the repo root.
+ *
+ *   pnpm --filter @t3lab/core bench          (T3_BENCH_OCR=1 also times OCR, if the worker is installed)
+ *
+ * Budgets are generous on purpose: they catch regressions, not small noise.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { startCore } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { DrawingIndex } from "../src/drawings/index.js";
+import { makePdf, type PdfPage } from "../src/drawings/makePdf.js";
+import { findText } from "../src/drawings/sheets.js";
+import { EVAL_CASES } from "../src/improve/cases.js";
+import { runCase } from "../src/improve/evals.js";
+import { MockAdapter } from "../src/providers/mock.js";
+import { ProviderRegistry } from "../src/providers/registry.js";
+import { KnowledgeWorker } from "../src/worker/knowledge.js";
+
+interface Result {
+  name: string;
+  value: number;
+  unit: string;
+  budget?: number;
+  note?: string;
+}
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const results: Result[] = [];
+const time = async <T>(f: () => Promise<T> | T): Promise<[number, T]> => {
+  const t0 = performance.now();
+  const v = await f();
+  return [Math.round(performance.now() - t0), v];
+};
+const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+
+// A 60-sheet A1 set with a realistic amount of text per sheet.
+function bigSet(): Buffer {
+  const pages: PdfPage[] = [];
+  for (let i = 0; i < 60; i++) {
+    const texts: PdfPage["texts"] = [];
+    for (let n = 0; n < 150; n++) texts.push({ x: 100 + (n % 10) * 170, y: 200 + Math.floor(n / 10) * 80, size: 8, text: `NOTE ${i}-${n}: DOOR D-${100 + n} FIRE RATED EI${n % 2 ? 30 : 60}` });
+    texts.push({ x: 1950, y: 100, size: 8, text: "DRAWING NO" }, { x: 1950, y: 70, size: 24, text: `A-${100 + i}` }, { x: 1950, y: 160, size: 16, text: `PLAN LEVEL ${i}` });
+    pages.push({ width: 2384, height: 1684, draw: "1 w 40 40 2304 1604 re S", texts });
+  }
+  return makePdf(pages);
+}
+
+async function main() {
+  const root = mkdtempSync(join(tmpdir(), "t3-bench-"));
+  writeFileSync(join(root, "big.pdf"), bigSet());
+
+  // 1. Sheet index of a 60-sheet set (first open), then a search.
+  const index = new DrawingIndex();
+  const [openMs, open] = await time(() => index.open(root, "big.pdf"));
+  results.push({ name: "Sheet index, 60 A1 sheets, first open", value: openMs, unit: "ms", budget: 6000, note: `${open.set.sheets.filter((s) => s.number).length} sheet numbers found` });
+  const findRuns: number[] = [];
+  for (let i = 0; i < 5; i++) findRuns.push((await time(() => findText(open.pages, "D-149", 100)))[0]);
+  results.push({ name: "Find text in 60 sheets (median of 5)", value: median(findRuns), unit: "ms", budget: 250 });
+
+  // 2. Core start (in memory, no MCP servers).
+  const [startMs, core] = await time(() => startCore({ ...loadConfig({}), port: 0, token: "bench", dataDir: ":memory:" }, { db: ":memory:" }));
+  await core.close();
+  results.push({ name: "Core start", value: startMs, unit: "ms", budget: 3000 });
+
+  // 3. Harness overhead per eval case (offline mock model, so this is our own cost).
+  const providers = new ProviderRegistry();
+  providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
+  const drawings = new DrawingIndex();
+  const caseMs: number[] = [];
+  for (const c of EVAL_CASES) caseMs.push((await runCase(c, { accountId: "mock", model: "mock-echo", reasoning: "off", instructions: "", maxSteps: 16, toolResultChars: 50_000 }, { providers, drawings })).durationMs);
+  results.push({ name: "Harness time per eval case (mock model, median)", value: median(caseMs), unit: "ms", budget: 1500 });
+
+  // 4. UI main chunk, if the UI was built (pnpm build).
+  const assets = join(repo, "apps/desktop/dist/assets");
+  if (existsSync(assets)) {
+    const main = readdirSync(assets).filter((f) => /^index-.*\.js$/.test(f)).map((f) => join(assets, f)).sort((a, b) => statSync(b).size - statSync(a).size)[0];
+    if (main) results.push({ name: "UI main chunk (gzip)", value: Math.round(gzipSync(readFileSync(main)).length / 1024), unit: "KB", budget: 120 });
+  }
+
+  // 5. OCR of one A1 sheet, only when asked and the worker is installed for development.
+  const py = join(repo, "apps/knowledge-py/.venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+  if (process.env.T3_BENCH_OCR === "1" && existsSync(py)) {
+    writeFileSync(join(root, "one.pdf"), makePdf([bigSetPage()]));
+    const worker = new KnowledgeWorker({ projectDir: undefined, uv: undefined, runtimesDir: root, command: { program: py, args: ["-m", "t3lab_knowledge"] } });
+    const ocrIndex = new DrawingIndex({ ocr: worker });
+    const [ms] = await time(() => ocrIndex.ocr(root, "one.pdf", [1]));
+    await worker.stop();
+    results.push({ name: "OCR, one A1 sheet (incl. worker start)", value: ms, unit: "ms", budget: 30000 });
+  }
+
+  const over = results.filter((r) => r.budget !== undefined && r.value > r.budget);
+  const out = join(repo, "bench-results");
+  mkdirSync(out, { recursive: true });
+  const report = { at: new Date().toISOString(), node: process.version, platform: `${process.platform}-${process.arch}`, results, overBudget: over.map((r) => r.name) };
+  writeFileSync(join(out, "latest.json"), JSON.stringify(report, null, 2));
+  const md = [
+    "| Benchmark | Value | Budget | |",
+    "|---|---:|---:|---|",
+    ...results.map((r) => `| ${r.name} | ${r.value} ${r.unit} | ${r.budget ?? "-"} ${r.budget ? r.unit : ""} | ${r.budget !== undefined && r.value > r.budget ? "**over budget**" : "ok"}${r.note ? `, ${r.note}` : ""} |`),
+  ].join("\n");
+  writeFileSync(join(out, "latest.md"), `${md}\n`);
+  console.log(md);
+  if (over.length) {
+    console.error(`\n${over.length} benchmark(s) over budget: ${over.map((r) => r.name).join("; ")}`);
+    process.exitCode = 1;
+  }
+}
+
+function bigSetPage(): PdfPage {
+  const texts: PdfPage["texts"] = [];
+  for (let n = 0; n < 60; n++) texts.push({ x: 120 + (n % 6) * 300, y: 300 + Math.floor(n / 6) * 110, size: 10, text: `ROOM ${n} AREA ${20 + n} M2` });
+  return { width: 2384, height: 1684, draw: "1 w 40 40 2304 1604 re S", texts };
+}
+
+await main();

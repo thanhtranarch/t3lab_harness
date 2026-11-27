@@ -106,6 +106,21 @@ Put the PDF drawing sets in the project folder. The **Drawings** view lists them
 
 The Core serves the PDF to the viewer from the project folder only, on `127.0.0.1`, with the UI token and byte ranges.
 
+## Improve (self-improvement)
+
+Two loops, both measured and both under your control:
+
+**1. In the app (Improve view, rail icon with the pulse line).** The Assistant has a versioned **agent profile**: default provider and model, reasoning, harness instructions, turn limit and tool-result limit.
+- **Eval set:** 10 BIM questions on a small sample project (sheet numbers, titles, revisions, tags and notes on drawings, rooms, a spec in Vietnamese and one in English, sheet-naming rules), checked automatically, no model as judge. Each case runs in a throw-away chat; write tools are always refused.
+- **Find better settings:** the optimizer measures the current profile, makes candidates, measures each on the whole eval set, and proposes the best. Built-in search (no extra cost) changes one setting at a time from what failed and what it cost; or pick a model as optimizer, and it reads the failures and writes candidates. A candidate wins only if it is **at least as accurate** and either more accurate or at least 10 % cheaper in time and tokens.
+- **You decide:** nothing changes until you press **Apply**. Every change is a profile version; **Undo** goes back. The chat then defaults to the profile's model, and the Assistant uses the new settings at once.
+- **Real use:** time (average and p95), tokens and failures per model, and time and errors per tool, from your own chats (nothing leaves the PC).
+
+**2. On the code (GitHub Actions, `.github/workflows/self-improve.yml`).** Every Monday, or on demand with an optional focus ("OCR speed", "UI bundle size"):
+- **Measure:** tests, build, and `pnpm --filter @t3lab/core bench`: sheet index of a 60-sheet set, text search, Core start, harness time per eval case, UI main chunk, OCR of an A1 sheet. Each has a budget; the report is in the run summary.
+- **Propose:** only if the repo has an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) secret. Claude Code (the official action, pinned to a commit) makes **one** focused improvement with before/after numbers and opens a **draft PR**. It may not touch workflows, pins or eval answers, lower a budget or skip a test, and it never merges.
+- Note: a PR opened with the workflow's `GITHUB_TOKEN` does not start CI by itself (a GitHub rule). Push a commit to it or re-run CI, or give the action a GitHub App token if you want CI on these PRs automatically.
+
 ## MCP servers
 
 Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\data` on Windows; `T3_MCP_CONFIG` sets another path). The Connections view shows the path, each server's status and every tool with its access.

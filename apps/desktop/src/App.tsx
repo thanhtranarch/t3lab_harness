@@ -6,6 +6,7 @@ import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
 import { Placeholder } from "./views/Placeholder";
+import { ImproveView } from "./views/ImproveView";
 import { SettingsView } from "./views/SettingsView";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
@@ -16,6 +17,7 @@ const RAIL: { id: View; icon: string; label: string }[] = [
   { id: "drawings", icon: "layers", label: "Drawings" },
   { id: "knowledge", icon: "library", label: "Knowledge" },
   { id: "agents", icon: "extensions", label: "Agents and skills" },
+  { id: "improve", icon: "pulse", label: "Improve" },
   { id: "connections", icon: "plug", label: "Connections" },
 ];
 
@@ -90,6 +92,7 @@ export function App() {
           <>
             {view === "chat" && <ChatView />}
             {view === "connections" && <ConnectionsView />}
+            {view === "improve" && <ImproveView />}
             {view === "settings" && <SettingsView />}
             {view === "drawings" && (
               <Suspense fallback={<main className="main-span t3-tile empty">Loading the viewer…</main>}>

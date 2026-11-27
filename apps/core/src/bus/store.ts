@@ -110,6 +110,15 @@ export class Store {
     return r.seq;
   }
 
+  /** Events of these types in every chat since `sinceIso`, oldest first (performance stats). */
+  recentEvents(types: readonly string[], sinceIso: string, limit = 50_000): BusEvent[] {
+    const marks = types.map(() => "?").join(", ");
+    const rows = this.db
+      .prepare(`SELECT * FROM event WHERE type IN (${marks}) AND ts >= ? ORDER BY ts LIMIT ?`)
+      .all(...types, sinceIso, limit) as unknown as EventRow[];
+    return rows.map(toEvent);
+  }
+
   /** Events after `afterSeq`, oldest first. A reconnecting UI asks for "after the last seq I saw". */
   events(conversationId: string, afterSeq = 0, types?: readonly string[]): BusEvent[] {
     const rows = this.db

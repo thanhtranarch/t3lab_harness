@@ -17,6 +17,7 @@ import { RevitServer } from "./tools/revit.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
+import { ImproveService } from "./improve/service.js";
 import { PermissionEngine } from "./tools/permissions.js";
 
 export const VERSION = "0.2.0";
@@ -73,8 +74,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   const permissions = new PermissionEngine();
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
-  const runner = new Runner(store, bus, providers, tools, permissions, opts.maxSteps ? { maxSteps: opts.maxSteps } : {});
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge });
+  const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge, improve });
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get

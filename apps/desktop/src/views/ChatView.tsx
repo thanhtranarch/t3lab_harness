@@ -168,11 +168,14 @@ export function ChatView() {
     void refreshConvs();
   }, [refreshConvs]);
 
+  const preferred = useRef<{ accountId: string; model: string }>();
   useEffect(() => {
-    core.call("providers.list", {}).then((a) => {
+    Promise.all([core.call("providers.list", {}), core.call("improve.profile", {}).catch(() => undefined)]).then(([a, prof]) => {
       setAccounts(a);
-      // Prefer a provider with a key; otherwise the offline mock, which always works.
-      setAccountId((cur) => cur || (a.find((x) => x.credential === "env" || x.credential === "keychain") ?? a.find((x) => x.kind === "mock") ?? a[0])?.id || "");
+      // The agent profile (Improve view) names the default; else a provider with a key; else the offline mock.
+      const p = prof?.current?.profile;
+      if (p && a.some((x) => x.id === p.accountId)) preferred.current = { accountId: p.accountId, model: p.model };
+      setAccountId((cur) => cur || preferred.current?.accountId || (a.find((x) => x.credential === "env" || x.credential === "keychain") ?? a.find((x) => x.kind === "mock") ?? a[0])?.id || "");
     }).catch(() => {});
   }, [core]);
 
@@ -184,7 +187,8 @@ export function ChatView() {
     setModelError(undefined);
     core.call("provider.models", { accountId }).then((m) => {
       setModels(m);
-      setModel(m[0]?.id ?? "");
+      const want = preferred.current?.accountId === accountId ? preferred.current.model : undefined;
+      setModel(m.find((x) => x.id === want)?.id ?? m[0]?.id ?? "");
     }).catch((e: Error) => setModelError(e.message));
   }, [core, accountId]);
 

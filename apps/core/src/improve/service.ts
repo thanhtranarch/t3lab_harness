@@ -1,0 +1,264 @@
+import { join } from "node:path";
+import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, ModelInfo, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import { ulid } from "ulid";
+import type { Store } from "../bus/store.js";
+import { DrawingIndex } from "../drawings/index.js";
+import type { ProviderRegistry } from "../providers/registry.js";
+import { EVAL_CASES } from "./cases.js";
+import { runCase, summarize } from "./evals.js";
+import { optimizerPrompt, parseModelCandidates, pickBest, searchCandidates } from "./optimizer.js";
+import { ProfileStore } from "./profiles.js";
+
+export interface ImproveOptions {
+  /** improve/profile.json goes here; none keeps profiles in memory (tests). */
+  dataDir?: string;
+}
+
+/**
+ * The self-improvement module: eval runs, optimizer proposals and real-use stats.
+ * It proposes; only improve.apply (a user action) changes the active profile.
+ */
+export class ImproveService {
+  readonly profiles: ProfileStore;
+  private readonly runs = new Map<string, EvalRun>();
+  private readonly proposals = new Map<string, ImproveProposal>();
+  private readonly jobs = new Map<string, AbortController>();
+
+  constructor(
+    private readonly providers: ProviderRegistry,
+    private readonly store: Store,
+    opts: ImproveOptions = {},
+  ) {
+    this.profiles = new ProfileStore(opts.dataDir ? join(opts.dataDir, "improve", "profile.json") : undefined);
+  }
+
+  /** What the native agent reads at every turn. */
+  nativeSettings = () => this.profiles.current()?.profile;
+
+  cases() {
+    return EVAL_CASES;
+  }
+
+  profile(): { current: ProfileVersion | null; history: ProfileVersion[] } {
+    return { current: this.profiles.current(), history: this.profiles.list() };
+  }
+
+  setProfile(p: AgentProfile): ProfileVersion {
+    if (!this.providers.get(p.accountId)) throw new Error(`Unknown provider account: ${p.accountId}`);
+    return this.profiles.set(p, "manual");
+  }
+
+  private baseProfile(given?: AgentProfile): AgentProfile {
+    const p = given ?? this.profiles.current()?.profile;
+    if (!p) throw new Error("Pick a provider and model for the agent profile first.");
+    if (!this.providers.get(p.accountId)) throw new Error(`Unknown provider account: ${p.accountId}`);
+    return p;
+  }
+
+  /** Starts an eval run and returns it at once; poll evalRun(id). */
+  runEvals(profile?: AgentProfile, caseIds?: string[]): EvalRun {
+    const p = this.baseProfile(profile);
+    const run = this.newRun(p);
+    const ac = new AbortController();
+    this.jobs.set(run.id, ac);
+    void this.fill(run, caseIds, ac.signal).finally(() => this.jobs.delete(run.id));
+    return run;
+  }
+
+  evalRun(id: string): EvalRun {
+    const r = this.runs.get(id);
+    if (!r) throw new Error("Eval run not found");
+    return r;
+  }
+
+  private newRun(profile: AgentProfile): EvalRun {
+    const run: EvalRun = { id: `eval_${ulid()}`, profile, status: "running", startedAt: new Date().toISOString(), results: [] };
+    this.runs.set(run.id, run);
+    // Keep the last 30 runs.
+    for (const k of [...this.runs.keys()].slice(0, Math.max(0, this.runs.size - 30))) this.runs.delete(k);
+    return run;
+  }
+
+  private async fill(run: EvalRun, caseIds: string[] | undefined, signal: AbortSignal): Promise<EvalRun> {
+    const cases = caseIds?.length ? EVAL_CASES.filter((c) => caseIds.includes(c.id)) : EVAL_CASES;
+    const drawings = new DrawingIndex();
+    try {
+      for (const c of cases) {
+        if (signal.aborted) break;
+        run.results.push(await runCase(c, run.profile, { providers: this.providers, drawings }, signal));
+        run.summary = summarize(run.results);
+      }
+      run.status = signal.aborted ? "cancelled" : "done";
+    } catch (err) {
+      run.status = "failed";
+      run.error = err instanceof Error ? err.message : String(err);
+    }
+    run.summary = summarize(run.results);
+    run.finishedAt = new Date().toISOString();
+    return run;
+  }
+
+  /**
+   * Measures the current profile, makes candidates (with an optimizer model or the
+   * built-in search), measures each and picks the best. Returns at once; poll proposal(id).
+   */
+  optimize(opts: { optimizer?: { accountId: string; model: string }; candidates: number }): ImproveProposal {
+    const base = this.baseProfile();
+    if (opts.optimizer && !this.providers.get(opts.optimizer.accountId)) throw new Error(`Unknown provider account: ${opts.optimizer.accountId}`);
+    const proposal: ImproveProposal = {
+      id: `prop_${ulid()}`,
+      status: "running",
+      method: opts.optimizer ? "model" : "search",
+      startedAt: new Date().toISOString(),
+      step: "Measuring the current profile",
+      baseline: { profile: base, rationale: "Current profile" },
+      candidates: [],
+    };
+    this.proposals.set(proposal.id, proposal);
+    const ac = new AbortController();
+    this.jobs.set(proposal.id, ac);
+    void this.explore(proposal, opts, ac.signal)
+      .catch((err: unknown) => {
+        proposal.status = "failed";
+        proposal.error = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        delete proposal.step;
+        this.jobs.delete(proposal.id);
+      });
+    return proposal;
+  }
+
+  private async measure(c: Candidate, signal: AbortSignal): Promise<EvalCaseResult[]> {
+    const run = this.newRun(c.profile);
+    c.runId = run.id;
+    await this.fill(run, undefined, signal);
+    if (run.status === "failed") throw new Error(run.error);
+    c.summary = run.summary!;
+    return run.results;
+  }
+
+  private async explore(p: ImproveProposal, opts: { optimizer?: { accountId: string; model: string }; candidates: number }, signal: AbortSignal): Promise<void> {
+    const base = p.baseline.profile;
+    const results = await this.measure(p.baseline, signal);
+    const models = await this.models(base.accountId);
+    p.step = "Making candidates";
+    let candidates: Candidate[];
+    if (opts.optimizer) {
+      const text = await this.ask(opts.optimizer, optimizerPrompt(base, results, EVAL_CASES, p.baseline.summary!, models, opts.candidates), signal);
+      candidates = parseModelCandidates(text, base, models, opts.candidates);
+    } else {
+      candidates = searchCandidates(base, results, EVAL_CASES, models, opts.candidates);
+    }
+    p.candidates = candidates;
+    for (const [i, c] of candidates.entries()) {
+      if (signal.aborted) break;
+      p.step = `Measuring candidate ${i + 1} of ${candidates.length}`;
+      await this.measure(c, signal);
+    }
+    if (signal.aborted) {
+      p.status = "dismissed";
+      return;
+    }
+    const best = pickBest(p.baseline.summary!, candidates);
+    if (best !== undefined) p.best = best;
+    p.status = "ready";
+  }
+
+  private async models(accountId: string): Promise<ModelInfo[]> {
+    try {
+      return (await this.providers.get(accountId)?.listModels()) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** One plain request to the optimizer model; the answer text. */
+  private async ask(o: { accountId: string; model: string }, prompt: string, signal: AbortSignal): Promise<string> {
+    const adapter = this.providers.get(o.accountId)!;
+    let text = "";
+    for await (const ev of adapter.chat({ model: o.model, messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }], signal })) {
+      if (ev.type === "text_delta") text += ev.text;
+      if (ev.type === "error") throw new Error(`Optimizer model: ${ev.message}`);
+    }
+    return text;
+  }
+
+  proposal(id: string): ImproveProposal {
+    const p = this.proposals.get(id);
+    if (!p) throw new Error("Proposal not found");
+    return p;
+  }
+
+  listProposals(): ImproveProposal[] {
+    return [...this.proposals.values()].reverse();
+  }
+
+  /** The user's decision: the chosen candidate becomes the active profile (undo goes back). */
+  apply(proposalId: string, candidate: number): ProfileVersion {
+    const p = this.proposal(proposalId);
+    if (p.status !== "ready") throw new Error("The proposal is not ready");
+    const c = p.candidates[candidate];
+    if (!c?.summary) throw new Error("No such measured candidate");
+    p.status = "applied";
+    return this.profiles.set(c.profile, `proposal ${p.id}, candidate ${candidate + 1}`);
+  }
+
+  dismiss(proposalId: string): ImproveProposal {
+    const p = this.proposal(proposalId);
+    this.jobs.get(p.id)?.abort();
+    if (p.status !== "applied") p.status = "dismissed";
+    return p;
+  }
+
+  cancel(id: string): boolean {
+    const j = this.jobs.get(id);
+    j?.abort();
+    return !!j;
+  }
+
+  /** Real use, from the event store: time and tokens per model, time and errors per tool. */
+  stats(days: number): PerfStats {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error"], since);
+    const started = new Map<string, { key: string; ts: number }>();
+    const models = new Map<string, { ms: number[]; tin: number; tout: number; errors: number }>();
+    const tools = new Map<string, { ms: number[]; errors: number }>();
+    const row = <T>(m: Map<string, T>, k: string, init: () => T) => m.get(k) ?? (m.set(k, init()), m.get(k)!);
+    let runs = 0;
+    for (const e of events) {
+      if (e.type === "run.started") {
+        const p = e.payload as RunStartedPayload;
+        started.set(e.runId ?? "", { key: p.model ?? p.agentId ?? e.to?.label ?? "?", ts: Date.parse(e.ts) });
+      } else if (e.type === "run.finished" || e.type === "run.failed") {
+        const s = started.get(e.runId ?? "");
+        if (!s) continue;
+        runs++;
+        const r = row(models, s.key, () => ({ ms: [], tin: 0, tout: 0, errors: 0 }));
+        r.ms.push(Date.parse(e.ts) - s.ts);
+        if (e.type === "run.failed") r.errors++;
+        else {
+          const f = e.payload as RunFinishedPayload;
+          r.tin += f.inputTokens ?? 0;
+          r.tout += f.outputTokens ?? 0;
+        }
+      } else {
+        const p = e.payload as ToolResultPayload;
+        const r = row(tools, p.toolId, () => ({ ms: [], errors: 0 }));
+        r.ms.push(p.durationMs);
+        if (p.isError) r.errors++;
+      }
+    }
+    const pct = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.max(0, Math.ceil(xs.length * q) - 1)] ?? 0;
+    const avg = (xs: number[]) => Math.round(xs.reduce((s, v) => s + v, 0) / Math.max(1, xs.length));
+    const toRow = (key: string, ms: number[], errors: number, tin = 0, tout = 0): PerfRow => ({
+      key, runs: ms.length, avgMs: avg(ms), p95Ms: pct(ms, 0.95), tokensIn: Math.round(tin / Math.max(1, ms.length)), tokensOut: Math.round(tout / Math.max(1, ms.length)), errors,
+    });
+    return {
+      since,
+      runs,
+      models: [...models].map(([k, v]) => toRow(k, v.ms, v.errors, v.tin, v.tout)).sort((a, b) => b.runs - a.runs),
+      tools: [...tools].map(([k, v]) => toRow(k, v.ms, v.errors)).sort((a, b) => b.avgMs * b.runs - a.avgMs * a.runs),
+    };
+  }
+}

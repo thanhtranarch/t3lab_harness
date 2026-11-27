@@ -12,7 +12,8 @@
     "dev": "tsx watch --conditions=development --env-file-if-exists=../../.env src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench": "tsx --conditions=development bench/bench.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

@@ -21,3 +21,6 @@ apps/revit-addin/obj/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Benchmark output (pnpm --filter @t3lab/core bench)
+bench-results/
