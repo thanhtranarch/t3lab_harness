@@ -87,6 +87,10 @@ export interface ProviderAdapter {
   listModels(): Promise<ModelInfo[]>;
   chat(req: ChatRequest): AsyncIterable<StreamEvent>;
   healthCheck(): Promise<HealthResult>;
+  /** One vector per text, in the same order. Only for providers with an embeddings endpoint. */
+  embed?(model: string, texts: string[], signal?: AbortSignal): Promise<number[][]>;
+  /** Models that can embed, when the provider says which (Gemini). Otherwise use listModels. */
+  listEmbeddingModels?(): Promise<ModelInfo[]>;
 }
 
 export const NO_CAPS: ModelCaps = {

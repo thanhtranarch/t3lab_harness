@@ -12,7 +12,7 @@ import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
-import type { KnowledgeBase, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
+import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
@@ -95,7 +95,25 @@ export const RequestSchemas = {
   "knowledge.list": z.object({ projectId: z.string() }),
   /** PDFs, text files and folders in the project folder that a knowledge base can read. */
   "knowledge.files": z.object({ projectId: z.string() }),
-  "knowledge.create": z.object({ projectId: z.string(), name: z.string().trim().min(1).max(120) }),
+  /** `embedding` is optional: without it the base is keyword-only until a model is chosen. */
+  "knowledge.create": z.object({ projectId: z.string(), name: z.string().trim().min(1).max(120), embedding: z.object({ accountId: z.string().min(1), model: z.string().min(1).max(300) }).optional() }),
+  /** Models of a provider account for embeddings (the provider's list; names with "embed" etc. are only a hint). Calls the provider. */
+  "knowledge.embeddingModels": z.object({ accountId: z.string() }),
+  /** Chooses (or with null removes) the embedding model. A different model drops all vectors and embeds every chunk again. UI only. */
+  "knowledge.setEmbedding": z.object({ kbId: z.string(), embedding: z.object({ accountId: z.string().min(1), model: z.string().min(1).max(300) }).nullable() }),
+  /** Embeds chunks that have no vector yet (after an error, or after a restart). UI only. */
+  "knowledge.embed": z.object({ kbId: z.string() }),
+  /** Chunk table of one document (8.4), with filters. */
+  "knowledge.chunks": z.object({
+    kbId: z.string(),
+    documentId: z.string(),
+    /** Only chunks whose text or heading contains this (diacritics ignored). */
+    text: z.string().max(200).optional(),
+    page: z.number().int().min(1).optional(),
+    embedded: z.boolean().optional(),
+    offset: z.number().int().min(0).default(0),
+    limit: z.number().int().min(1).max(200).default(50),
+  }),
   /** Adds files or folders of the project folder and reads them in the background. UI only. */
   "knowledge.addSources": z.object({ kbId: z.string(), paths: z.array(z.string().min(1).max(1000)).min(1).max(200) }),
   /** Reads the sources again: new and changed files are indexed, unchanged ones skipped (unless force), gone ones removed. */
@@ -103,8 +121,11 @@ export const RequestSchemas = {
   /** Removes one document; it is not read again on re-index. */
   "knowledge.removeDocument": z.object({ kbId: z.string(), documentId: z.string() }),
   "knowledge.delete": z.object({ kbId: z.string() }),
-  /** Keyword search (FTS5, bm25) over the project's knowledge bases; diacritics are ignored. */
-  "knowledge.search": z.object({ projectId: z.string(), query: z.string().min(1).max(500), kbId: z.string().optional(), limit: z.number().int().min(1).max(50).default(10) }),
+  /**
+   * Search over the project's knowledge bases: keyword (FTS5, bm25; diacritics ignored), plus vector
+   * search merged by reciprocal rank fusion where a base has vectors. "keyword" skips the vectors.
+   */
+  "knowledge.search": z.object({ projectId: z.string(), query: z.string().min(1).max(500), kbId: z.string().optional(), limit: z.number().int().min(1).max(50).default(10), mode: z.enum(["hybrid", "keyword"]).default("hybrid") }),
   "ocr.status": z.object({}),
   /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
   "ocr.install": z.object({}),
@@ -242,6 +263,10 @@ export interface Results {
   "knowledge.removeDocument": KnowledgeBase;
   "knowledge.delete": { ok: boolean };
   "knowledge.search": KnowledgeHit[];
+  "knowledge.embeddingModels": ModelInfo[];
+  "knowledge.setEmbedding": KnowledgeBase;
+  "knowledge.embed": KnowledgeBase;
+  "knowledge.chunks": KnowledgeChunkPage;
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
   "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };

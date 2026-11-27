@@ -23,7 +23,7 @@ function passage(h: KnowledgeHit, query: string, max: number): string {
   return `${start > 0 ? "…" : ""}${t.slice(start, end).trim()}${end < t.length ? "…" : ""}`;
 }
 
-/** The `knowledge.search` read tool: keyword search in the project's knowledge bases, with citations. */
+/** The `knowledge.search` read tool: hybrid (or keyword) search in the project's knowledge bases, with citations. */
 export class KnowledgeServer implements ToolServer {
   readonly id = "knowledge";
   readonly label = "Knowledge";
@@ -35,7 +35,7 @@ export class KnowledgeServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Keyword search in the project's knowledge bases (specs, codes, BIM execution plans)", toolCount: this.listTools().length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Search in the project's knowledge bases (specs, codes, BIM execution plans): keyword, plus meaning where a base has embeddings", toolCount: this.listTools().length };
   }
 
   listTools(): ToolDef[] {
@@ -44,8 +44,9 @@ export class KnowledgeServer implements ToolServer {
         name: "search",
         title: "Search knowledge",
         description:
-          "Keyword search in the project's knowledge bases: specifications, codes and standards, BIM execution plans and other PDFs and text files the user added. " +
-          "Diacritics and case are ignored (\"phong chay\" finds \"phòng cháy\"). Use the exact terms, codes and numbers you look for (e.g. \"QCVN 06\", \"EI 60\", \"wall type W3\"); put a phrase in double quotes. " +
+          "Search the project's knowledge bases: specifications, codes and standards, BIM execution plans and other PDFs and text files the user added. " +
+          "Keyword search always runs (diacritics and case are ignored: \"phong chay\" finds \"phòng cháy\"); bases with embeddings also search by meaning, so a question in your own words works too. " +
+          "Include the exact terms, codes and numbers you look for (e.g. \"QCVN 06\", \"EI 60\", \"wall type W3\"); put a phrase in double quotes. " +
           "Returns passages, best first, each with its document, page and section. Cite facts from them in your answer as [document, p. N].",
         inputSchema: {
           type: "object",
@@ -71,17 +72,19 @@ export class KnowledgeServer implements ToolServer {
     const bases = this.kb.list(projectId);
     if (!bases.length) return { text: "This project has no knowledge base yet. Ask the user to add documents in the Knowledge view.", isError: false };
     const max = Math.min(Math.max(1, Math.floor(a.max ?? 6)), 20);
-    const hits = this.kb.search(projectId, a.query, { limit: max, ...(a.document ? { path: a.document } : {}) });
-    const docs = bases.reduce((n, b) => n + b.documents.filter((d) => d.status === "indexed").length, 0);
+    const res = await this.kb.searchHybrid(projectId, a.query, { limit: max, ...(a.document ? { path: a.document } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+    const hits = res.hits;
+    const ready = new Set(["indexed", "embedding", "embedded"]);
+    const docs = bases.reduce((n, b) => n + b.documents.filter((d) => ready.has(d.status)).length, 0);
     const busy = bases.reduce((n, b) => n + b.documents.filter((d) => d.status === "queued" || d.status === "parsing").length, 0);
-    const busyNote = busy ? ` ${busy} document${busy === 1 ? " is" : "s are"} still being read.` : "";
+    const busyNote = (busy ? ` ${busy} document${busy === 1 ? " is" : "s are"} still being read.` : "") + (res.note ? ` ${res.note}` : "");
     if (!hits.length) return { text: `No passages found for "${a.query}" in ${docs} document${docs === 1 ? "" : "s"}.${busyNote} Try other words, a shorter query, or the English or Vietnamese term.`, isError: false };
     const refs: DrawingRef[] = hits.flatMap((h) => (h.ref ? [h.ref] : []));
     const lines = hits.map((h, i) => {
       const where = [citation(h), h.heading ? h.heading : "", h.path.includes("/") ? `(${h.path})` : ""].filter(Boolean).join(" ");
       return `${i + 1}. ${where}\n${passage(h, a.query!, PASSAGE_CHARS)}`;
     });
-    const head = `${hits.length} passage${hits.length === 1 ? "" : "s"} for "${a.query}", best first.${busyNote} Cite them as shown, e.g. ${citation(hits[0]!)}.`;
+    const head = `${hits.length} passage${hits.length === 1 ? "" : "s"} for "${a.query}", best first${res.hybrid ? " (keyword and meaning)" : ""}.${busyNote} Cite them as shown, e.g. ${citation(hits[0]!)}.`;
     return { text: [head, ...lines].join("\n\n"), isError: false, ...(refs.length ? { refs } : {}) };
   }
 }

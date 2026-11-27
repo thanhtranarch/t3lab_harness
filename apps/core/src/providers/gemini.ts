@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChatMessage, ChatRequest, ContentPart, HealthResult, ModelInfo, ProviderAdapter, ReasoningLevel, StreamEvent } from "@t3lab/protocol";
+import { NO_CAPS, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type ModelInfo, type ProviderAdapter, type ReasoningLevel, type StreamEvent } from "@t3lab/protocol";
 import { errorEvent, isAbort } from "./errors.js";
 import { parseSse } from "./sse.js";
 
@@ -81,6 +81,9 @@ export function toModelInfo(m: GeminiModel): ModelInfo {
   };
 }
 
+const canEmbed = (m: GeminiModel) => (m.supportedGenerationMethods ?? []).some((x) => x === "embedContent" || x === "batchEmbedContents");
+/** Texts per batchEmbedContents request (the API takes at most 100). */
+const GEMINI_EMBED_BATCH = 100;
 const canGenerate = (m: GeminiModel) => (m.supportedGenerationMethods ?? []).some((x) => x === "generateContent" || x === "streamGenerateContent");
 
 const textOfParts = (parts: ContentPart[]) => parts.map((p) => (p.type === "text" ? p.text : "")).join("");
@@ -250,6 +253,46 @@ export class GeminiAdapter implements ProviderAdapter {
       }
       token = page.nextPageToken || undefined;
     } while (token);
+    return out;
+  }
+
+  /** Models whose methods include embedContent or batchEmbedContents. */
+  async listEmbeddingModels(): Promise<ModelInfo[]> {
+    const out: ModelInfo[] = [];
+    let token: string | undefined;
+    do {
+      const q = new URLSearchParams({ pageSize: "1000", ...(token ? { pageToken: token } : {}) });
+      const page = await this.getJson<{ models?: GeminiModel[]; nextPageToken?: string }>(`models?${q}`);
+      for (const m of page.models ?? []) if (canEmbed(m)) out.push({ ...toModelInfo(m), caps: { ...NO_CAPS, streaming: false } });
+      token = page.nextPageToken || undefined;
+    } while (token);
+    return out;
+  }
+
+  /**
+   * models/{model}:batchEmbedContents with one request per text, so each text gets its own vector
+   * (request shape from ai.google.dev/gemini-api/docs/embeddings). No taskType: newer models refuse it.
+   */
+  async embed(model: string, texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    const id = stripModelsPrefix(model);
+    const out: number[][] = [];
+    for (let i = 0; i < texts.length; i += GEMINI_EMBED_BATCH) {
+      const part = texts.slice(i, i + GEMINI_EMBED_BATCH);
+      const res = await this.fetch(`${this.base}/models/${encodeURIComponent(id)}:batchEmbedContents`, {
+        method: "POST",
+        headers: this.headers(),
+        signal: signal ?? AbortSignal.timeout(120_000),
+        body: JSON.stringify({ requests: part.map((text) => ({ model: `models/${id}`, content: { parts: [{ text }] } })) }),
+      });
+      if (!res.ok) {
+        const ev = mapApiError(await readError(res));
+        throw new Error(`Embeddings failed: ${ev.type === "error" ? ev.message : res.statusText}`);
+      }
+      const body = (await res.json()) as { embeddings?: { values?: number[] }[] };
+      const vecs = body.embeddings ?? [];
+      if (vecs.length !== part.length || vecs.some((v) => !v.values?.length)) throw new Error(`Embeddings failed: expected ${part.length} vectors, got ${vecs.length}`);
+      for (const v of vecs) out.push(v.values!);
+    }
     return out;
   }
 

@@ -79,6 +79,40 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     return (body.data ?? []).map((m) => ({ id: m.id, displayName: m.id, caps: { ...NO_CAPS, tools: true }, source: "probe" as const }));
   }
 
+  /** POST /embeddings (OpenAI, Ollama, LM Studio, llama.cpp, vLLM all accept it). */
+  async embed(model: string, texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    if (!texts.length) return [];
+    let res: Response;
+    try {
+      res = await this.fetch(`${this.base}/embeddings`, {
+        method: "POST",
+        headers: this.headers(),
+        signal: signal ?? AbortSignal.timeout(120_000),
+        body: JSON.stringify({ model, input: texts, encoding_format: "float" }),
+      });
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      const cause = (err as { cause?: { code?: string } }).cause?.code;
+      throw new Error(`Could not reach ${this.base}: ${cause ?? (err instanceof Error ? err.message : String(err))}`);
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let msg = text.slice(0, 300);
+      try {
+        const e = (JSON.parse(text) as { error?: { message?: string } | string }).error;
+        if (e) msg = typeof e === "string" ? e : (e.message ?? msg);
+      } catch {
+        // Not JSON: keep the text.
+      }
+      throw new Error(`Embeddings failed (${res.status}): ${msg || res.statusText}`);
+    }
+    const body = (await res.json()) as { data?: { index?: number; embedding?: number[] }[] };
+    const data = [...(body.data ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    if (data.length !== texts.length || data.some((d) => !Array.isArray(d.embedding) || !d.embedding.length))
+      throw new Error(`Embeddings failed: expected ${texts.length} vectors, got ${data.length}. Is ${model} an embedding model?`);
+    return data.map((d) => d.embedding!);
+  }
+
   async healthCheck(): Promise<HealthResult> {
     const t0 = Date.now();
     try {

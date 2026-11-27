@@ -252,8 +252,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "knowledge.reindex":
         case "knowledge.removeDocument":
         case "knowledge.delete":
-        case "knowledge.search": {
-          const q = p as unknown as { projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number };
+        case "knowledge.search":
+        case "knowledge.embeddingModels":
+        case "knowledge.setEmbedding":
+        case "knowledge.embed":
+        case "knowledge.chunks": {
+          const q = p as unknown as {
+            projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number; mode?: "hybrid" | "keyword";
+            accountId: string; embedding?: { accountId: string; model: string } | null; text?: string; page?: number; embedded?: boolean; offset?: number;
+          };
           try {
             switch (method) {
               case "knowledge.list":
@@ -262,7 +269,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "knowledge.files":
                 return await d.kb.files(q.projectId);
               case "knowledge.create":
-                return d.kb.create(q.projectId, q.name);
+                return d.kb.create(q.projectId, q.name, undefined, q.embedding ?? undefined);
+              case "knowledge.embeddingModels":
+                return await d.kb.embeddingModels(q.accountId);
+              case "knowledge.setEmbedding":
+                return d.kb.setEmbedding(q.kbId, q.embedding ?? null);
+              case "knowledge.embed":
+                return d.kb.embedMissing(q.kbId);
+              case "knowledge.chunks":
+                return d.kb.chunks(q.kbId, q.documentId, {
+                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), offset: q.offset ?? 0, limit: q.limit,
+                });
               case "knowledge.addSources":
                 return await d.kb.addSources(q.kbId, q.paths);
               case "knowledge.reindex":
@@ -273,7 +290,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return { ok: d.kb.delete(q.kbId) };
               default:
                 if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
-                return d.kb.search(q.projectId, q.query, { limit: q.limit, ...(q.kbId ? { kbId: q.kbId } : {}) });
+                return (await d.kb.searchHybrid(q.projectId, q.query, { limit: q.limit, mode: q.mode ?? "hybrid", signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) })).hits;
             }
           } catch (err) {
             if (err instanceof KnowledgeError) throw new RpcFailure(err.code, err.message);

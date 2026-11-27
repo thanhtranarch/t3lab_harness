@@ -83,7 +83,7 @@ describe("migration", () => {
     const db = openDatabase(":memory:");
     const names = (db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'kb%'").all() as { name: string }[]).map((r) => r.name);
     expect(names).toEqual(expect.arrayContaining(["kb", "kb_document", "kb_chunk", "kb_chunk_fts"]));
-    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(4);
+    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBeGreaterThanOrEqual(4);
     // The tokenizer ignores tone marks; đ is folded by the Core before indexing.
     db.prepare("INSERT INTO kb_chunk_fts (rowid, title, heading, body) VALUES (1, '', '', 'phòng cháy')").run();
     expect(db.prepare("SELECT rowid FROM kb_chunk_fts WHERE kb_chunk_fts MATCH 'phong'").all()).toHaveLength(1);

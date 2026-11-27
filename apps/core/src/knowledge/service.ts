@@ -1,8 +1,10 @@
 /**
- * Knowledge bases of a project (docs/architecture.md 8, step 10 "Knowledge 1"):
+ * Knowledge bases of a project (docs/architecture.md 8, steps 10 and 11):
  * PDFs with a text layer and text files from the project folder, read in the
  * background, chunked (chunk.ts) and indexed for keyword search with SQLite FTS5.
  * A file whose content hash did not change is not read again.
+ * When the user chose an embedding model for the base, chunks also get vectors
+ * (vectors.ts) and search is hybrid: keyword + vector, merged by reciprocal rank fusion.
  */
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -12,26 +14,41 @@ import {
   KNOWLEDGE_TEXT_EXTENSIONS,
   type ChunkSettings,
   type KnowledgeBase,
+  type KnowledgeChunk,
+  type KnowledgeChunkPage,
   type KnowledgeDocKind,
   type KnowledgeDocStatus,
   type KnowledgeDocument,
+  type KnowledgeEmbedding,
   type KnowledgeFile,
   type KnowledgeHit,
+  type ModelInfo,
   type SheetBox,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import type { Db } from "../db/database.js";
 import { MAX_PDF_BYTES, type DrawingIndex } from "../drawings/index.js";
+import type { ProviderRegistry } from "../providers/registry.js";
 import { readPdfText } from "../drawings/pdf.js";
 import { fold, pageTextSource, type OutlineEntry, type PageText } from "../drawings/sheets.js";
 import { insideRoot } from "../tools/files.js";
 import { chunkPdf, chunkText, documentTitle, ftsQuery, matchBox, matchLine, matchRanges, snippet, type Chunk, type ChunkLine } from "./chunk.js";
+import { reciprocalRankFusion, SqliteVectorStore, type VectorStore } from "./vectors.js";
 
 /** Larger text files are refused (they are logs or data dumps, not documents). */
 export const MAX_TEXT_BYTES = 20 * 1024 * 1024;
 const MAX_FILES_PER_KB = 5000;
 const MAX_LISTED = 2000;
+/** Chunks per embeddings request. */
+export const EMBED_BATCH = 32;
+/** Candidates from each search before fusion (8.3). */
+const CANDIDATES = 30;
+/** Characters of a chunk sent to the embedding model (chunks are at most about 3,200). */
+const EMBED_CHARS = 6000;
+
+/** Tag of the vectors of one model; vectors of two models never mix. */
+export const modelKey = (e: Pick<KnowledgeEmbedding, "accountId" | "model">) => `${e.accountId}\n${e.model}`;
 
 const slash = (p: string) => p.split(sep).join("/");
 export function kindOf(path: string): KnowledgeDocKind | undefined {
@@ -40,26 +57,48 @@ export function kindOf(path: string): KnowledgeDocKind | undefined {
   return KNOWLEDGE_TEXT_EXTENSIONS.some((e) => p.endsWith(e)) ? "text" : undefined;
 }
 
-interface KbRow { id: string; project_id: string; name: string; sources_json: string; excluded_json: string; chunking_json: string; created_at: string }
+interface KbRow { id: string; project_id: string; name: string; sources_json: string; excluded_json: string; chunking_json: string; created_at: string; embedding_json: string | null }
 interface DocRow {
   id: string; kb_id: string; path: string; kind: KnowledgeDocKind; title: string; sha256: string | null; size: number; mtime_ms: number;
-  status: KnowledgeDocStatus; pages: number | null; chunks: number; scanned_pages: number; error: string | null; indexed_at: string | null;
+  status: KnowledgeDocStatus; pages: number | null; chunks: number; scanned_pages: number; error: string | null; indexed_at: string | null; embed_error: string | null;
 }
 interface HitRow {
   id: number; document_id: string; page: number | null; line: number | null; heading_path: string; text: string; lines_json: string | null; bbox_json: string | null;
   path: string; title: string; kind: KnowledgeDocKind; kb_id: string; kb_name: string; score: number;
 }
 
-const toDoc = (r: DocRow): KnowledgeDocument => ({
+const toDoc = (r: DocRow, embedded: number): KnowledgeDocument => ({
   id: r.id, kbId: r.kb_id, path: r.path, kind: r.kind, status: r.status, pages: r.pages, chunks: r.chunks, scannedPages: r.scanned_pages, size: r.size,
-  ...(r.error ? { error: r.error } : {}), indexedAt: r.indexed_at,
+  ...(r.error ? { error: r.error } : {}), indexedAt: r.indexed_at, embedded, ...(r.embed_error ? { embedError: r.embed_error } : {}),
 });
+const embeddingOf = (r: KbRow): KnowledgeEmbedding | null => (r.embedding_json ? (JSON.parse(r.embedding_json) as KnowledgeEmbedding) : null);
 
 export interface SearchOptions {
   kbId?: string;
   limit?: number;
   /** Only documents whose path contains this text. */
   path?: string;
+}
+
+export interface HybridOptions extends SearchOptions {
+  /** "keyword" skips the vector search. Default "hybrid". */
+  mode?: "hybrid" | "keyword";
+  signal?: AbortSignal;
+}
+
+export interface HybridResult {
+  hits: KnowledgeHit[];
+  /** True when vectors took part. */
+  hybrid: boolean;
+  /** Why the vector search was left out (for example the model server is off). */
+  note?: string;
+}
+
+export interface KnowledgeServiceOptions {
+  /** Where embedding models come from. Without it every base is keyword-only. */
+  providers?: ProviderRegistry;
+  vectors?: VectorStore;
+  now?: () => Date;
 }
 
 export class KnowledgeError extends Error {
@@ -71,15 +110,27 @@ export class KnowledgeError extends Error {
 export class KnowledgeService {
   /** Document id → read even if unchanged. */
   private readonly queue = new Map<string, boolean>();
+  /** Documents whose chunks need vectors. Read jobs go first. */
+  private readonly embedQueue = new Set<string>();
   private running: Promise<void> | undefined;
   private closed = false;
+  private readonly abort = new AbortController();
+  private readonly providers: ProviderRegistry | undefined;
+  readonly vectors: VectorStore;
+  private readonly now: () => Date;
 
   constructor(
     private readonly db: Db,
     private readonly store: Store,
     private readonly drawings?: DrawingIndex,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+    opts: KnowledgeServiceOptions = {},
+  ) {
+    this.providers = opts.providers;
+    this.vectors = opts.vectors ?? new SqliteVectorStore(db);
+    this.now = opts.now ?? (() => new Date());
+    // Nothing is embedding at start: the queue lives in memory. The user presses Embed to go on.
+    db.prepare("UPDATE kb_document SET status = 'indexed' WHERE status = 'embedding'").run();
+  }
 
   /* ── Knowledge bases ── */
 
@@ -91,7 +142,18 @@ export class KnowledgeService {
 
   private toKb(r: KbRow): KnowledgeBase {
     const docs = this.db.prepare("SELECT * FROM kb_document WHERE kb_id = ? ORDER BY path").all(r.id) as unknown as DocRow[];
-    return { id: r.id, projectId: r.project_id, name: r.name, createdAt: r.created_at, sources: JSON.parse(r.sources_json), chunking: JSON.parse(r.chunking_json), documents: docs.map(toDoc) };
+    const embedding = embeddingOf(r);
+    const counts = new Map<string, number>();
+    if (embedding) {
+      const rows = this.db
+        .prepare("SELECT c.document_id AS d, COUNT(*) AS n FROM kb_vector v JOIN kb_chunk c ON c.id = v.chunk_id WHERE v.kb_id = ? AND v.model = ? GROUP BY c.document_id")
+        .all(r.id, modelKey(embedding)) as { d: string; n: number }[];
+      for (const x of rows) counts.set(x.d, x.n);
+    }
+    return {
+      id: r.id, projectId: r.project_id, name: r.name, createdAt: r.created_at, sources: JSON.parse(r.sources_json), chunking: JSON.parse(r.chunking_json),
+      embedding, documents: docs.map((d) => toDoc(d, counts.get(d.id) ?? 0)),
+    };
   }
 
   get(id: string): KnowledgeBase {
@@ -102,11 +164,129 @@ export class KnowledgeService {
     return (this.db.prepare("SELECT * FROM kb WHERE project_id = ? ORDER BY created_at").all(projectId) as unknown as KbRow[]).map((r) => this.toKb(r));
   }
 
-  create(projectId: string, name: string, chunking: ChunkSettings = DEFAULT_CHUNKING): KnowledgeBase {
+  create(projectId: string, name: string, chunking: ChunkSettings = DEFAULT_CHUNKING, embedding?: { accountId: string; model: string }): KnowledgeBase {
     if (!this.store.getProject(projectId)) throw new KnowledgeError("not_found", "Project not found");
+    const emb = embedding ? this.embeddingFor(embedding) : null;
     const id = `kb_${ulid()}`;
-    this.db.prepare("INSERT INTO kb (id, project_id, name, chunking_json, created_at) VALUES (?, ?, ?, ?, ?)").run(id, projectId, name.trim(), JSON.stringify(chunking), this.now().toISOString());
+    this.db
+      .prepare("INSERT INTO kb (id, project_id, name, chunking_json, created_at, embedding_json) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, projectId, name.trim(), JSON.stringify(chunking), this.now().toISOString(), emb ? JSON.stringify(emb) : null);
     return this.get(id);
+  }
+
+  /* ── Embedding model (2.6) ── */
+
+  /** Checks the account can embed and records where the text goes. Calls nothing. */
+  private embeddingFor(e: { accountId: string; model: string }): KnowledgeEmbedding {
+    const account = this.providers?.account(e.accountId);
+    const adapter = this.providers?.get(e.accountId);
+    if (!account || !adapter) throw new KnowledgeError("bad_request", `Unknown provider account: ${e.accountId}`);
+    if (!adapter.embed) throw new KnowledgeError("bad_request", `${account.label} has no embeddings endpoint. Choose a local server (Ollama, LM Studio, a custom server), OpenAI or Gemini.`);
+    const model = e.model.trim();
+    if (!model) throw new KnowledgeError("bad_request", "Choose an embedding model");
+    return { accountId: account.id, model, dims: null, where: account.where ?? "cloud", label: account.label };
+  }
+
+  /** Models of an account that can be used for embeddings, from the provider (a network call, on the user's request). */
+  async embeddingModels(accountId: string): Promise<ModelInfo[]> {
+    const account = this.providers?.account(accountId);
+    const adapter = this.providers?.get(accountId);
+    if (!account || !adapter) throw new KnowledgeError("not_found", `Unknown provider account: ${accountId}`);
+    if (!adapter.embed) throw new KnowledgeError("bad_request", `${account.label} has no embeddings endpoint`);
+    try {
+      return adapter.listEmbeddingModels ? await adapter.listEmbeddingModels() : await adapter.listModels();
+    } catch (err) {
+      throw new KnowledgeError("bad_request", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /**
+   * Sets the embedding model (a user action). Another model drops every vector and embeds all
+   * chunks again in the background; null makes the base keyword-only.
+   */
+  setEmbedding(kbId: string, embedding: { accountId: string; model: string } | null): KnowledgeBase {
+    const kb = this.kbRow(kbId);
+    const cur = embeddingOf(kb);
+    const next = embedding ? this.embeddingFor(embedding) : null;
+    if (next && cur && modelKey(next) === modelKey(cur)) return this.embedMissing(kbId);
+    this.tx(() => {
+      this.vectors.clear(kbId);
+      this.db.prepare("UPDATE kb SET embedding_json = ? WHERE id = ?").run(next ? JSON.stringify(next) : null, kbId);
+      this.db.prepare("UPDATE kb_document SET embed_error = NULL, status = CASE WHEN status IN ('embedding', 'embedded') THEN 'indexed' ELSE status END WHERE kb_id = ?").run(kbId);
+    });
+    for (const d of this.db.prepare("SELECT id FROM kb_document WHERE kb_id = ?").all(kbId) as { id: string }[]) this.embedQueue.delete(d.id);
+    return next ? this.embedMissing(kbId) : this.get(kbId);
+  }
+
+  /** Queues every read document that has chunks without a vector (a user action: Embed, or after choosing a model). */
+  embedMissing(kbId: string): KnowledgeBase {
+    const kb = this.kbRow(kbId);
+    if (!embeddingOf(kb)) throw new KnowledgeError("bad_request", "Choose an embedding model for this knowledge base first");
+    const docs = this.db.prepare("SELECT id FROM kb_document WHERE kb_id = ? AND indexed_at IS NOT NULL AND error IS NULL AND status NOT IN ('queued', 'parsing', 'embedding')").all(kbId) as { id: string }[];
+    this.db.prepare("UPDATE kb_document SET embed_error = NULL WHERE kb_id = ?").run(kbId);
+    for (const d of docs) this.afterIndex(d.id);
+    this.kick();
+    return this.get(kbId);
+  }
+
+  /** After a document was read (or found unchanged): embed what is missing, or mark it done. */
+  private afterIndex(docId: string): void {
+    const d = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(docId) as { kb_id: string } | undefined;
+    if (!d) return;
+    const emb = embeddingOf(this.kbRow(d.kb_id));
+    if (!emb) return this.setStatus(docId, "indexed");
+    if (!this.missingVectors(docId, emb, 1).length) return this.setStatus(docId, "embedded");
+    this.setStatus(docId, "embedding");
+    this.embedQueue.add(docId);
+  }
+
+  private missingVectors(docId: string, emb: KnowledgeEmbedding, limit: number): { id: number; text: string; heading_path: string }[] {
+    return this.db
+      .prepare(
+        `SELECT c.id, c.text, c.heading_path FROM kb_chunk c LEFT JOIN kb_vector v ON v.chunk_id = c.id AND v.model = ?
+         WHERE c.document_id = ? AND v.chunk_id IS NULL ORDER BY c.ordinal LIMIT ?`,
+      )
+      .all(modelKey(emb), docId, limit) as { id: number; text: string; heading_path: string }[];
+  }
+
+  /** Embeds the chunks of one document that have no vector, in batches. Errors leave it keyword searchable. */
+  private async embedDoc(docId: string): Promise<void> {
+    const d = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(docId) as { kb_id: string } | undefined;
+    if (!d) return;
+    const emb = embeddingOf(this.kbRow(d.kb_id));
+    if (!emb) return this.setStatus(docId, "indexed");
+    const key = modelKey(emb);
+    const adapter = this.providers?.get(emb.accountId);
+    try {
+      if (!adapter?.embed) throw new Error(`The model account "${emb.label}" is not available. Add it again in Connections, then press Embed.`);
+      this.setStatus(docId, "embedding");
+      for (;;) {
+        if (this.closed) return;
+        const batch = this.missingVectors(docId, emb, EMBED_BATCH);
+        if (!batch.length) break;
+        const texts = batch.map((c) => (c.heading_path ? `${c.heading_path}\n\n${c.text}` : c.text).slice(0, EMBED_CHARS));
+        const vecs = await adapter.embed(emb.model, texts, this.abort.signal);
+        if (vecs.length !== batch.length) throw new Error(`The model returned ${vecs.length} vectors for ${batch.length} chunks`);
+        // The model may have changed, or the document been removed, while we waited.
+        const now = this.db.prepare("SELECT k.embedding_json FROM kb_document d JOIN kb k ON k.id = d.kb_id WHERE d.id = ?").get(docId) as { embedding_json: string | null } | undefined;
+        const cur = now?.embedding_json ? (JSON.parse(now.embedding_json) as KnowledgeEmbedding) : null;
+        if (!cur || modelKey(cur) !== key) return;
+        const dims = vecs[0]!.length;
+        if (vecs.some((v) => v.length !== dims)) throw new Error("The model returned vectors of different lengths");
+        if (cur.dims !== null && cur.dims !== dims) throw new Error(`The model returned ${dims} numbers per vector, earlier ${cur.dims}. Choose the model again to embed everything anew.`);
+        // Chunks may have been replaced while we waited: store only those that still exist.
+        const alive = new Set((this.db.prepare(`SELECT id FROM kb_chunk WHERE document_id = ?`).all(docId) as { id: number }[]).map((r) => r.id));
+        this.tx(() => {
+          if (cur.dims === null) this.db.prepare("UPDATE kb SET embedding_json = ? WHERE id = ?").run(JSON.stringify({ ...cur, dims }), d.kb_id);
+          this.vectors.upsert(d.kb_id, key, batch.flatMap((c, i) => (alive.has(c.id) ? [{ chunkId: c.id, vector: vecs[i]! }] : [])));
+        });
+        await new Promise((r) => setImmediate(r));
+      }
+      this.db.prepare("UPDATE kb_document SET status = 'embedded', embed_error = NULL WHERE id = ? AND status = 'embedding'").run(docId);
+    } catch (err) {
+      if (this.closed) return;
+      this.db.prepare("UPDATE kb_document SET status = 'indexed', embed_error = ? WHERE id = ? AND status = 'embedding'").run(err instanceof Error ? err.message : String(err), docId);
+    }
   }
 
   delete(id: string): boolean {
@@ -246,16 +426,22 @@ export class KnowledgeService {
   private kick(): void {
     if (this.running || this.closed) return;
     this.running = (async () => {
-      while (this.queue.size && !this.closed) {
-        const [id, force] = this.queue.entries().next().value!;
-        this.queue.delete(id);
-        await this.ingest(id, force).catch(() => {});
+      while ((this.queue.size || this.embedQueue.size) && !this.closed) {
+        if (this.queue.size) {
+          const [id, force] = this.queue.entries().next().value!;
+          this.queue.delete(id);
+          await this.ingest(id, force).catch(() => {});
+        } else {
+          const id = this.embedQueue.values().next().value!;
+          this.embedQueue.delete(id);
+          await this.embedDoc(id).catch(() => {});
+        }
         // Let chats and other requests run between documents.
         await new Promise((r) => setImmediate(r));
       }
     })().finally(() => {
       this.running = undefined;
-      if (this.queue.size && !this.closed) this.kick();
+      if ((this.queue.size || this.embedQueue.size) && !this.closed) this.kick();
     });
   }
 
@@ -267,6 +453,8 @@ export class KnowledgeService {
   async close(): Promise<void> {
     this.closed = true;
     this.queue.clear();
+    this.embedQueue.clear();
+    this.abort.abort();
     await this.idle();
   }
 
@@ -285,7 +473,7 @@ export class KnowledgeService {
       if (!s?.isFile()) throw new Error("File not found in the project folder");
       const wasIndexed = d.indexed_at !== null && !d.error;
       // Same size and date as last time: nothing to read.
-      if (!force && wasIndexed && d.size === s.size && d.mtime_ms === s.mtimeMs) return this.setStatus(id, "indexed");
+      if (!force && wasIndexed && d.size === s.size && d.mtime_ms === s.mtimeMs) return this.afterIndex(id);
       const limit = d.kind === "pdf" ? MAX_PDF_BYTES : MAX_TEXT_BYTES;
       if (s.size > limit) throw new Error(`The file is ${Math.round(s.size / 1048576)} MB; the limit is ${limit / 1048576} MB`);
       this.setStatus(id, "parsing");
@@ -293,7 +481,7 @@ export class KnowledgeService {
       const sha = createHash("sha256").update(buf).digest("hex");
       if (!force && wasIndexed && d.sha256 === sha) {
         this.db.prepare("UPDATE kb_document SET status = 'indexed', size = ?, mtime_ms = ? WHERE id = ?").run(s.size, s.mtimeMs, id);
-        return;
+        return this.afterIndex(id);
       }
       const chunking = JSON.parse(kb.chunking_json) as ChunkSettings;
       let chunks: Chunk[];
@@ -330,6 +518,7 @@ export class KnowledgeService {
           .prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?")
           .run(title, sha, s.size, s.mtimeMs, pages, chunks.length, scanned, this.now().toISOString(), id);
       });
+      this.afterIndex(id);
     } catch (err) {
       if (this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id)) this.setStatus(id, "error", err instanceof Error ? err.message : String(err));
     }
@@ -369,27 +558,136 @@ export class KnowledgeService {
     };
     let rows = run("and");
     if (!rows.length) rows = run("or");
-    return rows.map((r) => {
-      const ranges = matchRanges(r.text, query);
-      const s = snippet(r.text, ranges);
-      const lines = r.lines_json ? (JSON.parse(r.lines_json) as ChunkLine[]) : undefined;
-      const box = matchBox(lines, ranges, s.start, s.end) ?? (r.bbox_json ? (JSON.parse(r.bbox_json) as SheetBox) : undefined);
-      // Text files: cite the line of the match, not the start of the chunk.
-      const line = r.line ? (matchLine(lines, ranges, s.start, s.end) ?? r.line) : undefined;
-      const name = r.path.split("/").pop() ?? r.path;
-      return {
-        kbId: r.kb_id, kbName: r.kb_name, documentId: r.document_id, path: r.path, title: r.title,
-        ...(r.page ? { page: r.page } : {}), ...(line ? { line } : {}), ...(r.heading_path ? { heading: r.heading_path } : {}),
-        snippet: s.snippet, marks: s.marks, text: r.text, score: r.score,
-        ...(box ? { box } : {}),
-        ...(r.kind === "pdf" && r.page ? { ref: { path: r.path, page: r.page, ...(box ? { box } : {}), label: `${name}, p. ${r.page}` } } : {}),
-      };
+    return rows.map((r) => ({ ...this.toHit(r, query), match: "keyword" as const }));
+  }
+
+  /** A chunk row as a search hit: snippet around the query words, citation and sheet ref. */
+  private toHit(r: HitRow, query: string): KnowledgeHit {
+    const ranges = matchRanges(r.text, query);
+    const s = snippet(r.text, ranges);
+    const lines = r.lines_json ? (JSON.parse(r.lines_json) as ChunkLine[]) : undefined;
+    const box = matchBox(lines, ranges, s.start, s.end) ?? (r.bbox_json ? (JSON.parse(r.bbox_json) as SheetBox) : undefined);
+    // Text files: cite the line of the match, not the start of the chunk.
+    const line = r.line ? (matchLine(lines, ranges, s.start, s.end) ?? r.line) : undefined;
+    const name = r.path.split("/").pop() ?? r.path;
+    return {
+      chunkId: r.id, kbId: r.kb_id, kbName: r.kb_name, documentId: r.document_id, path: r.path, title: r.title,
+      ...(r.page ? { page: r.page } : {}), ...(line ? { line } : {}), ...(r.heading_path ? { heading: r.heading_path } : {}),
+      snippet: s.snippet, marks: s.marks, text: r.text, score: r.score,
+      ...(box ? { box } : {}),
+      ...(r.kind === "pdf" && r.page ? { ref: { path: r.path, page: r.page, ...(box ? { box } : {}), label: `${name}, p. ${r.page}` } } : {}),
+    };
+  }
+
+  /**
+   * Hybrid search (8.3): keyword top 30 and, for bases with vectors, vector top 30, merged
+   * with reciprocal rank fusion. No reranker (MVP). The query is embedded with each base's
+   * own model; if that fails, keyword results are returned with a note.
+   */
+  async searchHybrid(projectId: string, query: string, opts: HybridOptions = {}): Promise<HybridResult> {
+    const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 10)), 50);
+    const keyword = this.search(projectId, query, { ...opts, limit: Math.max(limit, CANDIDATES) });
+    const bases = (this.db.prepare("SELECT * FROM kb WHERE project_id = ? AND embedding_json IS NOT NULL").all(projectId) as unknown as KbRow[]).filter((b) => !opts.kbId || b.id === opts.kbId);
+    const withVectors = bases.map((b) => ({ b, e: embeddingOf(b)! })).filter(({ b, e }) => this.vectors.count(b.id, modelKey(e)) > 0);
+    if (opts.mode === "keyword" || !withVectors.length) return { hits: keyword.slice(0, limit), hybrid: false };
+
+    const pathOk = opts.path ? this.chunkFilter(opts.path) : undefined;
+    const vector: { chunkId: number; similarity: number }[] = [];
+    const notes: string[] = [];
+    // One query embedding per model, shared by bases that use the same one.
+    const byModel = new Map<string, { e: KnowledgeEmbedding; kbIds: string[] }>();
+    for (const { b, e } of withVectors) {
+      const g = byModel.get(modelKey(e)) ?? { e, kbIds: [] };
+      g.kbIds.push(b.id);
+      byModel.set(modelKey(e), g);
+    }
+    for (const [key, g] of byModel) {
+      const adapter = this.providers?.get(g.e.accountId);
+      try {
+        if (!adapter?.embed) throw new Error(`the model account "${g.e.label}" is not available`);
+        const [qv] = await adapter.embed(g.e.model, [query], opts.signal);
+        if (!qv?.length) throw new Error("no vector for the query");
+        for (const kbId of g.kbIds) vector.push(...this.vectors.search(kbId, key, qv, CANDIDATES, pathOk));
+      } catch (err) {
+        notes.push(`Meaning search with ${g.e.model} (${g.e.label}) failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (!vector.length && notes.length) return { hits: keyword.slice(0, limit), hybrid: false, note: `${notes.join(" ")} Keyword results only.` };
+    vector.sort((a, b) => b.similarity - a.similarity);
+    const top = vector.slice(0, CANDIDATES);
+    const sim = new Map(top.map((v) => [v.chunkId, v.similarity]));
+    const kwIds = keyword.map((h) => h.chunkId!);
+    const fused = reciprocalRankFusion<number>([kwIds, top.map((v) => v.chunkId)], (id) => id).slice(0, limit);
+    const byId = new Map(keyword.map((h) => [h.chunkId!, h]));
+    const missing = fused.map((f) => f.key as number).filter((id) => !byId.has(id));
+    if (missing.length) {
+      const rows = this.db
+        .prepare(
+          `SELECT c.id, c.document_id, c.page, c.line, c.heading_path, c.text, c.lines_json, c.bbox_json,
+                  d.path, d.title, d.kind, k.id AS kb_id, k.name AS kb_name, 0 AS score
+           FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id JOIN kb k ON k.id = d.kb_id
+           WHERE c.id IN (${missing.map(() => "?").join(",")})`,
+        )
+        .all(...missing) as unknown as HitRow[];
+      for (const r of rows) byId.set(r.id, this.toHit(r, query));
+    }
+    const hits = fused.flatMap((f): KnowledgeHit[] => {
+      const h = byId.get(f.key as number);
+      if (!h) return [];
+      const inKw = f.ranks[0] !== undefined;
+      const inVec = f.ranks[1] !== undefined;
+      const s = sim.get(f.key as number);
+      return [{ ...h, score: f.score, match: inKw && inVec ? "both" : inKw ? "keyword" : "vector", ...(s !== undefined ? { similarity: s } : {}) }];
     });
+    return { hits, hybrid: true, ...(notes.length ? { note: notes.join(" ") } : {}) };
+  }
+
+  /** Chunk ids of documents whose path contains `path`. */
+  private chunkFilter(path: string): (chunkId: number) => boolean {
+    const ids = new Set(
+      (this.db.prepare("SELECT c.id FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id WHERE instr(lower(d.path), ?) > 0").all(path.toLowerCase()) as { id: number }[]).map((r) => r.id),
+    );
+    return (id) => ids.has(id);
+  }
+
+  /* ── Chunk table (8.4) ── */
+
+  chunks(kbId: string, documentId: string, f: { text?: string; page?: number; embedded?: boolean; offset?: number; limit?: number } = {}): KnowledgeChunkPage {
+    const kb = this.kbRow(kbId);
+    if (!this.db.prepare("SELECT id FROM kb_document WHERE id = ? AND kb_id = ?").get(documentId, kbId)) throw new KnowledgeError("not_found", "Document not found");
+    const emb = embeddingOf(kb);
+    const where = ["c.document_id = ?"];
+    const args: (string | number)[] = [documentId];
+    if (f.text?.trim()) {
+      // The keyword index holds folded text, so the filter ignores case and diacritics.
+      where.push("c.id IN (SELECT rowid FROM kb_chunk_fts WHERE instr(body, ?) > 0 OR instr(heading, ?) > 0)");
+      const t = fold(f.text.trim());
+      args.push(t, t);
+    }
+    if (f.page) {
+      where.push("c.page = ?");
+      args.push(f.page);
+    }
+    if (f.embedded !== undefined) where.push(`v.chunk_id IS ${f.embedded ? "NOT " : ""}NULL`);
+    const from = `FROM kb_chunk c LEFT JOIN kb_vector v ON v.chunk_id = c.id AND v.model = ? WHERE ${where.join(" AND ")}`;
+    const key = emb ? modelKey(emb) : "";
+    const total = (this.db.prepare(`SELECT COUNT(*) AS n ${from}`).get(key, ...args) as { n: number }).n;
+    const offset = Math.max(0, Math.floor(f.offset ?? 0));
+    const limit = Math.min(Math.max(1, Math.floor(f.limit ?? 50)), 200);
+    const rows = this.db
+      .prepare(`SELECT c.id, c.ordinal, c.page, c.line, c.heading_path, c.tokens, c.text, v.chunk_id IS NOT NULL AS embedded ${from} ORDER BY c.ordinal LIMIT ? OFFSET ?`)
+      .all(key, ...args, limit, offset) as { id: number; ordinal: number; page: number | null; line: number | null; heading_path: string; tokens: number; text: string; embedded: number }[];
+    const chunks: KnowledgeChunk[] = rows.map((r) => ({ id: r.id, ordinal: r.ordinal, page: r.page, line: r.line, heading: r.heading_path, tokens: r.tokens, embedded: !!r.embedded, text: r.text }));
+    return { total, offset, chunks };
   }
 
   /* ── Helpers ── */
 
   private dropChunks(docId: string): void {
+    const d = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(docId) as { kb_id: string } | undefined;
+    // Vectors go with their chunks (foreign key); the in-memory copy must go too.
+    this.db.prepare("DELETE FROM kb_vector WHERE chunk_id IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
+    if (d) this.vectors.invalidate?.(d.kb_id);
     this.db.prepare("DELETE FROM kb_chunk_fts WHERE rowid IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
     this.db.prepare("DELETE FROM kb_chunk WHERE document_id = ?").run(docId);
   }
@@ -398,6 +696,7 @@ export class KnowledgeService {
     this.dropChunks(docId);
     this.db.prepare("DELETE FROM kb_document WHERE id = ?").run(docId);
     this.queue.delete(docId);
+    this.embedQueue.delete(docId);
   }
 
   private tx(fn: () => void): void {

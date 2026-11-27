@@ -2,17 +2,20 @@ import type { KnowledgeBase, KnowledgeDocument, KnowledgeFile, KnowledgeHit, Pro
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
 
 const fileName = (p: string) => p.split("/").pop() ?? p;
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const busy = (d: KnowledgeDocument) => d.status === "queued" || d.status === "parsing";
+const busy = (d: KnowledgeDocument) => d.status === "queued" || d.status === "parsing" || d.status === "embedding";
 
 /** "[fire.pdf, p. 14]" or "[notes.md, line 12]", the form the agent cites. */
 const citation = (h: KnowledgeHit) => `[${fileName(h.path)}${h.page ? `, p. ${h.page}` : h.line ? `, line ${h.line}` : ""}]`;
 
 function DocStatus({ d }: { d: KnowledgeDocument }) {
   if (d.status === "indexed") return <span className="t3-status t3-status--ok">Indexed</span>;
+  if (d.status === "embedded") return <span className="t3-status t3-status--ok">Embedded</span>;
+  if (d.status === "embedding") return <span className="t3-status t3-status--run">Embedding</span>;
   if (d.status === "error") return <span className="t3-status t3-status--err">Error</span>;
   return <span className="t3-status t3-status--run">{d.status === "parsing" ? "Reading" : "Queued"}</span>;
 }
@@ -105,11 +108,13 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
   const [hits, setHits] = useState<KnowledgeHit[]>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState<number>();
+  const [mode, setMode] = useState<"hybrid" | "keyword">("hybrid");
+  const hybrid = !!kb.embedding && mode === "hybrid";
   const search = async () => {
     if (!query.trim()) return;
     setError(undefined);
     try {
-      setHits(await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20 }));
+      setHits(await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20, mode: kb.embedding ? mode : "keyword" }));
       setOpen(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -118,8 +123,19 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
   return (
     <>
       <h2 className="t3-title section">Test search</h2>
-      <p className="t3-muted lead">Keyword search, as the agent's knowledge.search tool sees it. Case and diacritics do not matter: "phong chay" finds "phòng cháy".</p>
+      <p className="t3-muted lead">
+        {kb.embedding
+          ? "Hybrid search, as the agent's knowledge.search tool sees it: keyword hits and hits by meaning, merged by rank. Case and diacritics do not matter."
+          : `Keyword search, as the agent's knowledge.search tool sees it. Case and diacritics do not matter: "phong chay" finds "phòng cháy".`}
+        {hybrid && kb.embedding!.where !== "this-pc" && ` Your query is sent to ${kb.embedding!.label}.`}
+      </p>
       <form className="kb-search" onSubmit={(e) => (e.preventDefault(), void search())}>
+        {kb.embedding && (
+          <div className="t3-seg" role="group" aria-label="Search mode">
+            <button type="button" aria-pressed={mode === "hybrid"} onClick={() => setMode("hybrid")}>Hybrid</button>
+            <button type="button" aria-pressed={mode === "keyword"} onClick={() => setMode("keyword")}>Keyword</button>
+          </div>
+        )}
         <input className="t3-input" type="search" placeholder="Words to find, e.g. EI 60 or tường ngăn cháy" aria-label="Search the knowledge base" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!query.trim()}>Search</button>
       </form>
@@ -131,6 +147,13 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
             <div className="kb-hit-head">
               <span className="t3-data kb-cite" title={h.path}>{citation(h)}</span>
               {h.heading && <span className="t3-muted kb-heading">{h.heading}</span>}
+              {h.match && h.match !== "keyword" && (
+                <span className="t3-tag" style={{ ["--c" as string]: h.match === "both" ? "var(--t3-data-4)" : "var(--t3-data-6)" }} title={h.similarity !== undefined ? `Similarity ${h.similarity.toFixed(3)}` : undefined}>
+                  {h.match === "both" ? "keyword + meaning" : "meaning"}
+                </span>
+              )}
+              {h.match === "keyword" && kb.embedding && mode === "hybrid" && <span className="t3-tag">keyword</span>}
+              {h.similarity !== undefined && <span className="t3-faint t3-data kb-sim">{h.similarity.toFixed(2)}</span>}
               <span className="grow" />
               <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOpen(open === i ? undefined : i)}>{open === i ? "Hide chunk" : "Show chunk"}</button>
               {h.ref && (
@@ -154,10 +177,12 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
   const [picking, setPicking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string>();
+  const [chunksOf, setChunksOf] = useState<string>();
   const docs = kb.documents;
+  const chunkDoc = docs.find((d) => d.id === chunksOf);
   const pages = docs.reduce((n, d) => n + (d.pages ?? 0), 0);
   const chunks = docs.reduce((n, d) => n + d.chunks, 0);
-  const reading = docs.filter(busy).length;
+  const reading = docs.filter((d) => d.status === "queued" || d.status === "parsing").length;
   const act = async (fn: () => Promise<KnowledgeBase>) => {
     setError(undefined);
     try {
@@ -171,7 +196,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
     <>
       <h1 className="t3-display">{kb.name}</h1>
       <p className="t3-muted kb-meta">
-        {plural(docs.length, "document")}, {plural(pages, "PDF page")}, {plural(chunks, "chunk")}. Keyword search; chunks of up to {kb.chunking.maxTokens} tokens with {Math.round(kb.chunking.overlap * 100)}% overlap.
+        {plural(docs.length, "document")}, {plural(pages, "PDF page")}, {plural(chunks, "chunk")}. {kb.embedding ? "Hybrid search (keyword and meaning)" : "Keyword search"}; chunks of up to {kb.chunking.maxTokens} tokens with {Math.round(kb.chunking.overlap * 100)}% overlap.
         {reading > 0 && ` Reading ${plural(reading, "document")}…`}
       </p>
       <div className="kb-actions">
@@ -191,6 +216,8 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
       {error && <p className="hint err">{error}</p>}
       {picking && <SourcePicker projectId={projectId} kb={kb} onDone={(next) => (setPicking(false), next && onChange(next))} />}
 
+      <EmbeddingSection kb={kb} onChange={onChange} />
+
       <h2 className="t3-title section">Documents</h2>
       {!docs.length ? (
         <p className="t3-muted lead">No documents yet. Add the specification, codes and BIM execution plan from the project folder.</p>
@@ -202,6 +229,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
               <th>Status</th>
               <th className="n">Pages</th>
               <th className="n">Chunks</th>
+              {kb.embedding && <th className="n">Vectors</th>}
               <th>Note</th>
               <th />
             </tr>
@@ -215,9 +243,16 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
                 </td>
                 <td><DocStatus d={d} /></td>
                 <td className="n">{d.pages ?? ""}</td>
-                <td className="n">{d.status === "indexed" ? d.chunks : ""}</td>
-                <td className={d.error ? "kb-note err" : "kb-note t3-muted"}>
-                  {d.error ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "text" ? "Text file" : "")}
+                <td className="n">
+                  {d.indexedAt && !d.error ? (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" title={`Show the chunks of ${fileName(d.path)}`} aria-pressed={chunksOf === d.id} onClick={() => setChunksOf(chunksOf === d.id ? undefined : d.id)}>{d.chunks}</button>
+                  ) : (
+                    ""
+                  )}
+                </td>
+                {kb.embedding && <td className="n t3-data">{d.indexedAt && !d.error ? `${d.embedded}/${d.chunks}` : ""}</td>}
+                <td className={d.error || d.embedError ? "kb-note err" : "kb-note t3-muted"}>
+                  {d.error ?? d.embedError ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "text" ? "Text file" : "")}
                 </td>
                 <td className="row-actions">
                   <button className="t3-icon-btn" title={`Remove ${fileName(d.path)} from this knowledge base`} onClick={() => void act(() => core.call("knowledge.removeDocument", { kbId: kb.id, documentId: d.id }))}>
@@ -229,6 +264,8 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
           </tbody>
         </table>
       )}
+
+      {chunkDoc && <ChunkTable kb={kb} doc={chunkDoc} onClose={() => setChunksOf(undefined)} />}
 
       <TestSearch projectId={projectId} kb={kb} />
     </>
@@ -274,11 +311,15 @@ export function KnowledgeView() {
     return () => clearInterval(t);
   }, [reading, load]);
 
+  const [newEmbedding, setNewEmbedding] = useState<{ accountId: string; model: string }>();
+  const [withMeaning, setWithMeaning] = useState(false);
   const create = async () => {
     const name = newName?.trim();
     if (!name || !projectId) return;
     try {
-      const b = await core.call("knowledge.create", { projectId, name });
+      const b = await core.call("knowledge.create", { projectId, name, ...(withMeaning && newEmbedding ? { embedding: newEmbedding } : {}) });
+      setWithMeaning(false);
+      setNewEmbedding(undefined);
       setBases((cur) => [...(cur ?? []), b]);
       setSelected(b.id);
       setNewName(undefined);
@@ -304,19 +345,14 @@ export function KnowledgeView() {
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
-            {newName !== undefined && (
-              <form className="kb-new" onSubmit={(e) => (e.preventDefault(), void create())}>
-                <input className="t3-input" autoFocus placeholder="Name, e.g. Specifications" aria-label="Knowledge base name" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNewName(undefined)} />
-                <button className="t3-btn t3-btn--sm" type="submit" disabled={!newName.trim()}>Create</button>
-              </form>
-            )}
           </div>
         </div>
         <div className="side-body">
           {bases?.length === 0 && <p className="t3-muted side-empty">No knowledge bases in this project.</p>}
           {bases?.map((b) => {
             const n = b.documents.length;
-            const r = b.documents.filter(busy).length;
+            const r = b.documents.filter((d) => d.status === "queued" || d.status === "parsing").length;
+            const em = b.documents.filter((d) => d.status === "embedding").length;
             const errs = b.documents.filter((d) => d.status === "error").length;
             return (
               <button key={b.id} className="item" aria-current={b.id === kb?.id} onClick={() => setSelected(b.id)}>
@@ -324,6 +360,8 @@ export function KnowledgeView() {
                 <span className="item-sub t3-faint">
                   {plural(n, "document")}
                   {r ? `, reading ${r}` : ""}
+                  {em ? `, embedding ${em}` : ""}
+                  {b.embedding ? ", hybrid" : ""}
                   {errs ? `, ${errs} with errors` : ""}
                 </span>
               </button>
@@ -342,7 +380,28 @@ export function KnowledgeView() {
             </div>
           </div>
         )}
-        {project?.rootFolder && bases?.length === 0 && (
+        {project?.rootFolder && newName !== undefined && (
+          <section className="t3-card kb-picker kb-create" aria-label="New knowledge base">
+            <h2 className="t3-title">New knowledge base</h2>
+            <form className="kb-new" onSubmit={(e) => (e.preventDefault(), void create())}>
+              <label className="t3-field grow">
+                <span className="t3-label">Name</span>
+                <input className="t3-input" autoFocus placeholder="e.g. Specifications" aria-label="Knowledge base name" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNewName(undefined)} />
+              </label>
+            </form>
+            <div className="t3-field">
+              <span className="t3-label">Search</span>
+              <label className="kb-radio"><input type="radio" name="kb-search" checked={!withMeaning} onChange={() => setWithMeaning(false)} /> Keyword only. Nothing leaves this PC; you can add a model later.</label>
+              <label className="kb-radio"><input type="radio" name="kb-search" checked={withMeaning} onChange={() => setWithMeaning(true)} /> Keyword and meaning (hybrid). Choose an embedding model; it is kept for this knowledge base.</label>
+            </div>
+            {withMeaning && <EmbeddingPicker onSelect={setNewEmbedding} />}
+            <div className="perm-actions">
+              <button className="t3-btn t3-btn--primary" disabled={!newName.trim() || (withMeaning && !newEmbedding)} onClick={() => void create()}>Create knowledge base</button>
+              <button className="t3-btn t3-btn--ghost" onClick={() => setNewName(undefined)}>Cancel</button>
+            </div>
+          </section>
+        )}
+        {project?.rootFolder && bases?.length === 0 && newName === undefined && (
           <div className="empty-view">
             <div>
               <h1 className="t3-display">Knowledge</h1>
@@ -351,7 +410,7 @@ export function KnowledgeView() {
             </div>
           </div>
         )}
-        {project?.rootFolder && kb && (
+        {project?.rootFolder && kb && newName === undefined && (
           <Fragment key={kb.id}>
             <BasePanel
               projectId={project.id}

@@ -79,7 +79,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
-  const kb = new KnowledgeService(db, store, drawings);
+  const kb = new KnowledgeService(db, store, drawings, { providers });
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];

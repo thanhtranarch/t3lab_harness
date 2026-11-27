@@ -81,6 +81,18 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX kb_chunk_document ON kb_chunk(document_id, ordinal);
    CREATE VIRTUAL TABLE kb_chunk_fts USING fts5(title, heading, body, tokenize = "unicode61 remove_diacritics 2");`,
+  // Knowledge 2 (step 11): an optional embedding model per knowledge base and one vector per chunk
+  // (float32, unit length). `model` is "<account>\n<model id>", so vectors of two models never mix.
+  `ALTER TABLE kb ADD COLUMN embedding_json TEXT;
+   ALTER TABLE kb_document ADD COLUMN embed_error TEXT;
+   CREATE TABLE kb_vector (
+     chunk_id INTEGER PRIMARY KEY REFERENCES kb_chunk(id) ON DELETE CASCADE,
+     kb_id TEXT NOT NULL,
+     model TEXT NOT NULL,
+     dims INTEGER NOT NULL,
+     vector BLOB NOT NULL
+   );
+   CREATE INDEX kb_vector_kb ON kb_vector(kb_id, model);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
