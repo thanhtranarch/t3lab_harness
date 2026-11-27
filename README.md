@@ -57,7 +57,7 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 - **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
 - **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can only list and call tools: it cannot send chats or answer approvals, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
 - **Name:** the command is `t3lab`, not `t3`, because T3 Code (an unrelated product) ships a `t3` command.
-- **Token cost, measured:** the guide is 740 characters (about 185 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
+- **Token cost, measured:** the guide is 755 characters (about 190 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
 
 ## Revit (read tools, first version)
@@ -124,7 +124,8 @@ T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://
 - **Limits by design:** files only inside the project folder; no terminals; the harness never starts a login. An agent that needs one says so, and you sign in with its own program. A plan or usage limit is reported as such.
 - **Health checks are passive:** the harness only looks for the program; it never runs it to check.
 - **Record traffic for test fixtures:** `T3_ACP_RECORD=<folder>` writes every ACP message as JSON lines.
-- Not yet: detection of known agents, the on/off switch in Connections, and passing our MCP tool servers to the agent (step 6).
+- **Connections, Agents:** every agent with where it comes from (built in, a known program, agents.json), where its program was found or how to install it, a **Check version** button (runs only `--version`), and **Turn on / Turn off**. Known programs (your Codex and your Claude Code through their ACP adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp`) are listed but **off** until you turn them on. Turning an agent on shows its notice (whose plan and terms apply) and needs a tick; Gemini CLI and Antigravity entries get a strong warning, because Google's terms forbid their sign-in in other software. Turning an agent off stops its running turn and ends its sessions. Only agents that are on appear in the chat's picker.
+- **Harness tools for agents:** an agent starts with `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token: it can call tools, never approve them) and, in the installed app, the bundled `t3lab` on its PATH; the first message of a session carries the short `t3lab` note. The stdio servers of mcp.json are passed in `session/new`, and the agent starts its own copies.
 
 ## Improve (self-improvement)
 

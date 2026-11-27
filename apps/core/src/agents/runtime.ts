@@ -4,7 +4,7 @@
  * session only does the turn, through a context that publishes its events and runs
  * tools with the same Permission Engine for every kind of agent.
  */
-import type { Actor, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
+import type { Actor, AgentCheck, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload } from "@t3lab/protocol";
 
 export interface AgentStartOptions {
   conversationId: string;
@@ -74,6 +74,10 @@ export interface AgentSession {
 
 export interface AgentRuntime {
   readonly descriptor: AgentDescriptor;
+  /** The per-agent switch (external agents). */
+  setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
+  /** Passive health check (external agents). */
+  check?(): Promise<AgentCheck>;
   /** One session per conversation; external agents keep their process and session here. */
   start(opts: AgentStartOptions): Promise<AgentSession>;
 }

@@ -28,6 +28,26 @@ export interface AgentDescriptor {
   /** ready: can take a message now. unavailable: installed but off, missing or failing (see detail). */
   status: "ready" | "unavailable";
   detail?: string;
+  /** builtin: the native agent. known: pre-filled entry for a program we know. config: from agents.json. */
+  source?: "builtin" | "known" | "config";
+  /** The user's switch (external agents are off until turned on). */
+  enabled?: boolean;
+  /** Where the program was found; none when it is not installed. */
+  program?: string;
+  /** How to install it, in plain text (we never install vendor programs). */
+  install?: string;
+  /** Shown before first use: whose plan and terms apply. */
+  notice?: string;
+  noticeAccepted?: boolean;
+  /** A strong warning (for example a sign-in the vendor's terms do not allow in other software). */
+  warning?: string;
+}
+
+export interface AgentCheck {
+  program?: string;
+  /** First line of `<program> --version`. */
+  version?: string;
+  error?: string;
 }
 
 /** The agent a chat uses when chat.send names none. */

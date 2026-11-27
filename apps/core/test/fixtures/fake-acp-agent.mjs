@@ -20,7 +20,7 @@ const app = acp
   .onRequest(acp.methods.agent.session.new, ({ params }) => {
     if (process.env.FAKE_ACP_AUTH === "1") throw acp.RequestError.authRequired();
     const sessionId = `s${sessions.size + 1}`;
-    sessions.set(sessionId, { cwd: params.cwd, turns: 0 });
+    sessions.set(sessionId, { cwd: params.cwd, turns: 0, mcp: params.mcpServers.map((m) => m.name) });
     return { sessionId };
   })
   .onNotification(acp.methods.agent.session.cancel, () => cancelled())
@@ -31,6 +31,11 @@ const app = acp
     const say = (t) => update(client, params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
 
     if (text.includes("crash")) process.exit(2);
+    if (text.includes("what do you have")) {
+      const blocks = params.prompt.filter((b) => b.type === "text").length;
+      await say(JSON.stringify({ port: process.env.T3_CORE_PORT ?? null, token: process.env.T3_CORE_TOKEN ? "set" : null, mcp: s.mcp, guide: blocks > 1 && params.prompt[0].text.includes("t3lab") }));
+      return { stopReason: "end_turn" };
+    }
     if (text.includes("quota")) throw new acp.RequestError(-32603, "You have hit your usage limit. Try again at 5pm.");
     if (text.includes("wait")) {
       await say("Working");

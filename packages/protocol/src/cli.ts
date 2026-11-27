@@ -23,7 +23,7 @@ export const CLI_DISCOVERY_FILE = "core.json";
  * AGENTS.md or GEMINI.md. The agent asks for details only when it needs them.
  */
 export const AGENT_CLI_GUIDE = `## T3Lab Harness tools (CLI)
-Use the \`t3\` command for project files, BIM and PDF tools. Do not guess tool names.
+Use the \`t3lab\` command for project files, BIM and PDF tools. Do not guess tool names.
 - \`t3lab tools\` lists tools: name, access (read / ASKS), short summary.
 - \`t3lab help <tool>\` shows its arguments (* = required).
 - \`t3lab call <tool> key=value ...\` runs it. Values are JSON when valid (5, true, ["a"]), else text.

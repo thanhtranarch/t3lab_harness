@@ -178,6 +178,25 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "agents.list":
           return d.runner.agents.list();
+        case "agents.setEnabled":
+        case "agents.check": {
+          const q = p as unknown as { id: string; enabled: boolean; acceptNotice?: boolean };
+          const a = d.runner.agents.get(q.id);
+          if (!a) throw new RpcFailure("not_found", `Unknown agent: ${q.id}`);
+          if (method === "agents.check") {
+            if (!a.check) throw new RpcFailure("bad_request", "This agent has nothing to check");
+            return a.check();
+          }
+          if (!a.setEnabled) throw new RpcFailure("bad_request", "This agent cannot be turned off");
+          try {
+            const desc = a.setEnabled(q.enabled, q.acceptNotice ?? false);
+            // Turning an agent off ends its running sessions at once (the kill switch).
+            if (!q.enabled) await d.runner.closeSessions(q.id);
+            return desc;
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
         case "permission.respond": {

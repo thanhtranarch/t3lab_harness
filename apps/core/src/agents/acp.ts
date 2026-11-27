@@ -19,10 +19,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import type { Actor, AgentDescriptor, MessageCreatedPayload, PermissionDecision, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
+import type { Actor, AgentCheck, AgentDescriptor, MessageCreatedPayload, PermissionDecision, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { insideRoot } from "../tools/files.js";
 import type { AcpAgentConfig } from "./config.js";
+import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.js";
+import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 
 /** ACP tool kinds that only look at things; the rest may change something. */
@@ -55,7 +57,20 @@ export interface AcpAgentOptions {
   clientVersion: string;
   /** Writes every message to <dir>/<agent>-<time>.jsonl, to make replay fixtures (T3_ACP_RECORD). */
   recordDir?: string;
+  /** Pre-filled (known) entry or agents.json entry, with its notice and install text. */
+  meta?: AgentMeta;
+  /** The user's switches; without one, agents.json's `enabled` decides (tests). */
+  state?: AgentStateStore;
+  /** Added to the agent's environment: T3_CORE_PORT, T3_CORE_TOKEN (the CLI token), PATH with t3lab. */
+  env?: () => Record<string, string>;
+  /** MCP servers the agent starts for itself in its session (from mcp.json). */
+  mcpServers?: () => acp.McpServer[];
+  /** Sent once at the start of each session, so the agent knows the t3lab command. */
+  guide?: () => string | undefined;
 }
+
+const configNotice = (c: AcpAgentConfig) =>
+  `This runs ${c.command} from agents.json as "${c.name}". It uses that program's own sign-in and plan: their limits and terms apply. T3Lab Harness starts it only when you send a message and never reads or stores its login.`;
 
 export class AcpAgent implements AgentRuntime {
   constructor(
@@ -63,8 +78,32 @@ export class AcpAgent implements AgentRuntime {
     private readonly opts: AcpAgentOptions,
   ) {}
 
+  private get google(): boolean {
+    return isGoogleConsumerAgent(this.cfg);
+  }
+
+  private get warning(): string | undefined {
+    return this.opts.meta?.warning ?? (this.google ? GOOGLE_WARNING : undefined);
+  }
+
+  private get notice(): string | undefined {
+    return this.opts.meta?.notice ?? (this.opts.state ? configNotice(this.cfg) : undefined);
+  }
+
+  /** Known agents and Google sign-ins are off until the user turns them on; agents.json entries follow `enabled`. */
+  private get enabled(): boolean {
+    const fallback = this.opts.meta?.source === "known" ? false : this.cfg.enabled && !this.google;
+    return this.opts.state ? this.opts.state.enabled(this.cfg.id, fallback) : this.cfg.enabled;
+  }
+
+  private get noticeAccepted(): boolean {
+    return !this.notice || !!this.opts.state?.noticeAccepted(this.cfg.id);
+  }
+
   get descriptor(): AgentDescriptor {
-    const program = this.cfg.enabled ? findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }) : undefined;
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const enabled = this.enabled;
+    const detail = !enabled ? "turned off" : !program ? `${this.cfg.command} was not found` : !this.noticeAccepted ? "waiting for you to read its notice" : undefined;
     return {
       id: this.cfg.id,
       name: this.cfg.name,
@@ -72,13 +111,57 @@ export class AcpAgent implements AgentRuntime {
       ...(this.cfg.vendor ? { vendor: this.cfg.vendor } : {}),
       description: this.cfg.description ?? `Local ACP command: ${this.cfg.command}${this.cfg.args.length ? ` ${this.cfg.args.join(" ")}` : ""}. Uses its own sign-in and model.`,
       caps: { choosesModel: false, tools: true, images: true, reasoning: true },
-      status: program ? "ready" : "unavailable",
-      ...(!this.cfg.enabled ? { detail: "turned off in agents.json" } : !program ? { detail: `${this.cfg.command} was not found` } : {}),
+      status: enabled && program && this.noticeAccepted ? "ready" : "unavailable",
+      ...(detail ? { detail } : {}),
+      source: this.opts.meta?.source ?? "config",
+      enabled,
+      ...(program ? { program } : {}),
+      ...(this.opts.meta?.install ? { install: this.opts.meta.install } : {}),
+      ...(this.notice ? { notice: this.notice, noticeAccepted: this.noticeAccepted } : {}),
+      ...(this.warning ? { warning: this.warning } : {}),
     };
+  }
+
+  /** The kill switch. Turning on needs the notice accepted (once). */
+  setEnabled(enabled: boolean, acceptNotice = false): AgentDescriptor {
+    if (!this.opts.state) throw new Error("This agent cannot be switched here");
+    if (enabled && !this.noticeAccepted && !acceptNotice) throw new Error(`Read and accept ${this.cfg.name}'s notice to turn it on`);
+    this.opts.state.set(this.cfg.id, enabled, enabled && acceptNotice);
+    return this.descriptor;
+  }
+
+  /** Passive health (5.5): find the program and run only `--version`; never a session or a login. */
+  async check(): Promise<AgentCheck> {
+    const env = { ...process.env, ...this.cfg.env };
+    const program = findProgram(this.cfg.command, env);
+    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env)) || program;
+    if (!cli) return { error: `${this.cfg.command} was not found` };
+    const version = await new Promise<AgentCheck>((resolve) => {
+      const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(cli);
+      const p = spawn(cli, ["--version"], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
+      let out = "";
+      const t = setTimeout(() => {
+        p.kill();
+        resolve({ error: "--version did not answer within 5 s" });
+      }, 5000);
+      p.stdout!.on("data", (d: Buffer) => (out += d.toString("utf8")));
+      p.stderr!.on("data", (d: Buffer) => (out += d.toString("utf8")));
+      p.on("error", (e) => {
+        clearTimeout(t);
+        resolve({ error: e.message });
+      });
+      p.on("exit", (code) => {
+        clearTimeout(t);
+        const line = out.split("\n").map((l) => l.trim()).find(Boolean);
+        resolve(code === 0 && line ? { version: line.slice(0, 120) } : { error: line?.slice(0, 200) ?? `exit ${code}` });
+      });
+    });
+    return { ...(program ? { program } : {}), ...version };
   }
 
   async start(opts: AgentStartOptions): Promise<AgentSession> {
     if (!opts.cwd) throw new Error(`${this.cfg.name} works in the project folder: set one in the project settings first.`);
+    if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
     const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
     if (!program) throw new Error(`${this.cfg.command} was not found`);
     const s = new AcpSession(this.cfg, program, opts.cwd, this.opts);
@@ -113,6 +196,7 @@ class AcpSession implements AgentSession {
   private markExited!: (why: string) => void;
   private stderr: string[] = [];
   private exitReason = "";
+  private firstTurn = true;
   private readonly me: Actor;
   private record: ((dir: "in" | "out", chunk: Buffer) => void) | undefined;
 
@@ -139,7 +223,8 @@ class AcpSession implements AgentSession {
 
   async open(): Promise<void> {
     const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(this.program); // Windows runs .cmd shims only through cmd.exe
-    const p = spawn(this.program, this.cfg.args, { cwd: this.cwd, env: { ...process.env, ...this.cfg.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
+    const env = { ...process.env, ...this.opts.env?.(), ...this.cfg.env };
+    const p = spawn(this.program, this.cfg.args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
     this.proc = p;
     this.live = true;
     p.stderr!.on("data", (d: Buffer) => {
@@ -180,7 +265,9 @@ class AcpSession implements AgentSession {
         throw new Error(`${this.cfg.name} speaks ACP version ${init.protocolVersion}; T3Lab Harness speaks version ${acp.PROTOCOL_VERSION}`);
       }
       this.caps = init.agentCapabilities ?? {};
-      const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: [] }), failed]);
+      // stdio MCP servers every ACP agent must support; http/sse ones only when it says so.
+      const servers = (this.opts.mcpServers?.() ?? []).filter((m) => !("type" in m) || (m.type === "http" ? this.caps.mcpCapabilities?.http : this.caps.mcpCapabilities?.sse));
+      const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: servers }), failed]);
       this.sessionId = s.sessionId;
     } catch (err) {
       await this.close();
@@ -214,6 +301,10 @@ class AcpSession implements AgentSession {
         }
       } else note = `\n\n(${input.images.length} image(s) were not sent: ${this.cfg.name} does not accept images.)`;
     }
+    // The first prompt of a session tells the agent about the harness tools (the t3lab CLI note).
+    const guide = this.firstTurn ? this.opts.guide?.() : undefined;
+    this.firstTurn = false;
+    if (guide) blocks.push({ type: "text", text: guide });
     blocks.push({ type: "text", text: input.text });
 
     const conn = this.conn;

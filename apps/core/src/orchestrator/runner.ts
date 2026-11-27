@@ -110,6 +110,8 @@ export class Runner {
   private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
   readonly agents: AgentRegistry;
   private readonly sessions = new Map<string, Promise<AgentSession>>();
+  /** Which agent each active run uses, so a kill switch can stop its runs. */
+  private readonly runInfo = new Map<string, { agentId: string }>();
 
   constructor(
     private readonly store: Store,
@@ -182,6 +184,7 @@ export class Runner {
 
     const ac = new AbortController();
     this.active.set(runId, ac);
+    this.runInfo.set(runId, { agentId });
     const t0 = Date.now();
     const rootFolder = project?.rootFolder ?? null;
 
@@ -217,6 +220,7 @@ export class Runner {
         outcome = { finishReason: "error", failed: { code: "internal", message: err instanceof Error ? err.message : String(err), retryable: false } };
       } finally {
         this.active.delete(runId);
+        this.runInfo.delete(runId);
       }
 
       const usage = { inputTokens: outcome.inputTokens ?? 0, outputTokens: outcome.outputTokens ?? 0 };
@@ -232,10 +236,12 @@ export class Runner {
     return { runId, messageId: userMessageId, done };
   }
 
-  /** Ends every agent session (on shutdown). */
-  async closeSessions(): Promise<void> {
-    const all = [...this.sessions.values()];
-    this.sessions.clear();
+  /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
+  async closeSessions(agentId?: string): Promise<void> {
+    const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
+    for (const [runId, info] of this.runInfo) if (agentId === undefined || info.agentId === agentId) this.active.get(runId)?.abort();
+    const all = keys.map((k) => this.sessions.get(k)!);
+    for (const k of keys) this.sessions.delete(k);
     await Promise.all(all.map((s) => s.then((x) => x.close()).catch(() => {})));
   }
 

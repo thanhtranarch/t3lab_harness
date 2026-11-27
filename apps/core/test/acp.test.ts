@@ -69,7 +69,7 @@ describe("agents.json", () => {
     expect(findProgram("node")).toBeTruthy();
     expect(findProgram("no-such-agent-xyz")).toBeUndefined();
     expect(new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "no-such-agent-xyz was not found" });
-    expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off in agents.json" });
+    expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off" });
     expect(new AcpAgent(cfg(), { clientVersion: "t" }).descriptor).toMatchObject({ kind: "acp", status: "ready", caps: { choosesModel: false } });
   });
 });
@@ -185,5 +185,70 @@ describe("generic ACP client", () => {
     expect(lines[0]).toMatchObject({ dir: "out", line: expect.stringContaining('"method":"initialize"') });
     expect(lines.some((l) => l.dir === "in" && l.line.includes("agent_message_chunk"))).toBe(true);
     expect(existsSync(dir)).toBe(true);
+  }, 20_000);
+});
+
+describe("external agents in the app (step 6)", () => {
+  it("keeps known agents off until the user turns them on and accepts the notice", async () => {
+    const { KNOWN_AGENTS } = await import("../src/agents/known.js");
+    const { AgentStateStore } = await import("../src/agents/state.js");
+    const file = join(mkdtempSync(join(tmpdir(), "t3-st-")), "agents-state.json");
+    const state = new AgentStateStore(file);
+    const codex = KNOWN_AGENTS.find((k) => k.config.id === "codex")!;
+    // Point the known entry at a program that exists, to see the switch alone.
+    const agent = new AcpAgent({ ...codex.config, command: process.execPath }, { clientVersion: "t", state, meta: codex.meta });
+    expect(agent.descriptor).toMatchObject({ source: "known", enabled: false, status: "unavailable", detail: "turned off", noticeAccepted: false });
+    expect(agent.descriptor.notice).toMatch(/your own OpenAI .* plan: your plan's limits and terms apply/);
+    expect(() => agent.setEnabled(true)).toThrow(/accept .*notice/);
+    expect(agent.setEnabled(true, true)).toMatchObject({ enabled: true, noticeAccepted: true, status: "ready" });
+    expect(new AgentStateStore(file).enabled("codex", false)).toBe(true); // saved
+    expect(agent.setEnabled(false)).toMatchObject({ enabled: false, status: "unavailable" });
+    expect(agent.setEnabled(true)).toMatchObject({ status: "ready" }); // the notice is asked once
+    expect(KNOWN_AGENTS.every((k) => k.config.enabled === false && !/gemini|antigravity/i.test(k.config.command))).toBe(true);
+  });
+
+  it("warns about Google sign-ins and keeps them off", async () => {
+    const { AgentStateStore } = await import("../src/agents/state.js");
+    const state = new AgentStateStore();
+    const g = new AcpAgent(cfg({ id: "gemini", name: "Gemini CLI", command: process.execPath }), { clientVersion: "t", state, meta: { source: "config" } });
+    expect(g.descriptor).toMatchObject({ enabled: false, status: "unavailable" });
+    expect(g.descriptor.warning).toMatch(/account suspension.*never gives it work from other agents/);
+    const mine = new AcpAgent(cfg(), { clientVersion: "t", state, meta: { source: "config" } });
+    expect(mine.descriptor).toMatchObject({ enabled: true, status: "unavailable", detail: "waiting for you to read its notice" });
+    expect(mine.descriptor.warning).toBeUndefined();
+  });
+
+  it("checks health with --version only", async () => {
+    const r = await new AcpAgent(cfg(), { clientVersion: "t" }).check();
+    expect(r).toEqual({ program: process.execPath, version: process.version });
+    expect(await new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).check()).toEqual({ error: "no-such-agent-xyz was not found" });
+  });
+
+  it("starts the agent with the CLI token, the mcp.json servers and the t3lab note", async () => {
+    const store = new Store(openDatabase(":memory:"));
+    const agent = new AcpAgent(cfg(), {
+      clientVersion: "t",
+      env: () => ({ T3_CORE_PORT: "4321", T3_CORE_TOKEN: "cli-token" }),
+      mcpServers: () => [{ name: "pdf", command: "uvx", args: ["pdf-mcp"], env: [] }],
+      guide: () => "Use the t3lab command.",
+    });
+    const runner = new Runner(store, new EventBus(store), new ProviderRegistry(), undefined, new PermissionEngine(), { agents: new AgentRegistry().add(agent) });
+    runners.push(runner);
+    const project = store.createProject("P", "", mkdtempSync(join(tmpdir(), "t3-env-")));
+    const conv = store.createConversation("C", project.id);
+    await runner.send({ conversationId: conv.id, agentId: "fake", text: "what do you have" }).done;
+    const first = JSON.parse((last(store.events(conv.id), "message.created")!.payload as MessageCreatedPayload).text);
+    expect(first).toEqual({ port: "4321", token: "set", mcp: ["pdf"], guide: true });
+    await runner.send({ conversationId: conv.id, agentId: "fake", text: "what do you have now" }).done;
+    expect(JSON.parse((last(store.events(conv.id), "message.created")!.payload as MessageCreatedPayload).text).guide).toBe(false); // once per session
+  }, 20_000);
+
+  it("the kill switch stops a running turn and ends the session", async () => {
+    const { store, conv, runner } = setup();
+    const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "wait" });
+    await new Promise((res) => setTimeout(res, 800));
+    await runner.closeSessions("fake");
+    await r.done;
+    expect(ofRun(store.events(conv.id), r.runId).at(-1)!.type).toBe("run.cancelled");
   }, 20_000);
 });

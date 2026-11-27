@@ -4,7 +4,7 @@
  * The Core also pushes { type: "event", event } for subscribed conversations.
  */
 import { z } from "zod";
-import type { AgentDescriptor } from "./agents.js";
+import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
@@ -56,6 +56,10 @@ export const RequestSchemas = {
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "deny"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
+  /** The per-agent switch. Turning an agent on needs acceptNotice the first time. UI only. */
+  "agents.setEnabled": z.object({ id: z.string(), enabled: z.boolean(), acceptNotice: z.boolean().optional() }),
+  /** Passive health: finds the program and runs only `--version`. */
+  "agents.check": z.object({ id: z.string() }),
   "tools.list": z.object({}),
   /** Runs one tool outside a model turn, for the `t3` CLI. Write tools still ask the user. */
   "tools.call": z.object({
@@ -147,6 +151,8 @@ export interface Results {
   "run.cancel": { ok: boolean };
   "permission.respond": { ok: boolean };
   "agents.list": AgentDescriptor[];
+  "agents.setEnabled": AgentDescriptor;
+  "agents.check": AgentCheck;
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[] };

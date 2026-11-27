@@ -250,7 +250,8 @@ export function ChatView() {
   };
 
   useEffect(() => {
-    core.call("agents.list", {}).then(setAgents).catch(() => {});
+    // Only agents that can answer now; the rest are turned on in Connections.
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind === "native" || x.status === "ready"))).catch(() => {});
   }, [core]);
 
   const send = async () => {
@@ -419,7 +420,7 @@ export function ChatView() {
               {agents.length > 1 && (
                 <select aria-label="Agent" value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
                   {agents.map((a) => (
-                    <option key={a.id} value={a.id} disabled={a.status !== "ready"}>{a.name}{a.status !== "ready" ? ` (${a.detail ?? "unavailable"})` : ""}</option>
+                    <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
                 </select>
               )}

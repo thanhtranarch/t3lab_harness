@@ -34,6 +34,8 @@ export interface CoreConfig {
   agentsConfigPath: string;
   /** Folder to record ACP traffic into, for replay fixtures (T3_ACP_RECORD); off when unset. */
   acpRecordDir: string | undefined;
+  /** The bundled t3lab CLI (resources/cli), put on external agents' PATH; undefined in development. */
+  cliDir: string | undefined;
 }
 
 /**
@@ -84,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
     agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),
     acpRecordDir: env.T3_ACP_RECORD || undefined,
+    cliDir: env.T3_CLI_DIR || (existsSync(join(resourcesDir(), "cli", "t3lab.mjs")) ? join(resourcesDir(), "cli") : undefined),
     knowledgeDir: findKnowledgeDir(env),
     uvPath: findUv(env),
   };

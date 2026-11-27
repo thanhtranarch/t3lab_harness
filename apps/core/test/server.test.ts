@@ -211,4 +211,23 @@ describe("Core API", () => {
     expect(events().some((e) => e.type === "message.delta" && e.from.id === "fake")).toBe(true);
     client.ws.close();
   }, 20_000);
+
+  it("switches an external agent on and off; turning on needs its notice read", async () => {
+    const { AgentStateStore } = await import("../src/agents/state.js");
+    const fake = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.url));
+    const agents = new AgentRegistry().add(new AcpAgent({ id: "fake", name: "Fake ACP", command: process.execPath, args: [fake], env: {}, enabled: false }, { clientVersion: "t", state: new AgentStateStore(), meta: { source: "known", notice: "Your plan applies." } }));
+    const c = await boot({ agents });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    await expect(client.call("agents.setEnabled", { id: "fake", enabled: true })).rejects.toThrow(/accept .*notice/);
+    expect(await client.call("agents.setEnabled", { id: "fake", enabled: true, acceptNotice: true })).toMatchObject({ status: "ready", enabled: true });
+    expect(await client.call("agents.check", { id: "fake" })).toMatchObject({ version: process.version });
+    expect(await client.call("agents.setEnabled", { id: "fake", enabled: false })).toMatchObject({ status: "unavailable", detail: "turned off" });
+    await expect(client.call("agents.setEnabled", { id: "native", enabled: false })).rejects.toThrow(/cannot be turned off/);
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    await expect(cli.call("agents.setEnabled", { id: "fake", enabled: true })).rejects.toThrow(/CLI token cannot/);
+    client.ws.close();
+    cli.ws.close();
+  });
 });
