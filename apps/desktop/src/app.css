@@ -108,6 +108,15 @@ body { overflow: hidden; }
 .guide-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--t3-sp-4); }
 .guide pre { margin: 0; white-space: pre-wrap; }
 
+/* Model servers (Connections) */
+.runs-on { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.row-actions { text-align: right; white-space: nowrap; }
+.row-actions .t3-btn + .t3-btn { margin-left: 6px; }
+.add-server { margin-top: var(--t3-sp-5); }
+.scroll-view .server-notice { margin: var(--t3-sp-5) 0 0; }
+.server-form { margin-top: var(--t3-sp-5); padding: var(--t3-sp-6); max-width: 64ch; display: grid; gap: var(--t3-sp-5); }
+.server-form h3 { margin: 0; }
+
 /* Settings */
 .rail { padding-bottom: 8px; }
 .scroll-view .note { margin-top: var(--t3-sp-4); }
@@ -202,3 +211,4 @@ body { overflow: hidden; }
 .agent-warning > .t3-tag { justify-self: start; }
 .agent-notice > .t3-label { display: block; }
 td > .t3-status { white-space: nowrap; }
+.net-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }

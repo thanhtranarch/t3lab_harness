@@ -11,7 +11,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | Part | Path | State |
 |---|---|---|
 | Shared types | `packages/protocol` | Provider interface, event envelope, WebSocket API with zod schemas |
-| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), offline mock |
+| Core | `apps/core` | Local WebSocket API on 127.0.0.1 with a per-start token, SQLite event store (WAL), agent bus, agent loop with tool calls and cancel, projects with instructions and a project folder, tools (built-in project-folder files, PDF drawing sets, Revit read tools, MCP servers over stdio) with a permission engine (read tools run, write tools ask), providers: Anthropic (official SDK, models listed from the API), OpenAI and Ollama/LM Studio (OpenAI-compatible), Gemini API (API key), custom OpenAI-compatible servers added by URL (llama.cpp, vLLM, office GPU server), offline mock |
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image attachments; project picker with instructions and folder; Drawings view (PDF sheet viewer); Connections view with providers, tool servers and tools; other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
@@ -143,6 +143,22 @@ Two loops, both measured and both under your control:
 - **Measure:** tests, build, and `pnpm --filter @t3lab/core bench`: sheet index of a 60-sheet set, text search, Core start, harness time per eval case, UI main chunk, OCR of an A1 sheet. Each has a budget; the report is in the run summary.
 - **Propose:** only if the repo has an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) secret. Claude Code (the official action, pinned to a commit) makes **one** focused improvement with before/after numbers and opens a **draft PR**. It may not touch workflows, pins or eval answers, lower a budget or skip a test, and it never merges.
 - Note: a PR opened with the workflow's `GITHUB_TOKEN` does not start CI by itself (a GitHub rule). Push a commit to it or re-run CI, or give the action a GitHub App token if you want CI on these PRs automatically.
+
+## Model servers (llama.cpp, vLLM, LM Studio, office GPU)
+
+Any server that speaks the OpenAI API can be added in **Connections → Add a model server**: a name, the base URL (for example `http://192.168.1.20:8000/v1`) and an optional key. Only `http://` and `https://` addresses are accepted. Adding a server calls nothing; **Test** and **Check connection** call `GET /models`, and the models are always listed from the server. New servers appear in the chat's provider picker.
+
+The address decides where the server runs, and so whether it counts as **local** or **cloud**:
+
+| Where | Addresses | Counts as |
+|---|---|---|
+| This PC | `localhost`, `127.x.x.x`, `::1` | Local |
+| Office network | `10.x`, `172.16–31.x`, `192.168.x`, `169.254.x`, `100.64–127.x` (VPNs), `fc00::/7`, `fe80::/10`, bare names (`gpu-server`) and `.local` / `.lan` / `.internal` names | Local |
+| Cloud | Every other address | Cloud |
+
+A name the Harness cannot place counts as cloud, the safe side. For an office server with a public-looking name, choose "Office network" in the form. Settings → Network calls lists every server you added and its address.
+
+The list is saved in `accounts.json` in the data folder, **without keys**. A key typed in the form is kept in the Core's memory until the app closes. To keep a key across restarts in dev, set the variable shown in Connections (for example `T3_SERVER_KEY_OFFICE_GPU_1A2B=...`) in `.env`. A key over plain `http://` is refused for a cloud server.
 
 ## MCP servers
 

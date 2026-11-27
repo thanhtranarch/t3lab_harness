@@ -9,6 +9,7 @@ import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, Profi
 import type { BusEvent } from "./events.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
+import type { ServerWhere } from "./servers.js";
 import type { PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -106,6 +107,18 @@ export const RequestSchemas = {
   "providers.list": z.object({}),
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
+  /** Adds an OpenAI-compatible server by base URL (4.5). Makes no network call. */
+  "provider.addServer": z.object({
+    label: z.string().trim().min(1).max(80),
+    baseUrl: z.string().min(1).max(500),
+    /** Optional key. Kept in the Core's memory only, never written to disk. */
+    apiKey: z.string().max(4000).optional(),
+    /** Override for a host the Core cannot place, e.g. an office server with a public-looking name. */
+    where: z.enum(["lan", "cloud"]).optional(),
+  }),
+  "provider.removeServer": z.object({ accountId: z.string() }),
+  /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
+  "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -133,12 +146,23 @@ export interface ProviderAccount {
   id: string;
   kind: ProviderKind;
   label: string;
-  /** Where the key or login comes from, shown in the UI. Never the secret itself. */
-  credential: "env" | "keychain" | "none" | "local";
+  /**
+   * Where the key or login comes from, shown in the UI. Never the secret itself.
+   * "session": typed in the UI and kept in the Core's memory until it stops.
+   */
+  credential: "env" | "keychain" | "none" | "local" | "session";
+  /** The server address, for model servers. Shown in Settings → Network calls. */
+  baseUrl?: string;
+  /** Where the model runs. "this-pc" and "lan" are local; "cloud" leaves the office. */
+  where?: ServerWhere;
+  /** Added by the user (provider.addServer), so it can be removed. */
+  custom?: boolean;
+  /** For custom servers: the environment variable the Core reads the key from at start. */
+  keyRef?: string;
 }
 
 export interface Results {
-  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; cli: { enabled: boolean; discoveryFile?: string } };
+  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "project.list": Project[];
@@ -178,6 +202,9 @@ export interface Results {
   "providers.list": ProviderAccount[];
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;
+  "provider.addServer": ProviderAccount;
+  "provider.removeServer": { ok: boolean };
+  "provider.testServer": HealthResult;
 }
 
 export interface RpcRequest<M extends Method = Method> {

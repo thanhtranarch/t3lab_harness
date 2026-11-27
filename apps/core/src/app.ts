@@ -7,6 +7,7 @@ import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { Runner } from "./orchestrator/runner.js";
 import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
+import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
@@ -55,7 +56,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
   const bus = new EventBus(store);
-  const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, opts.secrets ?? envSecrets());
+  const secrets = opts.secrets ?? envSecrets();
+  const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
+  // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
+  const servers = new CustomServers(providers, secrets, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "accounts.json"));
+  servers.load();
+  if (servers.loadError) console.error(`[core] ${servers.loadError}`);
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
@@ -114,7 +120,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   }
 
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents });
-  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, tools, permissions, drawings, knowledge, improve });
+  const server: RunningServer = await startServer({ host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, permissions, drawings, knowledge, improve });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

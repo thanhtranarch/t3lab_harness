@@ -9,6 +9,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
@@ -28,6 +29,8 @@ export interface ServerDeps {
   bus: EventBus;
   runner: Runner;
   providers: ProviderRegistry;
+  /** Custom model servers. Account editing is for the UI token only, never in CLI_METHODS. */
+  servers?: CustomServers;
   tools: ToolHost;
   permissions: PermissionEngine;
   drawings: DrawingIndex;
@@ -122,6 +125,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return {
             version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
             agentsConfigPath: d.agentsConfig?.path ?? "", ...(d.agentsConfig?.error ? { agentsConfigError: d.agentsConfig.error } : {}),
+            ...(d.servers?.file ? { accountsPath: d.servers.file } : {}), ...(d.servers?.loadError ? { accountsError: d.servers.loadError } : {}),
             cli: d.cli ?? { enabled: false },
           };
         case "conversation.create": {
@@ -291,6 +295,25 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const a = d.providers.get((p as unknown as { accountId: string }).accountId);
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");
           return a.healthCheck();
+        }
+        case "provider.addServer": {
+          if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
+          const q = RequestSchemas["provider.addServer"].parse(raw);
+          try {
+            return d.servers.add(q);
+          } catch (err) {
+            if (err instanceof ServerInputError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "provider.removeServer": {
+          const id = (p as unknown as { accountId: string }).accountId;
+          if (!d.providers.account(id)?.custom) throw new RpcFailure("not_found", "Not a model server you added");
+          return { ok: d.servers?.remove(id) ?? false };
+        }
+        case "provider.testServer": {
+          if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
+          return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));
         }
       }
     };

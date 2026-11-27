@@ -1,4 +1,5 @@
 import type { ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 
@@ -18,8 +19,10 @@ export function SettingsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => {});
   }, [core]);
 
-  const cloud = accounts.filter((a) => a.credential === "env" || a.credential === "keychain");
-  const local = accounts.filter((a) => a.credential === "local" || a.credential === "none");
+  const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
+  const cloud = accounts.filter(isCloud);
+  const local = accounts.filter((a) => !isCloud(a));
+  const custom = accounts.filter((a) => a.custom);
   const mcp = servers.filter((s) => s.kind === "mcp-stdio");
 
   return (
@@ -54,6 +57,25 @@ export function SettingsView() {
             <td>{local.length ? <span className="t3-muted">Local: {local.map((a) => a.label).join(", ")}</span> : null}</td>
           </tr>
           <tr>
+            <td>Model servers you added</td>
+            <td className="t3-muted">The address of each server</td>
+            <td className="t3-muted">You send a message to it, open its model list or press Test / Check connection. Adding one calls nothing</td>
+            <td>
+              {custom.length ? (
+                <ul className="net-list">
+                  {custom.map((a) => (
+                    <li key={a.id}>
+                      {a.label} <span className="t3-data t3-faint">{a.baseUrl}</span> <span className="t3-tag">{isLocalWhere(a.where) ? "Local" : "Cloud"}</span>{" "}
+                      <span className="t3-muted">{a.where ? WHERE_LABEL[a.where] : ""}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="t3-faint">None</span>
+              )}
+            </td>
+          </tr>
+          <tr>
             <td>MCP servers and their tools</td>
             <td className="t3-muted">Whatever each server calls</td>
             <td className="t3-muted">You add the server in mcp.json. It starts with the app</td>
@@ -85,6 +107,10 @@ export function SettingsView() {
           <tr>
             <td>MCP config</td>
             <td className="t3-data">{info?.mcpConfigPath ?? "…"}</td>
+          </tr>
+          <tr>
+            <td>Model servers</td>
+            <td className="t3-data">{info ? (info.accountsPath ?? "In memory only") : "…"}</td>
           </tr>
           <tr>
             <td>Agent CLI access</td>

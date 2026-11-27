@@ -64,7 +64,15 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    const res = await this.fetch(`${this.base}/models`, { headers: this.headers() });
+    let res: Response;
+    try {
+      // A LAN server that is switched off can hang for a long time; give up after 15 s.
+      res = await this.fetch(`${this.base}/models`, { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    } catch (err) {
+      const cause = (err as { cause?: { code?: string } }).cause?.code;
+      const why = (err as Error).name === "TimeoutError" ? "no answer in 15 s" : cause ?? (err instanceof Error ? err.message : String(err));
+      throw new Error(`Could not reach ${this.base}: ${why}`);
+    }
     if (!res.ok) throw new Error(`GET /models failed: ${res.status} ${res.statusText}`);
     const body = (await res.json()) as { data?: { id: string }[] };
     // Capabilities are unknown for most OpenAI-compatible servers; the UI lets the user override (section 4.2).
