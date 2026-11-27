@@ -6,6 +6,9 @@
     -> {"id": 3, "method": "embed", "params": {"model_dir": "...", "onnx": "model.onnx", "texts": ["..."], "kind": "query"}}
     <- {"id": 3, "result": {"vectors": [[...384 floats...]], "dims": 384}}
 
+Long requests (dxf_extract, ifc_extract, tables_extract, vecmap) also write progress lines
+before their reply: {"id": 4, "progress": {"stage": "reading properties", "done": 250, "total": 900}}.
+
 The first line written is {"ready": true, ...}. Logs go to stderr. Requests run one
 at a time; the Core queues them. The worker exits when stdin closes.
 """
@@ -16,15 +19,32 @@ import json
 import os
 import sys
 import traceback
-from typing import Any
+from typing import Any, Callable
 
 from . import __version__
+
+#: Optional package groups (pyproject.toml [project.optional-dependencies]) and a package that shows each is installed.
+EXTRAS = {"formats": ["ezdxf", "ifcopenshell", "pdfplumber"], "umap": ["umap-learn"]}
+
+
+def extras() -> dict[str, dict[str, str] | None]:
+    """Installed extras with their package versions; None for an extra that is not installed."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    out: dict[str, dict[str, str] | None] = {}
+    for name, pkgs in EXTRAS.items():
+        try:
+            out[name] = {p: version(p) for p in pkgs}
+        except PackageNotFoundError:
+            out[name] = None
+    return out
 
 
 def info() -> dict[str, Any]:
     from importlib.metadata import version
 
     return {
+        "extras": extras(),
         "worker": __version__,
         "python": sys.version.split()[0],
         "rapidocr": version("rapidocr"),
@@ -35,7 +55,22 @@ def info() -> dict[str, Any]:
     }
 
 
-def handle(method: str, params: dict[str, Any]) -> Any:
+def _file(params: dict[str, Any]) -> str:
+    path = params.get("path")
+    if not isinstance(path, str):
+        raise ValueError("path (string) is required")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"file not found: {path}")
+    return path
+
+
+def _needs(extra: str) -> None:
+    if extras().get(extra) is None:
+        what = "CAD/IFC formats" if extra == "formats" else "UMAP"
+        raise RuntimeError(f"{what} are not installed in the knowledge worker. Turn them on in Connections, Knowledge worker.")
+
+
+def handle(method: str, params: dict[str, Any], progress: Callable[[dict[str, Any]], None] | None = None) -> Any:
     if method == "ping":
         return {"ok": True}
     if method == "info":
@@ -63,6 +98,35 @@ def handle(method: str, params: dict[str, Any]) -> Any:
             onnx_file=str(params.get("onnx") or "model.onnx"),
             spm_file=str(params.get("spm") or "sentencepiece.bpe.model"),
         )
+    if method == "extras":
+        return extras()
+    if method == "dxf_extract":
+        from .dxf import check_not_dwg, dxf_extract
+
+        path = _file(params)
+        check_not_dwg(path)
+        _needs("formats")
+        return dxf_extract(path, progress)
+    if method == "ifc_extract":
+        _needs("formats")
+        from .ifc import MAX_ELEMENTS, ifc_extract
+
+        return ifc_extract(_file(params), progress, int(params.get("max_elements") or MAX_ELEMENTS))
+    if method == "tables_extract":
+        _needs("formats")
+        from .tables import extract_tables
+
+        pages = params.get("pages")
+        return extract_tables(_file(params), [int(p) for p in pages] if isinstance(pages, list) else None, progress)
+    if method == "vecmap":
+        from .vecmap import vecmap
+
+        cache = params.get("cache_dir")
+        return vecmap(_file(params), int(params["n"]), int(params["dims"]), str(params.get("method") or "pca"), str(cache) if cache else None, params.get("key"))
+    if method == "vecmap_transform":
+        from .vecmap import vecmap_transform
+
+        return vecmap_transform(str(params["cache_dir"]), str(params["key"]), str(params.get("method") or "pca"), params.get("vectors") or [])
     raise ValueError(f"unknown method: {method}")
 
 
@@ -80,7 +144,12 @@ def main() -> int:
         try:
             msg = json.loads(line)
             rid = msg.get("id")
-            reply = {"id": rid, "result": handle(str(msg.get("method")), msg.get("params") or {})}
+
+            def progress(p: dict[str, Any], rid: Any = rid) -> None:
+                out.write(json.dumps({"id": rid, "progress": p}) + "\n")
+                out.flush()
+
+            reply = {"id": rid, "result": handle(str(msg.get("method")), msg.get("params") or {}, progress)}
         except Exception as err:  # every error goes back to the Core, the worker keeps running
             traceback.print_exc(file=sys.stderr)
             reply = {"id": rid, "error": {"message": str(err) or type(err).__name__}}

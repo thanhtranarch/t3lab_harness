@@ -31,6 +31,7 @@ import {
   type KnowledgeNetworkInfo,
   type KnowledgeRetrieval,
   type KnowledgeSettings,
+  type KnowledgeTables,
   type ModelInfo,
   type SheetBox,
 } from "@t3lab/protocol";
@@ -42,7 +43,8 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import { readPdfText } from "../drawings/pdf.js";
 import { fold, pageTextSource, type OutlineEntry, type PageText } from "../drawings/sheets.js";
 import { insideRoot } from "../tools/files.js";
-import { chunkPdf, chunkText, documentTitle, ftsQuery, matchBox, matchLine, matchRanges, snippet, type Chunk, type ChunkLine } from "./chunk.js";
+import { chunkPdf, chunkText, documentTitle, ftsQuery, matchBox, matchLine, matchRanges, matchRef, snippet, type Chunk, type ChunkLine } from "./chunk.js";
+import { chunkDxf, chunkIfc, chunkTables, DWG_NOTE, isDwg, MAX_DXF_BYTES, MAX_IFC_BYTES, type Formats } from "./formats.js";
 import { reciprocalRankFusion, SqliteVectorStore, type VectorStore } from "./vectors.js";
 import { chunkDocx, chunkXlsx, docxTitle } from "./office.js";
 import { fetchPage, webUnits, WebFetchError, type WebBlock } from "./web.js";
@@ -73,6 +75,8 @@ export function kindOf(path: string): KnowledgeDocKind | undefined {
   if (p.endsWith(".pdf")) return "pdf";
   if (p.endsWith(".docx")) return "docx";
   if (p.endsWith(".xlsx")) return "xlsx";
+  if (p.endsWith(".dxf")) return "dxf";
+  if (p.endsWith(".ifc")) return "ifc";
   return KNOWLEDGE_TEXT_EXTENSIONS.some((e) => p.endsWith(e)) ? "text" : undefined;
 }
 
@@ -87,10 +91,10 @@ interface HitRow {
   path: string; title: string; kind: KnowledgeDocKind; kb_id: string; kb_name: string; score: number; cell_range: string | null; url: string | null;
 }
 
-const toDoc = (r: DocRow, embedded: number): KnowledgeDocument => ({
+const toDoc = (r: DocRow, embedded: number, extra: Pick<KnowledgeDocument, "tables" | "progress"> = {}): KnowledgeDocument => ({
   id: r.id, kbId: r.kb_id, path: r.path, ...(r.title ? { title: r.title } : {}), kind: r.kind, status: r.status, pages: r.pages, chunks: r.chunks, scannedPages: r.scanned_pages, size: r.size,
   ...(r.error ? { error: r.error } : {}), indexedAt: r.indexed_at, embedded, ...(r.embed_error ? { embedError: r.embed_error } : {}),
-  ...(r.url ? { url: r.url } : {}), ...(r.fetched_at ? { fetchedAt: r.fetched_at } : {}),
+  ...(r.url ? { url: r.url } : {}), ...(r.fetched_at ? { fetchedAt: r.fetched_at } : {}), ...extra,
 });
 const settingsOf = (r: KbRow): KnowledgeSettings => knowledgeSettings(r.settings_json ? (JSON.parse(r.settings_json) as Partial<KnowledgeSettings>) : null);
 const embeddingOf = (r: KbRow): KnowledgeEmbedding | null => (r.embedding_json ? (JSON.parse(r.embedding_json) as KnowledgeEmbedding) : null);
@@ -127,6 +131,8 @@ export interface KnowledgeServiceOptions {
   glossaryFile?: string;
   /** Web page fetches (tests pass a local fixture). */
   fetchImpl?: typeof fetch;
+  /** DXF, IFC and PDF tables through the knowledge worker (v1 formats). */
+  formats?: Formats;
 }
 
 export class KnowledgeError extends Error {
@@ -149,6 +155,9 @@ export class KnowledgeService {
   readonly local: LocalModels | undefined;
   private readonly glossaryFile: string | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
+  readonly formats: Formats | undefined;
+  /** Document id → the file the worker is reading for it (progress bar). */
+  private readonly reading = new Map<string, string>();
 
   constructor(
     private readonly db: Db,
@@ -162,6 +171,7 @@ export class KnowledgeService {
     this.local = opts.localModels;
     this.glossaryFile = opts.glossaryFile;
     this.fetchImpl = opts.fetchImpl;
+    this.formats = opts.formats;
     // Nothing is embedding at start: the queue lives in memory. The user presses Embed to go on.
     db.prepare("UPDATE kb_document SET status = 'indexed' WHERE status = 'embedding'").run();
   }
@@ -184,9 +194,19 @@ export class KnowledgeService {
         .all(r.id, modelKey(embedding)) as { d: string; n: number }[];
       for (const x of rows) counts.set(x.d, x.n);
     }
+    const tables = new Map(
+      (this.db
+        .prepare("SELECT c.document_id AS d, COUNT(DISTINCT c.cell_range) AS n FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id WHERE d.kb_id = ? AND d.kind = 'pdf' AND c.cell_range LIKE 'table %' GROUP BY c.document_id")
+        .all(r.id) as { d: string; n: number }[]).map((x) => [x.d, x.n]),
+    );
+    const extra = (d: DocRow): Pick<KnowledgeDocument, "tables" | "progress"> => {
+      const file = this.reading.get(d.id);
+      const progress = file ? this.formats?.progress.get(file) : undefined;
+      return { ...(tables.get(d.id) ? { tables: tables.get(d.id)! } : {}), ...(progress ? { progress } : {}) };
+    };
     return {
       id: r.id, projectId: r.project_id, name: r.name, createdAt: r.created_at, sources: JSON.parse(r.sources_json), chunking: JSON.parse(r.chunking_json),
-      embedding, settings: settingsOf(r), documents: docs.map((d) => toDoc(d, counts.get(d.id) ?? 0)),
+      embedding, settings: settingsOf(r), documents: docs.map((d) => toDoc(d, counts.get(d.id) ?? 0, extra(d))),
     };
   }
 
@@ -413,7 +433,8 @@ export class KnowledgeService {
       }
       const s = await stat(insideRoot(root, rel)).catch(() => undefined);
       if (!s) throw new KnowledgeError("bad_request", `Not found in the project folder: ${p}`);
-      if (s.isFile() && !kindOf(rel)) throw new KnowledgeError("bad_request", `${p} is not a PDF, Word, Excel or text file`);
+      if (s.isFile() && isDwg(rel)) throw new KnowledgeError("bad_request", `${p}: ${DWG_NOTE}`);
+      if (s.isFile() && !kindOf(rel)) throw new KnowledgeError("bad_request", `${p} is not a PDF, Word, Excel, DXF, IFC or text file`);
       sources.add(rel);
       excluded = excluded.filter((x) => x !== rel && !(rel === "." || x.startsWith(`${rel}/`)));
     }
@@ -540,14 +561,16 @@ export class KnowledgeService {
       const s = await stat(file).catch(() => undefined);
       if (!s?.isFile()) throw new Error("File not found in the project folder");
       const wasIndexed = d.indexed_at !== null && !d.error;
+      // A PDF read before CAD/IFC formats were installed gets its tables now.
+      const needTables = d.kind === "pdf" && !!d.sha256 && !!this.formats?.available() && !this.formats.cachedTables(d.sha256);
       // Same size and date as last time: nothing to read.
-      if (!force && wasIndexed && d.size === s.size && d.mtime_ms === s.mtimeMs) return this.afterIndex(id);
-      const limit = d.kind === "pdf" ? MAX_PDF_BYTES : d.kind === "docx" || d.kind === "xlsx" ? MAX_OFFICE_BYTES : MAX_TEXT_BYTES;
+      if (!force && !needTables && wasIndexed && d.size === s.size && d.mtime_ms === s.mtimeMs) return this.afterIndex(id);
+      const limit = d.kind === "pdf" ? MAX_PDF_BYTES : d.kind === "docx" || d.kind === "xlsx" ? MAX_OFFICE_BYTES : d.kind === "dxf" ? MAX_DXF_BYTES : d.kind === "ifc" ? MAX_IFC_BYTES : MAX_TEXT_BYTES;
       if (s.size > limit) throw new Error(`The file is ${Math.round(s.size / 1048576)} MB; the limit is ${limit / 1048576} MB`);
       this.setStatus(id, "parsing");
       const buf = await readFile(file);
       const sha = createHash("sha256").update(buf).digest("hex");
-      if (!force && wasIndexed && d.sha256 === sha) {
+      if (!force && !needTables && wasIndexed && d.sha256 === sha) {
         this.db.prepare("UPDATE kb_document SET status = 'indexed', size = ?, mtime_ms = ? WHERE id = ?").run(s.size, s.mtimeMs, id);
         return this.afterIndex(id);
       }
@@ -564,6 +587,26 @@ export class KnowledgeService {
         pages = text.pages.length;
         scanned = text.pages.filter((p) => pageTextSource(p) === "none").length;
         chunks = chunkPdf(text.pages, text.outline, chunking);
+        // Tables of the text layer as markdown chunks, when CAD/IFC formats are installed (pdfplumber).
+        if (this.formats?.available()) {
+          this.reading.set(id, file);
+          try {
+            const t = await this.formats.tables(file, this.abort.signal, sha);
+            chunks.push(...chunkTables(t.tables, title, chunking, chunks.length));
+          } catch {
+            // the text chunks are kept; tables.extract reports the error when asked
+          } finally {
+            this.reading.delete(id);
+          }
+        }
+      } else if (d.kind === "dxf" || d.kind === "ifc") {
+        if (!this.formats) throw new Error("DXF and IFC files need the knowledge worker, which is not part of this setup");
+        this.reading.set(id, file);
+        try {
+          chunks = d.kind === "dxf" ? chunkDxf(await this.formats.dxf(file, this.abort.signal, sha), title, chunking) : chunkIfc(await this.formats.ifc(file, this.abort.signal, sha), title, chunking);
+        } finally {
+          this.reading.delete(id);
+        }
       } else if (d.kind === "docx") {
         title = docxTitle(buf) ?? title;
         chunks = chunkDocx(buf, chunking);
@@ -746,14 +789,15 @@ export class KnowledgeService {
     const s = snippet(r.text, ranges);
     const lines = r.lines_json ? (JSON.parse(r.lines_json) as ChunkLine[]) : undefined;
     const box = matchBox(lines, ranges, s.start, s.end) ?? (r.bbox_json ? (JSON.parse(r.bbox_json) as SheetBox) : undefined);
-    // Text files: cite the line of the match, not the start of the chunk.
+    // Text files: cite the line of the match, not the start of the chunk. IFC: the element of the matched line.
     const line = r.line ? (matchLine(lines, ranges, s.start, s.end) ?? r.line) : undefined;
+    const range = matchRef(lines, r.text, ranges) ?? r.cell_range;
     const name = r.path.split("/").pop() ?? r.path;
     return {
       chunkId: r.id, kbId: r.kb_id, kbName: r.kb_name, documentId: r.document_id, path: r.path, title: r.title,
       ...(r.page ? { page: r.page } : {}), ...(line ? { line } : {}), ...(r.heading_path ? { heading: r.heading_path } : {}),
       snippet: s.snippet, marks: s.marks, text: r.text, score: r.score, kind: r.kind,
-      ...(r.cell_range ? { range: r.cell_range } : {}), ...(r.url ? { url: r.url } : {}),
+      ...(range ? { range } : {}), ...(r.url ? { url: r.url } : {}),
       ...(box ? { box } : {}),
       ...(r.kind === "pdf" && r.page ? { ref: { path: r.path, page: r.page, ...(box ? { box } : {}), label: `${name}, p. ${r.page}` } } : {}),
     };
@@ -919,7 +963,7 @@ export class KnowledgeService {
 
   /* ── Chunk table (8.4) ── */
 
-  chunks(kbId: string, documentId: string, f: { text?: string; page?: number; embedded?: boolean; offset?: number; limit?: number } = {}): KnowledgeChunkPage {
+  chunks(kbId: string, documentId: string, f: { text?: string; page?: number; embedded?: boolean; chunkId?: number; offset?: number; limit?: number } = {}): KnowledgeChunkPage {
     const kb = this.kbRow(kbId);
     if (!this.db.prepare("SELECT id FROM kb_document WHERE id = ? AND kb_id = ?").get(documentId, kbId)) throw new KnowledgeError("not_found", "Document not found");
     const emb = embeddingOf(kb);
@@ -935,6 +979,10 @@ export class KnowledgeService {
       where.push("c.page = ?");
       args.push(f.page);
     }
+    if (f.chunkId) {
+      where.push("c.id = ?");
+      args.push(f.chunkId);
+    }
     if (f.embedded !== undefined) where.push(`v.chunk_id IS ${f.embedded ? "NOT " : ""}NULL`);
     const from = `FROM kb_chunk c LEFT JOIN kb_vector v ON v.chunk_id = c.id AND v.model = ? WHERE ${where.join(" AND ")}`;
     const key = emb ? modelKey(emb) : "";
@@ -942,10 +990,33 @@ export class KnowledgeService {
     const offset = Math.max(0, Math.floor(f.offset ?? 0));
     const limit = Math.min(Math.max(1, Math.floor(f.limit ?? 50)), 200);
     const rows = this.db
-      .prepare(`SELECT c.id, c.ordinal, c.page, c.line, c.heading_path, c.tokens, c.text, v.chunk_id IS NOT NULL AS embedded ${from} ORDER BY c.ordinal LIMIT ? OFFSET ?`)
-      .all(key, ...args, limit, offset) as { id: number; ordinal: number; page: number | null; line: number | null; heading_path: string; tokens: number; text: string; embedded: number }[];
-    const chunks: KnowledgeChunk[] = rows.map((r) => ({ id: r.id, ordinal: r.ordinal, page: r.page, line: r.line, heading: r.heading_path, tokens: r.tokens, embedded: !!r.embedded, text: r.text }));
+      .prepare(`SELECT c.id, c.ordinal, c.page, c.line, c.cell_range, c.heading_path, c.tokens, c.text, v.chunk_id IS NOT NULL AS embedded ${from} ORDER BY c.ordinal LIMIT ? OFFSET ?`)
+      .all(key, ...args, limit, offset) as { id: number; ordinal: number; page: number | null; line: number | null; cell_range: string | null; heading_path: string; tokens: number; text: string; embedded: number }[];
+    const chunks: KnowledgeChunk[] = rows.map((r) => ({ id: r.id, ordinal: r.ordinal, page: r.page, line: r.line, ...(r.cell_range ? { range: r.cell_range } : {}), heading: r.heading_path, tokens: r.tokens, embedded: !!r.embedded, text: r.text }));
     return { total, offset, chunks };
+  }
+
+  /** Tables found in a PDF of the base (from the worker's cache; nothing is read again). */
+  tables(kbId: string, documentId: string): KnowledgeTables {
+    const d = this.db.prepare("SELECT * FROM kb_document WHERE id = ? AND kb_id = ?").get(documentId, kbId) as DocRow | undefined;
+    if (!d) throw new KnowledgeError("not_found", "Document not found");
+    if (d.kind !== "pdf") throw new KnowledgeError("bad_request", "Only PDF documents have tables");
+    const t = d.sha256 ? this.formats?.cachedTables(d.sha256) : undefined;
+    return { documentId: d.id, path: d.path, tables: t?.tables ?? [], scanned: t?.scanned ?? [] };
+  }
+
+  /** The query vector of a base's model (the probe): goes where the model is, like a search. */
+  async embedQuery(kbId: string, text: string, signal?: AbortSignal): Promise<number[]> {
+    const emb = embeddingOf(this.kbRow(kbId));
+    if (!emb) throw new KnowledgeError("bad_request", "This knowledge base has no embedding model, so it has no vectors to map");
+    const [v] = await this.embedTexts(emb, [text], "query", signal);
+    if (!v?.length) throw new Error("The model returned no vector for the query");
+    return v;
+  }
+
+  /** The base's embedding model, or null (checks the base exists). */
+  embeddingOf(kbId: string): KnowledgeEmbedding | null {
+    return embeddingOf(this.kbRow(kbId));
   }
 
   /* ── Helpers ── */

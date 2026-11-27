@@ -10,7 +10,7 @@
   },
   "uv": {
     "version": "0.13.8",
-    "note": "Pinned uv shipped inside the app; it installs the OCR worker (Python and packages) only when the user asks. Update version and every sha256 together (from the .sha256 files of https://github.com/astral-sh/uv/releases/tag/<version>).",
+    "note": "Pinned uv shipped inside the app; it installs the knowledge worker (Python and the locked packages: OCR, embeddings, and the optional CAD/IFC formats and UMAP parts the user turns on) only when the user asks; packages come from apps/knowledge-py/uv.lock with their hashes. Update version and every sha256 together (from the .sha256 files of https://github.com/astral-sh/uv/releases/tag/<version>).",
     "targets": {
       "win-x64": { "file": "uv-x86_64-pc-windows-msvc.zip", "sha256": "529e78a9cec6cd7e3e014f7ecd8bda0c113969d4ed0f2efeedb85c30943325b8", "binary": "uv.exe" },
       "linux-x64": { "file": "uv-x86_64-unknown-linux-gnu.tar.gz", "sha256": "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91", "binary": "uv-x86_64-unknown-linux-gnu/uv" },

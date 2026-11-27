@@ -257,7 +257,7 @@ export function ChunkTable({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Knowl
         <thead>
           <tr>
             <th className="n">#</th>
-            <th className="n">{doc.kind === "pdf" ? "Page" : "Line"}</th>
+            <th className={doc.kind === "pdf" || doc.kind === "text" ? "n" : ""}>{doc.kind === "pdf" ? "Page" : doc.kind === "text" ? "Line" : "Where"}</th>
             <th>Section</th>
             <th className="n">Tokens</th>
             {kb.embedding && <th>Vector</th>}
@@ -268,11 +268,11 @@ export function ChunkTable({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Knowl
           {data?.chunks.map((c) => (
             <tr key={c.id}>
               <td className="n">{c.ordinal + 1}</td>
-              <td className="n">
+              <td className={doc.kind === "pdf" || doc.kind === "text" ? "n" : "t3-data kb-chunk-heading"}>
                 {doc.kind === "pdf" && c.page ? (
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" title={`Open page ${c.page}`} onClick={() => openDrawing({ path: doc.path, page: c.page!, label: `${name}, p. ${c.page}` })}>{c.page}</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" title={`Open page ${c.page}${c.range ? `, ${c.range}` : ""}`} onClick={() => openDrawing({ path: doc.path, page: c.page!, label: `${name}, p. ${c.page}` })}>{c.page}{c.range ? `, ${c.range}` : ""}</button>
                 ) : (
-                  (c.line ?? "")
+                  (c.range ?? c.line ?? "")
                 )}
               </td>
               <td className="kb-chunk-heading t3-muted" title={c.heading}>{c.heading}</td>

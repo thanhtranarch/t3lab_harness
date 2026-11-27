@@ -58,7 +58,10 @@ describe("network privacy", () => {
       throw new Error(`no answer to ${method}`);
     };
 
-    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list", "knowledge.localModel", "knowledge.network"]) await call(m);
+    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list", "knowledge.localModel", "knowledge.network", "ocr.status"]) await call(m);
+    // The v1 format tools are listed (read-only) and installing their packages stays a click away.
+    const tools = (await call("tools.list")) as { id: string; risk: string }[];
+    expect(tools.filter((t) => /^(dxf|ifc|tables)__/.test(t.id)).map((t) => [t.id, t.risk])).toEqual([["dxf__inspect", "read"], ["ifc__inspect", "read"], ["ifc__query", "read"], ["tables__extract", "read"]]);
     const conv = (await call("conversation.create")) as { id: string };
     await call("events.subscribe", { conversationId: conv.id });
     await call("provider.models", { accountId: "mock" });

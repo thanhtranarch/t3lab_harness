@@ -66,6 +66,23 @@ export interface OcrStatus {
   /** Last lines of the install log, while installing. */
   log?: string[];
   error?: string;
+  /** Optional package groups of the worker, each installed only when the user turns it on. */
+  extras?: WorkerExtra[];
+}
+
+export type WorkerExtraId = "formats" | "umap";
+
+/** An optional part of the knowledge worker (pyproject.toml extras, sizes from extras.json). */
+export interface WorkerExtra {
+  id: WorkerExtraId;
+  label: string;
+  /** Main packages, e.g. ["ezdxf", "ifcopenshell", "pdfplumber"]. */
+  packages: string[];
+  /** Download for this PC's platform, in bytes (from the lock file). */
+  download?: number;
+  /** Disk used once installed, in MB (measured on Linux). */
+  diskMb?: number;
+  installed: boolean;
 }
 
 /** HTTP route that serves a PDF of the project folder to the viewer (Bearer token, Range supported). */

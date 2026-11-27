@@ -29,17 +29,18 @@ jobs:
       - run: pnpm build
 
   knowledge-worker:
-    name: OCR worker (Python)
+    name: Knowledge worker (Python)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.8"
-      - name: Install the locked packages (as the app does, plus pytest)
-        run: uv sync --frozen
+      - name: Install the locked packages with both optional parts (as the app does when they are turned on, plus pytest and reportlab)
+        run: uv sync --frozen --extra formats --extra umap
         working-directory: apps/knowledge-py
-      - run: uv run pytest -q
+      - name: Worker tests (OCR, embeddings, DXF, IFC, PDF tables, vector map, wheels for win_amd64 and manylinux x86_64)
+        run: uv run --frozen --extra formats --extra umap pytest -q
         working-directory: apps/knowledge-py
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -51,6 +52,10 @@ jobs:
         run: pnpm --filter @t3lab/core exec vitest run test/ocr.test.ts
         env:
           T3_TEST_OCR: "1"
+      - name: Core against the real worker (DXF, IFC and table chunks with citations, tools, vector map with PCA and UMAP)
+        run: pnpm --filter @t3lab/core exec vitest run test/formats.test.ts
+        env:
+          T3_TEST_WORKER: "1"
 
   shell-linux:
     name: Shell (Rust tests, Linux)

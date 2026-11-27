@@ -24,6 +24,9 @@ import { KnowledgeWorker } from "./worker/knowledge.js";
 import { KnowledgeService } from "./knowledge/service.js";
 import { LocalModels } from "./knowledge/localEmbed.js";
 import { KnowledgeServer } from "./tools/knowledge.js";
+import { Formats } from "./knowledge/formats.js";
+import { VectorMaps } from "./knowledge/vectorMap.js";
+import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -113,7 +116,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
   // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
   const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
-  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
+  const formats = new Formats({ worker: knowledge, ...(opts.db ? {} : { cacheDir: join(cfg.dataDir, "formats") }) });
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // The vector map and query probe (8.4), cached by the vector set's hash in <data>/vecmap.
+  const vectorMaps = new VectorMaps({ db, kb, worker: knowledge, cacheDir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-vecmap-${process.pid}` : "vecmap") });
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
@@ -140,6 +147,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
     tools.add(new KnowledgeServer(kb, store));
+    tools.add(new DxfServer(formats));
+    tools.add(new IfcServer(formats));
+    tools.add(new TablesServer(formats));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
@@ -244,7 +254,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, pipelines, hubSettings });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

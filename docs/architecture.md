@@ -147,6 +147,34 @@ opens Knowledge features that need it (OCR, DWG/IFC, UMAP on large sets), the Co
 
 Rejected: bundling Python + Docling + PyTorch in the main installer (would be 1 GB or more).
 
+**[DONE v1, optional parts]** The worker's packages are locked in `apps/knowledge-py/uv.lock`
+(exact versions with SHA-256 hashes) and installed with `uv sync --frozen`. Two **optional
+parts** are `[project.optional-dependencies]` of the same lock; the user turns each on in
+Connections → Knowledge worker (the panel shows the download for this PC and the disk use),
+and the Core runs `uv sync --frozen --no-dev --extra …` with the full set wanted (a part left
+out is removed). Nothing is downloaded without that click.
+
+| Part | Packages (pinned) | Licence | Download win-x64 / linux-x64 | Disk (linux) |
+|---|---|---|---|---|
+| Base | rapidocr, onnxruntime, pypdfium2, sentencepiece | Apache-2.0, MIT, BSD | about 150 MB with Python | about 370 MB |
+| `formats` (CAD/IFC formats and PDF tables) | ezdxf 1.4.5, ifcopenshell 0.9.0.post1, pdfplumber 0.11.10 (+ pdfminer.six, cryptography, fonttools, lark, …: 14 packages) | MIT; **LGPL-3.0-or-later** (ifcopenshell); MIT | 60 MB / 79 MB | about 270 MB |
+| `umap` (vector map) | umap-learn 0.6.0 (+ numba, llvmlite, scipy, scikit-learn, pynndescent: 10 packages) | BSD-3-Clause; BSD-2 / Apache-2.0 with LLVM exception (llvmlite) | 91 MB / 109 MB | about 340 MB |
+
+- **ifcopenshell is LGPL-3.0-or-later.** It is never linked into the app: it is installed by
+  the user's click into the per-user worker environment and runs in a separate Python process
+  that the Core talks to over JSON lines. Users can replace it (`uv pip install` into the venv).
+  Wheels exist for CPython 3.12 on win_amd64 and manylinux_2_31 x86_64 (glibc 2.31 or newer).
+- **UMAP is optional** because numba and llvmlite are about 200 MB on disk and compile on the
+  first call (a few seconds). PCA needs only numpy, which the base already has, so the map works
+  without it.
+- `apps/knowledge-py/extras.json` holds the download size of each part per target, read from the
+  lock file by `tests/extras_lock.py`; `tests/test_extras.py` fails when a package of a part has
+  no wheel for CPython 3.12 on win_amd64 or manylinux x86_64 (the user's PC never builds from
+  source), or when `extras.json` is out of date. Packages new to the lock are held at releases at
+  least two weeks old (`[tool.uv] constraint-dependencies`).
+- Long requests (DXF, IFC, tables, map) send progress lines before their reply; the knowledge
+  base shows them as a progress bar on the document.
+
 ### 2.5 Vector store: LanceDB vs sqlite-vec vs Chroma
 
 **[DECISION] LanceDB** for chunks and vectors; **SQLite** for all other app data.
@@ -1700,8 +1728,42 @@ What is realistic per file type:
 | **DOCX / XLSX / CSV / MD** | Text, headings, tables (one row = one small chunk with header names) | — |
 | **Web page (Knowledge 3)** | Main text, headings and tables of one page, fetched on the user's Add or Refresh click | No sign-in pages, no JavaScript rendering, one page at a time (no crawl). |
 | **DXF** | Layers, blocks, block attributes, text/MTEXT, dimensions text, layout names (`ezdxf`) | No semantic understanding of lines. |
-| **DWG** | Same as DXF **after conversion** | DWG is a closed format. Options: (a) ask the AutoCAD plug-in to export DXF or extract data while AutoCAD is open — best; (b) ODA File Converter if the user installs it (licence terms apply); (c) APS Model Derivative in the cloud. No pure offline path that we can bundle freely **[VERIFY]**. |
+| **DWG** | Same as DXF **after conversion** | DWG is a closed format. Options: (a) ask the AutoCAD plug-in to export DXF or extract data while AutoCAD is open — best; (b) ODA File Converter if the user installs it (licence terms apply); (c) APS Model Derivative in the cloud. No pure offline path that we can bundle freely. **v1: not read**; adding a `.dwg` says so and suggests a DXF export or the AutoCAD plug-in. |
 | **IFC** | Spatial tree, element types, property sets, quantities (`ifcopenshell`) → one text record per type or per element group | Large IFC files are slow; ingest summaries, not every element. |
+
+**[DONE v1: DXF, IFC and table extraction]** with the worker's `formats` part (2.4):
+
+- **DXF** (`dxf_extract`, ezdxf `recover` so damaged files still open): per layout (model space
+  and each paper layout with its paper size) the texts and MTEXT as plain text with positions,
+  dimensions (measurement or override), block references with attributes, and the **title
+  block** (a block with two or more attributes whose block or layer name says title / border /
+  frame / sheet / khung, or any paper-space block with four or more); plus layers (on, frozen,
+  entity counts) and block definitions with reference counts and attribute tags. A summary
+  paragraph per layout. Chunks: the summary and title block per layout, then one section per
+  layer. Citation `[A-101.dxf, layout A1, layer A-ANNO]` (`model space` for model space).
+- **IFC** (`ifc_extract`): schema, project, sites, buildings, storeys with elevations, element
+  counts by IFC class, the spatial tree, and per element its GlobalId, class, name, type, storey,
+  tag, property sets and quantities. Chunks: a project summary, then per storey and class one
+  section with a line per element. A match on an element line cites `[Model.ifc, IfcWall
+  2O2Fr$t4X7Zf8NOew3FLOH]` (each line keeps its own reference in `lines_json`); other hits cite
+  the storey and class. Limits: 300 MB per file (ifcopenshell holds the model in memory, about
+  10 times the file), properties for the first 50,000 elements (the summary says when cut).
+- **Tables in PDFs** (`tables_extract`, pdfplumber's ruled-table finder): only pages with a text
+  layer. Each table is stored as markdown chunks after the page text (long tables are cut into
+  parts that repeat the header), with the page, the table's box (the hit opens the page with the
+  table outlined) and `range` "table n". Scanned pages are listed, not read: OCR boxes alone do
+  not show where the cells of a table are on a drawing sheet, so we do not guess. camelot was
+  not used: its lattice mode needs Ghostscript or another external renderer.
+- Results are cached in `<data>/formats/<sha256>.<kind>.json`, so a file is read once for the
+  knowledge base and the tools. A PDF indexed before the part was installed gets its tables on
+  the next re-index.
+- **Agent tools** (risk `read`, the normal tool rules; no new RPC for the CLI or devices):
+  `dxf.inspect` (layouts, layers, block counts, title blocks; `find`, `layer`, `layout`),
+  `ifc.inspect` (project, storeys, class counts, spatial tree), `ifc.query` (by class, storey,
+  property and value, or name; all properties on request), `tables.extract` (CSV per table with
+  its page and a ref that opens it). Without the part they say how to install it.
+- **No migration**: the citation of a DXF/IFC chunk uses the existing `cell_range` column, and
+  the per-element reference lives in `lines_json`.
 | **RVT** | Not parsed from disk. | Use the Revit add-in to export schedules/parameters from the **open** model into the knowledge base. |
 
 Ingestion runs in a background job queue with progress, pause, retry and per-document error
@@ -1829,6 +1891,30 @@ Projection:
   change. To place a new query point without recomputing: UMAP `transform`, or simple
   weighted average of the positions of its nearest neighbours.
 - Above about 200k chunks, plot a sample.
+
+**[DONE v1: vector map and query probe]** (Knowledge → a base with an embedding model):
+
+- **Where it runs.** The Core writes the base's vectors (one model only, float32) to a file and
+  the worker computes the map: **PCA with numpy** (eigenvectors of the covariance, fixed sign, so
+  the map does not flip) or **UMAP** (`umap-learn`, cosine, 15 neighbours, fixed seed) when the
+  optional `umap` part is installed. No umap-js: one implementation, and the worker is needed for
+  the built-in model anyway. With the map come k-means clusters on the unit vectors (2 to 12),
+  **near-duplicate** pairs (cosine above 0.98), **outliers** (mean cosine to the 5 nearest
+  neighbours more than 3.5 robust deviations below the median) and, from the Core, **documents
+  without vectors**.
+- **Cache instead of columns.** The map is cached as JSON in `<data>/vecmap/<hash>-<method>.json`
+  (and the fitted UMAP model as a pickle next to it), keyed by a hash of the model, the chunk ids
+  and the vectors: any change gives a new key, so nothing goes stale and no migration is needed.
+  Above 20,000 vectors an even sample is drawn and the map says so.
+- **UI.** An SVG scatter (no chart library) with equal axis scales, coloured by document, type or
+  cluster with a legend; outliers hollow; hover shows the citation and the passage; click opens
+  the chunk with "Show in chunk table" and, for PDFs, the page. Hints are listed under the map.
+- **Query probe.** The query is embedded with the base's own model (it goes where that model is,
+  as a search does), projected with the stored PCA mean and axes (in the Core) or UMAP's
+  `transform` (worker), and drawn as a cross. Its top-k nearest chunks (`n1`…, cosine) and the
+  hybrid search hits (`h1`…, fused score, found by keyword / meaning / both) are marked on the map
+  and listed in a table with ranks and scores. Rerank scores are not shown in the probe (they need
+  the rerank model; Test search shows them).
 
 ---
 
@@ -2240,6 +2326,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Installer installs the Revit add-in; signing; R2 | The installer ships the add-in for 2024–2027 (`resources/revit-addin`: DLLs per year, `addin.json`, `install.mjs`) and installs it per user into `%APPDATA%\Autodesk\Revit\Addins\<year>\` for each Revit year found (NSIS `installerHooks`: post-install installs, pre-uninstall removes, not on an update's uninstall step); the same code in the Core behind Connections → Revit add-in (Install / repair, Remove; `revitAddin.*` user-only RPCs) for the portable build and repair. Versioned folder `T3Lab\<version>\`, side by side when Revit has the DLL locked, "restart Revit", Revit never closed, fixed `AddInId`, uninstall removes only recorded files. CI and release build the add-in before the installer and check on Windows that the hook installs into a stand-in year folder and the uninstaller removes only ours; add-in zips stay as extra downloads. Optional Authenticode signing from secrets (PFX via `certificateThumbprint`, or Azure Trusted Signing via `signCommand` and `artifact-signing-cli`), DLLs signed before packaging, signatures checked, unsigned builds say so in the summary and on the download page. Cloudflare R2 documented step by step as the default host (code stays host-agnostic); upload sets `immutable` on versioned files and `no-cache` on `latest.json` and `index.html`. Tests: install logic (Vitest, temp folders, simulated locked DLL), RPC scopes, signing config (node --test), NSIS hooks compiled with makensis. **Not done:** a signed build, the hook with a real Revit, and a side-by-side update while Revit runs have not run on Windows yet |
 | Hub 2: pipeline, parallel + judge, handoff, memory tools | Hub tools `pipeline_run`, `parallel_judge`, `handoff`, `memory_search`, `memory_save` (MCP and native tool host) and the UI entries `/pipeline`, `/parallel`, `/handoff`, "Hand off to…" and Connections → Agents → Pipelines (editor, Run, delegate model). Pipelines and parallel runs started by the user are coordinator runs (`Runner.coordinate`) with the delegate guards (depth, cycles checked per step, inherited and split budget, Stop for the tree, approvals in the parent chat). Parallel children stage their writes in their own chat (`RunInfo.isolated`); the judge's choice keeps one child's change sets open and discards the others with a note; nothing is applied. Handoff: `agent.handoff` with a budgeted summary from the step 16 compaction code (summary or extract, last 3 turns, open change sets, memories), the next agent continues in the same chat; an agent's handoff asks the user every time. `memory_save` makes proposed memories only (3 per chat run) with an inline Accept / Edit / Reject card; `memory_search` reads the project's and global active memories. Step 18 answers: Hub token per session kept; `question.respond` added to the device approve scope, phone Approvals tab shows questions, handoff confirmations and memory proposals (read-only); depth 2, 10-minute ask timeout and child-chat reuse kept; delegate model setting (`hub.json`). Run summary: orchestrations, handoff, lanes `pipeline` / `parallel` / `judge`. No migration: `pipelines.json`, `hub.json`, events. Not done: see the end of 5.4 |
 | Phones run everything | The owner's decision of 2026-11-27 ("a paired phone may run everything"): `DEVICE_SCOPE_METHODS` grew. `send`: agent / provider account / live model picker (lists without program paths, server addresses or key references), `pipeline.list` / `pipeline.run`, `parallel.run`, `chat.handoff`, `batch.start` (saved or recent configuration only) / `list` / `get` / `subscribe` / `cancel`, `composer.suggest` / `resolve` (project folder, no PDF upload), `knowledge.search` / `chunks`, `drawings.open` and the PDF route with the device token. `approve`: Revit change set apply / select / exclude / discard, memory proposal accept (with an edit) / reject (proposals only), batch write exclude / apply (default copy folder or in place) / discard. `DEVICE_NEVER_METHODS` and its test; the CLI token and Hub tokens unchanged; `batch.start` / `batch.apply` left `USER_ONLY_METHODS` (UI token or device). `approvals.subscribe` returns waiting memory proposals. Every new device action is audited. Phone UI at 375 px: model picker sheet, "⋯" sheet (Run pipeline, Run in parallel, Hand off to…), `/` and `@` in the composer, citation chips with the passage and Open sheet (pdf.js loaded on demand), memory proposal cards, Revit change set review as cards per element, batch write review, a Batch entry (list, Start / Run again, progress, report); the device list says once "Phones can now run pipelines, batches and Revit changes". Confirmed defaults: judge merge keeps the base answer's sets; 3 proposals per run, 2,000-token handoff summary, 8 pipeline steps. Server tests (`deviceRun.test.ts`: Revit apply with the fake add-in, memory proposals, pipeline / parallel / handoff, batches, cited sheet), scope tests (`devices.test.ts`), desktop tests (`RemoteParts.test.tsx`), Playwright check (iPhone 13 profile over the LAN listener). **Desktop-only on purpose:** active memory editing, pipeline editing, new batch files and folders, other copy folders, files from the phone, settings and secrets |
+| v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2319,8 +2406,8 @@ tools; they are not a goal of their own.
   badges in Providers and the measured CPU-only / GPU hardware guide (4.6) — one PR.
 - More ACP agents as pre-filled entries; the limited "non-interactive JSON" fallback (5.5).
 - Live agent graph and sequence diagram with Mermaid export, replay.
-- Python worker on demand: OCR, DXF, IFC, table extraction.
-- Vector map (PCA + UMAP), query probe.
+- Python worker on demand: OCR, DXF, IFC, table extraction (DONE, see above).
+- Vector map (PCA + UMAP), query probe (DONE, see above).
 - MCP catalogue with `uvx` / `npx` servers, AutoCAD plug-in, APS / ACC with OAuth PKCE, in-app
   model view (IFC or APS Viewer), clash result import (for example from a Navisworks report).
 - Commands and skills in the composer (`/`, `$`), Context Inspector, proposed memories.

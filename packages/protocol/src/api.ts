@@ -12,7 +12,7 @@ import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
-import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, LocalModelStatus } from "./knowledge.js";
+import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
@@ -189,6 +189,8 @@ export const RequestSchemas = {
     text: z.string().max(200).optional(),
     page: z.number().int().min(1).optional(),
     embedded: z.boolean().optional(),
+    /** One chunk (the vector map's click). */
+    chunkId: z.number().int().min(1).optional(),
     offset: z.number().int().min(0).default(0),
     limit: z.number().int().min(1).max(200).default(50),
   }),
@@ -221,9 +223,25 @@ export const RequestSchemas = {
   "knowledge.installLocalModel": z.object({}),
   /** Web pages and the model download, for Settings → Network calls. */
   "knowledge.network": z.object({}),
+  /** Tables found in a PDF document of a base (v1 formats), as rows of cells. Reads the worker's cache only. */
+  "knowledge.tables": z.object({ kbId: z.string(), documentId: z.string() }),
+  /**
+   * 2D map of the base's vectors (8.4), with quality hints: PCA, or UMAP when that extra is installed.
+   * Runs in the knowledge worker on this PC and is cached by the vector set's hash. UI only.
+   */
+  "knowledge.vectorMap": z.object({ kbId: z.string(), method: z.enum(["pca", "umap"]).default("pca") }),
+  /**
+   * Query probe (8.4): embeds the query with the base's model (it goes where the model is), places it on
+   * the map, and returns its nearest chunks and the hybrid search hits with ranks and scores. UI only.
+   */
+  "knowledge.probe": z.object({ kbId: z.string(), query: z.string().min(1).max(500), method: z.enum(["pca", "umap"]).default("pca"), k: z.number().int().min(1).max(50).default(10) }),
   "ocr.status": z.object({}),
-  /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
-  "ocr.install": z.object({}),
+  /**
+   * Downloads and installs the knowledge worker (Python and packages, with uv, from the lock file).
+   * `extras` is the full set of optional parts wanted ("formats": DXF, IFC, PDF tables; "umap");
+   * one left out is removed. Without `extras` the installed set is kept. UI only.
+   */
+  "ocr.install": z.object({ extras: z.array(z.enum(["formats", "umap"])).max(2).optional() }),
   /** The native agent's settings, and every earlier version. */
   "improve.profile": z.object({}),
   "improve.setProfile": z.object({ profile: AgentProfileSchema }),
@@ -475,6 +493,9 @@ export interface Results {
   "knowledge.localModel": LocalModelStatus;
   "knowledge.installLocalModel": LocalModelStatus;
   "knowledge.network": KnowledgeNetworkInfo;
+  "knowledge.tables": KnowledgeTables;
+  "knowledge.vectorMap": VectorMap;
+  "knowledge.probe": VectorProbe;
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
   "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };

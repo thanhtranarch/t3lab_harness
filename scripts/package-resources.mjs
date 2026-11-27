@@ -5,7 +5,7 @@
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256
  *   resources/uv/uv(.exe)     the pinned uv, which installs the OCR worker when the user asks
- *   resources/knowledge-py/   the OCR worker's source and lock file
+ *   resources/knowledge-py/   the knowledge worker's source, lock file and extras.json (sizes of the optional parts)
  *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
  *   resources/revit-addin/    the Revit add-in per year (<year>/T3Lab.Revit.dll, deps), addin.json and install.mjs,
  *                             which the NSIS hook and Settings → Connections run to install it per user
@@ -133,10 +133,11 @@ if (!values["skip-node"]) {
   rmSync(utmp, { recursive: true, force: true });
 }
 
-// The OCR worker's source and lock file; uv builds it on the user's PC when OCR is installed.
+// The knowledge worker's source, lock file and extras.json; uv builds it on the user's PC when it is installed,
+// with the optional parts (CAD/IFC formats, UMAP) the user turned on.
 const kp = join(repo, "apps/knowledge-py");
 const kout = join(out, "knowledge-py");
-for (const f of ["pyproject.toml", "uv.lock", ".python-version", "LICENSE"]) {
+for (const f of ["pyproject.toml", "uv.lock", "extras.json", ".python-version", "LICENSE"]) {
   if (existsSync(join(kp, f))) {
     mkdirSync(kout, { recursive: true });
     copyFileSync(join(kp, f), join(kout, f));

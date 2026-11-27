@@ -9,6 +9,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import { KnowledgeError, type KnowledgeService } from "../knowledge/service.js";
+import type { VectorMaps } from "../knowledge/vectorMap.js";
 import type { ImproveService } from "../improve/service.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -58,6 +59,8 @@ export interface ServerDeps {
   knowledge: KnowledgeWorker;
   /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
   kb: KnowledgeService;
+  /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
+  vectorMaps?: VectorMaps;
   improve: ImproveService;
   guards: GuardStore;
   /** Change sets. Apply, discard, exclude, undo and select are the user's actions: never in CLI_METHODS. */
@@ -633,10 +636,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "knowledge.refreshUrl":
         case "knowledge.localModel":
         case "knowledge.installLocalModel":
+        case "knowledge.tables":
+        case "knowledge.vectorMap":
+        case "knowledge.probe":
         case "knowledge.network": {
           const q = p as unknown as {
             projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number; mode?: "hybrid" | "keyword";
             accountId: string; embedding?: { accountId: string; model: string } | null; text?: string; page?: number; embedded?: boolean; offset?: number;
+            chunkId?: number; method?: "pca" | "umap"; k?: number;
           };
           try {
             switch (method) {
@@ -655,7 +662,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return d.kb.embedMissing(q.kbId);
               case "knowledge.chunks":
                 return d.kb.chunks(q.kbId, q.documentId, {
-                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), offset: q.offset ?? 0, limit: q.limit,
+                  ...(q.text ? { text: q.text } : {}), ...(q.page ? { page: q.page } : {}), ...(q.embedded !== undefined ? { embedded: q.embedded } : {}), ...(q.chunkId ? { chunkId: q.chunkId } : {}), offset: q.offset ?? 0, limit: q.limit,
                 });
               case "knowledge.addSources":
                 return await d.kb.addSources(q.kbId, q.paths);
@@ -677,6 +684,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return method === "knowledge.localModel" ? d.kb.local.status() : await d.kb.local.install();
               case "knowledge.network":
                 return d.kb.network();
+              case "knowledge.tables":
+                return d.kb.tables(q.kbId, q.documentId);
+              case "knowledge.vectorMap":
+              case "knowledge.probe":
+                if (!d.vectorMaps) throw new RpcFailure("not_found", "The vector map is not available in this setup");
+                return method === "knowledge.vectorMap" ? await d.vectorMaps.map(q.kbId, q.method ?? "pca", life.signal) : await d.vectorMaps.probe(q.kbId, q.query, q.method ?? "pca", q.k ?? 10, life.signal);
               case "knowledge.retrieve":
                 if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
                 return await d.kb.retrieve(q.projectId, q.query, { limit: q.limit, signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) });
@@ -692,7 +705,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "ocr.status":
           return d.knowledge.status();
         case "ocr.install":
-          return d.knowledge.install();
+          return d.knowledge.install((p as { extras?: ("formats" | "umap")[] }).extras);
         case "drawings.list":
         case "drawings.open":
         case "drawings.ocr": {

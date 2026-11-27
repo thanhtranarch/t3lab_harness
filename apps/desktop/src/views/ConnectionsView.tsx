@@ -331,8 +331,8 @@ export function ConnectionsView() {
         </tbody>
       </table>
 
-      <h2 className="t3-title section">OCR for scanned drawings</h2>
-      <p className="t3-muted lead">Drawings exported from Revit or AutoCAD have a text layer and need no OCR. Scans and image-only PDFs need it before the assistant can search them.</p>
+      <h2 className="t3-title section">Knowledge worker</h2>
+      <p className="t3-muted lead">OCR for scanned drawings, the built-in embedding model, and on request DXF, IFC and PDF tables. Drawings exported from Revit or AutoCAD have a text layer and need no OCR; scans and image-only PDFs need it before the assistant can search them.</p>
       <OcrEngine />
 
       <h2 className="t3-title section">Agent CLI</h2>
