@@ -42,6 +42,11 @@ export interface ToolInfo {
    * a handoff asks, a memory is only proposed). The Permission Engine does not ask; deny rules still apply.
    */
   selfApproval?: boolean;
+  /**
+   * A network tool the CLI token may call, but only after the user approves the call in the app
+   * (never allowed by a stored rule for the CLI): tables.verify.
+   */
+  cliAsk?: boolean;
 }
 
 export interface ToolServerInfo {

@@ -2,6 +2,7 @@ import type { KnowledgeBase, KnowledgeDocument, KnowledgeTable, KnowledgeTables 
 import { useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { ScanTablesPanel } from "./ScanTablesPanel";
 
 /** One extracted table: page button (opens the sheet with the table outlined), header and rows. */
 export function TableView({ n, t, onOpen }: { n: number; t: KnowledgeTable; onOpen?: () => void }) {
@@ -46,11 +47,18 @@ export function TablesPanel({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Know
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Close</button>
       </div>
-      <p className="t3-muted hint">Ruled tables of the text layer, read with pdfplumber. Agents search them as markdown and get them as CSV with tables.extract.</p>
+      <p className="t3-muted hint">Ruled tables of the text layer, read with pdfplumber, and tables of scanned pages below. Agents search them as markdown and get them as CSV with tables.extract.</p>
       {error && <p className="hint err">{error}</p>}
-      {data && !data.tables.length && <p className="t3-muted hint">No ruled tables found.</p>}
-      {data && data.scanned.length > 0 && <p className="t3-faint hint">{data.scanned.length} scanned page{data.scanned.length === 1 ? "" : "s"} without a text layer: tables there are not read.</p>}
+      {data && !data.tables.length && <p className="t3-muted hint">No ruled tables in the text layer.</p>}
       {data?.tables.map((t, i) => <TableView key={i} n={i + 1} t={t} onOpen={() => openDrawing({ path: doc.path, page: t.page, box: t.box, label: `${name}, p. ${t.page}, table ${i + 1}` })} />)}
+      {doc.kind === "pdf" && (
+        <ScanTablesPanel
+          projectId={kb.projectId}
+          path={doc.path}
+          kbId={kb.id}
+          onOpen={(t, n) => openDrawing({ path: doc.path, page: t.page, box: t.box, label: `${name}, p. ${t.page}, table ${(data?.tables.length ?? 0) + n}` })}
+        />
+      )}
     </section>
   );
 }

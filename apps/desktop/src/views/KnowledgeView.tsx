@@ -334,10 +334,10 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
                 {kb.embedding && <td className="n t3-data">{d.indexedAt && !d.error ? `${d.embedded}/${d.chunks}` : ""}</td>}
                 <td className={d.error || d.embedError ? "kb-note err" : "kb-note t3-muted"}>
                   {d.error ?? d.embedError ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "web" ? `Web page, fetched ${fmtDate(d.fetchedAt)}` : KIND_NOTE[d.kind] ?? "")}
-                  {d.tables ? (
+                  {d.tables || (d.kind === "pdf" && d.indexedAt) ? (
                     <button className="t3-btn t3-btn--sm t3-btn--ghost kb-tables-btn" aria-pressed={tablesOf === d.id} onClick={() => setTablesOf(tablesOf === d.id ? undefined : d.id)}>
                       <i className="codicon codicon-table" aria-hidden="true" />
-                      {plural(d.tables, "table")}
+                      {d.tables ? plural(d.tables, "table") : "Tables"}
                     </button>
                   ) : null}
                 </td>

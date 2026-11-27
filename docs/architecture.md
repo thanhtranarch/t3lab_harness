@@ -252,7 +252,8 @@ Notes:
    **[VERIFY Vietnamese quality on real scanned drawings]**.
 3. **Vision model OCR (optional, per knowledge base).** Send the page image to a vision model
    (cloud or local) for hard pages: tables, handwriting, title blocks. Costs tokens and may send
-   data to the cloud, so it is opt-in.
+   data to the cloud, so it is opt-in. **Built for tables** (8.1 "scanned tables"): the OCR
+   grid of step 2 is checked against the table crop by a "Table reader model".
 
 **Built (2026-11-27):** step 2 with RapidOCR 3.10 and the PP-OCRv6 *small* multilingual models
 that ship inside the package. First measurement of Vietnamese on rendered text: plain accents
@@ -2108,9 +2109,10 @@ What is realistic per file type:
 - **Tables in PDFs** (`tables_extract`, pdfplumber's ruled-table finder): only pages with a text
   layer. Each table is stored as markdown chunks after the page text (long tables are cut into
   parts that repeat the header), with the page, the table's box (the hit opens the page with the
-  table outlined) and `range` "table n". Scanned pages are listed, not read: OCR boxes alone do
-  not show where the cells of a table are on a drawing sheet, so we do not guess. camelot was
-  not used: its lattice mode needs Ghostscript or another external renderer.
+  table outlined) and `range` "table n". Scanned pages are listed here; their tables come from
+  the scanned-tables pipeline below, which finds cells from the ruling lines in the image, not
+  from OCR boxes alone. camelot was not used: its lattice mode needs Ghostscript or another
+  external renderer.
 - Results are cached in `<data>/formats/<sha256>.<kind>.json`, so a file is read once for the
   knowledge base and the tools. A PDF indexed before the part was installed gets its tables on
   the next re-index.
@@ -2121,6 +2123,90 @@ What is realistic per file type:
   its page and a ref that opens it). Without the part they say how to install it.
 - **No migration**: the citation of a DXF/IFC chunk uses the existing `cell_range` column, and
   the per-element reference lives in `lines_json`.
+
+**[DECISION, scanned tables] OCR grid + AI vision verification** (the owner's decision: text-layer
+PDFs had tables, scanned pages were only listed). Three stages, each stored with its method and
+confidence:
+
+1. **Local detection and draft (`ocr`, free, offline).** `ocr_page` in the worker
+   (`apps/knowledge-py/src/t3lab_knowledge/scan_tables.py`) also returns the page's tables, so
+   they come with every OCR'd page. OpenCV (already in the lock through RapidOCR; no new
+   package): adaptive threshold; ruling lines by morphological opening with a 5 mm horizontal
+   and vertical kernel; the areas the lines close off are the cells (a merged cell is one area);
+   touching cells form a table; their clustered edges are the grid lines and each cell's row and
+   column span follows. Before that the page is turned straight by the weighted median angle of
+   its long horizontal lines (fitLine per line). A grid whose cells mostly have no text is line
+   art (walls, frames) and is dropped. Without lines: OCR lines grouped into rows, a run of three
+   or more rows with two or more boxes, columns where no box covers x (whitespace gaps), a line
+   much closer than the usual spacing continues the row (multi-line cells), a box over two
+   columns is a merged cell. RapidOCR boxes go to the cell they overlap most; a box less than
+   75% inside one cell, a cell with ink but no text, and a cell read below 0.9 are read again
+   from the cell crop alone (the better reading is kept). Vertical text is read turned; a table
+   whose text is mostly vertical was scanned sideways and is read again turned 90 degrees (both
+   ways tried, the better OCR score wins). Header rows: the first row, the rows a merged first-row
+   cell reaches, then rows printed bolder than the body (ink per text box). Cell confidence = OCR
+   score x share of the box inside the cell (1.0 for an empty cell without ink, 0.2 for ink that
+   could not be read); table confidence = mean over cells with text (x 0.9 for borderless).
+   Pages OCR'd before this version get their tables with `scan_tables`, from the cached OCR
+   lines (no new OCR). On a page with a text layer only the scanned areas count: OCR lines on top
+   of layer text are dropped, and a table whose cells sit on layer text is left to pdfplumber.
+2. **AI verification (`ocr+ai`, on the user's choice).** A "Table reader model" per knowledge base
+   or per document (the document's own setting wins), picked from the live model lists filtered
+   to image input (`supportsImages`: the model's `caps.vision` or `inputModalities`; for
+   OpenAI-compatible servers the `/models` hints `architecture.input_modalities`, `modalities`,
+   `capabilities`, LM Studio's `type: "vlm"`, and Ollama's `POST /api/show` capabilities when
+   the list is opened). No model id in the code. The worker renders the table crop
+   (`table_crop`), clamped per provider kind (Anthropic 1568 px long side, OpenAI 2048, Gemini
+   3072, local servers 1344; PNG, else JPEG under the size cap). The request: instructions with
+   the strict JSON schema (rows, cols, cells with r, c, rs, cs, text, `changed`, `reason`), the
+   draft as Markdown and as JSON, then the image; through `providers.chat` at **background**
+   priority (the 4.5 queue). The answer must be one JSON object of the schema with every cell in
+   the grid and no overlaps (a code fence is tolerated); otherwise the draft is kept with a note.
+   Merge: agreement raises the cell's confidence (`1 - (1 - c) x 0.3`); disagreement keeps the
+   model's text, marks the cell AI-corrected (confidence 0.85) and keeps the OCR text in `alt`
+   with the model's reason; cells the user edited are never changed; another grid from the model
+   replaces the draft's, with a note. **Privacy:** nothing is sent before the user turns the reader
+   on for that base or document; a reader on this PC or the office network runs without asking;
+   a cloud reader (the existing local-to-cloud rule, `isLocalWhere`) needs the user's consent
+   when it is turned on, "Page images leave this PC" with the host named; the consent is stored
+   with that host and is void when the account's host changes. **Cost guard:** page and table
+   limits per run (default 10 and 20) and the plan shown before the run: "N tables on M pages;
+   estimated tokens X" (image about w x h / 750 tokens, plus the draft, the answer and the
+   instructions).
+3. **Review.** Drawings (sheet properties, **Scanned tables**) and Knowledge (the document's
+   tables) show each table with the page crop (pdf.js in the UI) beside the grid; cells below 80%
+   confidence get the `--t3-warn` tint (not error), AI-corrected cells an `AI` tag with the OCR text
+   and reason in the tooltip. The user edits a cell, accepts, rejects or exports CSV (with a BOM
+   so Excel reads Vietnamese; no XLSX writer is in the dependencies, so no XLSX). Chunks:
+   accepted tables and drafts at or above the threshold (default 0.9) become table chunks after
+   the text-layer tables (`range` "table K", K counted through the document, text tables first;
+   heading "Table K (p. N, scanned, OCR + AI)"); drafts below it only when "search drafts too" is
+   on, prefixed `[draft]`; rejected tables never. A review or a check re-reads the document in
+   every base of the project that holds it.
+
+- **Storage, no migration:** `<data>/scan-tables/<sha256>.json` (by the file's content hash, then
+  page: drafts, checks and review state) and `<data>/scan-tables/settings.json` (per base and
+  per document). The OpenSet now carries the content hash (`DrawingIndex` already reads the file).
+- **Agent tools:** `tables.extract` (read) returns text-layer and scanned tables with `method`
+  (`text-layer` / `ocr` / `ocr+ai`), confidence, review status and the citation
+  `[file, p. N, table K]`; rejected tables are left out. `tables.verify` (risk `network`) runs
+  stage 2 on chosen tables within the limits; in a chat it goes through the permission engine;
+  the CLI token may call it (`cliAsk`), but every CLI call waits for the user's approval in the
+  app, and stored allow rules do not skip that. All `tables.scan.*` RPCs are refused to the CLI
+  token; settings, detection and runs are USER_ONLY; a paired device may list (read), accept and
+  reject (approve), never edit cells or run the reader.
+- **Measured (2026-11-27, `apps/knowledge-py/tests/scan_eval.py`, four synthetic A4 scans at
+  200 dpi: a ruled room schedule in Vietnamese with merged headers, a door schedule with noise,
+  blur and a 1.5 degree skew, a borderless window schedule with units and a bold header, a load
+  table scanned sideways):** all four tables found, grids, spans and header rows right; stage 1
+  cells exact 72/97 (74%), 77/97 ignoring case, diacritics and spaces (79%); borderless table
+  25/25. Misses: horn letters and some tone marks (`Rộng` → `Rông`, `Bếp` → `Bp`), `900 x 2100`
+  read as `900×2100`, a lone `-` not found. Stage 2 with a fake vision model that applies the
+  known corrections: 95/97 (the two empty `-` cells have no OCR text to correct in that fake);
+  when the model misses one cell per table, 92/97. These are synthetic pages, not T3Lab scans:
+  **[VERIFY on real scanned schedules]**. Stage 1 adds a few seconds per page with tables (cell
+  re-reads); the confidence does not catch wrong-but-confident diacritics, so review or stage 2
+  still matters for Vietnamese.
 | **RVT** | Not parsed from disk. | Use the Revit add-in to export schedules/parameters from the **open** model into the knowledge base. |
 
 Ingestion runs in a background job queue with progress, pause, retry and per-document error
@@ -2763,6 +2849,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Decisions: phone consent, workshared batch copies, batch dialog handling | The owner's decisions of 2026-11-27 (b). **Phone consent (4.5, 9.7):** `consent.respond` / `consent.pending` moved from `USER_ONLY_METHODS` into the device `approve` scope; open cards come with `approvals.subscribe` (`consents`) and are pushed with the approval events; the card shows in the phone chat and the Approvals tab (count included); "Always for this project" from a phone is stored like the PC's; each answer is a `device.action` audit row (`consentId`, `decision`) and `consent.resolved.byDevice` names the device; `fallback.*` stays UI only; the CLI token gains nothing. **Workshared batch writes (6.7):** staged and applied in a document opened detached with worksets kept; Apply saves a new central model in the copy folder (`WorksharingSaveAsOptions.SaveAsCentral`, then `RelinquishOwnership` on the new central), `savedAs: "newCentral"` and the path in the report; save in place refused in the Core and the add-in; review note `BATCH_WORKSHARED_NOTE` on the PC and the phone. **Batch dialogs:** `BatchDialogs.cs` (`UIApplication.DialogBoxShowing`, `Application.FailuresProcessing`, hooked per batch request only): unresolved references ignored (CommandLink2), warnings dismissed, delete-elements errors rolled back and the file failed, unknown dialogs cancelled and the file failed with id and text; new add-in method `batch.dialogs`; `BatchFile.dialogs` in the report, details table and CSV. **Confirmed, unchanged:** phones browse Autodesk Docs (`aps.browse` / `aps.search` in `read`), loopback port 47381, Wi-Fi access stays on across restarts, "allow upgrade" also for read-only checks of older files, and "apply to a copy" keeps refusing Revit documents with unsaved changes. Tests: device consent flow (device answer, audit, stored project consent, read-only device and CLI refused), scope lists, workshared fake (detached open, new central path, original untouched, in place refused), dialog log from fake dialogs (link ignored, unknown → failed, delete elements → cancelled), phone consent card and workshared review views; browser check with Playwright (iPhone 13 profile: the phone answers a consent card); the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (detached open and `SaveAs` central, `RelinquishOwnership`, which dialogs reach `DialogBoxShowing` during `OpenDocumentFile`, the exact dialog ids and button order), more dialog ids with a known safe answer (for example missing third-party updaters), a Docs browser screen on the phone |
 | Decisions: uninstall asks, registry detection, licences, Vietnamese PDF font, BCF XSD | **Uninstall** (10.1): an interactive uninstall asks before it removes the Revit and AutoCAD add-ins (MessageBox in `NSIS_HOOK_PREUNINSTALL`, default Yes); `/S` and `/P` remove them; an update never does; compiled with makensis. **Registry detection:** `apps/core/src/addin/registry.ts` reads HKLM and HKCU with `reg query` only (reg.exe without a shell, Windows only, cached a minute): `SOFTWARE\Autodesk\Revit\<year>\REVIT-…`, `SOFTWARE\Autodesk\AutoCAD\R24.3|R25.0|R25.1|R26.0\ACAD-…` (HKCU: `CurVer`) and the uninstall entries' `DisplayName` (Autodesk Revit / AutoCAD / Civil 3D <year>), after the folder checks of `detectRevit` / `detectAutocad`; a pure parser tested on reg.exe-shaped fixtures; never writes. **Licences:** `scripts/third-party.mjs` walks the production dependency trees of the Core, the CLI and the UI (web-ifc MPL-2.0, three MIT, pdfjs-dist Apache-2.0, qrcode-generator MIT…) with their licence texts, adds Node.js, uv and the fonts, and lists the parts downloaded on a click (every non-dev package of `apps/knowledge-py/uv.lock` with its licence from `scripts/third-party/downloaded.json`, ifcopenshell LGPL-3.0 with how to replace it, CPython, the e5 model MIT, the MCP catalogue, the APS Viewer under Autodesk's terms from Autodesk's CDN); `THIRD_PARTY_NOTICES.txt` and Settings → About → Licences (searchable, full texts, loaded from the app's own `third-party-licenses.json`); CI fails on a missing licence, GPL/AGPL, LGPL shipped, or LGPL downloaded in-process. **PDF:** Noto Sans Regular and Bold (OFL 1.1) subsets embedded as CIDFontType2 with ToUnicode; Vietnamese round-trips through pdf.js. **BCF XSD:** not vendored (licence unclear: no LICENSE on `release_2_1`, CC BY-ND 4.0 on `main`); CI fetches them at a pinned commit and validates the export with xmllint. **Signing:** docs only (Trusted Signing not open to Vietnam; OV PFX or cloud HSM); PR CI stays unsigned. **Not done:** the uninstall question and registry detection on a real Windows PC with Revit and AutoCAD |
 | Decisions: model-aware limits, native PDF input, keychain keys for custom servers, PCA without the worker | Owner's decisions of 2026-11-27 ("open everything according to the limits of the model / AI client"). **Capabilities** (4.2): `ModelInfo` gains `inputModalities`, `maxImages`, `pdfLimits` and `windowFrom`, filled from the existing model list only: Anthropic Models API, Gemini Model resource, and the extra fields llama.cpp (`meta.n_ctx_train`, router `memory.effective.n_ctx`, `architecture.input_modalities`), vLLM (`max_model_len`), OpenRouter, Groq, Mistral and LM Studio add to `GET /models`; provider-documented defaults per kind in `packages/protocol/src/limits.ts` with the doc links; an unknown window is assumed (8K for local servers) for limits only. **Limits** (7.3, 7.4): attachments about 50% of the free window together, 25% of the window per file, count from the window (at most 16), enforced in `chat.send`, shown on the chip ("this file is about N tokens; this model allows M") and in the Context Inspector with a per-model editor (window, max attachment share, PDF choice) and a global "Max attachment share" in Memory → Context; compaction at 80% keeps as many recent turns as fit in 30% of the window (at least 2); tool definitions counted, with a Context Inspector warning under 16K (no deferred tools: the native loop has no load-on-demand step). **Native PDF** (7.3): Anthropic document blocks, Gemini `inlineData` `application/pdf`, OpenAI file parts (user opt-in per model), bytes kept by sha-256 in `<data>/blobs`, text layer as the fallback for every other model and adapter; images over the model's per-request limit left out oldest first. **Keychain** (4.5): custom server keys are saved by the UI in the OS keychain as `T3_SERVER_KEY_<ID>` (secrets.rs allows that pattern only, never read back), removed with the server, and passed by the Shell at start from the ids in `accounts.json`; never written to `accounts.json`; browser/dev mode keeps them in memory with a note; such a server shows "Key in Windows Credential Manager". **PCA without the worker** (8.4): TypeScript PCA, k-means and quality hints in the Core with the worker's output and cache file. **Confirmed, no change:** rerank outside the queue, DOCX / XLSX / web in the Core, grounded mode answers "Not found in the sources." at once. **Not built:** tables on scanned pages (item 21; explained to the owner). CLI and device tokens gain nothing (no new methods). Tests: capability parsing per provider from recorded shapes, derived limits for small and large windows, keepTurns, native PDF blocks per provider with the text fallback, blob storage for project and dropped PDFs, PCA vs numpy (fixture from the worker's `pca`) and a randomised 3072-dim case, `cargo test` for the server key pattern and the `accounts.json` names, UI tests for the chip note and the inspector warning. **Not done:** chips resolved before a model change keep the old limit until sent (the send re-checks); provider token counting; OpenAI PDF input is opt-in per model because its model list does not say; llama.cpp's runtime context outside router mode is only in `/props`, which is not called (the training context is used, the user can set the real one) |
+| Scanned tables: OCR grid + AI vision verification | **Stage 1 (local, offline, `ocr`):** `ocr_page` also returns the page's tables (`scan_tables.py`, OpenCV from the existing lock): ruling lines by morphology, cells from the areas they close (merged cells), deskew by the angle of long lines, line art without text dropped; borderless tables from whitespace columns of the OCR rows; OCR boxes to cells by overlap with crop re-reads for straddling, inky-but-empty and low-score cells; vertical text and tables scanned sideways; header rows (first row, merged header, bold); confidence per cell (OCR score x overlap). `scan_tables` finds them from cached OCR lines for pages read earlier; on mixed pages only the scanned area counts. **Stage 2 (`ocr+ai`, the user's choice):** a Table reader model per base or document from the live lists filtered to image input (`supportsImages`, `/models` hints, Ollama `/api/show`), crop by the worker clamped per provider, strict JSON schema, background priority, merge (agree raises confidence, disagree keeps the model's cell as AI-corrected with the OCR text in `alt`, invalid JSON keeps the draft with a note), page and table limits with the "N tables on M pages; estimated tokens X" plan; local readers run without asking, cloud readers need consent with the host named ("Page images leave this PC"), void when the host changes. **Stage 3:** review panel in Drawings and Knowledge (crop beside grid, warn tint for cells below 80%, AI tag, edit, accept, reject, CSV); accepted tables and drafts above the threshold become chunks, drafts below only when searchable (`[draft]`). `tables.extract` returns scanned tables with method, confidence and `[file, p. N, table K]`; `tables.verify` (network; the CLI only after the user approves each call). `tables.scan.*` RPCs: settings and runs USER_ONLY, devices list, accept and reject. JSON by content hash in `<data>/scan-tables`, no migration. Measured on four synthetic scans: stage 1 74% of cells exact (79% folded), all spans; stage 2 with a fake vision model 95/97. Tests: worker (grid, skew, borderless, assignment, header, sideways, crop, accuracy floor, protocol), Core (merge rules, strict JSON, pipeline, consent, queue priority, cost guard, chunk threshold, detect, tools, CLI approval and device scopes over the API, network test), desktop (review panel), browser check with a fake OpenAI-compatible vision server. **[VERIFY on real T3Lab scanned schedules]** |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2857,7 +2944,7 @@ tools; they are not a goal of their own.
 - Tool Builder (HTTP and script tools) and agent wizard, pipeline editor.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
-- Reranker, vision OCR, title-block extractor, Revit model export to knowledge.
+- Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
 - Bedrock / Vertex / Azure adapters.
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.

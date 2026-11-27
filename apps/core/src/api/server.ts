@@ -26,6 +26,8 @@ import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
+import type { ScanTables } from "../tables/scan.js";
 import type { ApsAuth } from "../aps/auth.js";
 import type { ApsData } from "../aps/dm.js";
 import { serveViewerPage } from "../aps/viewerPage.js";
@@ -72,6 +74,8 @@ export interface ServerDeps {
   knowledge: KnowledgeWorker;
   /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
   kb: KnowledgeService;
+  /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
+  scanTables?: ScanTables;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
   vectorMaps?: VectorMaps;
   improve: ImproveService;
@@ -140,6 +144,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
+  "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
 
 /**
@@ -386,6 +392,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
      */
     const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
+      const scanRefusal = scanTablesDeviceCheck(method, q);
+      if (scanRefusal) throw new RpcFailure("forbidden", scanRefusal);
       switch (method) {
         case "memory.update":
         case "memory.delete": {
@@ -489,6 +497,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await apsRpc({ store: d.store, tools: d.tools, ...(d.aps ? { aps: d.aps } : {}), ...(d.clashes ? { clashes: d.clashes } : {}), ...(d.issues ? { issues: d.issues } : {}) }, method, raw, life.signal);
         } catch (err) {
           if (err instanceof ApsError || err instanceof ClashError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isScanTablesRpc(method)) {
+        try {
+          return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
           throw err;
         }
       }

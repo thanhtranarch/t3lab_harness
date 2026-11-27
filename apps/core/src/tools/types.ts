@@ -11,6 +11,8 @@ export interface ToolDef {
   staged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
   selfApproval?: boolean;
+  /** Network tool the CLI token may call after the user approves each call in the app (tables.verify). */
+  cliAsk?: boolean;
 }
 
 export interface ToolOutput {

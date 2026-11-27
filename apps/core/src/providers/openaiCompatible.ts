@@ -106,6 +106,19 @@ export function toOpenAIModelInfo(kind: OpenAICompatibleOptions["kind"], m: RawM
   });
 }
 
+/**
+ * Image input from a /models entry, when the server says so (besides what toOpenAIModelInfo reads): OpenRouter-style
+ * `architecture.input_modalities`, `input_modalities` or `modalities.input`, a `capabilities` list
+ * with "vision" (or an object with vision true), or LM Studio's `type: "vlm"`. False when unknown.
+ */
+export function takesImagesHint(m: Record<string, unknown>): boolean {
+  const has = (v: unknown) => Array.isArray(v) && v.some((x) => x === "image" || x === "vision");
+  const arch = m.architecture as { input_modalities?: unknown } | undefined;
+  const mods = m.modalities as { input?: unknown } | undefined;
+  const caps = m.capabilities;
+  return has(arch?.input_modalities) || has(m.input_modalities) || has(mods?.input) || has(caps) || (!!caps && typeof caps === "object" && (caps as { vision?: unknown }).vision === true) || m.type === "vlm";
+}
+
 /** OpenAI Chat Completions streaming. Also covers Ollama and LM Studio, which speak the same API. */
 export class OpenAICompatibleAdapter implements ProviderAdapter {
   readonly kind: OpenAICompatibleOptions["kind"];
@@ -169,7 +182,25 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
     if (!res.ok) throw new Error(`GET /models failed: ${res.status} ${res.statusText}`);
     const body = (await res.json()) as { data?: RawModel[] };
-    return (body.data ?? []).filter((m) => typeof m?.id === "string").map((m) => toOpenAIModelInfo(this.kind, m));
+    return (body.data ?? []).filter((m) => typeof m?.id === "string").map((m) => {
+      const info = toOpenAIModelInfo(this.kind, m);
+      // Other image-input hints (LM Studio's type "vlm", a capabilities list with "vision").
+      if (info.caps.vision || !takesImagesHint(m)) return info;
+      return { ...info, caps: { ...info.caps, vision: true }, inputModalities: [...new Set([...(info.inputModalities ?? ["text" as const]), "image" as const])] };
+    });
+  }
+
+  /**
+   * Ollama only: whether a model takes images, from `POST /api/show` (`capabilities` lists "vision").
+   * Called when the user lists table reader models (8.1 "Scanned tables"), never at start.
+   */
+  async visionOf(model: string): Promise<boolean | undefined> {
+    if (this.kind !== "ollama") return undefined;
+    const root = this.base.replace(/\/v\d+$/, "");
+    const res = await this.fetch(`${root}/api/show`, { method: "POST", headers: this.headers(), body: JSON.stringify({ model }), signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { capabilities?: unknown };
+    return Array.isArray(body.capabilities) ? body.capabilities.includes("vision") : undefined;
   }
 
   /** POST /embeddings (OpenAI, Ollama, LM Studio, llama.cpp, vLLM all accept it). */

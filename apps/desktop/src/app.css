@@ -706,6 +706,35 @@ body:has(.remote-pair) { overflow: auto; }
 .kb-table { margin: var(--t3-sp-4) 0 0; max-width: 140ch; }
 .kb-table-scroll { overflow: auto; max-height: 360px; margin-top: 6px; }
 
+/* Scanned tables (8.1): page crop beside the OCR grid; warn tint for cells to check, a tag for AI corrections */
+.scan-panel { display: grid; gap: var(--t3-sp-4); align-content: start; }
+.scan-panel .hint { margin: 0; }
+.scan-dock { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(760px, calc(100% - 16px)); overflow: auto; padding: var(--t3-sp-5); z-index: 3; }
+.scan-reader { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) 0; border-top: 1px solid var(--t3-line); border-bottom: 1px solid var(--t3-line); }
+.scan-reader-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.scan-reader-row .t3-select { min-width: 220px; max-width: 360px; }
+.scan-num { width: 72px; }
+.scan-consent, .scan-plan { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.scan-consent p, .scan-plan p { margin: 0; }
+.scan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.scan-table { margin: 0; padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); display: grid; gap: var(--t3-sp-3); }
+.scan-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--t3-sp-4); align-items: start; }
+@media (max-width: 900px) { .scan-pair { grid-template-columns: minmax(0, 1fr); } }
+.scan-crop { background: var(--t3-sheet-paper); border: 1px solid var(--t3-line); border-radius: var(--t3-r-xs); min-height: 80px; display: grid; place-items: center; overflow: auto; max-height: 420px; }
+.scan-crop img { display: block; max-width: 100%; height: auto; }
+.scan-grid-scroll { overflow: auto; max-height: 420px; }
+.scan-grid { border: 1px solid var(--t3-line-strong); }
+.scan-grid th, .scan-grid td { position: relative; padding: 0; border: 1px solid var(--t3-line); vertical-align: top; text-transform: none; letter-spacing: 0; }
+.scan-grid th { font: 600 var(--t3-fs-sm)/1.3 var(--t3-font-ui); color: var(--t3-text); background: var(--t3-surface-2); }
+.scan-cell-text { display: block; width: 100%; min-height: 26px; padding: 4px 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: text; }
+.scan-cell-text:disabled { cursor: default; }
+.scan-cell-input { width: 100%; min-width: 80px; height: 26px; }
+.scan-cell--low { background: color-mix(in srgb, var(--t3-warn) 16%, transparent); }
+.scan-cell--ai { background: color-mix(in srgb, var(--t3-info) 10%, transparent); }
+.scan-mark { position: absolute; top: 2px; right: 2px; height: 14px; padding: 0 3px; font-size: 9px; }
+.scan-mark--ai { --c: var(--t3-info); }
+.scan-sheet-btn { justify-self: start; }
+
 /* Vector map and query probe (8.4) */
 .vm-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--t3-sp-5); margin-top: var(--t3-sp-4); }
 .vm-plot { position: relative; flex: 1 1 560px; max-width: 900px; }

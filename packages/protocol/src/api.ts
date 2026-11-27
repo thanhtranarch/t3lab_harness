@@ -29,6 +29,7 @@ import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, 
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
@@ -446,6 +447,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
+  ...ScanTableRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
   ...ClashRequestSchemas,
   /** Fallback lists per model account and the projects' stored cloud consents (4.5). UI only. */
@@ -506,7 +509,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

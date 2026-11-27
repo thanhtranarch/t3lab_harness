@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { closeDrawing, loadDrawing } from "../drawings/pdf";
 import { renderRegion } from "../drawings/render";
 import { OcrEngine, useOcrStatus } from "./OcrEngine";
+import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
 
 const SOURCE: Record<DrawingSheet["source"], string> = {
@@ -39,6 +40,7 @@ export function DrawingsView() {
   const ocrReady = ocr.status?.state === "ready" || ocr.status?.state === "running";
   const [ocrRun, setOcrRun] = useState<{ done: number; total: number; error?: string }>();
   const stopOcr = useRef(false);
+  const [tablesOpen, setTablesOpen] = useState(false);
 
   useEffect(() => {
     core.call("project.list", {}).then(setProjects).catch(() => {});
@@ -241,11 +243,30 @@ export function DrawingsView() {
                   <dt className="t3-label">File</dt><dd className="t3-data props-file" title={path}>{path}</dd>
                 </dl>
                 {sheet?.text === "none" && ocrReady && !ocrRun && <button className="t3-btn t3-btn--sm" onClick={() => void runOcr([pageNo])}>Read this sheet with OCR</button>}
+                {sheet?.text === "layer" && ocrReady && !ocrRun && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" title="For a sheet with a pasted scan: reads the scanned areas and their tables" onClick={() => void runOcr([pageNo])}>Read scanned areas with OCR</button>
+                )}
                 {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">This sheet is a scan. Install the OCR engine (sheet list, or Connections) to search its text.</p>}
                 <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>Send whole sheet to chat</button>
+                {set?.sheets.some((s) => s.text === "ocr") && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={tablesOpen} onClick={() => setTablesOpen(!tablesOpen)}>
+                    <i className="codicon codicon-table" aria-hidden="true" /> Scanned tables
+                  </button>
+                )}
               </section>
             }
           />
+        )}
+        {path && projectId && tablesOpen && (
+          <div className="t3-float scan-dock">
+            <ScanTablesPanel
+              projectId={projectId}
+              path={path}
+              {...(doc ? { doc } : {})}
+              onOpen={(t, n) => openDrawing({ path, page: t.page, box: t.box, label: `${fileName(path)}, p. ${t.page}, table ${n}` })}
+              onClose={() => setTablesOpen(false)}
+            />
+          </div>
         )}
       </main>
     </>

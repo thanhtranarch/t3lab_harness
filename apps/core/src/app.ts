@@ -31,6 +31,7 @@ import { Formats } from "./knowledge/formats.js";
 import { VectorMaps } from "./knowledge/vectorMap.js";
 import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
+import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -80,6 +81,8 @@ export interface Core {
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
   fallback: FallbackStore;
+  /** Tables on scanned pages (8.1). */
+  scanTables: ScanTables;
   close(): Promise<void>;
 }
 
@@ -146,6 +149,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
   const formats = new Formats({ worker: knowledge, ...(opts.db ? {} : { cacheDir: join(cfg.dataDir, "formats") }) });
   const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // Tables on scanned pages (8.1): drafts from each OCR'd page, the table reader model, review. JSON by file hash in <data>/scan-tables.
+  const scanTables = new ScanTables({
+    drawings, worker: knowledge, providers, ...(opts.db ? {} : { dir: join(cfg.dataDir, "scan-tables") }),
+    basesWithPath: (projectId, path) => kb.basesWithPath(projectId, path),
+    onChanged: (projectId, path) => void kb.refreshPath(projectId, path),
+  });
+  drawings.onOcrPage = (open, r) => scanTables.ingest(open, r);
+  kb.scanTables = scanTables;
   // The vector map and query probe (8.4), cached by the vector set's hash in <data>/vecmap.
   const vectorMaps = new VectorMaps({ db, kb, worker: knowledge, cacheDir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-vecmap-${process.pid}` : "vecmap") });
   let tools = opts.tools;
@@ -203,7 +214,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
     tools.add(new IfcServer(formats));
-    tools.add(new TablesServer(formats));
+    tools.add(new TablesServer(formats, scanTables, (root) => store.listProjects().find((p) => p.rootFolder === root)?.id));
     bridge = new HostBridge(cfg.bridgePath);
     await bridge.start();
     if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
@@ -337,7 +348,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -367,6 +378,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     hub,
     hubPort: hubListener.port,
     fallback,
+    scanTables,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();

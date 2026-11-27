@@ -565,10 +565,12 @@ export class Runner {
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
-    if (tool.risk === "network" && !tc.run) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
+    // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, but every call asks the user.
+    if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
+    const cliMustAsk = !!tool.cliAsk && !tc.run;
 
     if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
-    if (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read") {
+    if (cliMustAsk || (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read")) {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
