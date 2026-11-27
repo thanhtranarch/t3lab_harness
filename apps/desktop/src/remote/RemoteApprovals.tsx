@@ -1,32 +1,60 @@
-import type { BusEvent, Conversation, MemoryProposedPayload, PermissionDecision, PermissionRequestedPayload, QuestionAskedPayload } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
+import { revitDocumentName, type BatchRun, type BusEvent, type ChangeSet, type Conversation, type MemoryProposedPayload, type PermissionDecision, type PermissionRequestedPayload, type QuestionAskedPayload } from "@t3lab/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { PermissionCard } from "../views/ChatView";
 import { QuestionCard } from "../views/HubParts";
+import { ProposalCard } from "../views/Hub2Parts";
+import { BatchReview, RevitReview, useBatches } from "./RemoteRuns";
 
 export interface RemoteApprovalsProps {
   waiting: BusEvent<PermissionRequestedPayload>[];
   /** ask_user questions still open (Hub 2): answered with question.respond (approve scope). */
   questions?: BusEvent<QuestionAskedPayload>[];
-  /** Memory proposals of agents: shown here, accepted or rejected at the PC only. */
+  /** Memory proposals of agents: Accept, Edit or Reject (approve scope). */
   proposals?: BusEvent<MemoryProposedPayload>[];
   canApprove: boolean;
   onResolved: (id: string) => void;
   onOpenChat: (id: string) => void;
 }
 
+/** Chats looked at for open Revit change sets: the newest ones. */
+const REVIT_CHATS = 20;
+
 /**
- * Every permission request and agent question that waits, from any chat. The first answer
- * wins, here or at the PC. A handoff request is a permission request with its own card.
+ * Everything that waits for the user, from any chat: permission requests (a handoff request has
+ * its own card), agents' questions, memory proposals, open Revit change sets and batch writes in
+ * review. The first answer wins, here or at the PC.
  */
 export function RemoteApprovals(props: RemoteApprovalsProps) {
   const core = useCore();
   const [convs, setConvs] = useState<Conversation[]>([]);
+  const [revit, setRevit] = useState<ChangeSet[]>([]);
   const [error, setError] = useState<string>();
+  const batches = useBatches(props.canApprove);
   const count = props.waiting.length + (props.questions?.length ?? 0);
+
+  const loadRevit = useCallback(async (list: Conversation[]) => {
+    const sets = await Promise.all(list.slice(0, REVIT_CHATS).map((c) => core.call("changeset.list", { conversationId: c.id }).catch(() => [] as ChangeSet[])));
+    // Every Revit set is kept, so a set applied or discarded on its review screen still shows its result there.
+    setRevit(sets.flat().filter((cs) => cs.target === "revit"));
+  }, [core]);
   useEffect(() => {
-    core.call("conversation.list", {}).then(setConvs, () => {});
-  }, [core, count]);
+    let live = true;
+    const tick = () => core.call("conversation.list", {}).then((l) => {
+      if (!live) return;
+      setConvs(l);
+      if (props.canApprove) void loadRevit(l);
+    }, () => {});
+    void tick();
+    // Revit change sets are chat events; the tab looks again every few seconds while it is open.
+    const t = setInterval(tick, 5000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [core, count, props.canApprove, loadRevit]);
+
   const decide = (requestId: string, decision: PermissionDecision) => {
     setError(undefined);
     core.call("permission.respond", { requestId, decision }).then(() => props.onResolved(requestId), (e: Error) => setError(e.message));
@@ -35,15 +63,52 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
     setError(undefined);
     core.call("question.respond", { questionId, answer: text }).then(() => props.onResolved(questionId), (e: Error) => setError(e.message));
   };
-  return <RemoteApprovalsView {...props} titleOf={(id) => convs.find((c) => c.id === id)?.title ?? "A chat"} error={error} onDecide={decide} onAnswer={answer} />;
+  const memory = {
+    accept: (id: string) => core.call("memory.update", { id, status: "active" }).then(() => props.onResolved(id)),
+    edit: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean) =>
+      core.call("memory.update", { id: e.payload.memory.id, body, kind, projectId: inProject ? (e.payload.memory.projectId ?? null) : null, status: "active" }).then(() => props.onResolved(e.payload.memory.id)),
+    reject: (id: string) => core.call("memory.delete", { id }).then(() => props.onResolved(id)),
+  };
+  const review = batches?.filter((b) => b.state === "review") ?? [];
+  const waitingRevit = revit.filter((cs) => cs.state === "open" && cs.items.some((i) => i.kind === "revit" && i.status === "pending"));
+  // A review opens on its own screen, so Apply is the one primary action there.
+  const [open, setOpen] = useState<{ kind: "revit" | "batch"; id: string }>();
+  const openSet = open?.kind === "revit" ? revit.find((x) => x.id === open.id) : undefined;
+  const openBatch = open?.kind === "batch" ? batches?.find((x) => x.id === open.id) : undefined;
+  if (openSet || openBatch) {
+    return (
+      <main className="remote-page">
+        <div className="remote-head">
+          <button className="t3-icon-btn" title="Back to approvals" onClick={() => setOpen(undefined)}>
+            <i className="codicon codicon-arrow-left" aria-hidden="true" />
+          </button>
+          <h1 className="t3-title">{openSet ? `Revit changes · ${openSet.document ? revitDocumentName(openSet.document) : "Revit"}` : `Batch review · ${openBatch!.title}`}</h1>
+        </div>
+        {openSet ? <RevitReview changeSet={openSet} onChanged={() => void loadRevit(convs)} /> : <BatchReview b={openBatch!} />}
+      </main>
+    );
+  }
+  return (
+    <RemoteApprovalsView {...props} titleOf={(id) => convs.find((c) => c.id === id)?.title ?? "A chat"} error={error} onDecide={decide} onAnswer={answer}
+      onAccept={memory.accept} onEdit={memory.edit} onReject={memory.reject}
+      revit={waitingRevit} batches={review} onReview={(kind, id) => setOpen({ kind, id })} />
+  );
 }
 
 /** The view, without the Core (tests). */
-export function RemoteApprovalsView({ waiting, questions = [], proposals = [], canApprove, onOpenChat, titleOf, error, onDecide, onAnswer }: RemoteApprovalsProps & {
+export function RemoteApprovalsView({ waiting, questions = [], proposals = [], canApprove, onOpenChat, titleOf, error, onDecide, onAnswer, onAccept, onEdit, onReject, revit = [], batches = [], onReview }: RemoteApprovalsProps & {
   titleOf: (conversationId: string) => string;
   error?: string | undefined;
   onDecide: (requestId: string, d: PermissionDecision) => void;
   onAnswer: (questionId: string, answer: string) => void;
+  onAccept?: (memoryId: string) => Promise<void>;
+  onEdit?: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean) => Promise<void>;
+  onReject?: (memoryId: string) => Promise<void>;
+  /** Open Revit change sets with rows to apply, from the newest chats. */
+  revit?: ChangeSet[];
+  /** Write batches waiting for review. */
+  batches?: BatchRun[];
+  onReview?: (kind: "revit" | "batch", id: string) => void;
 }) {
   const chat = (id: string) => (
     <button className="t3-btn t3-btn--sm t3-btn--ghost remote-approval-chat" onClick={() => onOpenChat(id)}>
@@ -51,11 +116,13 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
     </button>
   );
   const noApprove = <p className="t3-muted hint">This device may not approve or answer. Answer at the PC, or allow it in Settings → Devices.</p>;
+  const nothing = waiting.length === 0 && questions.length === 0 && proposals.length === 0 && revit.length === 0 && batches.length === 0;
+  const done = async () => {};
   return (
     <main className="remote-page">
       <h1 className="t3-title">Waiting for you</h1>
       {error && <p className="hint err" role="alert">{error}</p>}
-      {waiting.length === 0 && questions.length === 0 && <p className="t3-muted">Nothing waits for your approval or answer.</p>}
+      {nothing && <p className="t3-muted">Nothing waits for your approval or answer.</p>}
       {questions.map((e) => (
         <div key={e.payload.questionId} className="remote-approval">
           {chat(e.conversationId)}
@@ -72,17 +139,63 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
       ))}
       {proposals.length > 0 && (
         <>
-          <h2 className="t3-label">Memory proposals</h2>
+          <h2 className="t3-label section">Memory proposals</h2>
           {proposals.map((e) => (
             <div key={e.payload.memory.id} className="remote-approval">
               {chat(e.conversationId)}
-              <section className="t3-card remember proposal" aria-label="Memory proposal">
-                <span className="t3-label">Memory proposed by {e.payload.agentLabel}</span>
-                <p className="mem-body">{e.payload.memory.body}</p>
-                <p className="t3-faint hint">Accept or reject it at the PC: memories change what every chat sends to the model.</p>
-              </section>
+              {canApprove ? (
+                <ProposalCard p={{ memory: e.payload.memory, agentLabel: e.payload.agentLabel, ...(e.payload.via ? { via: e.payload.via.label } : {}), status: "proposed" }}
+                  onAccept={() => (onAccept ?? done)(e.payload.memory.id)}
+                  onEdit={(body, kind, inProject) => (onEdit ? onEdit(e, body, kind, inProject) : done())}
+                  onReject={() => (onReject ?? done)(e.payload.memory.id)} />
+              ) : (
+                <section className="t3-card remember proposal" aria-label="Memory proposal">
+                  <span className="t3-label">Memory proposed by {e.payload.agentLabel}</span>
+                  <p className="mem-body">{e.payload.memory.body}</p>
+                  {noApprove}
+                </section>
+              )}
             </div>
           ))}
+          <p className="t3-faint hint">A phone answers proposals only. Memories that are already active are edited at the PC, in Memory.</p>
+        </>
+      )}
+      {canApprove && revit.length > 0 && (
+        <>
+          <h2 className="t3-label section">Revit changes</h2>
+          {revit.map((cs) => {
+            const sum = changeSummary(cs);
+            return (
+              <div key={cs.id} className="remote-approval">
+                {chat(cs.conversationId)}
+                <div className="change-bar" role="status" aria-label={`Revit changes in ${cs.document ? revitDocumentName(cs.document) : "Revit"}`}>
+                  <i className="codicon codicon-symbol-structure" aria-hidden="true" />
+                  <span><b>{sum.pending} Revit {sum.pending === 1 ? "change" : "changes"}</b> <span className="t3-data t3-faint">{cs.document ? revitDocumentName(cs.document) : ""} · {sum.elements} {sum.elements === 1 ? "element" : "elements"}</span></span>
+                  <span className="grow" />
+                  <button className="t3-btn t3-btn--sm" onClick={() => onReview?.("revit", cs.id)}>Review</button>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+      {canApprove && batches.length > 0 && (
+        <>
+          <h2 className="t3-label section">Batch writes</h2>
+          {batches.map((b) => {
+            const files = b.files.filter((f) => f.status === "done" && f.rows?.length).length;
+            const rows = b.files.reduce((n, f) => n + (f.rows?.filter((r) => r.status === "pending").length ?? 0), 0);
+            return (
+              <div key={b.id} className="remote-approval">
+                <div className="change-bar" role="status" aria-label={`Batch writes: ${b.title}`}>
+                  <i className="codicon codicon-files" aria-hidden="true" />
+                  <span><b>{b.title}</b> <span className="t3-data t3-faint">{rows} {rows === 1 ? "change" : "changes"} in {files} {files === 1 ? "file" : "files"}</span></span>
+                  <span className="grow" />
+                  <button className="t3-btn t3-btn--sm" onClick={() => onReview?.("batch", b.id)}>Review</button>
+                </div>
+              </div>
+            );
+          })}
         </>
       )}
     </main>

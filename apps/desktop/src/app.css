@@ -506,6 +506,47 @@ td > .t3-status { white-space: nowrap; }
 .remote-code { letter-spacing: .1em; text-transform: uppercase; }
 body:has(.remote-pair) { overflow: auto; }
 
+/* "A paired phone may run everything" (9.7): sheets, the model picker, Revit and batch reviews as cards. */
+.remote-sheet-wrap { position: fixed; inset: 0; z-index: 20; display: grid; align-items: end; }
+.remote-sheet-backdrop { position: absolute; inset: 0; border: 0; background: color-mix(in srgb, var(--t3-canvas) 70%, transparent); cursor: default; }
+.remote-sheet { position: relative; max-height: 85dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--t3-overlay); border-top: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-lg) var(--t3-r-lg) 0 0; box-shadow: var(--t3-shadow-pop); padding-bottom: env(safe-area-inset-bottom); }
+.remote-sheet-head { display: flex; align-items: center; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); }
+.remote-sheet-body { overflow: auto; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-7); }
+.remote-sheet-body .hub-dialog { margin: 0; border: 0; background: none; padding: 0; }
+.remote-sheet .t3-select, .remote-sheet .t3-input, .remote-sheet .t3-textarea { width: 100%; font-size: 16px; }
+.device-note { display: flex; align-items: center; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); padding: var(--t3-sp-4) var(--t3-sp-5); }
+.remote-form { display: grid; gap: var(--t3-sp-5); }
+.remote-action { min-height: 56px; }
+.remote-action:disabled { opacity: .5; cursor: default; }
+.remote-box .foot { gap: var(--t3-sp-3); }
+.remote-pick { max-width: 55%; min-width: 0; }
+.remote-pick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-atts { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) 0; }
+.remote-att { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
+.remote-chat .cite-pop { position: fixed; left: var(--t3-sp-5); right: var(--t3-sp-5); bottom: 96px; top: auto; max-width: none; width: auto; z-index: 15; }
+.remote-rv { display: grid; gap: var(--t3-sp-4); }
+.remote-rv-card { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); }
+.remote-rv-head { display: flex; align-items: baseline; gap: var(--t3-sp-4); min-width: 0; }
+.remote-rv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.remote-rv-row { display: grid; gap: var(--t3-sp-1); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); }
+.remote-rv-row .rv-val { overflow-wrap: anywhere; }
+.remote-rv-foot { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.rv-out .remote-rv-row, .remote-rv-row.rv-out { color: var(--t3-text-3); }
+.remote-rv-row.rv-out .rv-after { background: none; }
+.remote-tick { display: inline-flex; align-items: center; gap: var(--t3-sp-2); min-height: 32px; font-size: var(--t3-fs-sm); }
+.remote-tick input { width: 18px; height: 18px; }
+.remote-save { display: grid; gap: var(--t3-sp-2); margin: 0; padding: var(--t3-sp-4) 0 0; border: 0; }
+.remote-save .t3-data { overflow-wrap: anywhere; }
+.remote-batch { display: grid; gap: var(--t3-sp-4); }
+.remote-batch .remote-head h2 { margin: 0; }
+.remote-progress { height: 6px; border-radius: var(--t3-r-pill); background: var(--t3-surface-3); overflow: hidden; }
+.remote-progress span { display: block; height: 100%; background: var(--t3-running); transition: width var(--t3-dur) var(--t3-ease); }
+.remote-file { display: grid; gap: 2px; padding: 8px 12px; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); }
+.remote-values { overflow-wrap: anywhere; font-size: var(--t3-fs-sm); }
+.remote-cited { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--t3-surface-1); }
+.remote-cited .review-head { padding: var(--t3-sp-4) var(--t3-sp-5); }
+.remote-cited-view { position: relative; min-height: 0; display: grid; }
+
 /* The desktop UI in a narrow window: the rail becomes a bottom bar. */
 @media (max-width: 640px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) 52px; padding: 0; gap: 0; }

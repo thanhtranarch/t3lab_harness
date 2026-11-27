@@ -399,7 +399,7 @@ function http(o: { port: number; path: string; method?: string; headers?: Record
 }
 
 describe("phones and the CLI token (9.7)", () => {
-  it("the approve scope answers ask_user; every other new method is refused for devices and the CLI", async () => {
+  it("the approve scope answers ask_user; pipeline editing and the Hub settings are refused for devices, everything for the CLI", async () => {
     const { core: c, ui, conv } = await boot();
     const { code } = (await ui.call("devices.pairStart")) as { code: string };
     const paired = await http({ port: c.port, path: "/api/pair", method: "POST", body: { code, name: "Phone" } });
@@ -432,8 +432,12 @@ describe("phones and the CLI token (9.7)", () => {
       ["chat.handoff", { conversationId: conv.id, agentId: "fake2" }], ["hub.settings", {}], ["hub.setSettings", { settings: { delegateModel: null } }],
       ["memory.list", {}], ["memory.update", { id: "x", status: "active" }], ["memory.delete", { id: "x" }],
     ];
+    // A phone runs pipelines, parallel runs and handoffs and answers memory proposals (deviceRun.test.ts);
+    // editing pipelines, the Hub settings and the memory list stay at the PC. The CLI token gets none of them.
+    const phoneOnlyRefused = new Set(["pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings", "memory.list"]);
     for (const [m, p] of calls) {
-      await expect(phone.call(m, p), m).rejects.toThrow(/forbidden/);
+      if (phoneOnlyRefused.has(m)) await expect(phone.call(m, p), m).rejects.toThrow(/forbidden/);
+      else expect(await phone.call(m, p).then(() => "ok", (e: Error) => e.message), m).not.toMatch(/^forbidden/);
       await expect(cli.call(m, p), m).rejects.toThrow(/forbidden/);
     }
     await expect(cli.call("question.respond", { questionId: qid, answer: "x" })).rejects.toThrow(/forbidden/);

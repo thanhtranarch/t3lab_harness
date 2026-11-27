@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DEFAULT_DEVICE_SCOPES, DEVICE_CLOSED_CODE, DEVICE_IDLE_EXPIRY_MS, DEVICE_SCOPE_METHODS, PAIRING_TTL_MS, RequestSchemas, deviceMayCall,
+  DEFAULT_DEVICE_SCOPES, DEVICE_CLOSED_CODE, DEVICE_IDLE_EXPIRY_MS, DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, PAIRING_TTL_MS, RequestSchemas, deviceMayCall,
   type BusEvent, type Device, type Method, type ServerMessage,
 } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
@@ -201,19 +201,29 @@ describe("pairing (9.7)", () => {
 
 describe("device scopes (allow-list per method)", () => {
   const all = Object.keys(RequestSchemas) as Method[];
-  const DENIED_EXAMPLES: Method[] = [
-    "core.info", "providers.list", "provider.models", "provider.health", "provider.addServer", "provider.removeServer", "provider.testServer", "queue.set",
-    "guards.get", "guards.set", "context.setSettings", "changeset.setSettings", "mcpCatalog.list", "mcpCatalog.connect", "tools.servers", "tools.list", "tools.call",
-    "agents.setEnabled", "improve.apply", "improve.setProfile", "memory.create", "memory.update", "memory.delete", "knowledge.files", "drawings.list",
-    "project.create", "project.update", "devices.list", "devices.pairStart", "devices.update", "devices.revoke", "remote.setLan", "remote.tailscaleServe", "ocr.install",
-    // Batch runs over closed Revit files: only the person at the desktop starts or applies one.
-    "batch.start", "batch.apply", "batch.cancel", "batch.discard", "batch.exclude", "batch.list", "batch.subscribe",
-    // The Revit add-in install: the desktop app only.
-    "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  /** What "a paired phone may run everything" (2026-11-27) added, per scope. */
+  const NEW_SEND: Method[] = [
+    "agents.list", "providers.list", "provider.models", "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel", "composer.suggest", "composer.resolve", "knowledge.search", "knowledge.chunks", "drawings.open",
   ];
+  const NEW_APPROVE: Method[] = ["changeset.select", "memory.update", "memory.delete", "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard"];
 
-  it("denies settings, providers, keys, accounts, tool servers, the catalogue, guards, improve and memory to every scope", () => {
-    for (const m of DENIED_EXAMPLES) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
+  it("the never-list is refused to every scope: settings, keys, accounts, tool servers, the catalogue, guards, Improve, pairing, updater, add-in, memory and pipeline editing, knowledge management", () => {
+    for (const m of DEVICE_NEVER_METHODS) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
+    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "revitAddin.install", "mcpCatalog.connect"] as Method[]) {
+      expect(DEVICE_NEVER_METHODS, m).toContain(m);
+    }
+    // No method is both allowed and on the never-list.
+    for (const s of ["read", "approve", "send"] as const) for (const m of DEVICE_SCOPE_METHODS[s]) expect(DEVICE_NEVER_METHODS, `${s} ${m}`).not.toContain(m);
+  });
+
+  it("send runs pipelines, parallel runs, handoffs and batches and picks models; approve accepts memory proposals and applies Revit and batch writes", () => {
+    for (const m of NEW_SEND) expect(deviceMayCall(["send"], m), m).toBe(true);
+    for (const m of NEW_APPROVE) expect(deviceMayCall(["approve"], m), m).toBe(true);
+    for (const m of ["pipeline.run", "batch.start", "chat.handoff", "providers.list"] as Method[]) expect(deviceMayCall(["approve", "read"], m), m).toBe(false);
+    for (const m of ["memory.update", "batch.apply", "changeset.apply"] as Method[]) expect(deviceMayCall(["send", "read"], m), m).toBe(false);
+    // New devices still get read + approve + send.
+    expect([...DEFAULT_DEVICE_SCOPES]).toEqual(["read", "approve", "send"]);
   });
 
   it("each scope allows only its list", () => {
@@ -228,6 +238,42 @@ describe("device scopes (allow-list per method)", () => {
 
   it("the CLI token gains no new method", () => {
     expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+    for (const m of [...NEW_SEND, ...NEW_APPROVE]) expect(CLI_METHODS.has(m), m).toBe(false);
+  });
+
+  it("each newly allowed method works with a device token; the never-list and the CLI token are refused by the server", async () => {
+    const c = await boot();
+    const { ui, token } = await pairDevice(c);
+    const root = mkdtempSync(join(tmpdir(), "t3-dev-"));
+    writeFileSync(join(root, "notes.txt"), "Corridor 2.6 m\n");
+    const project = (await ui.call("project.create", { name: "P", rootFolder: root })) as { id: string };
+    const conv = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const phone = await deviceSocket(token, "127.0.0.1", c.port);
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    const params: Partial<Record<Method, unknown>> = {
+      "provider.models": { accountId: "mock" }, "pipeline.run": { conversationId: conv.id, steps: [{ agentId: "native", instruction: "x" }], task: "t", accountId: "mock", model: "mock-echo" },
+      "parallel.run": { conversationId: conv.id, agentIds: ["native", "other"], judgeId: "native", task: "t" }, "chat.handoff": { conversationId: conv.id, agentId: "nobody" },
+      "batch.get": { id: "none" }, "batch.start": { id: "none" }, "batch.cancel": { id: "none" }, "batch.exclude": { id: "none", path: "x", excluded: true }, "batch.apply": { id: "none", save: { mode: "inPlace" } }, "batch.discard": { id: "none" },
+      "composer.suggest": { projectId: project.id, query: "no" }, "composer.resolve": { projectId: project.id, attachments: [{ kind: "file", path: "notes.txt" }] },
+      "knowledge.search": { projectId: project.id, query: "corridor" }, "knowledge.chunks": { kbId: "none", documentId: "none" }, "drawings.open": { projectId: project.id, path: "none.pdf" },
+      "changeset.select": { changeSetId: "none" }, "memory.update": { id: "none", status: "active" }, "memory.delete": { id: "none" },
+    };
+    for (const m of [...new Set([...NEW_SEND, ...NEW_APPROVE])]) {
+      // It may fail for its own reason (nothing with that id), but never because of the device scope.
+      const r = await phone.call(m, params[m] ?? {}).then(() => "ok", (e: { code?: string; message: string }) => `${e.code}: ${e.message}`);
+      expect(r, m).not.toMatch(/^forbidden/);
+      await expect(cli.call(m, params[m] ?? {}), `cli ${m}`).rejects.toMatchObject({ code: "forbidden" });
+    }
+    // Real results: the lists, a live model, an `@` mention in the project folder.
+    expect(((await phone.call("provider.models", { accountId: "mock" })) as { id: string }[]).map((x) => x.id)).toContain("mock-echo");
+    expect(((await phone.call("composer.suggest", { projectId: project.id, query: "notes" })) as { name: string }[]).map((x) => x.name)).toContain("notes.txt");
+    const resolved = (await phone.call("composer.resolve", { projectId: project.id, attachments: [{ kind: "file", path: "notes.txt" }, { kind: "file", path: "../outside.txt" }] })) as { attachments: { attachment?: unknown; error?: string }[] };
+    expect(resolved.attachments[0]!.attachment).toBeTruthy();
+    expect(resolved.attachments[1]!.error).toBeTruthy();
+    await expect(phone.call("composer.resolve", { projectId: project.id, pdf: { name: "a.pdf", data: "JVBERi0=" } })).rejects.toMatchObject({ code: "forbidden" });
+    // The never-list is refused before the parameters are read.
+    for (const m of DEVICE_NEVER_METHODS) await expect(phone.call(m, {}), m).rejects.toMatchObject({ code: "forbidden", message: expect.stringMatching(/may not call/) });
   });
 
   it("the server checks the scope on every call", async () => {
@@ -236,8 +282,8 @@ describe("device scopes (allow-list per method)", () => {
     const phone = await deviceSocket(token, "127.0.0.1", c.port);
     expect(await phone.call("device.self")).toEqual({ id: device.id, name: "Test phone", scopes: ["read", "approve", "send"] });
     expect(Array.isArray(await phone.call("conversation.list"))).toBe(true);
-    for (const m of ["providers.list", "provider.models", "core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "batch.start", "batch.apply", "revitAddin.install", "revitAddin.uninstall"]) {
-      await expect(phone.call(m, m === "provider.models" ? { accountId: "mock" } : {}), m).rejects.toMatchObject({ code: "forbidden" });
+    for (const m of ["core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "provider.addServer", "memory.create", "pipeline.save", "knowledge.addSources", "revitAddin.install", "revitAddin.uninstall"]) {
+      await expect(phone.call(m, {}), m).rejects.toMatchObject({ code: "forbidden" });
     }
     // Taking away "send" closes the socket; the next connection may not send.
     await ui.call("devices.update", { id: device.id, scopes: ["read"] });
@@ -293,8 +339,8 @@ describe("device chat in a new conversation", () => {
     await phone.call("chat.send", { conversationId: conv.id, text: "hello" });
     await phone.until(() => phone.events().some((e) => e.type === "run.finished"));
     expect(phone.events().find((e) => e.type === "run.started")!.payload).toMatchObject({ accountId: "mock", model: "mock-echo" });
-    // `@` mentions read project files: not from a phone.
-    await expect(phone.call("chat.send", { conversationId: conv.id, text: "see", attachments: [{ kind: "file", path: "a.txt" }] })).rejects.toMatchObject({ code: "forbidden" });
+    // `@` mentions: resolved in the chat's project folder (this chat has none, so it is refused).
+    await expect(phone.call("chat.send", { conversationId: conv.id, text: "see", attachments: [{ kind: "file", path: "a.txt" }] })).rejects.toThrow(/no project/);
   });
 });
 
@@ -312,7 +358,7 @@ describe("LAN listener", () => {
     // The UI token and the CLI token are refused on the LAN listener.
     await expect(connect(`ws://${LAN}:${port}/ws?token=ui-token`).open).rejects.toThrow("HTTP 401");
     await expect(connect(`ws://${LAN}:${port}/ws?token=cli-token`).open).rejects.toThrow("HTTP 401");
-    expect((await http({ host: LAN, port, path: "/drawings/file?project=x&path=y", headers: { authorization: "Bearer ui-token" } })).status).toBe(404);
+    expect((await http({ host: LAN, port, path: "/drawings/file?project=x&path=y", headers: { authorization: "Bearer ui-token" } })).status).toBe(401);
 
     // The web app and pairing work there.
     const page = await http({ host: LAN, port, path: "/" });

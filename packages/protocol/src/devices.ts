@@ -18,21 +18,76 @@ export const DEVICE_SCOPE_LABEL: Record<DeviceScope, string> = {
 };
 
 export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
-  read: "See conversations, their events and waiting approvals",
-  approve: "Answer permission requests and agents' questions, and review change sets",
-  send: "Write prompts, start a chat and stop a run",
+  read: "See conversations, their events, waiting approvals and change sets",
+  approve: "Answer permission requests, handoffs and agents' questions; accept memory proposals; apply file and Revit change sets and batch writes",
+  send: "Write prompts, pick the agent and model, run pipelines, parallel runs and batches, hand off a chat, stop a run",
 };
 
 /**
  * What a device token may call, per scope: an allow-list checked on every call, like CLI_METHODS.
- * Anything not listed is refused: settings, providers, keys, accounts, tool servers, the MCP
- * catalogue, run guards, improve, memory, knowledge, drawings, pairing and device management.
+ * The owner's decision (2026-11-27, "a paired phone may run everything"): devices start pipelines,
+ * parallel runs, handoffs and batches, pick models, apply Revit change sets and batch writes, and
+ * accept memory proposals. The server adds per-call checks on top (apps/core/src/api/server.ts):
+ * memory changes only on proposals, a batch only from a saved or recent configuration, copies of a
+ * batch only into its default folder, `@` mentions only in the chat's project folder, PDF uploads never.
+ *
+ * Never for a device (anything not listed is refused): settings, provider keys and accounts
+ * (add, remove, test servers, the queue), tool servers and the MCP catalogue, run guards, Improve,
+ * pairing and device management, the updater and the add-in install, memory create / edit / delete
+ * outside proposals, pipeline save / delete, the Hub settings, and knowledge base management.
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content"],
-  approve: ["device.self", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo"],
-  send: ["device.self", "conversation.create", "chat.send", "run.cancel"],
+  approve: [
+    "device.self", "permission.respond", "question.respond",
+    "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select",
+    // Memory proposals of agents: accept (with or without edits) and reject. Checked per call: proposals only.
+    "memory.update", "memory.delete",
+    // Batch writes in review: leave a file out, apply, discard. Listing them is needed to review them.
+    "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard",
+  ],
+  send: [
+    "device.self", "conversation.create", "chat.send", "run.cancel",
+    // The agent, provider account and model of a chat: read-only lists, never keys or server addresses.
+    "agents.list", "providers.list", "provider.models",
+    // Hub: saved pipelines (run, not edit), parallel + judge, handoff.
+    "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    // Batch runs: start from a saved or recent configuration, follow, stop, read the report.
+    "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel",
+    // `/` commands and `@` mentions in the chat's project folder.
+    "composer.suggest", "composer.resolve",
+    // Citations: the search, the cited passages and the cited sheet.
+    "knowledge.search", "knowledge.chunks", "drawings.open",
+  ],
 };
+
+/** Methods no device may call whatever its scopes: the never-list of 9.7, checked by the tests. */
+export const DEVICE_NEVER_METHODS: readonly Method[] = [
+  "core.info", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
+  "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
+  "guards.get", "guards.set", "context.settings", "context.setSettings", "changeset.settings", "changeset.setSettings",
+  "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
+  "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
+  "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
+  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
+  "agents.setEnabled", "agents.check", "agents.setDelegatable", "project.create", "project.update",
+  "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
+  "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
+  "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
+];
+
+/** Shown once above the device list after the owner's decision gave devices the larger sets. */
+export const DEVICE_RUN_EVERYTHING_NOTE = "Phones can now run pipelines, batches and Revit changes";
+
+/** Where "Save a copy" of a batch write goes by default, and the only folder a device may choose. */
+export function batchCopyFolder(b: { folder?: string; files: { path: string }[] }): string {
+  const parent = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
+  const first = b.folder ?? (b.files[0] ? parent(b.files[0].path) : "");
+  if (!first) return "";
+  const sep = first.includes("\\") ? "\\" : "/";
+  return `${first.replace(/[\\/]+$/, "")}${sep}T3Lab copies`;
+}
 
 /** True when a device with these scopes may call the method. */
 export function deviceMayCall(scopes: readonly DeviceScope[], method: Method): boolean {

@@ -1,4 +1,4 @@
-import { BATCH_CHECKS, BATCH_CHECK_LABELS, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
+import { BATCH_CHECKS, BATCH_CHECK_LABELS, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
 import { fmtDuration } from "../core/runView";
@@ -25,8 +25,6 @@ const FILE: Record<BatchFile["status"], [string, string]> = {
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const parent = (p: string) => p.replace(/[\\/][^\\/]*$/, "");
-const sep = (p: string) => (p.includes("\\") ? "\\" : "/");
 
 /** "3 files: 2 done, 1 failed". */
 function countLine(b: BatchRun): string {
@@ -285,9 +283,9 @@ function BatchDetail({ b }: { b: BatchRun }) {
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const firstFolder = b.folder ?? (b.files[0] ? parent(b.files[0].path) : "");
   const [mode, setMode] = useState<"copy" | "inPlace">("copy");
-  const [copyFolder, setCopyFolder] = useState(firstFolder ? `${firstFolder}${sep(firstFolder)}T3Lab copies` : "");
+  // The same default a phone must use (it may not choose another folder).
+  const [copyFolder, setCopyFolder] = useState(batchCopyFolder(b));
   const [csvNote, setCsvNote] = useState<string>();
   const [cls, label] = STATE[b.state];
   const cols = b.task.kind === "check" ? metricColumns(b) : [];

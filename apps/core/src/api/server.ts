@@ -2,8 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, deviceMayCall,
-  type BatchRun, type BusEvent, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
@@ -93,15 +93,16 @@ type Scope = "ui" | "cli" | "device";
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
 
 /**
- * Methods only the person at the desktop may call, with the UI token: they open, change
- * or save Revit files. Never for the CLI token, and never for any other token scope.
- * Agents may propose a batch (revit.propose_batch); only the user starts it.
+ * Methods only the person at the desktop may call, with the UI token: the Revit add-in install.
+ * Never for the CLI token, and never for any other token scope. Batch start and apply are the
+ * user's actions too: the UI token or a paired device (DEVICE_SCOPE_METHODS, with the checks in
+ * deviceChecks below); never the CLI token. Agents may propose a batch (revit.propose_batch).
  */
-export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["batch.start", "batch.apply", "revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
+export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>(["revitAddin.status", "revitAddin.install", "revitAddin.uninstall"]);
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
- * questions, and memory proposals (shown read-only on a phone; accepted at the PC).
+ * questions, and memory proposals (a phone with approve accepts, edits or rejects them).
  */
 const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected"]);
 
@@ -175,7 +176,16 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 }
 
 /** Device calls that are written to the audit trail. */
-const AUDITED: ReadonlySet<Method> = new Set<Method>(["chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "conversation.create"]);
+const AUDITED: ReadonlySet<Method> = new Set<Method>([
+  "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
+  "pipeline.run", "parallel.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+]);
+
+/** A provider account as a device sees it: no server address or key reference (they can hold secrets). */
+const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<T, "baseUrl" | "keyRef"> => {
+  const { baseUrl: _b, keyRef: _k, ...rest } = a;
+  return rest;
+};
 
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
@@ -209,10 +219,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
-    if (path === DRAWING_FILE_ROUTE && !caller.remote) {
-      // UI token only: the CLI token is for tool calls, which have their own checks.
+    if (path === DRAWING_FILE_ROUTE) {
+      // The UI token on loopback, or a paired device with send (a cited sheet). The CLI token is
+      // for tool calls, which have their own checks; the UI token never works off loopback.
       void serveDrawingFile(req, res, {
-        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        authorized: (r) => {
+          if (!caller.remote && sameToken(tokenFrom(r), d.token)) return true;
+          const auth = r.headers.authorization;
+          const dev = auth?.startsWith("Bearer ") && d.devices ? d.devices.authenticate(auth.slice(7), caller.route) : undefined;
+          return !!dev && deviceMayCall(dev.scopes, "drawings.open");
+        },
         rootFolder: (id) => {
           const p = d.store.getProject(id);
           return p ? p.rootFolder : undefined;
@@ -305,7 +321,63 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     /**
-     * A phone does not pick models. It continues with the chat's last agent and model; in a new chat
+     * Per-call checks for a device on top of its scope's allow-list (9.7, "a phone may run everything"):
+     * memory changes only on proposals; a batch only from a saved or recent configuration, and its
+     * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
+     */
+    const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
+      switch (method) {
+        case "memory.update":
+        case "memory.delete": {
+          const mem = d.memories?.get(String(q.id));
+          if (!mem) throw new RpcFailure("not_found", "Memory not found");
+          // Active memories are edited at the PC: a device only answers an agent's proposal.
+          if (mem.status !== "proposed") throw new RpcFailure("forbidden", "Memories are edited at the PC. A phone may accept, edit or reject a proposal only.");
+          if (method === "memory.update") {
+            if (q.status !== "active") throw new RpcFailure("forbidden", "A phone may accept a proposal (status active) or reject it, nothing else.");
+            if (q.projectId !== undefined && q.projectId !== null && q.projectId !== mem.projectId) throw new RpcFailure("forbidden", "A proposal stays in its own project, or becomes global.");
+          }
+          return;
+        }
+        case "batch.start": {
+          if (!d.batches) return;
+          const recent = d.batches.list();
+          const files = (q.files as string[] | undefined) ?? [];
+          if (q.id) {
+            const b = recent.find((x) => x.id === q.id);
+            if (b && files.some((f) => !b.files.some((x) => x.path === f))) throw new RpcFailure("forbidden", "A phone runs a proposed batch on its own files only.");
+            return;
+          }
+          // A new batch from a phone repeats a saved or recent one: every file and the folder must come from one.
+          const known = new Set(recent.flatMap((b) => b.files.map((f) => f.path)));
+          if (!files.length || files.some((f) => !known.has(f))) throw new RpcFailure("forbidden", "A phone starts a batch from a saved or recent one. Pick new files at the PC.");
+          if (q.folder && !recent.some((b) => b.folder === q.folder)) throw new RpcFailure("forbidden", "A phone starts a batch from a saved or recent one. Pick new folders at the PC.");
+          return;
+        }
+        case "batch.apply": {
+          const save = q.save as { mode: string; folder?: string } | undefined;
+          if (save?.mode !== "copy" || !d.batches) return;
+          let b: BatchRun;
+          try {
+            b = d.batches.get(String(q.id));
+          } catch {
+            return; // the call itself says it is not found
+          }
+          const want = batchCopyFolder(b);
+          if (save.folder !== want) throw new RpcFailure("forbidden", `A phone saves copies to the batch's default folder only (${want}). Choose another folder at the PC.`);
+          return;
+        }
+        case "composer.resolve":
+          if (q.pdf) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the PDF in the project folder and mention it with @.");
+          return;
+        case "composer.suggest":
+          if (!d.store.getProject(String(q.projectId))?.rootFolder) throw new RpcFailure("bad_request", "The chat's project has no folder.");
+          return;
+      }
+    };
+
+    /**
+     * A phone picks the agent and model with the send scope. Without one it continues with the chat's last agent and model; in a new chat
      * it uses the agent profile's default, else what the desktop chat would pick first (an account
      * with a key, else the offline mock, else the first) and that provider's first listed model.
      */
@@ -323,6 +395,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       Object.assign(q, { accountId: pick.id, model });
     };
 
+    /** memory.proposed events whose memory still waits, so a phone that connects late sees them. */
+    const waitingProposals = (): BusEvent<MemoryProposedPayload>[] => {
+      const out: BusEvent<MemoryProposedPayload>[] = [];
+      for (const m of d.memories?.proposed() ?? []) {
+        if (!m.source || !d.store.getConversation(m.source.conversationId)) continue;
+        const e = d.store.events(m.source.conversationId, 0, ["memory.proposed"]).find((x) => (x.payload as MemoryProposedPayload).memory.id === m.id);
+        if (e) out.push({ ...(e as BusEvent<MemoryProposedPayload>), payload: { ...(e.payload as MemoryProposedPayload), memory: m } });
+      }
+      return out;
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -332,21 +415,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
       const p = parsed.data as Record<string, never>;
-      if (me && method === "changeset.apply" && d.changes) {
-        // Applying a Revit change set counts as destructive (9.7): only at the desktop.
-        let target: string | undefined;
-        try {
-          target = d.changes.get((p as unknown as { changeSetId: string }).changeSetId).target;
-        } catch {
-          target = undefined;
-        }
-        if (target === "revit") throw new RpcFailure("forbidden", "Revit changes are applied at the PC, not from a phone.");
-      }
-      if (me && method === "chat.send") {
-        // `@` file and knowledge mentions read project content: they are added at the PC, not from a phone.
-        if ((p as unknown as { attachments?: unknown[] }).attachments?.length) throw new RpcFailure("forbidden", "Files and documents are attached at the PC, not from a phone.");
-        await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
-      }
+      if (me) await deviceChecks(method, p as unknown as Record<string, unknown>);
+      if (me && method === "chat.send") await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
       // chat.send reads its params again; a device's gets the model filled in above.
       const result = await run(method, p, me && method === "chat.send" ? p : raw);
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
@@ -426,8 +496,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
-        case "agents.list":
-          return d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+        case "agents.list": {
+          const list = d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
+          // A device sees what it needs to pick one: never where the program is installed.
+          return scope === "device" ? list.map(({ program: _p, ...a }) => a) : list;
+        }
         case "agents.setDelegatable": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
           const q = p as unknown as { id: string; delegatable: boolean };
@@ -519,7 +592,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           approvalsOff ??= d.bus.subscribeAll((event) => {
             if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
           });
-          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [] };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals() };
         }
         case "tools.servers":
           return d.tools.serverInfo();
@@ -855,7 +928,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
         case "providers.list":
-          return d.providers.list();
+          return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":
           return d.providers.list().flatMap((a) => (d.providers.queue.has(a.id) ? [d.providers.queue.info(a.id)] : []));
         case "queue.set": {
@@ -1054,6 +1127,23 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("runId") };
     case "conversation.create":
       return { method, ...pick("projectId") };
+    case "pipeline.run":
+    case "parallel.run":
+      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
+    case "chat.handoff":
+      return { method, ...pick("conversationId", "agentId") };
+    case "batch.start":
+      return { method, ...pick("id"), ...(Array.isArray(p.files) ? { files: p.files.length } : {}) };
+    case "batch.apply":
+      return { method, ...pick("id"), save: (p.save as { mode?: string } | undefined)?.mode };
+    case "batch.cancel":
+    case "batch.discard":
+    case "batch.exclude":
+      return { method, ...pick("id", "path", "excluded") };
+    case "memory.update":
+      return { method, ...pick("id", "status"), edited: p.body !== undefined };
+    case "memory.delete":
+      return { method, ...pick("id") };
     default:
       return { method, ...pick("changeSetId", "itemId", "excluded") };
   }

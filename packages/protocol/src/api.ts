@@ -22,6 +22,7 @@ import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, ty
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
+import type { MemoryProposedPayload } from "./hub2.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 
 /** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
@@ -94,14 +95,14 @@ export const RequestSchemas = {
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
   "question.respond": z.object({ questionId: z.string().min(1).max(100), answer: z.string().min(1).max(20_000) }),
-  /** Saved pipelines (pipelines.json; Hub 2). UI only. */
+  /** Saved pipelines (pipelines.json; Hub 2). UI, and devices with send. */
   "pipeline.list": z.object({}),
   /** Adds or replaces a pipeline. Every step's agent must exist. UI only. */
   "pipeline.save": z.object({ pipeline: PipelineInputSchema }),
   "pipeline.delete": z.object({ id: z.string() }),
   /**
    * Runs a saved pipeline (pipelineId) or the given steps on a task, in this chat. The user's
-   * action: UI only. accountId / model: the chat's model, for native steps without their own.
+   * action: UI, and devices with send. accountId / model: the chat's model, for native steps without their own.
    */
   "pipeline.run": z.object({
     conversationId: z.string(),
@@ -111,7 +112,7 @@ export const RequestSchemas = {
     accountId: z.string().optional(),
     model: z.string().min(1).optional(),
   }),
-  /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI only. */
+  /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI, and devices with send. */
   "parallel.run": z.object({
     conversationId: z.string(),
     agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.parallelMin).max(HUB2_DEFAULTS.parallelMax),
@@ -125,7 +126,7 @@ export const RequestSchemas = {
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
-   * Refused for agents that are off for delegation or sign in with Google (4.3 rule 9). UI only.
+   * Refused for agents that are off for delegation or sign in with Google (4.3 rule 9). UI, and devices with send.
    */
   "chat.handoff": z.object({
     conversationId: z.string(),
@@ -269,8 +270,8 @@ export const RequestSchemas = {
   /** .rvt files in a folder the user picked (backups such as A.0001.rvt left out). Reads the folder only. UI only. */
   "batch.scan": z.object({ folder: z.string().min(1).max(1000), recursive: z.boolean().default(false) }),
   /**
-   * Starts a batch: a proposed one (id), or a new one from files and a task. The user's click only:
-   * never for the CLI token or a device token (USER_ONLY_METHODS).
+   * Starts a batch: a proposed one (id), or a new one from files and a task. The user's click, at the PC or on a
+   * paired device with send (from a saved or recent configuration only); never the CLI token.
    */
   "batch.start": z.object({
     id: z.string().optional(),
@@ -305,7 +306,7 @@ export const RequestSchemas = {
     status: z.enum(MEMORY_STATUSES).default("active"),
     source: z.object({ conversationId: z.string(), messageId: z.string() }).optional(),
   }),
-  /** Edits, accepts (status active) or archives a memory. UI only. */
+  /** Edits, accepts (status active) or archives a memory. UI; a device with approve may only accept a proposal. */
   "memory.update": z.object({
     id: z.string(),
     projectId: z.string().nullable().optional(),
@@ -444,7 +445,7 @@ export interface Results {
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   /** pending: permission requests; questions: ask_user questions still open (both from every chat). */
-  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[] };
+  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[] };
   "tools.servers": ToolServerInfo[];
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;

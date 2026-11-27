@@ -11,7 +11,8 @@ const age = (iso: string) => {
 };
 
 /** The chat list on a phone, newest first, with the project of each chat. */
-export function RemoteChats({ scopes, onOpen }: { scopes: DeviceScope[]; onOpen: (id: string) => void }) {
+/** onBatch opens the batch runs (the small "Batch" entry). */
+export function RemoteChats({ scopes, onOpen, onBatch }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void }) {
   const core = useCore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [convs, setConvs] = useState<Conversation[]>();
@@ -45,6 +46,11 @@ export function RemoteChats({ scopes, onOpen }: { scopes: DeviceScope[]; onOpen:
       <div className="remote-head">
         <h1 className="t3-title">Chats</h1>
         <span className="grow" />
+        {onBatch && (scopes.includes("send") || scopes.includes("approve")) && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onBatch}>
+            <i className="codicon codicon-files" aria-hidden="true" /> Batch
+          </button>
+        )}
         {scopes.includes("send") && (
           <button className="t3-btn t3-btn--sm" onClick={() => void newChat()}>
             <i className="codicon codicon-add" aria-hidden="true" /> New chat
