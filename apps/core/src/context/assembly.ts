@@ -25,6 +25,7 @@ export function estimateMessage(m: ChatMessage): number {
   for (const p of m.parts) {
     if (p.type === "text" || p.type === "reasoning") n += estimateText(p.text);
     else if (p.type === "image") n += IMAGE_TOKENS;
+    else if (p.type === "document") n += p.tokens ?? estimateText(p.fallbackText);
     else if (p.type === "tool_call") n += estimateText(p.name + JSON.stringify(p.args ?? {}));
     else if (p.type === "tool_result") n += estimateMessage({ role: "tool", parts: p.content });
   }
@@ -47,7 +48,12 @@ export function eventToMessage(e: BusEvent): ChatMessage | undefined {
       if (img.label) parts.push({ type: "text", text: `[Image ${i + 1}: ${img.label}]` });
     });
     // Attached files and documents come before the question too, each as one tagged text block (step 17).
-    for (const a of p.attachments ?? []) parts.push({ type: "text", text: attachmentModelText(a) });
+    // A PDF kept for native input is a document part; its text block is the fallback.
+    for (const a of p.attachments ?? []) {
+      const text = attachmentModelText(a);
+      if (a.native) parts.push({ type: "document", mediaType: "application/pdf", data: "", name: a.name, pages: a.native.pages, blob: a.native.blob, fallbackText: text, tokens: a.native.tokens });
+      else parts.push({ type: "text", text });
+    }
     if (p.text) parts.push({ type: "text", text: p.text });
     for (const c of p.toolCalls ?? []) parts.push({ type: "tool_call", id: c.id, name: c.name, args: c.args });
     return { role: p.role, parts };
@@ -106,6 +112,13 @@ export interface AssemblyInput {
   toolResultChars?: number;
   /** Attachments in the composer, not sent yet: counted in their own block, not in the messages. */
   pending?: MessageAttachment[];
+  /** The model reads PDFs natively. false: PDF parts become their text layer. */
+  nativePdf?: boolean;
+}
+
+/** PDF parts as their text layer, for a model that does not read PDFs. */
+export function documentsAsText(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((m) => (m.parts.some((p) => p.type === "document") ? { ...m, parts: m.parts.map((p) => (p.type === "document" ? { type: "text" as const, text: p.fallbackText } : p)) } : m));
 }
 
 export interface Assembled {
@@ -138,6 +151,7 @@ export function assemble(input: AssemblyInput): Assembled {
   fixed("summary", "Summary of earlier messages", input.summary && summaryText(input.summary));
 
   let history = closeOpenToolCalls(input.turns.flatMap((t) => t.messages));
+  if (!input.nativePdf) history = documentsAsText(history);
   if (input.toolResultChars) history = limitToolResults(history, input.toolResultChars);
   const chat = history.filter((m) => m.role !== "tool");
   const results = history.filter((m) => m.role === "tool");
@@ -146,8 +160,9 @@ export function assemble(input: AssemblyInput): Assembled {
   if (tools.length) blocks.push({ kind: "tools", label: "Tool definitions", tokens: estimateTools(tools), count: tools.length });
   // Attachments are part of their user message; the inspector shows them as their own block.
   const sent = input.turns.flatMap((t) => t.attachments ?? []);
-  const attTokens = (list: MessageAttachment[]) => list.reduce((n, a) => n + estimateText(attachmentModelText(a)), 0);
-  const items = (list: MessageAttachment[], prefix: string) => list.map((a, i) => ({ id: `${prefix}${i}`, text: a.name, tokens: estimateText(attachmentModelText(a)) }));
+  const one = (a: MessageAttachment) => (a.native && input.nativePdf ? a.native.tokens : estimateText(attachmentModelText(a)));
+  const attTokens = (list: MessageAttachment[]) => list.reduce((n, a) => n + one(a), 0);
+  const items = (list: MessageAttachment[], prefix: string) => list.map((a, i) => ({ id: `${prefix}${i}`, text: a.native && input.nativePdf ? `${a.name} (PDF)` : a.name, tokens: one(a) }));
   const sentTokens = attTokens(sent);
   blocks.push({ kind: "history", label: "Conversation", tokens: chat.reduce((n, m) => n + estimateMessage(m), 0) - sentTokens, count: chat.length });
   if (sent.length) blocks.push({ kind: "attachments", label: "Attachments", tokens: sentTokens, count: sent.length, items: items(sent, "sent") });

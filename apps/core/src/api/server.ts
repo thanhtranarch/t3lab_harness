@@ -549,8 +549,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
           if (refs?.length) {
             if (!d.composer) throw new RpcFailure("internal", "Attachments are not available");
+            // The model's window sets how much the attachments may take (limits.ts). The model list is the only call.
+            const lim = q.accountId && q.model ? await d.context?.attachmentLimits({ conversationId: conv.id, accountId: q.accountId, model: q.model }, true) : undefined;
             try {
-              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal);
+              attachments = await d.composer.resolveAll(conv.projectId, refs, life.signal, lim);
             } catch (err) {
               if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
               throw err;
@@ -1134,8 +1136,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const conv = q.conversationId ? d.store.getConversation(q.conversationId) : undefined;
           if (q.conversationId && !conv) throw new RpcFailure("not_found", "Conversation not found");
           // Draft attachments count in the estimate; ones that would be refused at send are left out.
+          const lim = refs?.length ? await d.context.attachmentLimits({ ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.accountId ? { accountId: q.accountId } : {}), ...(q.model ? { model: q.model } : {}) }, false) : undefined;
           const pending = refs?.length && d.composer
-            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal)).flatMap((r) => (r.attachment ? [r.attachment] : []))
+            ? (await d.composer.resolveEach(conv ? conv.projectId : (q.projectId ?? null), refs, life.signal, lim)).flatMap((r) => (r.attachment ? [r.attachment] : []))
             : [];
           return d.context.inspect({ ...(q as { projectId?: string; conversationId?: string; accountId?: string; model?: string }), ...(pending.length ? { pending } : {}) });
         }
@@ -1149,10 +1152,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
             const q = RequestSchemas["composer.resolve"].parse(raw);
             if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
-            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal);
+            // Limits of the chosen model, from the model list the UI already loaded (no call of its own).
+            const lim = q.accountId && q.model && d.providers.get(q.accountId)
+              ? await d.context?.attachmentLimits({ ...(q.conversationId && d.store.getConversation(q.conversationId) ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), accountId: q.accountId, model: q.model }, false)
+              : undefined;
+            const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal, lim);
             if (!q.pdf) return { attachments };
             try {
-              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data) };
+              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data, lim) };
             } catch (err) {
               return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
             }

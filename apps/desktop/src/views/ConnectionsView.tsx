@@ -11,6 +11,7 @@ import { RevitAddinPanel } from "./RevitAddinPanel";
 import { AutocadAddinPanel } from "./AutocadAddinPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
+import { inShell, keychain, serverKeyHint } from "../core/secrets";
 
 const CRED: Record<ProviderAccount["credential"], string> = {
   env: "Key from the environment",
@@ -71,6 +72,17 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
     setError(undefined);
     try {
       const a = await core.call("provider.addServer", { label: label.trim() || parsed.value.host, baseUrl: url, ...apiKey, ...(override && where !== "this-pc" ? { where: override } : {}) });
+      // In the desktop app the key also goes to the OS keychain, so it is there after a restart.
+      const kc = keychain();
+      if (kc && key.trim() && a.keyRef) {
+        try {
+          await kc.set(a.keyRef, key.trim());
+        } catch (e) {
+          setError(`The server was added, but the key could not be saved in the keychain: ${e instanceof Error ? e.message : String(e)}. It is kept until the app closes.`);
+          setBusy(false);
+          return;
+        }
+      }
       onAdded(a);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -119,7 +131,7 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
       <label className="t3-field">
         <span className="t3-label">Key (optional)</span>
         <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Leave empty if the server needs no key" />
-        <span className="t3-faint hint">Kept in memory until the app closes. It is never written to disk.</span>
+        <span className="t3-faint hint">{serverKeyHint(inShell())}</span>
       </label>
       {test && (
         <div>
@@ -201,7 +213,10 @@ export function ConnectionsView() {
     void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
   const remove = async (id: string) => {
     setConfirmRemove(undefined);
+    const keyRef = accounts.find((a) => a.id === id)?.keyRef;
     await core.call("provider.removeServer", { accountId: id }).catch(() => {});
+    // Its key leaves the keychain with it.
+    if (keyRef) await keychain()?.remove(keyRef).catch(() => {});
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
   };
   const copyGuide = () =>

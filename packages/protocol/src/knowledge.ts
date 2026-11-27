@@ -378,6 +378,10 @@ export interface VectorMap {
   /** More vectors than the map shows: a sample was drawn. */
   sampled?: { shown: number; total: number };
   cached: boolean;
+  /** Where the map was computed: the knowledge worker (numpy, UMAP) or the Core (TypeScript PCA, no worker needed). */
+  engine?: "worker" | "core";
+  /** The set was too large for the Core to look for duplicates and outliers; the worker finds them. */
+  hintsSkipped?: boolean;
   ms: number;
 }
 

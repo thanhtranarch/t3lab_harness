@@ -29,6 +29,7 @@ import { LocalModels } from "./knowledge/localEmbed.js";
 import { KnowledgeServer } from "./tools/knowledge.js";
 import { Formats } from "./knowledge/formats.js";
 import { VectorMaps } from "./knowledge/vectorMap.js";
+import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
@@ -290,10 +291,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
   const consents = new ConsentBroker();
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings });
+  // PDFs kept for native input (7.3): <data>/blobs, memory only in tests.
+  const blobs = new BlobStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "blobs"));
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs });
   // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
   const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
-  const composer = new Composer(store, drawings, kb, Date.now, skills);
+  const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents } });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.

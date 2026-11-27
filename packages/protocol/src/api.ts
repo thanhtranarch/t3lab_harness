@@ -397,7 +397,11 @@ export const RequestSchemas = {
    * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
    * disk comes back as a text attachment holding its text layer. UI only.
    */
-  "composer.resolve": z.object({ projectId: z.string().optional(), attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
+  "composer.resolve": z.object({
+    projectId: z.string().optional(),
+    /** The chat and model the attachment is for: its limits come from that model's window (limits.ts). */
+    conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
   "providers.list": z.object({}),

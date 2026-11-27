@@ -1,5 +1,5 @@
 import type { DrawingRef, MentionSuggestion, MessageAttachment, Skill } from "@t3lab/protocol";
-import { COMMANDS, chipMeta, fmtBytes, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { COMMANDS, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
 
 const iconOf = (a: Pick<MessageAttachment, "kind" | "format" | "origin"> | undefined) =>
@@ -8,7 +8,7 @@ const iconOf = (a: Pick<MessageAttachment, "kind" | "format" | "origin"> | undef
 /** Chips of the draft: name, size and estimated tokens, or why the Core refused it. */
 export function DraftChips({ items, onRemove }: { items: DraftAttachment[]; onRemove: (key: string) => void }) {
   if (!items.length) return null;
-  const notes = items.flatMap((a) => (a.resolved?.note ? [`${a.resolved.name}: ${a.resolved.note}`] : []));
+  const notes = items.flatMap((a) => [...(a.resolved?.note ? [`${a.resolved.name}: ${a.resolved.note}`] : []), ...[limitNote(a.resolved, fmtTokens)].filter((x): x is string => !!x)]);
   return (
     <div className="chips chips--draft">
       <ul className="chip-list" aria-label="Attachments">

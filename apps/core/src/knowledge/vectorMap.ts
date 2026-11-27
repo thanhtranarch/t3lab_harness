@@ -2,17 +2,19 @@
  * The vector map and query probe of a knowledge base (docs/architecture.md 8.4, "Knowledge –
  * chunks and vectors"). The knowledge worker projects the base's vectors to 2D (PCA with numpy;
  * UMAP when the user installed that extra) and finds near-duplicates, outliers and clusters.
+ * Without the worker, PCA runs in the Core (pca.ts) with the same output and the same cache file.
  * Maps are cached in <data>/vecmap by a hash of the model, the chunk ids and the vectors, so a
  * map opens again without the worker; any change to the vectors gives a new hash.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KnowledgeDocKind, VectorMap, VectorMapMethod, VectorProbe } from "@t3lab/protocol";
 import type { Db } from "../db/database.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import { KnowledgeError, modelKey, type KnowledgeService } from "./service.js";
 import { normalize } from "./vectors.js";
+import { coreVecmap } from "./pca.js";
 
 /** More vectors than this are sampled (every n-th), so the map stays quick to draw. */
 export const MAX_MAP_POINTS = 20_000;
@@ -31,6 +33,8 @@ interface WorkerMap {
   axes?: number[][];
   cached?: boolean;
   ms?: number;
+  engine?: "worker" | "core";
+  hintsSkipped?: boolean;
 }
 
 export interface VectorMapsOptions {
@@ -72,9 +76,13 @@ export class VectorMaps {
     return { model, ids, dims, data, key: h.digest("hex").slice(0, 32), total: all.length };
   }
 
-  private ready(): void {
+  private workerUp(): boolean {
     const s = this.opts.worker.status().state;
-    if (s !== "ready" && s !== "running") throw new KnowledgeError("bad_request", "The vector map runs in the knowledge worker. Install it in Connections, Knowledge worker.");
+    return s === "ready" || s === "running";
+  }
+
+  private ready(): void {
+    if (!this.workerUp()) throw new KnowledgeError("bad_request", "UMAP runs in the knowledge worker. Install it in Connections, Knowledge worker, or use PCA (it runs without the worker).");
   }
 
   private cacheFile(key: string, method: VectorMapMethod): string {
@@ -89,6 +97,15 @@ export class VectorMaps {
       } catch {
         // computed again below
       }
+    }
+    // PCA without the worker: computed here and cached under the same name, so the worker reuses it later.
+    if (method === "pca" && !this.workerUp()) {
+      const t0 = Date.now();
+      const m = coreVecmap(l.data, l.ids.length, l.dims, l.key);
+      mkdirSync(this.opts.cacheDir, { recursive: true });
+      writeFileSync(`${file}.part`, JSON.stringify(m));
+      renameSync(`${file}.part`, file);
+      return { ...m, cached: false, ms: Date.now() - t0 };
     }
     this.ready();
     if (method === "umap" && !this.opts.worker.hasExtra("umap")) throw new KnowledgeError("bad_request", "UMAP is not installed. Turn it on in Connections, Knowledge worker, or use PCA.");
@@ -135,6 +152,8 @@ export class VectorMaps {
       },
       ...(l.total > l.ids.length ? { sampled: { shown: l.ids.length, total: l.total } } : {}),
       cached: !!m.cached,
+      engine: m.engine ?? "worker",
+      ...(m.hintsSkipped ? { hintsSkipped: true } : {}),
       ms: Date.now() - t0,
     };
   }

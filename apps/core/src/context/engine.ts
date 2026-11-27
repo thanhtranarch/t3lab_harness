@@ -6,9 +6,17 @@
  */
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { z } from "zod";
 import {
   ContextSettingsSchema,
   DEFAULT_CONTEXT_SETTINGS,
+  UNKNOWN_WINDOW,
+  adaptiveKeepTurns,
+  attachmentLimits,
+  modelKeyOf,
+  pdfProviderLimits,
+  toolsWindowWarning,
+  withProviderDefaults,
   type Actor,
   type ChangeSet,
   type ChatMessage,
@@ -18,13 +26,17 @@ import {
   type MessageAttachment,
   type ModelInfo,
   type ProviderAdapter,
+  type ProviderKind,
   type ToolSpec,
 } from "@t3lab/protocol";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { NativeSettings } from "../agents/native.js";
-import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
+import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
+import { materialize } from "./native.js";
+import type { BlobStore } from "../composer/blobs.js";
+import type { ResolveLimits } from "../composer/attachments.js";
 import type { MemoryStore } from "./memories.js";
 import { handoffSummary } from "./handoff.js";
 
@@ -35,8 +47,8 @@ export class ContextSettingsStore {
   constructor(private readonly file?: string) {
     if (!file) return;
     try {
-      const saved = ContextSettingsSchema.partial().safeParse(JSON.parse(readFileSync(file, "utf8")));
-      if (saved.success) this.data = { ...DEFAULT_CONTEXT_SETTINGS, ...saved.data };
+      const saved = ContextSettingsSchema.safeParse({ ...DEFAULT_CONTEXT_SETTINGS, ...(JSON.parse(readFileSync(file, "utf8")) as object) });
+      if (saved.success) this.data = saved.data;
     } catch {
       // first start
     }
@@ -46,7 +58,7 @@ export class ContextSettingsStore {
     return { ...this.data };
   }
 
-  set(s: ContextSettings): ContextSettings {
+  set(s: z.input<typeof ContextSettingsSchema>): ContextSettings {
     this.data = ContextSettingsSchema.parse(s);
     if (this.file) {
       mkdirSync(dirname(this.file), { recursive: true });
@@ -72,6 +84,23 @@ export interface ContextDeps {
   toolSpecs?: () => ToolSpec[];
   /** The native agent's profile, so the inspector matches what a run would send. */
   native?: () => NativeSettings | undefined;
+  /** PDF bytes for native document input. */
+  blobs?: BlobStore;
+}
+
+/** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
+export interface WindowInfo {
+  window?: number;
+  source?: "model" | "override" | "assumed";
+}
+
+/** What the model in use takes, after the user's per-model override. */
+export interface ModelLimits extends WindowInfo {
+  info?: ModelInfo;
+  nativePdf: boolean;
+  pdf?: { kind: ProviderKind; maxPages: number; maxBytes: number };
+  maxImages?: number;
+  attachmentShare: number;
 }
 
 export interface PrepareInput {
@@ -94,30 +123,77 @@ interface ConvState {
 }
 
 export class ContextEngine {
-  /** Context window per account and model, from listModels (null: the provider does not say). */
-  private readonly windows = new Map<string, number | null>();
+  /** Model info per account and model, from listModels (null: the provider does not list it). */
+  private readonly models = new Map<string, ModelInfo | null>();
   private readonly snapshots = new Map<string, ContextSnapshot>();
 
   constructor(private readonly d: ContextDeps) {}
 
-  /** Caches the windows of a model list the UI just asked for, so the meter needs no call of its own. */
+  /** Caches a model list the UI just asked for, so the meter and the limits need no call of their own. */
   rememberModels(accountId: string, models: ModelInfo[]): void {
-    for (const m of models) this.windows.set(`${accountId}|${m.id}`, m.contextWindow ?? null);
+    const kind = this.d.providers.get(accountId)?.kind;
+    for (const m of models) this.models.set(modelKeyOf(accountId, m.id), kind ? withProviderDefaults(kind, m) : m);
   }
 
-  /** The window to use: the override, else the model's. Lists the models only when `fetch` (a run the user started). */
-  async window(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<{ window?: number; source?: "model" | "override" }> {
-    const o = this.d.settings().windowOverride;
-    if (o) return { window: o, source: "override" };
-    if (!accountId || !model) return {};
-    const key = `${accountId}|${model}`;
-    if (!this.windows.has(key) && fetch) {
+  /** The model's info. Lists the models only when `fetch` (a run or a resolve the user started); never a new endpoint. */
+  async modelInfo(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelInfo | undefined> {
+    if (!accountId || !model) return undefined;
+    const key = modelKeyOf(accountId, model);
+    if (!this.models.has(key) && fetch) {
       const models = await this.d.providers.get(accountId)?.listModels().catch(() => undefined);
       if (models) this.rememberModels(accountId, models);
-      if (!this.windows.has(key)) this.windows.set(key, null);
+      if (!this.models.has(key)) this.models.set(key, null);
     }
-    const w = this.windows.get(key);
-    return w ? { window: w, source: "model" } : {};
+    return this.models.get(key) ?? undefined;
+  }
+
+  /** The window to use: the per-model override, the global override, the model's, else a conservative guess per provider. */
+  async window(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<WindowInfo> {
+    return this.limitsOf(accountId, model, fetch);
+  }
+
+  /** Window, PDF and image limits of a model, with the user's overrides (Settings). */
+  async limitsOf(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelLimits> {
+    const set = this.d.settings();
+    const per = accountId && model ? set.models[modelKeyOf(accountId, model)] : undefined;
+    const info = await this.modelInfo(accountId, model, fetch);
+    const kind = accountId ? this.d.providers.get(accountId)?.kind : undefined;
+    const w: WindowInfo = per?.window ? { window: per.window, source: "override" }
+      : set.windowOverride ? { window: set.windowOverride, source: "override" }
+      : info?.contextWindow ? { window: info.contextWindow, source: "model" }
+      : kind && model ? { window: UNKNOWN_WINDOW[kind], source: "assumed" }
+      : {};
+    const pdfKind = kind ? pdfProviderLimits(kind, w.window) : undefined;
+    const nativePdf = !!kind && !!pdfKind && (per?.nativePdf ?? !!info?.caps.pdfInput);
+    return {
+      ...w,
+      ...(info ? { info } : {}),
+      nativePdf,
+      ...(nativePdf && kind ? { pdf: { kind, maxPages: info?.pdfLimits?.maxPages ?? pdfKind!.maxPages, maxBytes: info?.pdfLimits?.maxBytes ?? pdfKind!.maxBytes } } : {}),
+      ...(info?.maxImages !== undefined ? { maxImages: info.maxImages } : {}),
+      attachmentShare: per?.attachmentShare ?? set.attachmentShare,
+    };
+  }
+
+  /**
+   * What the attachments of the next message may take for this model: about `attachmentShare`
+   * of the window left after instructions, tools and history, one file at most a quarter of the
+   * window (limits.ts). Undefined without a model.
+   */
+  async attachmentLimits(q: { conversationId?: string; projectId?: string; accountId?: string; model?: string }, fetch: boolean): Promise<ResolveLimits | undefined> {
+    const l = await this.limitsOf(q.accountId, q.model, fetch);
+    if (!l.window) return undefined;
+    const s = this.load(q.conversationId, q.projectId);
+    const n = this.d.native?.();
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: l.nativePdf });
+    const lim = attachmentLimits({ window: l.window, usedTokens: a.tokens, assumed: l.source === "assumed", share: l.attachmentShare, fileShare: l.attachmentShare / 2 });
+    return { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, window: l.window, ...(l.pdf ? { nativePdf: l.pdf } : {}) };
+  }
+
+  /** Recent turns kept whole: as many as fit in keepShare of the window, at least keepTurns. */
+  keepTurns(turns: Turn[], window: number): number {
+    const set = this.d.settings();
+    return adaptiveKeepTurns(turns.map((t) => t.messages.reduce((n, m) => n + estimateMessage(m), 0)), window, { share: set.keepShare, min: set.keepTurns });
   }
 
   private load(conversationId: string | undefined, projectId: string | undefined): ConvState {
@@ -136,7 +212,7 @@ export class ContextEngine {
     return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq) };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[] }): Assembled {
+  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
@@ -146,15 +222,25 @@ export class ContextEngine {
       ...(o.tools ? { tools: o.tools } : {}),
       ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
       ...(o.pending?.length ? { pending: o.pending } : {}),
+      ...(o.nativePdf ? { nativePdf: true } : {}),
     });
   }
 
-  private snapshot(a: Assembled, w: { window?: number; source?: "model" | "override" }, s: ConvState): ContextSnapshot {
+  private snapshot(a: Assembled, w: ModelLimits, s: ConvState, used?: number): ContextSnapshot {
     const set = this.d.settings();
+    const warnings: NonNullable<ContextSnapshot["warnings"]> = [];
+    const tools = a.blocks.find((b) => b.kind === "tools");
+    const tw = toolsWindowWarning(w.window, tools?.tokens ?? 0, tools?.count ?? 0);
+    if (tw) warnings.push({ code: "tools_small_window", text: tw });
+    if (w.source === "assumed")
+      warnings.push({ code: "window_assumed", text: `The provider does not report this model's context window, so ${w.window!.toLocaleString("en-US")} tokens is assumed and older turns are not summarised. Set the real window for this model below.` });
+    const lim = w.window ? attachmentLimits({ window: w.window, usedTokens: used ?? a.tokens, share: w.attachmentShare, fileShare: w.attachmentShare / 2 }) : undefined;
     return {
       blocks: a.blocks,
       tokens: a.tokens,
-      ...(w.window ? { window: w.window, windowSource: w.source!, compactAt: Math.floor(w.window * set.compactAt) } : {}),
+      ...(w.window ? { window: w.window, windowSource: w.source!, ...(w.source !== "assumed" ? { compactAt: Math.floor(w.window * set.compactAt) } : {}) } : {}),
+      ...(lim ? { limits: { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, keepTurns: this.keepTurns(s.turns, w.window!), nativePdf: w.nativePdf, ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) } } : {}),
+      ...(warnings.length ? { warnings } : {}),
       ...(s.coversToSeq ? { summarisedToSeq: s.coversToSeq } : {}),
       at: new Date().toISOString(),
     };
@@ -162,13 +248,16 @@ export class ContextEngine {
 
   /** The messages for the next model call; summarises older turns first when the estimate is over the threshold. */
   async prepare(input: PrepareInput): Promise<ChatMessage[]> {
-    const opts = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}) };
+    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}) };
+    const w = await this.limitsOf(input.accountId, input.model, true);
+    const opts = { ...base, nativePdf: w.nativePdf };
     let s = this.load(input.conversationId, undefined);
     let a = this.build(s, opts);
-    const w = await this.window(input.accountId, input.model, true);
     const set = this.d.settings();
-    if (w.window && a.tokens > w.window * set.compactAt && s.turns.length > set.keepTurns) {
-      const old = s.turns.slice(0, s.turns.length - set.keepTurns);
+    // An assumed window never triggers a summary: the guess could be far too small.
+    const keep = w.window ? this.keepTurns(s.turns, w.window) : set.keepTurns;
+    if (w.window && w.source !== "assumed" && a.tokens > w.window * set.compactAt && s.turns.length > keep) {
+      const old = s.turns.slice(0, s.turns.length - keep);
       const adapter = this.d.providers.get(input.accountId);
       const made = await this.summarise(input.accountId, adapter, input.model, s.summary, old, w.window, input.signal);
       const next: ConvState = { ...s, summary: made.summary, coversToSeq: old.at(-1)!.toSeq, turns: s.turns.slice(old.length) };
@@ -184,15 +273,17 @@ export class ContextEngine {
       }
     }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
-    return a.messages;
+    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
   }
 
   /** The estimate for the next request (meter, Context Inspector). Never calls a provider. */
   async inspect(q: { projectId?: string; conversationId?: string; accountId?: string; model?: string; pending?: MessageAttachment[] }): Promise<ContextSnapshot> {
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}) });
-    return this.snapshot(a, await this.window(q.accountId, q.model, false), s);
+    const w = await this.limitsOf(q.accountId, q.model, false);
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
+    const pendingTokens = a.blocks.filter((b) => b.pending).reduce((x, b) => x + b.tokens, 0);
+    return this.snapshot(a, w, s, a.tokens - pendingTokens);
   }
 
   /**

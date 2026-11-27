@@ -231,7 +231,7 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
     <>
       <h2 className="t3-title section">Vector map</h2>
       <p className="t3-muted lead">
-        Every chunk with a vector as a point; chunks close together mean nearly the same to the embedding model. Computed on this PC by the knowledge worker and kept until the vectors change.
+        Every chunk with a vector as a point; chunks close together mean nearly the same to the embedding model. Computed on this PC and kept until the vectors change: PCA runs in the app itself (the knowledge worker is used when installed), UMAP needs the worker.
         {kb.embedding && kb.embedding.where !== "this-pc" && ` The probe's query is sent to ${kb.embedding.label} to be embedded.`}
       </p>
       <div className="kb-chunk-filters">
@@ -245,7 +245,8 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
           <option value="cluster">Colour by cluster</option>
         </select>
         {!map && <button className="t3-btn" disabled={busy || vectors < 2} onClick={() => void load(method)}>{busy ? "Drawing…" : "Show map"}</button>}
-        {map && <span className="t3-faint hint t3-data">{map.points.length} points, {map.clusters} clusters, {map.model}{map.sampled ? `, a sample of ${map.sampled.total}` : ""}{map.cached ? ", cached" : `, ${(map.ms / 1000).toFixed(1)} s`}</span>}
+        {map && <span className="t3-faint hint t3-data">{map.points.length} points, {map.clusters} clusters, {map.model}{map.sampled ? `, a sample of ${map.sampled.total}` : ""}{map.engine === "core" ? ", PCA in the app" : ""}{map.cached ? ", cached" : `, ${(map.ms / 1000).toFixed(1)} s`}</span>}
+        {map?.hintsSkipped && <span className="t3-faint hint">Duplicates and outliers are found by the knowledge worker for a base this large.</span>}
       </div>
       {vectors < 2 && <p className="t3-faint hint">The map needs at least two chunks with vectors.</p>}
       {error && <p className="hint err">{error}</p>}

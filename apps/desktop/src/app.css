@@ -383,6 +383,9 @@ td > .t3-status { white-space: nowrap; }
 .ctx-total td { border-bottom: 0; font-weight: 600; }
 .ctx-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; align-items: baseline; }
 .ctx-facts dd { margin: 0; }
+.ctx-warnings { display: grid; gap: var(--t3-sp-3); }
+.ctx-warning { margin: 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+.ctx-limits-form { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); }
 .msg-meta { display: flex; align-items: center; gap: 10px; min-height: 24px; }
 .turn--user .msg-meta { justify-content: flex-end; }
 .remember-btn { opacity: 0; }

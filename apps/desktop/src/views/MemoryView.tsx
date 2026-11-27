@@ -85,8 +85,18 @@ function ContextSettingsForm() {
             </td>
           </tr>
           <tr>
+            <td>Recent turns</td>
+            <td className="t3-muted">Share of the window kept as whole recent turns when older ones are summarised</td>
+            <td>
+              <span className="guard-num">
+                <input className="t3-input t3-data" type="number" min={5} max={80} step={5} aria-label="Recent turns share" value={Math.round(draft.keepShare * 100)} onChange={(e) => set({ keepShare: Math.min(80, Math.max(5, Number(e.target.value) || 30)) / 100 })} />
+                <span className="t3-faint">%</span>
+              </span>
+            </td>
+          </tr>
+          <tr>
             <td>Turns kept</td>
-            <td className="t3-muted">Latest questions, with their answers and tool results, that are never summarised</td>
+            <td className="t3-muted">At least this many latest questions, with their answers and tool results, are never summarised</td>
             <td>
               <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={1} max={20} aria-label="Turns kept" value={draft.keepTurns} onChange={(e) => set({ keepTurns: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
@@ -101,6 +111,16 @@ function ContextSettingsForm() {
               <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={256} step={1024} aria-label="Context window" placeholder="Model" value={draft.windowOverride ?? ""} onChange={(e) => set({ windowOverride: Math.round(Number(e.target.value)) >= 256 ? Math.round(Number(e.target.value)) : null })} />
                 <span className="t3-faint">tokens</span>
+              </span>
+            </td>
+          </tr>
+          <tr>
+            <td>Max attachment share</td>
+            <td className="t3-muted">Part of the free window (after instructions, tools and history) all attachments of a message may use; one file gets half of it. Set it per model in the Context Inspector</td>
+            <td>
+              <span className="guard-num">
+                <input className="t3-input t3-data" type="number" min={10} max={90} step={5} aria-label="Max attachment share" value={Math.round(draft.attachmentShare * 100)} onChange={(e) => set({ attachmentShare: Math.min(90, Math.max(10, Number(e.target.value) || 50)) / 100 })} />
+                <span className="t3-faint">%</span>
               </span>
             </td>
           </tr>

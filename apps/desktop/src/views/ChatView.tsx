@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, modelKeyOf, offersRemember, RISK_LABEL, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -289,6 +289,8 @@ export function ChatView() {
     };
   }, [core, projectId, mentionQuery]);
 
+  /** The chat and model an attachment is resolved for: its limits come from that model (limits.ts). */
+  const resolveFor = { ...(current ? { conversationId: current } : {}), ...(usesModel && accountId && model ? { accountId, model } : {}) };
   const setAttachment = (key: string, patch: Partial<DraftAttachment>) =>
     setDraft((d) => ({ ...d, attachments: d.attachments.map((a) => (a.key === key ? { ...a, ...patch } : a)) }));
 
@@ -296,10 +298,12 @@ export function ChatView() {
   const addAttachment = (ref: AttachmentRef, resolved?: DraftAttachment["resolved"]) => {
     const key = refKey(ref);
     if (draft.attachments.some((a) => a.key === key)) return;
-    if (draft.attachments.length >= MAX_ATTACHMENTS) return setComposerNote({ text: `At most ${MAX_ATTACHMENTS} files and documents per message.`, error: true });
+    // How many fit comes from the model's window (the Context Inspector shows the limits).
+    const maxAtt = snap?.limits?.maxAttachments ?? MAX_ATTACHMENTS;
+    if (draft.attachments.length >= maxAtt) return setComposerNote({ text: snap?.limits ? maxAtt === 1 ? "This model takes one file or document per message." : `This model takes at most ${maxAtt} files and documents per message.` : `At most ${maxAtt} files and documents per message.`, error: true });
     setDraft((d) => ({ ...d, attachments: [...d.attachments, { key, ref, ...(resolved ? { resolved } : {}) }] }));
     if (resolved) return;
-    core.call("composer.resolve", { ...(projectId ? { projectId } : {}), attachments: [ref] }).then(
+    core.call("composer.resolve", { ...(projectId ? { projectId } : {}), ...resolveFor, attachments: [ref] }).then(
       (r) => setAttachment(key, r.attachments[0]?.attachment ? { resolved: r.attachments[0].attachment } : { error: r.attachments[0]?.error ?? "Not attached" }),
       (e: Error) => setAttachment(key, { error: e.message }),
     );
@@ -331,7 +335,7 @@ export function ChatView() {
           if (body.slice(0, 8000).includes("\u0000")) throw new Error(`${f.name} looks like a binary file. Only text files and PDFs can be attached.`);
           addAttachment({ kind: "text", name: f.name, origin: "upload", text: body, size: f.size });
         } else {
-          const r = await core.call("composer.resolve", { attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
+          const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
           if (!r.pdf?.attachment || !r.pdf.ref) throw new Error(r.pdf?.error ?? `${f.name} could not be read`);
           addAttachment(r.pdf.ref, r.pdf.attachment);
         }
@@ -1082,7 +1086,16 @@ export function ChatView() {
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
         {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
-        {inspecting && !reviewed && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
+        {inspecting && !reviewed && (
+          <ContextPanel
+            snap={snap}
+            {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})}
+            onClose={() => setInspecting(false)}
+            core={core}
+            {...(usesModel && accountId && model ? { model: { key: modelKeyOf(accountId, model), label: selectedModel?.displayName ?? model } } : {})}
+            onChanged={() => setCtxTick((t) => t + 1)}
+          />
+        )}
       </main>
     </>
   );

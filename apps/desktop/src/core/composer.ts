@@ -216,6 +216,16 @@ export interface DraftAttachment {
 /** The chip's meta line: size and estimated tokens, e.g. "12 KB, about 3.1K tokens". */
 export function chipMeta(a: MessageAttachment | undefined, fmtTokens: (n: number) => string): string {
   if (!a) return "Reading…";
-  const parts = [a.format === "reference" ? "reference" : "", a.size !== undefined ? fmtBytes(a.size) : "", a.pages ? `${a.pages} ${a.pages === 1 ? "page" : "pages"}` : "", `about ${fmtTokens(a.tokens)} tokens`];
-  return parts.filter(Boolean).join(", ") + (a.truncated ? ", cut" : "");
+  const parts = [a.format === "reference" ? "reference" : "", a.size !== undefined ? fmtBytes(a.size) : "", a.pages ? `${a.pages} ${a.pages === 1 ? "page" : "pages"}` : "", `about ${fmtTokens(a.tokens)} tokens`, a.native ? "sent as PDF" : ""];
+  return parts.filter(Boolean).join(", ") + (a.truncated && !a.native ? ", cut" : "");
+}
+
+/**
+ * The note under a chip when the model's limit cut the file: "Spec.md is about 52K tokens; this
+ * model allows about 2K per file, so the model gets the first 2K." Nothing when it fits.
+ */
+export function limitNote(a: MessageAttachment | undefined, fmtTokens: (n: number) => string): string | undefined {
+  if (!a?.truncated || a.native || a.limitTokens === undefined) return undefined;
+  const full = a.fullTokens ?? Math.ceil(a.chars / 4);
+  return `${a.name} is about ${fmtTokens(full)} tokens; this model allows about ${fmtTokens(a.limitTokens)} per file, so the model gets the first ${fmtTokens(Math.ceil(a.text.length / 4))}${a.path ? " and can read the rest with its tools" : ""}.`;
 }
