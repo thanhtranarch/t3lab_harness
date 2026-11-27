@@ -1,18 +1,22 @@
 import { WHERE_LABEL, looksLikeRerankModel, type KnowledgeBase, type KnowledgeModelRef, type KnowledgeSettings, type LocalModelStatus, type ModelInfo, type ProviderAccount, type ServerWhere } from "@t3lab/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
+import { whereLabel } from "../i18n/labels";
+import { useT } from "../i18n";
 
 type Pick = { accountId: string; model: string } | null;
 
 /** Where passages and the question go, for the rerank and helper models. Cloud and office servers are named. */
 export function PassageWhere({ where, label }: { where: ServerWhere; label: string }) {
-  if (where === "this-pc") return <p className="t3-muted hint">Runs on this PC. Passages and the question stay on this PC.</p>;
-  if (where === "lan") return <p className="hint kb-where">Passages and the question are sent to {label} on the office network. They leave this PC.</p>;
-  return <p className="hint kb-where">Passages and the question are sent to {label} on the internet. They leave this PC and the office.</p>;
+  const t = useT();
+  if (where === "this-pc") return <p className="t3-muted hint">{t("ks.whereThisPc")}</p>;
+  if (where === "lan") return <p className="hint kb-where">{t("ks.whereLan", { label })}</p>;
+  return <p className="hint kb-where">{t("ks.whereCloud", { label })}</p>;
 }
 
 /** Account and model, from the provider's own list (a network call, only after the user picks the account). */
 function ModelPick({ label, accounts, value, onChange, hint }: { label: string; accounts: ProviderAccount[]; value: Pick; onChange: (v: Pick) => void; hint?: (id: string) => boolean }) {
+  const t = useT();
   const core = useCore();
   const [models, setModels] = useState<ModelInfo[]>();
   const [error, setError] = useState<string>();
@@ -32,20 +36,20 @@ function ModelPick({ label, accounts, value, onChange, hint }: { label: string; 
     <div className="kb-embed-pick">
       <div className="kb-embed-row">
         <label className="t3-field">
-          <span className="t3-label">{label} server</span>
+          <span className="t3-label">{t("ks.labelServer", { label })}</span>
           <select className="t3-select" value={accountId} onChange={(e) => onChange(e.target.value ? { accountId: e.target.value, model: "" } : null)}>
-            <option value="">None</option>
+            <option value="">{t("common.none")}</option>
             {accounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}{a.where ? ` (${WHERE_LABEL[a.where]})` : ""}</option>
+              <option key={a.id} value={a.id}>{a.label}{a.where ? ` (${whereLabel(a.where)})` : ""}</option>
             ))}
           </select>
         </label>
         <label className="t3-field">
-          <span className="t3-label">{label} model</span>
+          <span className="t3-label">{t("ks.labelModel", { label })}</span>
           <select className="t3-select" value={value?.model ?? ""} disabled={!models?.length} onChange={(e) => onChange({ accountId, model: e.target.value })}>
-            <option value="">{accountId && !models && !error ? "Listing models…" : "Choose…"}</option>
-            {likely.length > 0 && <optgroup label="Rerank models (by name)">{likely.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</optgroup>}
-            {other.length > 0 && <optgroup label={likely.length ? "Other models" : "Models"}>{other.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</optgroup>}
+            <option value="">{accountId && !models && !error ? t("ks.listing") : t("ks.choose")}</option>
+            {likely.length > 0 && <optgroup label={t("ks.rerankByName")}>{likely.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</optgroup>}
+            {other.length > 0 && <optgroup label={likely.length ? t("ks.otherModels") : t("models.models")}>{other.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}</optgroup>}
           </select>
         </label>
       </div>
@@ -59,6 +63,7 @@ const toPick = (m: KnowledgeModelRef | null): Pick => (m ? { accountId: m.accoun
 
 /** Rerank, score floors, query rewrite and the grounded default of one knowledge base. Saving calls nothing. */
 export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: KnowledgeBase) => void }) {
+  const t = useT();
   const core = useCore();
   const s = kb.settings;
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
@@ -84,14 +89,14 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
     setSaved(false);
     const num = (v: string, lo: number, hi: number, name: string) => {
       const n = Number(v);
-      if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${name} must be between ${lo} and ${hi}`);
+      if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(t("ks.between", { name, lo, hi }));
       return n;
     };
     try {
       const settings = {
-        rerank: { mode, model: rerankModel?.model ? rerankModel : null, topN: Math.round(num(topN, 2, 50, "Passages to rerank")), minScore: num(minScore, 0, 1, "Minimum relevance") },
+        rerank: { mode, model: rerankModel?.model ? rerankModel : null, topN: Math.round(num(topN, 2, 50, t("ks.topN"))), minScore: num(minScore, 0, 1, t("ks.minScore")) },
         helper: helper?.model ? helper : null,
-        vectorCutoff: num(cutoff, 0, 1, "Similarity cutoff"),
+        vectorCutoff: num(cutoff, 0, 1, t("ks.cutoff")),
         rewrite: { glossary, llm },
         groundedDefault,
       };
@@ -103,55 +108,55 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
   };
   return (
     <>
-      <h2 className="t3-title section">Search settings</h2>
-      <p className="t3-muted lead">How the agent's knowledge.search ranks passages for this knowledge base. Models are listed from each server; nothing is called until you search.</p>
+      <h2 className="t3-title section">{t("ks.title")}</h2>
+      <p className="t3-muted lead">{t("ks.lead")}</p>
       <div className="kb-settings">
         <div className="t3-field">
-          <span className="t3-label">Rerank</span>
-          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "off"} onChange={() => setMode("off")} /> Off. Passages keep the keyword and meaning order.</label>
-          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "model"} onChange={() => setMode("model")} /> Rerank model on a server with a /rerank endpoint (llama.cpp, vLLM, TEI, Jina or Cohere style).</label>
-          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "llm"} onChange={() => setMode("llm")} /> Chat model scores short passages in one request, in the background.</label>
+          <span className="t3-label">{t("ks.rerank")}</span>
+          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "off"} onChange={() => setMode("off")} /> {t("ks.rrOff")}</label>
+          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "model"} onChange={() => setMode("model")} /> {t("ks.rrModel")}</label>
+          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "llm"} onChange={() => setMode("llm")} /> {t("ks.rrLlm")}</label>
         </div>
-        {mode === "model" && <ModelPick label="Rerank" accounts={rerankAccounts} value={rerankModel} onChange={setRerankModel} hint={looksLikeRerankModel} />}
-        {mode === "model" && rerankAccounts.length === 0 && <p className="t3-muted hint">No server added by address. Add your llama.cpp, vLLM or TEI server in Connections first.</p>}
+        {mode === "model" && <ModelPick label={t("ks.rerank")} accounts={rerankAccounts} value={rerankModel} onChange={setRerankModel} hint={looksLikeRerankModel} />}
+        {mode === "model" && rerankAccounts.length === 0 && <p className="t3-muted hint">{t("ks.noServer")}</p>}
         {mode !== "off" && (
           <div className="kb-settings-row">
             <label className="t3-field">
-              <span className="t3-label">Passages to rerank</span>
+              <span className="t3-label">{t("ks.topN")}</span>
               <input className="t3-input" type="number" min={2} max={50} value={topN} onChange={(e) => setTopN(e.target.value)} />
             </label>
             <label className="t3-field">
-              <span className="t3-label">Minimum relevance</span>
+              <span className="t3-label">{t("ks.minScore")}</span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
             </label>
-            <p className="t3-faint hint">Reranked passages below this score (0 to 1) are left out. The search result says how many.</p>
+            <p className="t3-faint hint">{t("ks.minHint")}</p>
           </div>
         )}
         {mode === "off" && (
           <div className="kb-settings-row">
             <label className="t3-field">
-              <span className="t3-label">Similarity cutoff</span>
+              <span className="t3-label">{t("ks.cutoff")}</span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
             </label>
-            <p className="t3-faint hint">A passage found only by meaning is left out when its similarity is below this share of the best one. 0 keeps all.</p>
+            <p className="t3-faint hint">{t("ks.cutoffHint")}</p>
           </div>
         )}
         <div className="t3-field">
-          <span className="t3-label">Helper chat model</span>
-          <p className="t3-faint hint">Scores passages for the chat model rerank and writes one extra search query. It runs at background priority, after your chats.</p>
+          <span className="t3-label">{t("ks.helperModel")}</span>
+          <p className="t3-faint hint">{t("ks.helperHint")}</p>
         </div>
-        <ModelPick label="Helper" accounts={chatAccounts} value={helper} onChange={setHelper} />
+        <ModelPick label={t("ks.helper")} accounts={chatAccounts} value={helper} onChange={setHelper} />
         <div className="t3-field">
-          <span className="t3-label">Query rewrite</span>
-          <label className="kb-check"><input type="checkbox" checked={glossary} onChange={(e) => setGlossary(e.target.checked)} /> Glossary: expand PCCC, TCVN, QCVN and other abbreviations, add synonyms and a query without diacritics</label>
-          <label className="kb-check"><input type="checkbox" checked={llm} disabled={!helper?.model} onChange={(e) => setLlm(e.target.checked)} /> Ask the helper chat model for one more query{helper?.model ? "" : " (choose a helper model first)"}</label>
-          <p className="t3-faint hint">At most 3 queries: your question first. Edit knowledge-glossary.json in the data folder to add terms.</p>
+          <span className="t3-label">{t("ks.rewrite")}</span>
+          <label className="kb-check"><input type="checkbox" checked={glossary} onChange={(e) => setGlossary(e.target.checked)} /> {t("ks.glossary")}</label>
+          <label className="kb-check"><input type="checkbox" checked={llm} disabled={!helper?.model} onChange={(e) => setLlm(e.target.checked)} /> {t("ks.askHelper")}{helper?.model ? "" : ` ${t("ks.chooseHelper")}`}</label>
+          <p className="t3-faint hint">{t("ks.atMost3")}</p>
         </div>
-        <label className="kb-check"><input type="checkbox" checked={groundedDefault} onChange={(e) => setGroundedDefault(e.target.checked)} /> New chats in this project start with "Only from sources" on</label>
+        <label className="kb-check"><input type="checkbox" checked={groundedDefault} onChange={(e) => setGroundedDefault(e.target.checked)} /> {t("ks.groundedDefault")}</label>
         {error && <p className="hint err">{error}</p>}
         <div className="perm-actions">
-          <button className="t3-btn" onClick={() => void save()}>Save search settings</button>
-          {saved && <span className="t3-muted hint" role="status">Saved.</span>}
+          <button className="t3-btn" onClick={() => void save()}>{t("ks.save")}</button>
+          {saved && <span className="t3-muted hint" role="status">{t("common.saved")}</span>}
         </div>
       </div>
     </>
@@ -162,6 +167,7 @@ const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 
 /** The built-in local embedding model: pinned files, Install on click with progress. */
 export function LocalModelInstall({ onReady }: { onReady?: (ready: boolean) => void }) {
+  const t = useT();
   const core = useCore();
   const [st, setSt] = useState<LocalModelStatus>();
   const [error, setError] = useState<string>();
@@ -177,30 +183,30 @@ export function LocalModelInstall({ onReady }: { onReady?: (ready: boolean) => v
   }, [core, st?.state]);
   useEffect(() => onReady?.(st?.state === "installed"), [st?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <p className="hint err">{error}</p>;
-  if (!st) return <p className="t3-muted hint">Checking the built-in model…</p>;
+  if (!st) return <p className="t3-muted hint">{t("ks.checkingModel")}</p>;
   const pct = st.done !== undefined && st.bytes ? Math.round((st.done / st.bytes) * 100) : 0;
   return (
     <div className="kb-local">
       <p className="t3-muted hint">
-        <span className="t3-data">{st.model}</span>, multilingual (Vietnamese and English), 384 dimensions. Files from huggingface.co/{st.repo} at commit <span className="t3-data">{st.revision.slice(0, 10)}</span>, {mb(st.bytes)}, checked by SHA-256. It runs in the knowledge worker on this PC; text never leaves it.
+        {t.rich("ks.localInfo", { model: <span className="t3-data">{st.model}</span>, repo: st.repo, commit: <span className="t3-data">{st.revision.slice(0, 10)}</span>, size: mb(st.bytes) })}
       </p>
       {st.state === "unavailable" && <p className="hint err">{st.detail}</p>}
       {st.state === "not-installed" && (
         <div className="perm-actions">
-          <button className="t3-btn" onClick={() => void core.call("knowledge.installLocalModel", {}).then(setSt, (e: Error) => setError(e.message))}>Install model ({mb(st.bytes)})</button>
-          <span className="t3-faint hint">Downloads from huggingface.co once, into the data folder.</span>
+          <button className="t3-btn" onClick={() => void core.call("knowledge.installLocalModel", {}).then(setSt, (e: Error) => setError(e.message))}>{t("ks.installModel", { size: mb(st.bytes) })}</button>
+          <span className="t3-faint hint">{t("ks.once")}</span>
         </div>
       )}
       {st.error && <p className="hint err">{st.error}</p>}
       {st.state === "downloading" && (
         <>
-          <div className="t3-meter kb-embed-meter" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <div className="t3-meter kb-embed-meter" role="progressbar" aria-label={t("aps.download")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
             <i style={{ width: `${pct}%`, ["--c" as string]: "var(--t3-running)" }} />
           </div>
-          <p className="t3-muted hint">Downloading {mb(st.done ?? 0)} of {mb(st.bytes)}…</p>
+          <p className="t3-muted hint">{t("ks.downloadingOf", { done: mb(st.done ?? 0), total: mb(st.bytes) })}</p>
         </>
       )}
-      {st.state === "installed" && <p className="t3-muted hint"><span className="t3-status t3-status--ok">Installed</span> {st.workerReady ? "" : st.detail}</p>}
+      {st.state === "installed" && <p className="t3-muted hint"><span className="t3-status t3-status--ok">{t("settings.installed")}</span> {st.workerReady ? "" : st.detail}</p>}
     </div>
   );
 }

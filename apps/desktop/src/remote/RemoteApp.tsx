@@ -1,5 +1,4 @@
 import type { BusEvent, ConsentRequestedPayload, ConsentResolvedPayload, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
-import { DEVICE_SCOPE_LABEL } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
 import { CoreContext, OpenChatContext } from "../core/useCore";
@@ -9,6 +8,29 @@ import { RemoteApprovals } from "./RemoteApprovals";
 import { RemoteChat } from "./RemoteChat";
 import { RemoteChats } from "./RemoteChats";
 import { RemoteBatch } from "./RemoteRuns";
+import { setLanguagePref, useLanguagePref, type LanguagePref, useT } from "../i18n";
+import { scopeLabel } from "../i18n/labels";
+
+/** The phone's own UI language, kept in this browser only (no new device method). */
+function PhoneLanguage() {
+  const t = useT();
+  const pref = useLanguagePref();
+  const options: { id: LanguagePref; label: string }[] = [
+    { id: "en", label: "English" },
+    { id: "vi", label: "Tiếng Việt" },
+    { id: "system", label: t("language.system") },
+  ];
+  return (
+    <div className="lang-options" role="radiogroup" aria-label={t("language.title")}>
+      {options.map((o) => (
+        <label key={o.id} className="lang-option">
+          <input type="radio" name="phone-language" checked={pref === o.id} onChange={() => setLanguagePref(o.id)} />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 /** "batch" is opened from the Chats header (the small Batch entry), not from the bottom bar. */
 type Tab = "chats" | "approvals" | "device" | "batch";
@@ -25,6 +47,7 @@ function Mark() {
 
 /** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
 function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
+  const t = useT();
   const [code, setCode] = useState(() => codeFromHash(location.hash) ?? "");
   const [name, setName] = useState(() => guessDeviceName(navigator.userAgent));
   const [error, setError] = useState<string>();
@@ -48,73 +71,78 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
     <main className="remote-pair">
       <div className="remote-pair-head">
         <Mark />
-        <h1 className="t3-display">Pair with your PC</h1>
+        <h1 className="t3-display">{t("phone.pairTitle")}</h1>
       </div>
-      {revoked && <p className="t3-muted">This device is no longer paired. It was removed on the PC, or it was not used for 30 days.</p>}
+      {revoked && <p className="t3-muted">{t("phone.revoked")}</p>}
       <p className="t3-muted">
-        On the PC, open T3Lab Harness → Settings → Devices and press <b>Pair a device</b>. Scan the QR code, or type the code shown there.
+        {t.rich("phone.pairHow", { btn: <b>{t("dev.pair")}</b> })}
       </p>
       <form className="remote-pair-form" onSubmit={(e) => (e.preventDefault(), void pair())}>
         <label className="t3-field">
-          <span className="t3-label">Pairing code</span>
+          <span className="t3-label">{t("dev.pairingCode")}</span>
           <input className="t3-input t3-data remote-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} />
         </label>
         <label className="t3-field">
-          <span className="t3-label">Name of this device</span>
+          <span className="t3-label">{t("phone.nameOf")}</span>
           <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-          <span className="t3-faint hint">Shown in the device list on the PC.</span>
+          <span className="t3-faint hint">{t("phone.shownInList")}</span>
         </label>
         {error && <p className="hint err" role="alert">{error}</p>}
-        <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>Pair</button>
+        <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
       </form>
-      <p className="t3-faint hint">No account and no password. The PC keeps only a fingerprint of this device's key; this browser keeps the key.</p>
+      <p className="t3-faint hint">{t("phone.noAccount")}</p>
     </main>
   );
 }
 
 /** The device tab: who this is, what it may do, how to install, and "forget". */
 function DeviceTab({ me, scopes, onForget }: { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: () => void }) {
+  const t = useT();
   const [, tick] = useState(0);
   useEffect(() => onInstallPrompt(() => tick((x) => x + 1)), []);
   const route = installRoute(window);
   const standalone = isStandalone();
   return (
     <main className="remote-page">
-      <h1 className="t3-title">This device</h1>
+      <h1 className="t3-title">{t("phone.thisDevice")}</h1>
       <table className="t3-table remote-facts">
         <tbody>
-          <tr><td>Name</td><td>{me.name}</td></tr>
-          <tr><td>PC</td><td className="t3-data">{location.host}</td></tr>
-          <tr><td>Access</td><td>{scopes ? scopes.map((s) => DEVICE_SCOPE_LABEL[s]).join(", ") || "None" : "…"}</td></tr>
+          <tr><td>{t("common.name")}</td><td>{me.name}</td></tr>
+          <tr><td>{t("phone.pc")}</td><td className="t3-data">{location.host}</td></tr>
+          <tr><td>{t("conn.access")}</td><td>{scopes ? scopes.map((s) => scopeLabel(s)).join(", ") || t("common.none") : "…"}</td></tr>
         </tbody>
       </table>
 
-      <h2 className="t3-title section">Install</h2>
+      <h2 className="t3-title section">{t("language.title")}</h2>
+      <PhoneLanguage />
+      <p className="t3-faint hint">{t("phone.langHint")}</p>
+
+      <h2 className="t3-title section">{t("common.install")}</h2>
       {standalone ? (
-        <p className="t3-muted">Installed: this is the app window.</p>
+        <p className="t3-muted">{t("phone.installed")}</p>
       ) : route === "secure" ? (
         <>
           <p className="t3-muted">
-            {isIos(navigator.userAgent) ? "In Safari, tap Share, then Add to Home Screen." : "Use Install app in the browser menu, or the button below when it shows."}
+            {isIos(navigator.userAgent) ? t("phone.ios") : t("phone.android")}
           </p>
-          {installPrompt() && <button className="t3-btn" onClick={() => void promptInstall()}>Install app</button>}
+          {installPrompt() && <button className="t3-btn" onClick={() => void promptInstall()}>{t("phone.installApp")}</button>}
         </>
       ) : (
         <p className="t3-muted">
-          This page comes over plain http on your Wi-Fi, so the browser cannot install it as an app and nothing is kept for offline use. You can still add a Home
-          Screen shortcut from the browser menu; it opens this page. For a real install use the Tailscale address, which is https.
+          {t("phone.plainHttp")}
         </p>
       )}
 
-      <h2 className="t3-title section">Forget</h2>
-      <p className="t3-muted">Removes the key from this browser. To cut the device off for good, revoke it on the PC.</p>
-      <button className="t3-btn" onClick={onForget}>Forget this device</button>
+      <h2 className="t3-title section">{t("phone.forget")}</h2>
+      <p className="t3-muted">{t("phone.forgetHint")}</p>
+      <button className="t3-btn" onClick={onForget}>{t("phone.forgetBtn")}</button>
     </main>
   );
 }
 
 /** The web app on a phone or a browser: chats, approvals and change reviews of the PC (9.7). */
 export function RemoteApp() {
+  const t = useT();
   const [me, setMe] = useState<SavedDevice | undefined>(() => loadDevice());
   const [client, setClient] = useState<CoreClient | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
@@ -209,13 +237,13 @@ export function RemoteApp() {
 
   if (!me) return <PairView revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
 
-  const status = state === "open" ? ["t3-status--ok", "Connected to the PC"] : state === "connecting" ? ["t3-status--warn", "Connecting"] : ["t3-status--err", "PC not reachable, retrying"];
+  const status = state === "open" ? ["t3-status--ok", t("phone.connected")] : state === "connecting" ? ["t3-status--warn", t("mcp.connecting")] : ["t3-status--err", t("phone.retrying")];
 
   return (
     <div className="remote">
       <header className="remote-bar">
         {(chat && tab === "chats") || tab === "batch" ? (
-          <button className="t3-icon-btn" title="Back to chats" onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
+          <button className="t3-icon-btn" title={t("phone.backChats")} onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
         ) : (
@@ -231,7 +259,7 @@ export function RemoteApp() {
           <div className="remote-body">
             {!client ? null : !scopes && tab !== "device" ? (
               <main className="remote-page">
-                <p className="t3-muted">{state === "open" ? "Loading…" : "Connecting to the PC…"}</p>
+                <p className="t3-muted">{state === "open" ? t("common.loading") : t("phone.connecting")}</p>
               </main>
             ) : tab === "chats" ? (
               chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
@@ -246,18 +274,18 @@ export function RemoteApp() {
         </OpenChatContext.Provider>
       </CoreContext.Provider>
 
-      <nav className="remote-tabs" aria-label="Views">
+      <nav className="remote-tabs" aria-label={t("app.views")}>
         <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? setChat(undefined) : setTab("chats"))}>
           <i className="codicon codicon-comment-discussion" aria-hidden="true" />
-          <span>Chats</span>
+          <span>{t("chat.chats")}</span>
         </button>
         <button className="remote-tab" aria-current={tab === "approvals"} onClick={() => setTab("approvals")}>
           <i className="codicon codicon-shield" aria-hidden="true" />
-          <span>Approvals{waiting.length + questions.length + proposals.length + consents.length ? <b className="remote-count t3-data">{waiting.length + questions.length + proposals.length + consents.length}</b> : null}</span>
+          <span>{t("run.approvals")}{waiting.length + questions.length + proposals.length + consents.length ? <b className="remote-count t3-data">{waiting.length + questions.length + proposals.length + consents.length}</b> : null}</span>
         </button>
         <button className="remote-tab" aria-current={tab === "device"} onClick={() => setTab("device")}>
           <i className="codicon codicon-device-mobile" aria-hidden="true" />
-          <span>Device</span>
+          <span>{t("phone.device")}</span>
         </button>
       </nav>
     </div>

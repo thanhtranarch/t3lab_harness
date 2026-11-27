@@ -14,20 +14,21 @@ import { ComposerMenu, type MenuItem } from "../views/ComposerParts";
 import { HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
 import { ChatActionsView, ModelPickerView, RemoteSheet, pickLabel, type ModelPick } from "./RemoteParts";
 import { RevitReview } from "./RemoteRuns";
+import { useT, type MessageKey } from "../i18n";
 
 const CitedSheet = lazy(() => import("./CitedSheet"));
 
 /** Events the chat's consent cards are worked out from (fallbackState). */
 const FALLBACK_EVENTS: ReadonlySet<string> = new Set(["consent.requested", "consent.resolved", "run.finished", "run.failed", "run.cancelled"]);
 
-const TOOL_STATE: Record<ThreadTool["status"], [string, string]> = {
-  queued: ["t3-status--ring", "Waiting"],
-  asking: ["t3-status--warn", "Needs approval"],
-  running: ["t3-status--run", "Running"],
-  done: ["t3-status--ok", "Done"],
-  error: ["t3-status--err", "Failed"],
-  denied: ["t3-status--err", "Not allowed"],
-  stopped: ["t3-status--ring", "Stopped"],
+const TOOL_STATE: Record<ThreadTool["status"], [string, MessageKey]> = {
+  queued: ["t3-status--ring", "common.waiting"],
+  asking: ["t3-status--warn", "chat.toolAsking"],
+  running: ["t3-status--run", "common.running"],
+  done: ["t3-status--ok", "common.done"],
+  error: ["t3-status--err", "common.failed"],
+  denied: ["t3-status--err", "chat.toolDenied"],
+  stopped: ["t3-status--ring", "common.stopped"],
 };
 
 /** The `/` commands a phone has (Stop is its own button): the rest (files from this device, the inspector, memory editing) are at the PC. */
@@ -44,6 +45,7 @@ const noCites = new Map<number, KnowledgeCitation>();
  * Hand off to…).
  */
 export function RemoteChat({ conversationId, scopes }: { conversationId: string; scopes: DeviceScope[] }) {
+  const t = useT();
   const core = useCore();
   const [, openChat] = useOpenChat();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
@@ -187,10 +189,10 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
     if (cmd) {
       setText("");
       if (cmd.command.name === "search") {
-        if (!projectId || !cmd.arg) return setError("Type what to search for after /search.");
+        if (!projectId || !cmd.arg) return setError(t("phone.searchWhat"));
         try {
           const hits = await core.call("knowledge.search", { projectId, query: cmd.arg, limit: 8, mode: "hybrid" });
-          setAtts((a) => [...a, { ref: searchAttachment(cmd.arg, hits), name: `Search: ${cmd.arg}` }]);
+          setAtts((a) => [...a, { ref: searchAttachment(cmd.arg, hits), name: t("phone.searchName", { q: cmd.arg }) }]);
         } catch (e) {
           setError(e instanceof Error ? e.message : String(e));
         }
@@ -236,19 +238,19 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
 
-  if (cited && projectId) return <Suspense fallback={<p className="t3-muted remote-page">Opening the sheet…</p>}><CitedSheet projectId={projectId} sheet={cited} onClose={() => setCited(undefined)} /></Suspense>;
+  if (cited && projectId) return <Suspense fallback={<p className="t3-muted remote-page">{t("dwg.openingSheet")}</p>}><CitedSheet projectId={projectId} sheet={cited} onClose={() => setCited(undefined)} /></Suspense>;
   if (source) return <div className="remote-review"><SourcePanel c={source} onClose={() => setSource(undefined)} /></div>;
   if (reviewed) {
     return (
       <div className="remote-review">
         {!canApprove ? (
-          <p className="t3-muted remote-page">This device may not review changes.</p>
+          <p className="t3-muted remote-page">{t("phone.noReview")}</p>
         ) : reviewed.target === "revit" ? (
-          <section className="review remote-page" aria-label="Revit change set review">
+          <section className="review remote-page" aria-label={t("cs.revitReview")}>
             <div className="review-head">
-              <span className="t3-label">Revit changes</span>
+              <span className="t3-label">{t("cs.revitChanges")}</span>
               <span className="grow" />
-              <button className="t3-icon-btn" title="Close review" onClick={() => setReviewing(null)}>
+              <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={() => setReviewing(null)}>
                 <i className="codicon codicon-close" aria-hidden="true" />
               </button>
             </div>
@@ -267,7 +269,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   return (
     <div className="remote-chat">
       <div className="remote-msgs" ref={scroller}>
-        {!hasMessages && <p className="t3-muted remote-empty">{canSend ? "Write the first message below." : "No messages yet."}</p>}
+        {!hasMessages && <p className="t3-muted remote-empty">{canSend ? t("phone.writeFirst") : t("hub.noMessages")}</p>}
         {thread.messages.map((m) =>
           m.handoff ? (
             <HandoffNote key={m.id} h={m.handoff} />
@@ -281,16 +283,16 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
                   onEdit={(body, kind, inProject) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? (thread.proposals[m.proposalId!]!.memory.projectId ?? null) : null, status: "active" }).then(() => {})}
                   onReject={() => core.call("memory.delete", { id: m.proposalId! }).then(() => {})} />
               ) : (
-                <p className="t3-muted hint">A memory proposal waits for review at the PC.</p>
+                <p className="t3-muted hint">{t("phone.proposalAtPc")}</p>
               )}
             </div>
           ) : m.compaction ? (
-            <p key={m.id} className="t3-faint hint remote-note">Earlier messages were summarised.</p>
+            <p key={m.id} className="t3-faint hint remote-note">{t("phone.summarised")}</p>
           ) : (
             <div key={m.id} className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`}>
               {m.role === "assistant" && (
                 <div className="who">
-                  <b>{m.who ?? "Assistant"}</b>
+                  <b>{m.who ?? t("common.assistant")}</b>
                   {m.model && <span className="t3-data t3-faint">{m.model}</span>}
                 </div>
               )}
@@ -301,24 +303,25 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
                   m.text
                 )}
                 {m.attachments?.length ? <span className="t3-faint"> [{m.attachments.map((a) => a.name).join(", ")}]</span> : null}
-                {m.images?.length ? <span className="t3-faint"> [{m.images.length} image{m.images.length === 1 ? "" : "s"}]</span> : null}
+                {m.images?.length ? <span className="t3-faint"> [{t("phone.images", { count: m.images.length })}]</span> : null}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
               {m.toolCallIds?.map((id) => {
-                const t = thread.tools[id];
-                if (!t) return null;
-                const [cls, label] = t.staged && t.status === "done" ? ["t3-status--warn", "Staged for review"] : TOOL_STATE[t.status];
+                const tl = thread.tools[id];
+                if (!tl) return null;
+                const [cls, labelKey] = tl.staged && tl.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATE[tl.status];
+                const label = t(labelKey);
                 return (
                   <details key={id} className="tool-row">
                     <summary>
                       <span className={`t3-status ${cls}`} aria-hidden="true" />
-                      <span className="t3-data tool-name">{t.server ? `${t.server} · ${t.name}` : t.name}</span>
+                      <span className="t3-data tool-name">{tl.server ? `${tl.server} · ${tl.name}` : tl.name}</span>
                       <span className="grow" />
                       <span className="t3-faint tool-state">{label}</span>
                     </summary>
                     <div className="tool-body">
-                      <pre className="t3-data">{JSON.stringify(t.args ?? {}, null, 2)}</pre>
-                      {t.result !== undefined && <pre className="t3-data">{t.result}</pre>}
+                      <pre className="t3-data">{JSON.stringify(tl.args ?? {}, null, 2)}</pre>
+                      {tl.result !== undefined && <pre className="t3-data">{tl.result}</pre>}
                     </div>
                   </details>
                 );
@@ -329,7 +332,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
         {consents.map((c) => (
           <div key={c.consentId} className="turn">
             <ConsentCard c={c} readOnly={!canApprove} onDecide={(d) => answerConsent(c.consentId, d)} />
-            {!canApprove && <p className="t3-muted hint">Waiting for an answer at the PC.</p>}
+            {!canApprove && <p className="t3-muted hint">{t("phone.waitPc")}</p>}
           </div>
         ))}
         {asking && (
@@ -337,13 +340,13 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             {canApprove ? (
               <PermissionCard key={asking.callId} tool={asking} inProject={false} onDecide={(d) => decide(asking.requestId, d)} />
             ) : (
-              <p className="t3-muted hint">Waiting for approval at the PC.</p>
+              <p className="t3-muted hint">{t("phone.waitApprovalPc")}</p>
             )}
           </div>
         )}
         {thread.lastError && (
           <div className="run-error" role="alert">
-            <b>The run stopped.</b> {thread.lastError.message}
+            <b>{t("phone.runStopped")}</b> {thread.lastError.message}
           </div>
         )}
       </div>
@@ -355,11 +358,11 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             <div key={cs.id} className="change-bar" role="status">
               <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
               <span>
-                <b>{cs.target === "revit" ? `${sum.pending} Revit ${sum.pending === 1 ? "change" : "changes"}` : `${sum.files} ${sum.files === 1 ? "file" : "files"} changed`}</b>{" "}
+                <b>{cs.target === "revit" ? t("phone.revitChanges", { count: sum.pending }) : t("changeBars.filesChanged", { count: sum.files })}</b>{" "}
                 {cs.target === "files" && <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>}
               </span>
               <span className="grow" />
-              <button className="t3-btn t3-btn--sm" onClick={() => setReviewing(cs.id)}>Review</button>
+              <button className="t3-btn t3-btn--sm" onClick={() => setReviewing(cs.id)}>{t("common.review")}</button>
             </div>
           );
         })}
@@ -372,58 +375,58 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
                 {atts.map((a) => (
                   <span key={refKey(a.ref)} className="t3-tag remote-att">
                     {a.name}
-                    <button type="button" className="t3-icon-btn" title={`Remove ${a.name}`} onClick={() => (setAtts((x) => x.filter((y) => y !== a)), setText((t) => removeMention(t, a.name)))}>
+                    <button type="button" className="t3-icon-btn" title={t("composer.removeName", { name: a.name })} onClick={() => (setAtts((x) => x.filter((y) => y !== a)), setText((t) => removeMention(t, a.name)))}>
                       <i className="codicon codicon-close" aria-hidden="true" />
                     </button>
                   </span>
                 ))}
               </div>
             )}
-            <label className="sr-only" htmlFor="remote-prompt">Message</label>
+            <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
             <textarea id="remote-prompt" rows={2} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              placeholder="Message. / for commands, @ for files" />
+              placeholder={t("phone.promptPh")} />
             <div className="foot">
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title="Agent and model" aria-label={`Agent and model: ${label ?? "default"}`} onClick={() => openSheet({ kind: "model" })}>
-                <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? "Default model"}</span>
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
+                <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
               </button>
-              <button type="button" className="t3-icon-btn" title="Run pipeline, run in parallel, hand off" aria-label="More" onClick={() => openSheet({ kind: "more" })} disabled={!!thread.activeRun}>
+              <button type="button" className="t3-icon-btn" title={t("phone.moreTitle")} aria-label={t("phone.more")} onClick={() => openSheet({ kind: "more" })} disabled={!!thread.activeRun}>
                 <i className="codicon codicon-ellipsis" aria-hidden="true" />
               </button>
               <span className="grow" />
               {thread.activeRun ? (
-                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>Stop</button>
+                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
               ) : (
-                <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>Send</button>
+                <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>
               )}
             </div>
           </form>
         ) : (
-          <p className="t3-faint hint">This device can read only.</p>
+          <p className="t3-faint hint">{t("phone.readOnly")}</p>
         )}
       </div>
 
       {sheet?.kind === "model" && (
-        <RemoteSheet title="Agent and model" onClose={() => setSheet(undefined)}>
+        <RemoteSheet title={t("phone.agentModel")} onClose={() => setSheet(undefined)}>
           <ModelPickerView agents={agents} accounts={accounts} models={models} modelsError={modelsError} value={draftPick} onChange={setDraftPick} onDone={() => (setPick(draftPick), setSheet(undefined))} />
         </RemoteSheet>
       )}
       {sheet?.kind === "more" && (
-        <RemoteSheet title="More" onClose={() => setSheet(undefined)}>
+        <RemoteSheet title={t("phone.more")} onClose={() => setSheet(undefined)}>
           <ChatActionsView canHandOff={hasMessages} onPick={(kind) => openSheet({ kind })} />
         </RemoteSheet>
       )}
       {sheet?.kind === "pipeline" && (
-        <RemoteSheet title="Run pipeline" onClose={() => setSheet(undefined)}>
+        <RemoteSheet title={t("hub.runPipeline")} onClose={() => setSheet(undefined)}>
           <PipelineRunDialog pipelines={pipelines} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runPipeline} onCancel={() => setSheet(undefined)} />
         </RemoteSheet>
       )}
       {sheet?.kind === "parallel" && (
-        <RemoteSheet title="Run in parallel" onClose={() => setSheet(undefined)}>
+        <RemoteSheet title={t("phone.runParallel")} onClose={() => setSheet(undefined)}>
           <ParallelDialog agents={agents} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runParallel} onCancel={() => setSheet(undefined)} />
         </RemoteSheet>
       )}
       {sheet?.kind === "handoff" && (
-        <RemoteSheet title="Hand off to…" onClose={() => setSheet(undefined)}>
+        <RemoteSheet title={t("chat.handOffTo")} onClose={() => setSheet(undefined)}>
           <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setSheet(undefined)} />
         </RemoteSheet>
       )}

@@ -4,17 +4,19 @@ import { useCore } from "../core/useCore";
 import { flattenTree, openIfc, pathTo, type IfcModel, type IfcProperty, type IfcTreeNode } from "../models/ifcModel";
 import { IfcScene } from "../models/ifcScene";
 import type { ModelFocus } from "./ModelsView";
+import { useT } from "../i18n";
 
 type Props = { projectId: string; path: string; side: ReactNode; focus?: ModelFocus };
 type Selected = { expressID: number; name: string; type: string; guid?: string; props: IfcProperty[] };
 
 /** The local IFC viewer: spatial tree, 3D view and the properties of the selected element. */
 export function IfcViewer({ projectId, path, side, focus }: Props) {
+  const t = useT();
   const core = useCore();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<IfcScene>();
   const [model, setModel] = useState<IfcModel>();
-  const [state, setState] = useState<{ text: string; error?: boolean }>({ text: "Reading the IFC file…" });
+  const [state, setState] = useState<{ text: string; error?: boolean }>({ text: t("models.readingIfc") });
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<Selected>();
   const [filter, setFilter] = useState("");
@@ -26,18 +28,18 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
     let m: IfcModel | undefined;
     (async () => {
       const url = core.modelUrl(projectId, path);
-      if (!url) throw new Error("IFC models open in the desktop app.");
+      if (!url) throw new Error(t("models.ifcInDesktop"));
       const res = await fetch(url, { headers: core.authHeaders() });
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       const bytes = new Uint8Array(await res.arrayBuffer());
       if (!live) return;
-      setState({ text: "Building the model…" });
+      setState({ text: t("models.building") });
       m = await openIfc(bytes, { wasmUrl });
       if (!live) return m.close();
       setModel(m);
       setOpen(new Set(flattenTree(m.tree).filter((x) => x.depth < 4).map((x) => x.node.expressID)));
       setState({ text: "" });
-    })().catch((err: unknown) => live && setState({ text: `Could not open ${path}: ${err instanceof Error ? err.message : String(err)}`, error: true }));
+    })().catch((err: unknown) => live && setState({ text: t("dwg.couldNotOpen", { path, error: err instanceof Error ? err.message : String(err) }), error: true }));
     return () => {
       live = false;
       scene.current?.dispose();
@@ -64,7 +66,7 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
     try {
       scene.current = new IfcScene(host.current, model, (id) => void pickElement(id));
     } catch (err) {
-      setState({ text: `3D view not available: ${err instanceof Error ? err.message : String(err)}`, error: true });
+      setState({ text: t("models.no3d", { error: err instanceof Error ? err.message : String(err) }), error: true });
     }
     return () => {
       scene.current?.dispose();
@@ -106,15 +108,15 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
 
   return (
     <div className="mdl-grid">
-      <aside className="t3-tile mdl-side" aria-label="Model files and tree">
+      <aside className="t3-tile mdl-side" aria-label={t("models.filesTree")}>
         {side}
-        <div className="side-head"><span className="t3-label">Spatial tree{model ? ` (${model.schema})` : ""}</span></div>
-        <div className="side-body mdl-tree" role="tree" aria-label="IFC spatial tree">
-          {model && <input className="t3-input dwg-filter" type="search" placeholder="Filter by name, class or GlobalId" aria-label="Filter the tree" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        <div className="side-head"><span className="t3-label">{t("models.tree")}{model ? ` (${model.schema})` : ""}</span></div>
+        <div className="side-body mdl-tree" role="tree" aria-label={t("models.ifcTree")}>
+          {model && <input className="t3-input dwg-filter" type="search" placeholder={t("models.treeFilterPh")} aria-label={t("models.treeFilter")} value={filter} onChange={(e) => setFilter(e.target.value)} />}
           {rows.map(({ node, depth }) => (
             <div key={node.expressID} role="treeitem" aria-selected={selected?.expressID === node.expressID} aria-expanded={node.children.length ? open.has(node.expressID) : undefined} className="tree-row" style={{ paddingLeft: 6 + depth * 14 }}>
               {node.children.length > 0 && !filter ? (
-                <button className="tree-twist" aria-label={open.has(node.expressID) ? "Fold" : "Unfold"} onClick={() => setOpen((o) => {
+                <button className="tree-twist" aria-label={open.has(node.expressID) ? t("models.fold") : t("models.unfold")} onClick={() => setOpen((o) => {
                   const n = new Set(o);
                   if (n.has(node.expressID)) n.delete(node.expressID);
                   else n.add(node.expressID);
@@ -130,24 +132,24 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
           ))}
         </div>
       </aside>
-      <section className="t3-tile mdl-main" aria-label={`Model ${path}`}>
+      <section className="t3-tile mdl-main" aria-label={t("models.modelOf", { path })}>
         <div ref={host} className="mdl-canvas" />
         {state.text && <div className={`viewer-msg ${state.error ? "hint err" : "t3-muted"}`}>{state.text}</div>}
         {model && (
           <div className="t3-float mdl-bar">
             <span className="t3-data">{path.split("/").pop()}</span>
-            <span className="t3-faint t3-data">{model.elementCount} elements</span>
-            <button className="t3-icon-btn" title="Fit the whole model" onClick={() => scene.current?.home()}><i className="codicon codicon-screen-full" aria-hidden="true" /></button>
+            <span className="t3-faint t3-data">{t("run.elements", { count: model.elementCount })}</span>
+            <button className="t3-icon-btn" title={t("models.fitModel")} onClick={() => scene.current?.home()}><i className="codicon codicon-screen-full" aria-hidden="true" /></button>
           </div>
         )}
         {focus && missing.length > 0 && model && (
-          <div className="t3-float mdl-error" role="status">{focus.label}: {missing.length} of {focus.guids.length} GlobalId(s) are not in this model ({missing.join(", ")}).</div>
+          <div className="t3-float mdl-error" role="status">{t("models.missing", { label: focus.label, n: missing.length, total: focus.guids.length, ids: missing.join(", ") })}</div>
         )}
         {selected && (
-          <section className="t3-float props-card mdl-props" aria-label="Element properties">
+          <section className="t3-float props-card mdl-props" aria-label={t("models.elProps")}>
             <h2 className="t3-title">{selected.name}</h2>
             <dl className="props">
-              <dt className="t3-label">Class</dt><dd className="t3-data">{selected.type}</dd>
+              <dt className="t3-label">{t("models.class")}</dt><dd className="t3-data">{selected.type}</dd>
               <dt className="t3-label">GlobalId</dt><dd className="t3-data">{selected.guid ?? "-"}</dd>
             </dl>
             <div className="mdl-psets">
@@ -160,7 +162,7 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
                 </div>
               ))}
             </div>
-            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void pickElement(undefined)}>Clear selection</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void pickElement(undefined)}>{t("models.clearSel")}</button>
           </section>
         )}
       </section>

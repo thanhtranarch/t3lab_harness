@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * The OS keychain through the Shell (apps/desktop/src-tauri/src/secrets.rs). The UI can save or
  * delete a secret and ask whether it exists; it can never read one back. In the browser (dev
@@ -25,5 +26,5 @@ export function keychain(): Keychain | undefined {
 /** The line under a server's key field: where the key is kept. */
 export const serverKeyHint = (shell: boolean): string =>
   shell
-    ? "Saved in the OS keychain (Windows Credential Manager) and given to the Core at start. It is never written to accounts.json, and the app cannot show it again."
-    : "Browser mode has no keychain: the key is kept in the Core's memory until it stops, and never written to disk. Add it again after a restart, or use the desktop app.";
+    ? t("conn.keyShell")
+    : t("conn.keyBrowser");

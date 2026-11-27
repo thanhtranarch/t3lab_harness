@@ -13,26 +13,28 @@ import { KnowledgeView } from "./views/KnowledgeView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsView } from "./views/SettingsView";
 import { SkillsView } from "./views/SkillsView";
+import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
 const DrawingsView = lazy(() => import("./views/DrawingsView").then((m) => ({ default: m.DrawingsView })));
 // Models, Autodesk Docs and Clashes; the 3D viewer (three.js, web-ifc) loads later still, when an IFC opens.
 const ModelsView = lazy(() => import("./views/ModelsView").then((m) => ({ default: m.ModelsView })));
 
-const RAIL: { id: View; icon: string; label: string }[] = [
-  { id: "chat", icon: "comment-discussion", label: "Chat" },
-  { id: "drawings", icon: "layers", label: "Drawings" },
-  { id: "models", icon: "symbol-structure", label: "Models, Autodesk Docs and clashes" },
-  { id: "knowledge", icon: "library", label: "Knowledge" },
-  { id: "memory", icon: "bookmark", label: "Memory" },
-  { id: "batch", icon: "checklist", label: "Batch runs (Revit files)" },
-  { id: "skills", icon: "wand", label: "Skills ($ in the composer)" },
-  { id: "agents", icon: "extensions", label: "Agents and skills" },
-  { id: "improve", icon: "pulse", label: "Improve" },
-  { id: "connections", icon: "plug", label: "Connections" },
+const RAIL: { id: View; icon: string; label: MessageKey }[] = [
+  { id: "chat", icon: "comment-discussion", label: "app.railChat" },
+  { id: "drawings", icon: "layers", label: "app.railDrawings" },
+  { id: "models", icon: "symbol-structure", label: "app.railModels" },
+  { id: "knowledge", icon: "library", label: "app.railKnowledge" },
+  { id: "memory", icon: "bookmark", label: "app.railMemory" },
+  { id: "batch", icon: "checklist", label: "app.railBatch" },
+  { id: "skills", icon: "wand", label: "app.railSkills" },
+  { id: "agents", icon: "extensions", label: "app.railAgents" },
+  { id: "improve", icon: "pulse", label: "app.railImprove" },
+  { id: "connections", icon: "plug", label: "app.railConnections" },
 ];
 
 export function App() {
+  const t = useT();
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
   const [openChat, setOpenChat] = useState<string>();
@@ -47,6 +49,11 @@ export function App() {
     void u.start();
     return () => u.stop();
   }, []);
+
+  // The UI language is kept by the Core for the user (Settings → Language); this browser remembers it for the first paint.
+  useEffect(() => {
+    client?.call("ui.settings", {}).then((s) => setLanguagePref(s.language), () => {});
+  }, [client]);
 
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
   const openDrawing = useCallback((ref: DrawingRef) => {
@@ -84,21 +91,21 @@ export function App() {
           <span className="brand-name">T3Lab Harness</span>
         </div>
         <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
-          {error ? `Core not found: ${error}` : state === "open" ? "Core connected" : state === "connecting" ? "Connecting to the Core" : "Core disconnected, retrying"}
+          {error ? t("app.coreNotFound", { error }) : state === "open" ? t("app.coreConnected") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
         </span>
       </header>
 
-      <nav className="rail" aria-label="Views">
+      <nav className="rail" aria-label={t("app.views")}>
         {RAIL.map((r) => (
-          <button key={r.id} className="rail-btn" aria-current={view === r.id} title={r.label} onClick={() => setView(r.id)}>
+          <button key={r.id} className="rail-btn" aria-current={view === r.id} title={t(r.label)} onClick={() => setView(r.id)}>
             <i className={`codicon codicon-${r.icon}`} aria-hidden="true" />
-            <span className="sr-only">{r.label}</span>
+            <span className="sr-only">{t(r.label)}</span>
           </button>
         ))}
         <span className="grow" />
-        <button className="rail-btn" aria-current={view === "settings"} title="Settings" onClick={() => setView("settings")}>
+        <button className="rail-btn" aria-current={view === "settings"} title={t("app.railSettings")} onClick={() => setView("settings")}>
           <i className="codicon codicon-settings-gear" aria-hidden="true" />
-          <span className="sr-only">Settings</span>
+          <span className="sr-only">{t("app.railSettings")}</span>
         </button>
       </nav>
 
@@ -112,12 +119,12 @@ export function App() {
             {view === "improve" && <ImproveView />}
             {view === "settings" && <SettingsView />}
             {view === "drawings" && (
-              <Suspense fallback={<main className="main-span t3-tile empty">Loading the viewer…</main>}>
+              <Suspense fallback={<main className="main-span t3-tile empty">{t("app.loadingViewer")}</main>}>
                 <DrawingsView />
               </Suspense>
             )}
             {view === "models" && (
-              <Suspense fallback={<main className="main-span t3-tile empty">Loading…</main>}>
+              <Suspense fallback={<main className="main-span t3-tile empty">{t("common.loading")}</main>}>
                 <ModelsView />
               </Suspense>
             )}
@@ -125,11 +132,11 @@ export function App() {
             {view === "memory" && <MemoryView />}
             {view === "batch" && <BatchView />}
             {view === "skills" && <SkillsView />}
-            {view === "agents" && <Placeholder title="Agents and skills" text="Agents, skills, commands and plugins. The design is in docs/plugins-and-addins.md." />}
+            {view === "agents" && <Placeholder title={t("app.railAgents")} text={t("app.agentsText")} />}
             <ApprovalsDock />
           </>
         ) : (
-          <main className="main-span t3-tile empty">{error ? `Could not find the Core: ${error}` : "Starting…"}</main>
+          <main className="main-span t3-tile empty">{error ? t("app.coreNotFoundLong", { error }) : t("app.starting")}</main>
         )}
       </AppStateContext.Provider>
       </OpenChatContext.Provider>

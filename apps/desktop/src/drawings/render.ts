@@ -2,6 +2,7 @@ import { MAX_IMAGE_BASE64, type ImageAttachment, type SheetBox } from "@t3lab/pr
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Camera, Size } from "./camera";
 import { regionScale } from "./camera";
+import { t } from "../i18n";
 
 /** The drawing sheet stays white with print colours in every theme (DESIGN.md). */
 export const PAPER = "#FFFFFF";
@@ -56,6 +57,6 @@ export async function renderRegion(page: PDFPageProxy, box: SheetBox, label: str
     data = base64(canvas.toDataURL("image/jpeg", q));
     mediaType = "image/jpeg";
   }
-  if (data.length > MAX_IMAGE_BASE64) throw new Error("The region is too large to send. Mark a smaller region.");
+  if (data.length > MAX_IMAGE_BASE64) throw new Error(t("dwg.regionTooLarge"));
   return { mediaType, data, label };
 }

@@ -6,6 +6,7 @@ import { CheckResults, ExportButtonsView, SET_STATE } from "./IssueExport";
 import { inputOf, PermissionsSettingsView, type PermissionsViewProps } from "./PermissionsSettings";
 import { checkOf, ProjectChecksView } from "./ProjectChecks";
 import { PermissionCard } from "./ChatView";
+import { t } from "../i18n";
 
 const noop = () => {};
 const rules: PermissionRule[] = [
@@ -80,7 +81,7 @@ describe("export buttons and check results", () => {
     expect(html).toContain("5 items");
     const busy = renderToStaticMarkup(<ExportButtonsView onExport={noop} busy="pdf" />);
     expect(busy.match(/disabled=""/g)).toHaveLength(3);
-    expect(SET_STATE["applied-to-copy"]).toBe("Applied to a copy");
+    expect(t(SET_STATE["applied-to-copy"])).toBe("Applied to a copy");
   });
 
   it("check results list the element ids that failed", () => {

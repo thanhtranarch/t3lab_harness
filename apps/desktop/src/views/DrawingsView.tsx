@@ -3,27 +3,30 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import type { MessageKey } from "../i18n";
 import { closeDrawing, loadDrawing } from "../drawings/pdf";
 import { renderRegion } from "../drawings/render";
 import { OcrEngine, useOcrStatus } from "./OcrEngine";
 import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
+import { useT, t } from "../i18n";
 
-const SOURCE: Record<DrawingSheet["source"], string> = {
-  "page-label": "PDF page label",
-  bookmark: "PDF bookmark",
-  "title-block": "Title block text",
-  none: "Not found",
+const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
+  "page-label": "dwg.srcPageLabel",
+  bookmark: "dwg.srcBookmark",
+  "title-block": "dwg.srcTitleBlock",
+  none: "dwg.srcNone",
 };
 
-const TEXT: Record<DrawingSheet["text"], string> = { layer: "PDF text layer", ocr: "OCR", none: "None (scan)" };
+const TEXT: Record<DrawingSheet["text"], MessageKey> = { layer: "dwg.textLayer", ocr: "dwg.ocr", none: "dwg.textNone" };
 
 const mm = (pt: number) => Math.round((pt * 25.4) / 72);
 const fileName = (p: string) => p.split("/").pop() ?? p;
 const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
-const sheetTitle = (s: DrawingSheet | undefined, page: number) => (s?.number ? `${s.number}${s.name ? ` ${s.name}` : ""}` : s?.name ?? `Page ${page}`);
+const sheetTitle = (s: DrawingSheet | undefined, page: number) => (s?.number ? `${s.number}${s.name ? ` ${s.name}` : ""}` : s?.name ?? t("common.page", { page }));
 
 export function DrawingsView() {
+  const t = useT();
   const core = useCore();
   const app = useAppState();
   const { projectId, setProjectId, drawing, openDrawing } = app;
@@ -129,25 +132,25 @@ export function DrawingsView() {
 
   return (
     <>
-      <aside className="side t3-tile dwg-side" aria-label="Drawing sets and sheets">
+      <aside className="side t3-tile dwg-side" aria-label={t("dwg.setsAria")}>
         <div className="proj">
           <div className="side-head">
-            <span className="t3-label">Drawing sets</span>
-            <button className="t3-icon-btn" title="Look for PDFs again" onClick={refresh} disabled={!project?.rootFolder}>
+            <span className="t3-label">{t("dwg.sets")}</span>
+            <button className="t3-icon-btn" title={t("dwg.lookAgain")} onClick={refresh} disabled={!project?.rootFolder}>
               <i className="codicon codicon-refresh" aria-hidden="true" />
             </button>
           </div>
           <div className="proj-body">
-            <select className="t3-select" aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </div>
           <div className="side-body dwg-sets">
-            {project && !project.rootFolder && <p className="t3-muted side-empty">This project has no folder. Set one in the project settings in Chat, then put the PDF drawing sets in it.</p>}
+            {project && !project.rootFolder && <p className="t3-muted side-empty">{t("dwg.noFolder")}</p>}
             {listError && <p className="hint err side-empty">{listError}</p>}
-            {files?.length === 0 && <p className="t3-muted side-empty">No PDF files in the project folder.</p>}
+            {files?.length === 0 && <p className="t3-muted side-empty">{t("dwg.noPdf")}</p>}
             {files?.map((f) => (
               <button key={f.path} className="item" aria-current={f.path === path} title={f.path} onClick={() => openDrawing({ path: f.path, page: 1 })}>
                 <span className="item-title">{fileName(f.path)}</span>
@@ -157,23 +160,23 @@ export function DrawingsView() {
           </div>
         </div>
         <div className="side-head">
-          <span className="t3-label">Sheets{set ? ` (${set.pages})` : ""}</span>
+          <span className="t3-label">{t("dwg.sheets")}{set ? ` (${set.pages})` : ""}</span>
         </div>
         {set && (scans.length > 0 || ocrRun) && (
           <div className="ocr-bar">
             {ocrRun ? (
               <>
-                <span className="t3-muted hint">{ocrRun.error ? `OCR stopped: ${ocrRun.error}` : `Reading sheet ${Math.min(ocrRun.done + 1, ocrRun.total)} of ${ocrRun.total}…`}</span>
+                <span className="t3-muted hint">{ocrRun.error ? t("dwg.ocrStopped", { error: ocrRun.error }) : t("dwg.readingSheet", { n: Math.min(ocrRun.done + 1, ocrRun.total), total: ocrRun.total })}</span>
                 {ocrRun.error ? (
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOcrRun(undefined)}>Close</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOcrRun(undefined)}>{t("common.close")}</button>
                 ) : (
-                  <button className="t3-btn t3-btn--sm" onClick={() => (stopOcr.current = true)}>Stop</button>
+                  <button className="t3-btn t3-btn--sm" onClick={() => (stopOcr.current = true)}>{t("common.stop")}</button>
                 )}
               </>
             ) : ocrReady ? (
               <>
-                <span className="t3-muted hint">{scans.length} scanned sheet{scans.length === 1 ? "" : "s"} without text</span>
-                <button className="t3-btn t3-btn--sm" onClick={() => void runOcr(scans)}>Read with OCR</button>
+                <span className="t3-muted hint">{t("dwg.scans", { count: scans.length })}</span>
+                <button className="t3-btn t3-btn--sm" onClick={() => void runOcr(scans)}>{t("dwg.readOcr")}</button>
               </>
             ) : (
               <OcrEngine compact ocr={ocr} />
@@ -181,32 +184,32 @@ export function DrawingsView() {
           </div>
         )}
         <div className="side-body">
-          {path && !set && !setError && <p className="t3-muted side-empty">Reading the sheet list…</p>}
+          {path && !set && !setError && <p className="t3-muted side-empty">{t("dwg.readingList")}</p>}
           {setError && <p className="hint err side-empty">{setError}</p>}
           {set && (
-            <input className="t3-input dwg-filter" type="search" placeholder="Filter by number or name" aria-label="Filter sheets" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input className="t3-input dwg-filter" type="search" placeholder={t("dwg.filterPh")} aria-label={t("dwg.filterSheets")} value={filter} onChange={(e) => setFilter(e.target.value)} />
           )}
           {shown.map((s) => (
             <button key={s.page} className="item sheet-row" aria-current={s.page === pageNo} onClick={() => goto(s.page)}>
               <span className="t3-data sheet-no">{s.number ?? `p ${s.page}`}</span>
-              <span className="item-title">{s.name ?? (s.number ? "" : s.text === "none" ? "Scan, no text yet" : "No sheet number found")}</span>
-              {s.text !== "layer" && <span className="t3-tag sheet-tag">{s.text === "ocr" ? "OCR" : "Scan"}</span>}
+              <span className="item-title">{s.name ?? (s.number ? "" : s.text === "none" ? t("dwg.scanNoText") : t("dwg.noNumber"))}</span>
+              {s.text !== "layer" && <span className="t3-tag sheet-tag">{s.text === "ocr" ? "OCR" : t("dwg.scan")}</span>}
             </button>
           ))}
         </div>
       </aside>
 
-      <main className="t3-tile dwg-main" aria-label="Drawing">
+      <main className="t3-tile dwg-main" aria-label={t("dwg.drawing")}>
         {!path && (
           <div className="empty-view">
             <div>
-              <h1 className="t3-display">Drawings</h1>
-              <p className="t3-muted">Open a PDF drawing set from the list. Answers that mention a sheet have buttons that open it here, and you can mark a region and send it to the chat.</p>
+              <h1 className="t3-display">{t("app.railDrawings")}</h1>
+              <p className="t3-muted">{t("dwg.emptyText")}</p>
             </div>
           </div>
         )}
-        {path && docError && <div className="empty-view"><p className="hint err">Could not open {path}: {docError}</p></div>}
-        {path && !doc && !docError && <div className="empty-view"><p className="t3-muted">Opening {fileName(path)}…</p></div>}
+        {path && docError && <div className="empty-view"><p className="hint err">{t("dwg.couldNotOpen", { path, error: docError })}</p></div>}
+        {path && !doc && !docError && <div className="empty-view"><p className="t3-muted">{t("dwg.opening", { name: fileName(path) })}</p></div>}
         {path && doc && (
           <SheetViewer
             doc={doc}
@@ -217,40 +220,40 @@ export function DrawingsView() {
             onSendRegion={sendRegion}
             topLeft={
               <div className="t3-float sheet-bar">
-                <button className="t3-icon-btn" title="Previous sheet (Page Up)" disabled={pageNo <= 1} onClick={() => goto(pageNo - 1)}>
+                <button className="t3-icon-btn" title={t("dwg.prevSheet")} disabled={pageNo <= 1} onClick={() => goto(pageNo - 1)}>
                   <i className="codicon codicon-chevron-left" aria-hidden="true" />
                 </button>
                 <span className="sheet-bar-title">
                   {sheet?.number && <span className="t3-data">{sheet.number}</span>}
-                  <span>{sheet?.name ?? (sheet?.number ? "" : `Page ${pageNo}`)}</span>
+                  <span>{sheet?.name ?? (sheet?.number ? "" : t("common.page", { page: pageNo }))}</span>
                 </span>
-                <span className="t3-faint t3-data">{pageNo} of {pages}</span>
-                <button className="t3-icon-btn" title="Next sheet (Page Down)" disabled={pageNo >= pages} onClick={() => goto(pageNo + 1)}>
+                <span className="t3-faint t3-data">{t("dwg.nOf", { n: pageNo, total: pages })}</span>
+                <button className="t3-icon-btn" title={t("dwg.nextSheet")} disabled={pageNo >= pages} onClick={() => goto(pageNo + 1)}>
                   <i className="codicon codicon-chevron-right" aria-hidden="true" />
                 </button>
               </div>
             }
             topRight={
-              <section className="t3-float props-card" aria-label="Sheet properties">
-                <h2 className="t3-title">{sheet?.name ?? sheet?.number ?? `Page ${pageNo}`}</h2>
+              <section className="t3-float props-card" aria-label={t("dwg.props")}>
+                <h2 className="t3-title">{sheet?.name ?? sheet?.number ?? t("common.page", { page: pageNo })}</h2>
                 <dl className="props">
-                  <dt className="t3-label">Sheet</dt><dd className="t3-data">{sheet?.number ?? "-"}</dd>
-                  <dt className="t3-label">Revision</dt><dd className="t3-data">{sheet?.revision ?? "-"}</dd>
-                  <dt className="t3-label">Page</dt><dd className="t3-data">{pageNo} of {pages}</dd>
-                  {sheet && <><dt className="t3-label">Paper</dt><dd className="t3-data">{mm(sheet.width)} x {mm(sheet.height)} mm</dd></>}
-                  <dt className="t3-label">Found in</dt><dd className="t3-data">{sheet ? SOURCE[sheet.source] : set ? "-" : "Reading…"}</dd>
-                  <dt className="t3-label">Text</dt><dd className="t3-data">{sheet ? TEXT[sheet.text] : "-"}</dd>
-                  <dt className="t3-label">File</dt><dd className="t3-data props-file" title={path}>{path}</dd>
+                  <dt className="t3-label">{t("dwg.sheet")}</dt><dd className="t3-data">{sheet?.number ?? "-"}</dd>
+                  <dt className="t3-label">{t("dwg.revision")}</dt><dd className="t3-data">{sheet?.revision ?? "-"}</dd>
+                  <dt className="t3-label">{t("dwg.page")}</dt><dd className="t3-data">{t("dwg.nOf", { n: pageNo, total: pages })}</dd>
+                  {sheet && <><dt className="t3-label">{t("dwg.paper")}</dt><dd className="t3-data">{mm(sheet.width)} x {mm(sheet.height)} mm</dd></>}
+                  <dt className="t3-label">{t("dwg.foundIn")}</dt><dd className="t3-data">{sheet ? t(SOURCE[sheet.source]) : set ? "-" : t("composer.reading")}</dd>
+                  <dt className="t3-label">{t("dwg.text")}</dt><dd className="t3-data">{sheet ? t(TEXT[sheet.text]) : "-"}</dd>
+                  <dt className="t3-label">{t("dwg.file")}</dt><dd className="t3-data props-file" title={path}>{path}</dd>
                 </dl>
-                {sheet?.text === "none" && ocrReady && !ocrRun && <button className="t3-btn t3-btn--sm" onClick={() => void runOcr([pageNo])}>Read this sheet with OCR</button>}
+                {sheet?.text === "none" && ocrReady && !ocrRun && <button className="t3-btn t3-btn--sm" onClick={() => void runOcr([pageNo])}>{t("dwg.readThisOcr")}</button>}
                 {sheet?.text === "layer" && ocrReady && !ocrRun && (
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" title="For a sheet with a pasted scan: reads the scanned areas and their tables" onClick={() => void runOcr([pageNo])}>Read scanned areas with OCR</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" title={t("dwg.pastedScan")} onClick={() => void runOcr([pageNo])}>{t("dwg.readScanned")}</button>
                 )}
-                {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">This sheet is a scan. Install the OCR engine (sheet list, or Connections) to search its text.</p>}
-                <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>Send whole sheet to chat</button>
+                {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">{t("dwg.installOcr")}</p>}
+                <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>{t("dwg.sendSheet")}</button>
                 {set?.sheets.some((s) => s.text === "ocr") && (
                   <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={tablesOpen} onClick={() => setTablesOpen(!tablesOpen)}>
-                    <i className="codicon codicon-table" aria-hidden="true" /> Scanned tables
+                    <i className="codicon codicon-table" aria-hidden="true" /> {t("dwg.scannedTables")}
                   </button>
                 )}
               </section>

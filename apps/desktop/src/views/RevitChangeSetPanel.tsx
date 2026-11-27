@@ -3,19 +3,22 @@ import { useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
+import type { MessageKey } from "../i18n";
+import { useT, t } from "../i18n";
 
-const STATUS: Record<RevitChangeItem["status"], [string, string]> = {
-  pending: ["t3-status--warn", "Staged"],
-  applied: ["t3-status--ok", "Applied"],
-  copied: ["t3-status--ok", "In the copy"],
-  conflict: ["t3-status--warn", "Skipped: changed in Revit"],
-  failed: ["t3-status--err", "Failed"],
-  discarded: ["t3-status--ring", "Not applied"],
+const STATUS: Record<RevitChangeItem["status"], [string, MessageKey]> = {
+  pending: ["t3-status--warn", "cs.staged"],
+  applied: ["t3-status--ok", "cs.applied"],
+  copied: ["t3-status--ok", "cs.inCopy"],
+  conflict: ["t3-status--warn", "cs.conflictRevit"],
+  failed: ["t3-status--err", "common.failed"],
+  discarded: ["t3-status--ring", "cs.notApplied"],
 };
 
 function rowState(i: RevitChangeItem): [string, string] {
-  if (i.status === "pending" && i.excluded) return ["t3-status--ring", "Left out"];
-  return STATUS[i.status];
+  if (i.status === "pending" && i.excluded) return ["t3-status--ring", t("cs.leftOut")];
+  const [cls, key] = STATUS[i.status];
+  return [cls, t(key)];
 }
 
 /** A value as Revit shows it; an empty value is shown as a dash. */
@@ -27,6 +30,7 @@ const show = (v: string | null) => (v === null || v === "" ? "—" : v);
  * in the model until Apply, which makes one item in Revit's Undo list.
  */
 export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  const t = useT();
   const core = useCore();
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
@@ -58,42 +62,42 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
   const select = (itemIds?: string[]) =>
     act(async () => {
       const r = await core.call("changeset.select", { changeSetId: changeSet.id, ...(itemIds ? { itemIds } : {}) });
-      setNote(`Selected ${r.selected} ${r.selected === 1 ? "element" : "elements"} in Revit.${r.missing.length ? ` Not found: ${r.missing.join(", ")}.` : ""}`);
+      setNote(`${t("cs.selected", { elements: t("run.elements", { count: r.selected }) })}${r.missing.length ? ` ${t("cs.notFound", { ids: r.missing.join(", ") })}` : ""}`);
     });
 
   return (
-    <section className="review review--revit" aria-label={`Revit change set review${doc ? ` for ${revitDocumentName(doc)}` : ""}`}>
+    <section className="review review--revit" aria-label={doc ? t("cs.revitReviewFor", { name: revitDocumentName(doc) }) : t("cs.revitReview")}>
       <div className="review-head">
-        <span className="t3-label">Revit changes</span>
+        <span className="t3-label">{t("cs.revitChanges")}</span>
         {doc && <span className="t3-data" title={doc.path || doc.title}>{revitDocumentName(doc)}</span>}
-        <span className="t3-tag">{SET_STATE[changeSet.state]}</span>
-        <span className="t3-faint t3-data">{rows.length} {rows.length === 1 ? "change" : "changes"} · {sum.elements} {sum.elements === 1 ? "element" : "elements"}</span>
+        <span className="t3-tag">{t(SET_STATE[changeSet.state])}</span>
+        <span className="t3-faint t3-data">{t("run.changes", { count: rows.length })} · {t("run.elements", { count: sum.elements })}</span>
         <span className="grow" />
-        <button className="t3-icon-btn" title="Close review" onClick={onClose}>
+        <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={onClose}>
           <i className="codicon codicon-close" aria-hidden="true" />
         </button>
       </div>
 
       <p className="t3-muted hint review-note">
         <span className="t3-data">{where}</span>
-        {open && " · Nothing below is in the model yet. A dry run checked each row and was rolled back. Apply makes one item in Revit's Undo list."}
+        {open && ` · ${t("cs.revitNothingYet")}`}
         {changeSet.state === "applied" && (applied
-          ? ` · Applied ${applied} ${applied === 1 ? "change" : "changes"} as one undo item${changeSet.undoName ? ` "${changeSet.undoName}"` : ""} in this document. You can undo it in Revit.`
-          : " · Nothing was applied.")}
+          ? ` · ${t("cs.revitApplied", { changes: t("run.changes", { count: applied }), name: changeSet.undoName ? ` "${changeSet.undoName}"` : "" })}`
+          : ` · ${t("cs.nothingApplied")}`)}
         {changeSet.note && ` ${changeSet.note}`}
       </p>
 
       <div className="review-diff rv-wrap">
-        <table className="t3-table rv-table" aria-label="Revit changes">
+        <table className="t3-table rv-table" aria-label={t("cs.revitChanges")}>
           <thead>
             <tr>
-              <th aria-label="Include" />
-              <th className="n">Element</th>
-              <th>Category</th>
-              <th>Name</th>
-              <th>Parameter</th>
-              <th>Before → after</th>
-              <th>State</th>
+              <th aria-label={t("cs.includeCol")} />
+              <th className="n">{t("cs.element")}</th>
+              <th>{t("cs.category")}</th>
+              <th>{t("common.name")}</th>
+              <th>{t("cs.parameter")}</th>
+              <th>{t("cs.beforeAfter")}</th>
+              <th>{t("summary.state")}</th>
             </tr>
           </thead>
           <tbody>
@@ -103,11 +107,11 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
                 <tr key={i.id} className={i.excluded ? "rv-out" : undefined}>
                   <td>
                     {open && i.status === "pending" && (
-                      <input type="checkbox" className="review-check" aria-label={`Include ${i.parameter} of ${i.elementId}`} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
+                      <input type="checkbox" className="review-check" aria-label={t("cs.includeOf", { field: i.parameter, id: i.elementId })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
                     )}
                   </td>
                   <td className="n">
-                    <button className="rv-id t3-data" title="Select in Revit" disabled={busy} onClick={() => void select([i.id])}>{i.elementId}</button>
+                    <button className="rv-id t3-data" title={t("cs.selectInRevit")} disabled={busy} onClick={() => void select([i.id])}>{i.elementId}</button>
                   </td>
                   <td>{i.category ?? ""}</td>
                   <td className="rv-name" title={i.elementName ?? undefined}>{i.elementName ?? ""}</td>
@@ -136,12 +140,12 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
       <div className="perm-actions review-actions">
         {open && (
           <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0} onClick={() => void apply()}>
-            Apply {sum.pending} {sum.pending === 1 ? "change" : "changes"} to {pendingElements} {pendingElements === 1 ? "element" : "elements"}
+            {t("cs.applyRevit", { changes: t("run.changes", { count: sum.pending }), elements: t("run.elements", { count: pendingElements }) })}
           </button>
         )}
         {open && sum.pending > 0 && !core.isDevice && <ApplyToCopy target="revit" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/${doc ? revitDocumentName(doc) : "model.rvt"}`} busy={busy} onApply={(f) => void toCopy(f)} />}
-        <button className="t3-btn t3-btn--sm" disabled={busy || !rows.length} onClick={() => void select()}>Select in Revit</button>
-        {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>Discard</button>}
+        <button className="t3-btn t3-btn--sm" disabled={busy || !rows.length} onClick={() => void select()}>{t("cs.selectInRevit")}</button>
+        {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>{t("common.discard")}</button>}
       </div>
       <div className="review-actions review-export">
         <ExportButtons source={{ kind: "changeset", id: changeSet.id }} />

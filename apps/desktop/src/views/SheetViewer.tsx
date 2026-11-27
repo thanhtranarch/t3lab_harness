@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { bitmapTransform, boxBetween, fitPage, frameHighlight, toPage, toScreen, zoomAt, type Camera, type Size } from "../drawings/camera";
 import { renderView } from "../drawings/render";
+import { useT } from "../i18n";
 
 type Mode = "pan" | "mark";
 
@@ -29,6 +30,7 @@ const ptToMm = (pt: number) => Math.round((pt * 25.4) / 72);
  * Only the visible part is drawn, at screen resolution, so any zoom stays sharp.
  */
 export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, onSendRegion, topLeft, topRight }: SheetViewerProps) {
+  const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<Size>({ w: 0, h: 0 });
@@ -185,7 +187,7 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
       ref={box}
       className={`viewer viewer--${mode}`}
       tabIndex={0}
-      aria-label={`Sheet viewer, page ${pageNo} of ${doc.numPages}`}
+      aria-label={t("dwg.viewerAria", { n: pageNo, total: doc.numPages })}
       onKeyDown={onKey}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -202,42 +204,42 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
         {hl && <rect className="viewer-hl" x={hl.x - 3} y={hl.y - 3} width={hl.w + 6} height={hl.h + 6} />}
         {rg && <rect className="viewer-region" x={rg.x} y={rg.y} width={rg.w} height={rg.h} />}
       </svg>
-      {!page && <div className="viewer-msg t3-muted">{pageError ? `Could not open page ${pageNo}: ${pageError}` : "Opening the sheet…"}</div>}
+      {!page && <div className="viewer-msg t3-muted">{pageError ? t("dwg.pageError", { n: pageNo, error: pageError }) : t("dwg.openingSheet")}</div>}
 
       {topLeft && <div className="vf vf-tl">{topLeft}</div>}
       {topRight && <div className="vf vf-tr">{topRight}</div>}
 
-      <div className="vf vf-left t3-float" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
-        <button className="t3-icon-btn" title="Pan (H). Drag to move, wheel to zoom" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}>
+      <div className="vf vf-left t3-float" role="toolbar" aria-label={t("dwg.tools")} aria-orientation="vertical">
+        <button className="t3-icon-btn" title={t("dwg.pan")} aria-pressed={mode === "pan"} onClick={() => setMode("pan")}>
           <i className="codicon codicon-move" aria-hidden="true" />
         </button>
-        <button className="t3-icon-btn" title="Mark a region to send to the chat (M)" aria-pressed={mode === "mark"} onClick={() => setMode("mark")}>
+        <button className="t3-icon-btn" title={t("dwg.mark")} aria-pressed={mode === "mark"} onClick={() => setMode("mark")}>
           <i className="codicon codicon-screen-full" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="vf vf-br t3-float" role="toolbar" aria-label="Zoom">
-        <button className="t3-icon-btn" title="Zoom out (-)" onClick={() => zoomCenter(0.8)}>
+      <div className="vf vf-br t3-float" role="toolbar" aria-label={t("dwg.zoom")}>
+        <button className="t3-icon-btn" title={t("dwg.zoomOut")} onClick={() => zoomCenter(0.8)}>
           <i className="codicon codicon-zoom-out" aria-hidden="true" />
         </button>
         <span className="t3-data zoom-val">{Math.round(cam.scale * 100)}%</span>
-        <button className="t3-icon-btn" title="Zoom in (+)" onClick={() => zoomCenter(1.25)}>
+        <button className="t3-icon-btn" title={t("dwg.zoomIn")} onClick={() => zoomCenter(1.25)}>
           <i className="codicon codicon-zoom-in" aria-hidden="true" />
         </button>
-        <button className="t3-icon-btn" title="Fit the sheet (0)" onClick={fit}>
+        <button className="t3-icon-btn" title={t("dwg.fit")} onClick={fit}>
           <i className="codicon codicon-screen-normal" aria-hidden="true" />
         </button>
       </div>
 
       {region && (
-        <div className="vf vf-bc t3-float review-bar" role="region" aria-label="Marked region">
-          <span className="t3-label">Region</span>
+        <div className="vf vf-bc t3-float review-bar" role="region" aria-label={t("dwg.marked")}>
+          <span className="t3-label">{t("dwg.region")}</span>
           <span className="t3-data t3-muted">{ptToMm(region.w)} x {ptToMm(region.h)} mm</span>
           {sendError && <span className="hint err">{sendError}</span>}
           <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void send()} disabled={sending}>
-            {sending ? "Preparing…" : "Send to chat"}
+            {sending ? t("dwg.preparing") : t("dwg.sendToChat")}
           </button>
-          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setRegion(undefined)}>Clear</button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setRegion(undefined)}>{t("dwg.clear")}</button>
         </div>
       )}
     </div>

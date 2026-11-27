@@ -6,6 +6,7 @@
 import { PROCESS_LIMITED_NOTE, PROCESS_TEMPLATES, PROMPT_PLACEHOLDER, ProcessAgentConfigSchema, type AgentDescriptor, type ProcessAgentConfig } from "@t3lab/protocol";
 import { useState } from "react";
 import { useCore } from "../core/useCore";
+import { useT } from "../i18n";
 
 /** Splits a typed argument line into arguments: spaces separate, "double quotes" keep spaces. */
 export function splitArgs(line: string): string[] {
@@ -18,6 +19,7 @@ export function splitArgs(line: string): string[] {
 export const joinArgs = (args: string[]) => args.map((a) => (/[\s"]/.test(a) || a === "" ? `"${a.replace(/(["\\])/g, "\\$1")}"` : a)).join(" ");
 
 export function ProcessAgentForm({ initial, onSaved, onClose }: { initial?: ProcessAgentConfig; onSaved: (a: AgentDescriptor) => void; onClose: () => void }) {
+  const t = useT();
   const core = useCore();
   const [template, setTemplate] = useState(initial ? "" : PROCESS_TEMPLATES[0]!.id);
   const base = initial ?? { id: "", name: "", type: "process" as const, ...PROCESS_TEMPLATES[0]!.config };
@@ -33,7 +35,7 @@ export function ProcessAgentForm({ initial, onSaved, onClose }: { initial?: Proc
   const [resultType, setResultType] = useState(base.resultType ?? "");
   const [timeout, setTimeoutS] = useState(String(Math.round((base.timeoutMs ?? 600_000) / 1000)));
   const [error, setError] = useState<string>();
-  const t = PROCESS_TEMPLATES.find((x) => x.id === template);
+  const tpl = PROCESS_TEMPLATES.find((x) => x.id === template);
 
   const pick = (tid: string) => {
     setTemplate(tid);
@@ -65,52 +67,52 @@ export function ProcessAgentForm({ initial, onSaved, onClose }: { initial?: Proc
   };
 
   return (
-    <div className="proc-form t3-card" role="dialog" aria-label="Command agent">
-      <h3 className="t3-title">{initial ? `Edit ${initial.name}` : "Add a command agent (JSON)"}</h3>
-      <p className="t3-muted hint"><span className="t3-tag tag-write">Limited</span> {PROCESS_LIMITED_NOTE} Use it for a CLI that has no ACP mode; prefer the ACP entries above when the program has one.</p>
+    <div className="proc-form t3-card" role="dialog" aria-label={t("proc.cmdAgent")}>
+      <h3 className="t3-title">{initial ? t("proc.editName", { name: initial.name }) : t("agents.addCmd")}</h3>
+      <p className="t3-muted hint"><span className="t3-tag tag-write">{t("agents.limited")}</span> {t("labels.processLimited")} {t("proc.useFor")}</p>
       {!initial && (
         <label className="t3-field">
-          <span className="t3-label">Start from</span>
+          <span className="t3-label">{t("proc.startFrom")}</span>
           <select className="t3-select" value={template} onChange={(e) => pick(e.target.value)}>
             {PROCESS_TEMPLATES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
           </select>
-          {t?.source && <span className="t3-faint hint">Checked against <span className="t3-data">{t.source}</span>{t.note ? `. ${t.note}` : ""}</span>}
+          {tpl?.source && <span className="t3-faint hint">{t.rich("proc.checkedAgainst", { src: <span className="t3-data">{tpl.source}</span> })}{tpl.note ? `. ${tpl.note}` : ""}</span>}
         </label>
       )}
       <div className="proc-grid">
         <label className="t3-field"><span className="t3-label">Id</span><input className="t3-input t3-data" value={id} disabled={!!initial} onChange={(e) => setId(e.target.value)} placeholder="my-cli" /></label>
-        <label className="t3-field"><span className="t3-label">Name</span><input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="My CLI" /></label>
-        <label className="t3-field"><span className="t3-label">Program</span><input className="t3-input t3-data" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="tool" spellCheck={false} /></label>
-        <label className="t3-field"><span className="t3-label">Timeout (seconds)</span><input className="t3-input t3-data" type="number" min={5} max={3600} value={timeout} onChange={(e) => setTimeoutS(e.target.value)} /></label>
+        <label className="t3-field"><span className="t3-label">{t("common.name")}</span><input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="My CLI" /></label>
+        <label className="t3-field"><span className="t3-label">{t("agents.program")}</span><input className="t3-input t3-data" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="tool" spellCheck={false} /></label>
+        <label className="t3-field"><span className="t3-label">{t("proc.timeout")}</span><input className="t3-input t3-data" type="number" min={5} max={3600} value={timeout} onChange={(e) => setTimeoutS(e.target.value)} /></label>
       </div>
       <label className="t3-field">
-        <span className="t3-label">Arguments</span>
+        <span className="t3-label">{t("proc.args")}</span>
         <input className="t3-input t3-data" value={args} onChange={(e) => setArgs(e.target.value)} spellCheck={false} />
-        <span className="t3-faint hint">{PROMPT_PLACEHOLDER} is replaced by your message, as one argument; no shell reads it. Without it the message is the last argument.</span>
+        <span className="t3-faint hint">{t("proc.placeholder", { ph: PROMPT_PLACEHOLDER })}</span>
       </label>
       <div className="proc-grid">
         <label className="t3-field">
-          <span className="t3-label">Message goes to</span>
-          <select className="t3-select" value={promptVia} onChange={(e) => setPromptVia(e.target.value as "arg" | "stdin")}><option value="arg">The arguments</option><option value="stdin">The program's input (stdin)</option></select>
+          <span className="t3-label">{t("proc.goesTo")}</span>
+          <select className="t3-select" value={promptVia} onChange={(e) => setPromptVia(e.target.value as "arg" | "stdin")}><option value="arg">{t("proc.theArgs")}</option><option value="stdin">{t("proc.stdin")}</option></select>
         </label>
         <label className="t3-field">
-          <span className="t3-label">Output</span>
-          <select className="t3-select" value={output} onChange={(e) => setOutput(e.target.value as "json" | "stream-json")}><option value="json">One JSON result</option><option value="stream-json">JSON lines (stream)</option></select>
+          <span className="t3-label">{t("proc.output")}</span>
+          <select className="t3-select" value={output} onChange={(e) => setOutput(e.target.value as "json" | "stream-json")}><option value="json">{t("proc.oneJson")}</option><option value="stream-json">{t("proc.jsonLines")}</option></select>
         </label>
-        <label className="t3-field"><span className="t3-label">Answer field</span><input className="t3-input t3-data" value={resultPath} onChange={(e) => setResultPath(e.target.value)} placeholder="result" /></label>
-        <label className="t3-field"><span className="t3-label">Error field (optional)</span><input className="t3-input t3-data" value={errorPath} onChange={(e) => setErrorPath(e.target.value)} placeholder="is_error" /></label>
+        <label className="t3-field"><span className="t3-label">{t("proc.answerField")}</span><input className="t3-input t3-data" value={resultPath} onChange={(e) => setResultPath(e.target.value)} placeholder="result" /></label>
+        <label className="t3-field"><span className="t3-label">{t("proc.errorField")}</span><input className="t3-input t3-data" value={errorPath} onChange={(e) => setErrorPath(e.target.value)} placeholder="is_error" /></label>
         {output === "stream-json" && (
           <>
-            <label className="t3-field"><span className="t3-label">Text piece field</span><input className="t3-input t3-data" value={textPath} onChange={(e) => setTextPath(e.target.value)} placeholder="event.delta.text" /></label>
-            <label className="t3-field"><span className="t3-label">Final line type</span><input className="t3-input t3-data" value={resultType} onChange={(e) => setResultType(e.target.value)} placeholder="result" /></label>
+            <label className="t3-field"><span className="t3-label">{t("proc.textField")}</span><input className="t3-input t3-data" value={textPath} onChange={(e) => setTextPath(e.target.value)} placeholder="event.delta.text" /></label>
+            <label className="t3-field"><span className="t3-label">{t("proc.finalType")}</span><input className="t3-input t3-data" value={resultType} onChange={(e) => setResultType(e.target.value)} placeholder="result" /></label>
           </>
         )}
       </div>
-      <p className="t3-faint hint">It is saved turned off. Turn it on in the list after reading its notice; it runs only when you send it a message.</p>
+      <p className="t3-faint hint">{t("proc.savedOff")}</p>
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>Save agent</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Cancel</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>{t("proc.saveAgent")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
       </div>
     </div>
   );

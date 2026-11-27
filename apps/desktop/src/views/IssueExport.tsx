@@ -1,6 +1,8 @@
 import type { CheckResult, ReportFile, ReportFormat, ReportSource } from "@t3lab/protocol";
 import { useState } from "react";
 import { useCore } from "../core/useCore";
+import type { MessageKey } from "../i18n";
+import { useT } from "../i18n";
 
 /** Saves a file the Core sent (base64) through the browser download. */
 export function downloadFile(f: Pick<ReportFile, "name" | "mime" | "base64">): void {
@@ -15,10 +17,10 @@ export function downloadFile(f: Pick<ReportFile, "name" | "mime" | "base64">): v
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const FORMATS: { id: ReportFormat; label: string; title: string }[] = [
-  { id: "csv", label: "CSV", title: "Issue list as CSV (opens in Excel)" },
-  { id: "pdf", label: "PDF", title: "Issue list as a PDF to send to the team" },
-  { id: "bcf", label: "BCF", title: "BCF 2.1 file for Revit, Navisworks, BIMcollab or Solibri: one topic per issue, with the element" },
+const FORMATS: { id: ReportFormat; label: string; title: MessageKey }[] = [
+  { id: "csv", label: "CSV", title: "issues.csvTitle" },
+  { id: "pdf", label: "PDF", title: "issues.pdfTitle" },
+  { id: "bcf", label: "BCF", title: "issues.bcfTitle" },
 ];
 
 export interface ExportButtonsViewProps {
@@ -30,12 +32,14 @@ export interface ExportButtonsViewProps {
 }
 
 /** "Export issues: CSV PDF BCF" — quiet buttons; the view's primary action stays Apply. */
-export function ExportButtonsView({ label = "Export issues", busy, note, error, onExport }: ExportButtonsViewProps) {
+export function ExportButtonsView({ label: labelProp, busy, note, error, onExport }: ExportButtonsViewProps) {
+  const t = useT();
+  const label = labelProp ?? t("summary.exportIssues");
   return (
     <div className="export-row" role="group" aria-label={label}>
       <span className="t3-label">{label}</span>
       {FORMATS.map((f) => (
-        <button key={f.id} type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={f.title} disabled={!!busy} onClick={() => onExport(f.id)}>
+        <button key={f.id} type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t(f.title)} disabled={!!busy} onClick={() => onExport(f.id)}>
           <i className="codicon codicon-export" aria-hidden="true" />
           {busy === f.id ? "…" : f.label}
         </button>
@@ -48,6 +52,7 @@ export function ExportButtonsView({ label = "Export issues", busy, note, error, 
 
 /** Export buttons that ask the Core for the file and download it. */
 export function ExportButtons({ source, label }: { source: ReportSource; label?: string }) {
+  const t = useT();
   const core = useCore();
   const [busy, setBusy] = useState<ReportFormat>();
   const [note, setNote] = useState<string>();
@@ -59,7 +64,7 @@ export function ExportButtons({ source, label }: { source: ReportSource; label?:
     try {
       const f = await core.call("report.export", { source, format });
       downloadFile(f);
-      setNote(`${f.issues} ${f.issues === 1 ? "item" : "items"}${f.file ? ` · also saved as ${f.file}` : ""}`);
+      setNote(`${t("issues.items", { count: f.issues })}${f.file ? ` · ${t("issues.alsoSaved", { file: f.file })}` : ""}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,29 +79,30 @@ export function ExportButtons({ source, label }: { source: ReportSource; label?:
  * originals stay as they are; Revit saves a copy of the model with the changes and closes it.
  */
 export function ApplyToCopy({ target, defaultHint, busy, onApply }: { target: "files" | "revit"; defaultHint: string; busy: boolean; onApply: (folder?: string) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState("");
-  if (!open) return <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => setOpen(true)} title={target === "revit" ? "Save a copy of the model with these changes; the open document stays unchanged" : "Write the changed files into a copy folder; the project files stay unchanged"}>Apply to a copy…</button>;
+  if (!open) return <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => setOpen(true)} title={target === "revit" ? t("issues.copyRevitTitle") : t("issues.copyFilesTitle")}>{t("issues.applyToCopy")}</button>;
   return (
     <div className="copy-form">
       <label className="t3-field">
-        <span className="t3-label">{target === "revit" ? "Folder for the model copy" : "Copy folder"}</span>
-        <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={defaultHint} aria-label="Copy folder" />
+        <span className="t3-label">{target === "revit" ? t("issues.modelCopyFolder") : t("issues.copyFolder")}</span>
+        <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={defaultHint} aria-label={t("issues.copyFolder")} />
       </label>
-      <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onApply(folder.trim() || undefined)}>{target === "revit" ? "Save the copy" : "Write the copy"}</button>
-      <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onApply(folder.trim() || undefined)}>{target === "revit" ? t("issues.saveCopy") : t("issues.writeCopy")}</button>
+      <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOpen(false)}>{t("common.cancel")}</button>
     </div>
   );
 }
 
 /** The set's state for its tag. */
-export const SET_STATE: Record<"open" | "applied" | "applied-to-copy" | "discarded", string> = { open: "Open", applied: "Applied", "applied-to-copy": "Applied to a copy", discarded: "Discarded" };
+export const SET_STATE: Record<"open" | "applied" | "applied-to-copy" | "discarded", MessageKey> = { open: "issues.stateOpen", applied: "cs.applied", "applied-to-copy": "issues.stateCopy", discarded: "cs.discarded" };
 
-const CHECK_STATUS: Record<CheckResult["status"], [string, string]> = {
-  passed: ["t3-status--ok", "Passed"],
-  failed: ["t3-status--warn", "Failed"],
-  error: ["t3-status--err", "Could not run"],
-  skipped: ["t3-status--ring", "Skipped"],
+const CHECK_STATUS: Record<CheckResult["status"], [string, MessageKey]> = {
+  passed: ["t3-status--ok", "issues.passed"],
+  failed: ["t3-status--warn", "common.failed"],
+  error: ["t3-status--err", "issues.couldNotRun"],
+  skipped: ["t3-status--ring", "issues.skipped"],
 };
 
 /**
@@ -104,14 +110,16 @@ const CHECK_STATUS: Record<CheckResult["status"], [string, string]> = {
  * element ids (Select in Revit when `onSelect` is given) or files and lines.
  */
 export function CheckResults({ checks, onSelect }: { checks: CheckResult[]; onSelect?: (elementIds: number[]) => void }) {
+  const t = useT();
   if (!checks.length) return null;
   return (
-    <div className="checks" aria-label="Checks after Apply">
-      <span className="t3-label">Checks after Apply</span>
+    <div className="checks" aria-label={t("issues.checksAfter")}>
+      <span className="t3-label">{t("issues.checksAfter")}</span>
       <table className="t3-table checks-table">
         <tbody>
           {checks.map((c) => {
-            const [cls, label] = CHECK_STATUS[c.status];
+            const [cls, labelKey] = CHECK_STATUS[c.status];
+            const label = t(labelKey);
             const ids = c.failures.flatMap((f) => (f.elementId !== undefined ? [f.elementId] : []));
             return (
               <tr key={c.checkId}>
@@ -124,18 +132,18 @@ export function CheckResults({ checks, onSelect }: { checks: CheckResult[]; onSe
                       {c.failures.slice(0, 20).map((f, i) => (
                         <li key={i}>
                           {f.elementId !== undefined ? (
-                            onSelect ? <button className="rv-id t3-data" title="Select in Revit" onClick={() => onSelect([f.elementId!])}>{f.elementId}</button> : <span>{f.elementId}</span>
+                            onSelect ? <button className="rv-id t3-data" title={t("cs.selectInRevit")} onClick={() => onSelect([f.elementId!])}>{f.elementId}</button> : <span>{f.elementId}</span>
                           ) : (
                             <span>{f.path}{f.line ? `:${f.line}` : ""}</span>
                           )}{" "}
                           <span className="t3-muted">{f.message}</span>
                         </li>
                       ))}
-                      {c.failed > 20 && <li className="t3-faint">{c.failed - 20} more in the export</li>}
+                      {c.failed > 20 && <li className="t3-faint">{t("issues.moreInExport", { count: c.failed - 20 })}</li>}
                     </ul>
                   )}
                   {onSelect && ids.length > 1 && (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onSelect(ids)}>Select {ids.length} in Revit</button>
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onSelect(ids)}>{t("issues.selectN", { n: ids.length })}</button>
                   )}
                 </td>
               </tr>

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /**
  * Update checks in the UI (docs/release.md, docs/architecture.md 10.2).
  * The Shell (src-tauri/src/updates.rs) does the network call, the signature check and the install;
@@ -109,8 +110,8 @@ export function tauriBridge(): UpdaterBridge {
 
 /** The browser build has no Shell: updates are off and the panel says why. */
 export function browserBridge(): UpdaterBridge {
-  const off = (): UpdateInfo => ({ version: "", channel: "stable", enabled: false, disabledReason: "Updates work in the desktop app. This is the browser build.", endpoint: null, portable: false, settings: { checkDaily: false }, due: false });
-  const no = () => Promise.reject(new Error("Updates work in the desktop app only."));
+  const off = (): UpdateInfo => ({ version: "", channel: "stable", enabled: false, disabledReason: t("updates.browserBuild"), endpoint: null, portable: false, settings: { checkDaily: false }, due: false });
+  const no = () => Promise.reject(new Error(t("updates.desktopOnly")));
   return { info: async () => off(), setDaily: async () => off(), setChannel: async () => off(), offlineInspect: no, offlineInstall: no, check: no, download: no, install: no, openLink: async (url) => void window.open(url, "_blank", "noopener") };
 }
 
@@ -130,7 +131,7 @@ export function mockBridge(scenario: MockScenario, opts: { stepMs?: number; now?
     channel: settings.channel ?? "stable",
     waitingForStable: settings.channel !== "beta" && version.includes("-"),
     enabled: scenario !== "disabled",
-    disabledReason: scenario === "disabled" ? "This build has no update address (T3LAB_UPDATE_URL was not set when it was built). Download new versions from your T3Lab download page." : null,
+    disabledReason: scenario === "disabled" ? t("updates.noAddress") : null,
     endpoint: scenario === "disabled" ? null : `${base}/latest.json`,
     portable: scenario === "portable",
     settings: { ...settings },

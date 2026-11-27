@@ -3,12 +3,13 @@ import { useEffect, useState } from "react";
 import { fmtDuration } from "../core/runView";
 import { emptyThread, reduceThread, type ThreadDelegation, type ThreadQuestion, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore } from "../core/useCore";
+import { useT, type MessageKey } from "../i18n";
 
-const STATE: Record<ThreadDelegation["status"], [string, string]> = {
-  running: ["t3-status--run", "Working"],
-  finished: ["t3-status--ok", "Answered"],
-  failed: ["t3-status--err", "Failed"],
-  cancelled: ["t3-status--ring", "Stopped"],
+const STATE: Record<ThreadDelegation["status"], [string, MessageKey]> = {
+  running: ["t3-status--run", "hub.working"],
+  finished: ["t3-status--ok", "hub.answered"],
+  failed: ["t3-status--err", "common.failed"],
+  cancelled: ["t3-status--ring", "common.stopped"],
 };
 
 /**
@@ -16,6 +17,7 @@ const STATE: Record<ThreadDelegation["status"], [string, string]> = {
  * delegate's messages, or open its chat. Its events also feed the run summary's nested lane.
  */
 export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: { delegation: ThreadDelegation; tool: ThreadTool; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
+  const t = useT();
   const core = useCore();
   const [open, setOpen] = useState(false);
   const [child, setChild] = useState<ThreadState>(emptyThread);
@@ -55,16 +57,16 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
         <i className="codicon codicon-organization" aria-hidden="true" />
-        <span className="delegate-title">Asked <b>{d.label}</b>: <span className="t3-muted">{d.task}</span></span>
+        <span className="delegate-title">{t.rich("hub.askedTask", { agent: <b>{d.label}</b>, task: <span className="t3-muted">{d.task}</span> })}</span>
         <span className="grow" />
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && d.status !== "running" ? ` · ${fmtDuration(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body delegate-body">
-        {d.status === "running" && live && <p className="t3-faint delegate-live">{live.text.slice(-160) || "Thinking…"}</p>}
-        {shown.length === 0 && <p className="t3-faint">No messages yet.</p>}
+        {d.status === "running" && live && <p className="t3-faint delegate-live">{live.text.slice(-160) || t("hub.thinking")}</p>}
+        {shown.length === 0 && <p className="t3-faint">{t("hub.noMessages")}</p>}
         {shown.map((m) => (
           <div key={m.id} className={`delegate-msg delegate-msg--${m.role}`}>
-            <span className="t3-label">{m.role === "user" ? "Task" : (m.who ?? d.label)}</span>
+            <span className="t3-label">{m.role === "user" ? t("hub.task") : (m.who ?? d.label)}</span>
             {m.text && <p>{m.text}</p>}
             {m.toolCallIds?.map((id) => child.tools[id] && (
               <div key={id} className="t3-data t3-faint delegate-tool">{child.tools[id]!.server ? `${child.tools[id]!.server} · ` : ""}{child.tools[id]!.name} — {child.tools[id]!.status}</div>
@@ -73,14 +75,14 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
         ))}
         {d.summary && (
           <p className="t3-data t3-faint">
-            {d.summary.turns} {d.summary.turns === 1 ? "turn" : "turns"}, {d.summary.toolCalls} tool {d.summary.toolCalls === 1 ? "call" : "calls"}
-            {d.summary.changes ? `, ${d.summary.changes} in this chat's change set` : ""}
+            {t("chat.turns", { count: d.summary.turns })}, {t("hub.toolCalls", { count: d.summary.toolCalls })}
+            {d.summary.changes ? `, ${t("hub.inChangeSet", { n: d.summary.changes })}` : ""}
             {d.summary.endMessage ? ` · ${d.summary.endMessage}` : ""}
           </p>
         )}
         <div className="perm-actions">
           <button className="t3-btn t3-btn--sm" onClick={() => onOpenChat(d.childConversationId)}>
-            <i className="codicon codicon-link-external" aria-hidden="true" /> Open {d.label}'s chat
+            <i className="codicon codicon-link-external" aria-hidden="true" /> {t("hub.openChatOf", { name: d.label })}
           </button>
         </div>
       </div>
@@ -93,13 +95,14 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
  * are ordinary buttons. Answering never approves anything: approvals have their own card.
  */
 export function QuestionCard({ question: q, onAnswer }: { question: ThreadQuestion; onAnswer: (answer: string) => void }) {
+  const t = useT();
   const [text, setText] = useState("");
   const send = (a: string) => a.trim() && onAnswer(a.trim());
   return (
     <section className="question t3-card" role="dialog" aria-labelledby={`q-${q.questionId}`}>
       <div className="perm-head">
-        <span className="t3-label">Question from {q.agentLabel}</span>
-        {q.via && <span className="t3-tag tag-via">via {q.via}</span>}
+        <span className="t3-label">{t("hub.questionFrom", { agent: q.agentLabel })}</span>
+        {q.via && <span className="t3-tag tag-via">{t("chat.via", { name: q.via })}</span>}
       </div>
       <p id={`q-${q.questionId}`} className="perm-title">{q.question}</p>
       {q.options.length > 0 && (
@@ -109,12 +112,12 @@ export function QuestionCard({ question: q, onAnswer }: { question: ThreadQuesti
           ))}
         </div>
       )}
-      <label className="sr-only" htmlFor={`qa-${q.questionId}`}>Your answer</label>
-      <textarea id={`qa-${q.questionId}`} className="t3-textarea" rows={2} value={text} placeholder={q.options.length ? "Or type another answer" : "Type your answer"}
+      <label className="sr-only" htmlFor={`qa-${q.questionId}`}>{t("hub.yourAnswer")}</label>
+      <textarea id={`qa-${q.questionId}`} className="t3-textarea" rows={2} value={text} placeholder={q.options.length ? t("hub.orType") : t("hub.typeAnswer")}
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()} onClick={() => send(text)}>Answer</button>
-        <span className="t3-faint hint">The agent waits for your answer. Stop ends the question.</span>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()} onClick={() => send(text)}>{t("hub.answer")}</button>
+        <span className="t3-faint hint">{t("hub.waits")}</span>
       </div>
     </section>
   );

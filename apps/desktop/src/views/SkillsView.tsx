@@ -2,8 +2,10 @@ import { renderSkill, type Project, type Skill, type SkillArgument, type SkillSo
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import type { MessageKey } from "../i18n";
+import { useT } from "../i18n";
 
-const SOURCE_LABEL: Record<SkillSource, string> = { project: "This project", user: "Mine (all projects)", "built-in": "Built-in examples" };
+const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
 interface Draft {
   slug: string;
@@ -25,6 +27,7 @@ const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").
  * examples: copy one to change it. Only this desktop app edits skills; a paired phone can use them.
  */
 export function SkillsView() {
+  const t = useT();
   const core = useCore();
   const { projectId } = useAppState();
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -87,24 +90,23 @@ export function SkillsView() {
   const setArg = (i: number, patch: Partial<SkillArgument>) => setDraft((d) => d && { ...d, arguments: d.arguments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
 
   return (
-    <main className="main-span t3-tile scroll-view skills-view" aria-label="Skills">
-      <h1 className="t3-display">Skills</h1>
+    <main className="main-span t3-tile scroll-view skills-view" aria-label={t("composer.skills")}>
+      <h1 className="t3-display">{t("composer.skills")}</h1>
       <p className="t3-muted lead">
-        Reusable instructions for the assistant. Type <span className="t3-kbd">$</span> in the composer to pick one: its instructions, with the arguments filled in, go with your
-        message as a tagged block, and the Context Inspector shows it. Project skills are Markdown files in <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : ".t3lab/skills/ of the project folder"}</span>, so the team shares them.
+        {t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
       </p>
       <div className="row-actions skills-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>New skill</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>
       </div>
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <div className="skills-split">
-        <nav className="skills-list" aria-label="Skills">
+        <nav className="skills-list" aria-label={t("composer.skills")}>
           {(["project", "user", "built-in"] as SkillSource[]).map((src) => {
             const list = skills.filter((s) => s.source === src);
             if (!list.length) return null;
             return (
               <section key={src}>
-                <h2 className="t3-label">{SOURCE_LABEL[src]}</h2>
+                <h2 className="t3-label">{t(SOURCE_LABEL[src])}</h2>
                 <ul>
                   {list.map((s) => (
                     <li key={s.id}>
@@ -123,34 +125,34 @@ export function SkillsView() {
           {draft ? (
             <form className="skills-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <div className="skills-grid">
-                <label className="t3-field"><span className="t3-label">Name</span><input className="t3-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value, ...(editingId ? {} : { slug: slugOf(e.target.value) }) })} required /></label>
-                <label className="t3-field"><span className="t3-label">Picked as</span><input className="t3-input t3-data" value={`$${draft.slug}`} onChange={(e) => setDraft({ ...draft, slug: slugOf(e.target.value.replace(/^\$/, "")) })} disabled={!!editingId} /></label>
-                <label className="t3-field"><span className="t3-label">Saved in</span>
+                <label className="t3-field"><span className="t3-label">{t("common.name")}</span><input className="t3-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value, ...(editingId ? {} : { slug: slugOf(e.target.value) }) })} required /></label>
+                <label className="t3-field"><span className="t3-label">{t("skills.pickedAs")}</span><input className="t3-input t3-data" value={`$${draft.slug}`} onChange={(e) => setDraft({ ...draft, slug: slugOf(e.target.value.replace(/^\$/, "")) })} disabled={!!editingId} /></label>
+                <label className="t3-field"><span className="t3-label">{t("skills.savedIn")}</span>
                   <select className="t3-select" value={draft.source} onChange={(e) => setDraft({ ...draft, source: e.target.value as Draft["source"] })} disabled={!!editingId}>
-                    <option value="user">My skills (all projects)</option>
-                    <option value="project" disabled={!project?.rootFolder}>This project{project?.rootFolder ? "" : " (no folder)"}</option>
+                    <option value="user">{t("skills.mySkills")}</option>
+                    <option value="project" disabled={!project?.rootFolder}>{t("labels.ruleProject")}{project?.rootFolder ? "" : ` ${t("skills.noFolder")}`}</option>
                   </select>
                 </label>
-                <label className="t3-field"><span className="t3-label">For agent (optional)</span><input className="t3-input" value={draft.agent} onChange={(e) => setDraft({ ...draft, agent: e.target.value })} placeholder="Any agent" /></label>
+                <label className="t3-field"><span className="t3-label">{t("skills.forAgent")}</span><input className="t3-input" value={draft.agent} onChange={(e) => setDraft({ ...draft, agent: e.target.value })} placeholder={t("skills.anyAgent")} /></label>
               </div>
-              <label className="t3-field"><span className="t3-label">Description</span><input className="t3-input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
+              <label className="t3-field"><span className="t3-label">{t("skills.description")}</span><input className="t3-input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
               <div className="t3-field">
-                <span className="t3-label">Arguments — use them in the instructions as {"{{name}}"}</span>
+                <span className="t3-label">{t("skills.argsLabel")} {"{{name}}"}</span>
                 {draft.arguments.map((a, i) => (
                   <div key={i} className="skills-arg">
-                    <input className="t3-input t3-data" value={a.name} onChange={(e) => setArg(i, { name: e.target.value })} placeholder="name" aria-label="Argument name" />
-                    <input className="t3-input" value={a.description ?? ""} onChange={(e) => setArg(i, { description: e.target.value })} placeholder="What it is" aria-label="Argument description" />
-                    <input className="t3-input" value={a.default ?? ""} onChange={(e) => setArg(i, { default: e.target.value })} placeholder="Default" aria-label="Default value" />
-                    <label className="skills-req"><input type="checkbox" checked={!!a.required} onChange={(e) => setArg(i, { required: e.target.checked })} /> Required</label>
-                    <button type="button" className="t3-icon-btn" title="Remove argument" onClick={() => setDraft({ ...draft, arguments: draft.arguments.filter((_, j) => j !== i) })}><i className="codicon codicon-close" aria-hidden="true" /></button>
+                    <input className="t3-input t3-data" value={a.name} onChange={(e) => setArg(i, { name: e.target.value })} placeholder={t("skills.namePh")} aria-label={t("skills.argName")} />
+                    <input className="t3-input" value={a.description ?? ""} onChange={(e) => setArg(i, { description: e.target.value })} placeholder={t("skills.whatItIs")} aria-label={t("skills.argDesc")} />
+                    <input className="t3-input" value={a.default ?? ""} onChange={(e) => setArg(i, { default: e.target.value })} placeholder={t("skills.default")} aria-label={t("skills.defaultValue")} />
+                    <label className="skills-req"><input type="checkbox" checked={!!a.required} onChange={(e) => setArg(i, { required: e.target.checked })} /> {t("skills.required")}</label>
+                    <button type="button" className="t3-icon-btn" title={t("skills.removeArg")} onClick={() => setDraft({ ...draft, arguments: draft.arguments.filter((_, j) => j !== i) })}><i className="codicon codicon-close" aria-hidden="true" /></button>
                   </div>
                 ))}
-                <div><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setDraft({ ...draft, arguments: [...draft.arguments, { name: "" }] })}>Add argument</button></div>
+                <div><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setDraft({ ...draft, arguments: [...draft.arguments, { name: "" }] })}>{t("skills.addArg")}</button></div>
               </div>
-              <label className="t3-field"><span className="t3-label">Instructions (Markdown)</span><textarea className="t3-textarea skills-body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={12} required /></label>
+              <label className="t3-field"><span className="t3-label">{t("skills.body")}</span><textarea className="t3-textarea skills-body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={12} required /></label>
               <div className="row-actions">
-                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={!draft.name.trim() || !draft.body.trim()}>Save skill</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={() => setDraft(undefined)}>Cancel</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={!draft.name.trim() || !draft.body.trim()}>{t("skills.saveSkill")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={() => setDraft(undefined)}>{t("common.cancel")}</button>
               </div>
             </form>
           ) : current ? (
@@ -159,23 +161,23 @@ export function SkillsView() {
                 <div>
                   <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">${current.slug}</span></h2>
                   <p className="t3-muted">{current.description}</p>
-                  {current.agent && <p className="t3-faint hint">Written for the agent <span className="t3-data">{current.agent}</span></p>}
+                  {current.agent && <p className="t3-faint hint">{t.rich("skills.writtenFor", { agent: <span className="t3-data">{current.agent}</span> })}</p>}
                   {current.warning && <p className="hint err">{current.warning}</p>}
                   {current.path && <p className="t3-faint hint t3-data">{current.path}</p>}
                 </div>
                 <span className="grow" />
                 {current.source === "built-in" ? (
-                  <button className="t3-btn t3-btn--sm" onClick={() => edit(current, true)}>Copy to my skills</button>
+                  <button className="t3-btn t3-btn--sm" onClick={() => edit(current, true)}>{t("skills.copyMine")}</button>
                 ) : (
                   <>
-                    <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}>Edit</button>
-                    <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void remove(current)}>Delete</button>
+                    <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}>{t("common.edit")}</button>
+                    <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void remove(current)}>{t("common.delete")}</button>
                   </>
                 )}
               </div>
               {current.arguments.length > 0 && (
                 <div className="skills-test">
-                  <span className="t3-label">Try the arguments</span>
+                  <span className="t3-label">{t("skills.tryArgs")}</span>
                   {current.arguments.map((a) => (
                     <label key={a.name} className="t3-field">
                       <span className="t3-data">{a.name}{a.required ? " *" : ""}</span>
@@ -184,11 +186,11 @@ export function SkillsView() {
                   ))}
                 </div>
               )}
-              <span className="t3-label">What the assistant gets</span>
+              <span className="t3-label">{t("skills.whatGets")}</span>
               {previewError ? <p className="hint err">{previewError}</p> : <pre className="skills-preview">{preview}</pre>}
             </>
           ) : (
-            <p className="t3-muted">No skills yet.</p>
+            <p className="t3-muted">{t("skills.noSkills")}</p>
           )}
         </section>
       </div>

@@ -2,21 +2,23 @@ import type { KnowledgeBase, KnowledgeDocument, KnowledgeTable, KnowledgeTables 
 import { useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { useT } from "../i18n";
 import { ScanTablesPanel } from "./ScanTablesPanel";
 
 /** One extracted table: page button (opens the sheet with the table outlined), header and rows. */
-export function TableView({ n, t, onOpen }: { n: number; t: KnowledgeTable; onOpen?: () => void }) {
-  const [head, ...body] = t.rows;
+export function TableView({ n, t: tbl, onOpen }: { n: number; t: KnowledgeTable; onOpen?: () => void }) {
+  const t = useT();
+  const [head, ...body] = tbl.rows;
   return (
     <figure className="kb-table">
       <figcaption className="kb-hit-head">
-        <span className="t3-label">Table {n}</span>
-        <span className="t3-faint t3-data">page {t.page}, {t.rows.length} rows x {head?.length ?? 0} columns{t.truncated ? ", cut" : ""}</span>
+        <span className="t3-label">{t("kb.tableN", { n })}</span>
+        <span className="t3-faint t3-data">{t("kb.tableMeta", { page: tbl.page, rows: tbl.rows.length, cols: head?.length ?? 0 })}{tbl.truncated ? `, ${t("composer.cut")}` : ""}</span>
         <span className="grow" />
         {onOpen && (
           <button className="t3-btn t3-btn--sm ref-btn" onClick={onOpen}>
             <i className="codicon codicon-go-to-file" aria-hidden="true" />
-            Open page {t.page}
+            {t("kb.openPageN", { n: tbl.page })}
           </button>
         )}
       </figcaption>
@@ -32,6 +34,7 @@ export function TableView({ n, t, onOpen }: { n: number; t: KnowledgeTable; onOp
 
 /** Tables found in a PDF of the base (stored as markdown chunks for search and as CSV for tables.extract). */
 export function TablesPanel({ kb, doc, onClose }: { kb: KnowledgeBase; doc: KnowledgeDocument; onClose: () => void }) {
+  const t = useT();
   const core = useCore();
   const { openDrawing } = useAppState();
   const [data, setData] = useState<KnowledgeTables>();
@@ -41,15 +44,15 @@ export function TablesPanel({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Know
   }, [core, kb.id, doc.id, doc.tables]);
   const name = doc.path.split("/").pop() ?? doc.path;
   return (
-    <section className="kb-chunks" aria-label={`Tables of ${name}`}>
+    <section className="kb-chunks" aria-label={t("kb.tablesOf", { name })}>
       <div className="kb-hit-head">
-        <h2 className="t3-title section kb-chunks-title">Tables of {name}</h2>
+        <h2 className="t3-title section kb-chunks-title">{t("kb.tablesOf", { name })}</h2>
         <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Close</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.close")}</button>
       </div>
-      <p className="t3-muted hint">Ruled tables of the text layer, read with pdfplumber, and tables of scanned pages below. Agents search them as markdown and get them as CSV with tables.extract.</p>
+      <p className="t3-muted hint">{t("kb.tablesHint2")}</p>
       {error && <p className="hint err">{error}</p>}
-      {data && !data.tables.length && <p className="t3-muted hint">No ruled tables in the text layer.</p>}
+      {data && !data.tables.length && <p className="t3-muted hint">{t("kb.noRuled")}</p>}
       {data?.tables.map((t, i) => <TableView key={i} n={i + 1} t={t} onOpen={() => openDrawing({ path: doc.path, page: t.page, box: t.box, label: `${name}, p. ${t.page}, table ${i + 1}` })} />)}
       {doc.kind === "pdf" && (
         <ScanTablesPanel

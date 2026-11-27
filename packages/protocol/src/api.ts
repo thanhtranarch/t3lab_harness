@@ -9,6 +9,7 @@ import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, Profi
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
+import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
@@ -404,6 +405,10 @@ export const RequestSchemas = {
     conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
     attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
+  /** UI settings for the user: UI language and the language the native agent answers in. UI token only. */
+  "ui.settings": z.object({}),
+  /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
+  "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
@@ -645,6 +650,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
+  "ui.settings": UiSettings;
+  "ui.setSettings": UiSettings;
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];

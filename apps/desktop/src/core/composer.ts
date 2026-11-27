@@ -16,6 +16,7 @@ import {
   type MessageAttachment,
   type Skill,
 } from "@t3lab/protocol";
+import { t, type MessageKey } from "../i18n";
 
 
 /** One `/` command. The list is data: add a row here and a case in ChatView's runCommand. */
@@ -25,20 +26,21 @@ export interface SlashCommand {
   arg?: string;
   /** The command does nothing useful without its argument. */
   needsArg?: boolean;
-  summary: string;
+  /** The description, translated; the command keyword stays the same in every language. */
+  summary: MessageKey;
 }
 
 export const COMMANDS: readonly SlashCommand[] = [
-  { name: "new", summary: "Start a new chat in this project" },
-  { name: "search", arg: "<query>", needsArg: true, summary: "Search the knowledge bases and attach the passages" },
-  { name: "attach", summary: "Attach an image, PDF or text file from this PC" },
-  { name: "remember", arg: "<text>", summary: "Save a memory; opens the form so you can check it first" },
-  { name: "context", summary: "Open the Context Inspector: what the next request holds" },
-  { name: "pipeline", arg: "<task>", summary: "Run pipeline: a saved chain of agents, each gets the previous output" },
-  { name: "parallel", arg: "<task>", summary: "Parallel + judge: 2 to 4 agents answer, a judge picks one" },
-  { name: "handoff", summary: "Hand off to…: another agent continues this chat with a summary" },
-  { name: "stop", summary: "Stop the running answer" },
-  { name: "help", summary: "Show the commands and composer keys" },
+  { name: "new", summary: "composer.cmdNew" },
+  { name: "search", arg: "<query>", needsArg: true, summary: "composer.cmdSearch" },
+  { name: "attach", summary: "composer.cmdAttach" },
+  { name: "remember", arg: "<text>", summary: "composer.cmdRemember" },
+  { name: "context", summary: "composer.cmdContext" },
+  { name: "pipeline", arg: "<task>", summary: "composer.cmdPipeline" },
+  { name: "parallel", arg: "<task>", summary: "composer.cmdParallel" },
+  { name: "handoff", summary: "composer.cmdHandoff" },
+  { name: "stop", summary: "composer.cmdStop" },
+  { name: "help", summary: "composer.cmdHelp" },
 ];
 
 export type Trigger =
@@ -190,10 +192,10 @@ export const fmtBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(
 /** Why a file from disk cannot be attached, or undefined if it can. */
 export function uploadRefusal(name: string, type: string, size: number): string | undefined {
   const kind = uploadKind(name, type);
-  if (!kind) return `${name} cannot be attached. Attach images (PNG, JPEG, WebP), PDFs or text files.`;
-  if (kind === "image" && Math.ceil(size / 3) * 4 > MAX_IMAGE_BASE64) return `${name} is ${fmtBytes(size)}. Images up to ${fmtBytes(Math.floor((MAX_IMAGE_BASE64 / 4) * 3))} can be attached.`;
-  if (kind === "pdf" && size > MAX_PDF_UPLOAD_BYTES) return `${name} is ${fmtBytes(size)}. PDFs up to ${fmtBytes(MAX_PDF_UPLOAD_BYTES)} can be attached from this PC; put larger ones in the project folder and mention them with @.`;
-  if (kind === "text" && size > MAX_TEXT_UPLOAD_BYTES) return `${name} is ${fmtBytes(size)}. Text files up to ${fmtBytes(MAX_TEXT_UPLOAD_BYTES)} can be attached; put larger ones in the project folder or a knowledge base.`;
+  if (!kind) return t("composer.cannotAttach", { name });
+  if (kind === "image" && Math.ceil(size / 3) * 4 > MAX_IMAGE_BASE64) return t("composer.imageTooBig", { name, size: fmtBytes(size), max: fmtBytes(Math.floor((MAX_IMAGE_BASE64 / 4) * 3)) });
+  if (kind === "pdf" && size > MAX_PDF_UPLOAD_BYTES) return t("composer.pdfTooBig", { name, size: fmtBytes(size), max: fmtBytes(MAX_PDF_UPLOAD_BYTES) });
+  if (kind === "text" && size > MAX_TEXT_UPLOAD_BYTES) return t("composer.textTooBig", { name, size: fmtBytes(size), max: fmtBytes(MAX_TEXT_UPLOAD_BYTES) });
   return undefined;
 }
 
@@ -215,9 +217,9 @@ export interface DraftAttachment {
 
 /** The chip's meta line: size and estimated tokens, e.g. "12 KB, about 3.1K tokens". */
 export function chipMeta(a: MessageAttachment | undefined, fmtTokens: (n: number) => string): string {
-  if (!a) return "Reading…";
-  const parts = [a.format === "reference" ? "reference" : "", a.size !== undefined ? fmtBytes(a.size) : "", a.pages ? `${a.pages} ${a.pages === 1 ? "page" : "pages"}` : "", `about ${fmtTokens(a.tokens)} tokens`, a.native ? "sent as PDF" : ""];
-  return parts.filter(Boolean).join(", ") + (a.truncated && !a.native ? ", cut" : "");
+  if (!a) return t("composer.reading");
+  const parts = [a.format === "reference" ? t("composer.reference") : "", a.size !== undefined ? fmtBytes(a.size) : "", a.pages ? t("composer.pages", { count: a.pages }) : "", t("composer.aboutTokens", { tokens: fmtTokens(a.tokens) }), a.native ? t("composer.sentPdf") : ""];
+  return parts.filter(Boolean).join(", ") + (a.truncated && !a.native ? `, ${t("composer.cut")}` : "");
 }
 
 /**
@@ -227,5 +229,5 @@ export function chipMeta(a: MessageAttachment | undefined, fmtTokens: (n: number
 export function limitNote(a: MessageAttachment | undefined, fmtTokens: (n: number) => string): string | undefined {
   if (!a?.truncated || a.native || a.limitTokens === undefined) return undefined;
   const full = a.fullTokens ?? Math.ceil(a.chars / 4);
-  return `${a.name} is about ${fmtTokens(full)} tokens; this model allows about ${fmtTokens(a.limitTokens)} per file, so the model gets the first ${fmtTokens(Math.ceil(a.text.length / 4))}${a.path ? " and can read the rest with its tools" : ""}.`;
+  return `${t("composer.limitNote", { name: a.name, full: fmtTokens(full), limit: fmtTokens(a.limitTokens), first: fmtTokens(Math.ceil(a.text.length / 4)) })}${a.path ? ` ${t("composer.readRest")}` : ""}.`;
 }

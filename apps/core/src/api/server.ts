@@ -35,6 +35,7 @@ import type { ClashService } from "../clash/service.js";
 import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
+import type { UiSettingsStore } from "../ui/settings.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
@@ -88,6 +89,8 @@ export interface ServerDeps {
   memories?: MemoryStore;
   context?: ContextEngine;
   contextSettings?: ContextSettingsStore;
+  /** UI language and the agent's answer language (12.2). UI token only. */
+  uiSettings?: UiSettingsStore;
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
   /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
@@ -1190,6 +1193,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "ui.settings":
+          if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
+          return d.uiSettings.get();
+        case "ui.setSettings":
+          if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
+          return d.uiSettings.set(RequestSchemas["ui.setSettings"].parse(raw).settings);
         case "providers.list":
           return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":

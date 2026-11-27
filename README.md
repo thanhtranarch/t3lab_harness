@@ -44,6 +44,13 @@ To try tools without a key: open the project settings (gear icon), set a project
 
 > `pnpm dev:core` stops when its stdin closes, because the desktop shell closes stdin to stop the Core. Run it in a terminal, not detached.
 
+## Language (English / Tiếng Việt)
+
+- **Settings → Language:** English, Tiếng Việt or Follow the system. It applies at once, without a reload. The Core keeps it for you in `ui.json` in the data folder (and the browser remembers it for the first paint). A paired phone picks its own language in its **Device** tab; that choice stays in the phone's browser.
+- **Agent answers in:** Same as my message (default), Vietnamese or English. This is separate from the UI language: Vietnamese or English adds one line to the Assistant's harness instructions; the UI language never changes what the agent answers in. External agents are not changed.
+- Terms that BIM teams use in English (Revit, model, agent, change set, pipeline, token, MCP, BCF, IFC, ACC…) stay in English; actions are in Vietnamese (Áp dụng, Bỏ, Duyệt, Hủy, Dừng). The word list is `apps/desktop/src/i18n/GLOSSARY.md`; the strings are `apps/desktop/src/i18n/en.ts` (source) and `vi.ts`.
+- Not translated yet: error texts the Core sends (shown as they come) and text that goes to the model.
+
 ## Agent CLI (optional, saves tokens)
 
 Agents that work in a shell (Claude Code, Codex, Gemini CLI) can use the harness tools through the `t3lab` command instead of loading every tool schema into their context. The agent reads a short note once and asks for details only when it needs them:

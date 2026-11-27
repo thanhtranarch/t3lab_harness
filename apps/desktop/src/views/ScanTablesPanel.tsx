@@ -12,6 +12,7 @@ import {
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
+import { formatNumber, type MessageKey, useT, t } from "../i18n";
 import { loadDrawing } from "../drawings/pdf";
 import { PAPER } from "../drawings/render";
 
@@ -23,12 +24,11 @@ import { PAPER } from "../drawings/render";
 
 type Reader = { accountId: string; label: string; where?: "this-pc" | "lan" | "cloud"; host?: string; models: ModelInfo[]; error?: string };
 
-const WHERE: Record<string, string> = { "this-pc": "This PC", lan: "Office network", cloud: "Cloud" };
+const WHERE: Record<string, MessageKey> = { "this-pc": "labels.whereThisPc", lan: "labels.whereLan", cloud: "labels.whereCloud" };
 const METHOD: Record<ScanTable["method"], string> = { ocr: "OCR", "ocr+ai": "OCR + AI" };
-const STATUS: Record<ScanTable["status"], string> = { draft: "Draft", accepted: "Accepted", rejected: "Rejected" };
+const STATUS: Record<ScanTable["status"], MessageKey> = { draft: "scan.draft", accepted: "hub.accepted", rejected: "hub.rejected" };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const fileName = (p: string) => p.split("/").pop() ?? p;
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Why a cell is marked: low confidence (warn), corrected by the model, edited by the user. */
 export function cellState(c: ScanCell): "user" | "ai" | "low" | "ok" {
@@ -38,31 +38,32 @@ export function cellState(c: ScanCell): "user" | "ai" | "low" | "ok" {
 }
 
 export function cellTitle(c: ScanCell): string {
-  const parts = [`Confidence ${pct(c.conf)}`];
-  if (c.changed === "ai") parts.push(`AI-corrected${c.reason ? `: ${c.reason}` : ""}. OCR read "${c.alt ?? ""}"`);
-  if (c.changed === "user") parts.push(`Edited. OCR read "${c.alt ?? ""}"`);
-  if (c.agreed) parts.push("The model read the same text");
-  if (c.rotated) parts.push("Vertical text");
+  const parts = [t("scan.confidence", { v: pct(c.conf) })];
+  if (c.changed === "ai") parts.push(`${t("scan.aiCorrected")}${c.reason ? `: ${c.reason}` : ""}. ${t("scan.ocrRead", { text: c.alt ?? "" })}`);
+  if (c.changed === "user") parts.push(`${t("scan.edited")}. ${t("scan.ocrRead", { text: c.alt ?? "" })}`);
+  if (c.agreed) parts.push(t("scan.sameText"));
+  if (c.rotated) parts.push(t("scan.vertical"));
   return parts.join(". ");
 }
 
 /** The cell grid with spans; header rows as th. Click a cell to edit it when `onEdit` is given. */
-export function ScanTableGrid({ t, onEdit }: { t: ScanTable; onEdit?: (c: ScanCell, text: string) => void }) {
+export function ScanTableGrid({ t: tb, onEdit }: { t: ScanTable; onEdit?: (c: ScanCell, text: string) => void }) {
+  const t = useT();
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState("");
   const rows = useMemo(() => {
-    const out: ScanCell[][] = Array.from({ length: t.rows }, () => []);
-    for (const c of [...t.cells].sort((a, b) => a.r - b.r || a.c - b.c)) out[c.r]?.push(c);
+    const out: ScanCell[][] = Array.from({ length: tb.rows }, () => []);
+    for (const c of [...tb.cells].sort((a, b) => a.r - b.r || a.c - b.c)) out[c.r]?.push(c);
     return out;
-  }, [t]);
+  }, [tb]);
   const key = (c: ScanCell) => `${c.r},${c.c}`;
   return (
-    <table className="t3-table scan-grid" aria-label={`Table ${t.index} on page ${t.page}`}>
+    <table className="t3-table scan-grid" aria-label={`Table ${tb.index} on page ${tb.page}`}>
       <tbody>
         {rows.map((r, i) => (
           <tr key={i}>
             {r.map((c) => {
-              const Tag = c.r < t.headerRows ? "th" : "td";
+              const Tag = c.r < tb.headerRows ? "th" : "td";
               const state = cellState(c);
               const isEditing = editing === key(c);
               return (
@@ -70,7 +71,7 @@ export function ScanTableGrid({ t, onEdit }: { t: ScanTable; onEdit?: (c: ScanCe
                   {isEditing ? (
                     <input
                       className="t3-input scan-cell-input"
-                      aria-label={`Text of row ${c.r + 1}, column ${c.c + 1}`}
+                      aria-label={t("scan.cellAria", { r: c.r + 1, c: c.c + 1 })}
                       value={draft}
                       autoFocus
                       onChange={(e) => setDraft(e.target.value)}
@@ -96,7 +97,7 @@ export function ScanTableGrid({ t, onEdit }: { t: ScanTable; onEdit?: (c: ScanCe
                     </button>
                   )}
                   {state === "ai" && <span className="t3-tag scan-mark scan-mark--ai">AI</span>}
-                  {state === "user" && <span className="t3-tag scan-mark">Edited</span>}
+                  {state === "user" && <span className="t3-tag scan-mark">{t("scan.edited")}</span>}
                 </Tag>
               );
             })}
@@ -109,6 +110,7 @@ export function ScanTableGrid({ t, onEdit }: { t: ScanTable; onEdit?: (c: ScanCe
 
 /** The page area of a table, rendered from the PDF, so the user compares it with the grid. */
 function PageCrop({ doc, page, box }: { doc?: PDFDocumentProxy; page: number; box: SheetBox }) {
+  const t = useT();
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!doc) return;
@@ -131,11 +133,11 @@ function PageCrop({ doc, page, box }: { doc?: PDFDocumentProxy; page: number; bo
       live = false;
     };
   }, [doc, page, box.x, box.y, box.w, box.h]);
-  return <div className="scan-crop">{url ? <img src={url} alt={`Page ${page}, table area`} /> : <span className="t3-faint hint">Rendering the page…</span>}</div>;
+  return <div className="scan-crop">{url ? <img src={url} alt={t("scan.cropAlt", { page })} /> : <span className="t3-faint hint">{t("scan.rendering")}</span>}</div>;
 }
 
 /** One table: crop and grid side by side, its method and confidence, and the review actions. */
-export function ScanTableCard({ n, t, doc, busy, onEdit, onReview, onExport, onOpen }: {
+export function ScanTableCard({ n, t: tb, doc, busy, onEdit, onReview, onExport, onOpen }: {
   n: number;
   t: ScanTable;
   doc?: PDFDocumentProxy;
@@ -145,42 +147,43 @@ export function ScanTableCard({ n, t, doc, busy, onEdit, onReview, onExport, onO
   onExport?: () => void;
   onOpen?: () => void;
 }) {
-  const low = t.cells.filter((c) => cellState(c) === "low").length;
-  const ai = t.cells.filter((c) => c.changed === "ai").length;
+  const t = useT();
+  const low = tb.cells.filter((c) => cellState(c) === "low").length;
+  const ai = tb.cells.filter((c) => c.changed === "ai").length;
   return (
-    <figure className="scan-table" data-table={t.id}>
+    <figure className="scan-table" data-table={tb.id}>
       <figcaption className="kb-hit-head">
-        <span className="t3-label">Table {n}</span>
-        <span className="t3-faint t3-data">page {t.page}, {t.rows} x {t.cols}</span>
-        <span className="t3-tag">{METHOD[t.method]}</span>
-        <span className={`t3-status ${t.status === "accepted" ? "t3-status--ok" : t.status === "rejected" ? "t3-status--ring" : t.confidence < LOW_CELL_CONFIDENCE ? "t3-status--warn" : ""}`}>{STATUS[t.status]}, confidence {pct(t.confidence)}</span>
+        <span className="t3-label">{t("kb.tableN", { n })}</span>
+        <span className="t3-faint t3-data">{t("scan.pageSize", { page: tb.page, rows: tb.rows, cols: tb.cols })}</span>
+        <span className="t3-tag">{METHOD[tb.method]}</span>
+        <span className={`t3-status ${tb.status === "accepted" ? "t3-status--ok" : tb.status === "rejected" ? "t3-status--ring" : tb.confidence < LOW_CELL_CONFIDENCE ? "t3-status--warn" : ""}`}>{t(STATUS[tb.status])}, {t("scan.confLower", { v: pct(tb.confidence) })}</span>
         <span className="grow" />
         {onOpen && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onOpen}>
-            <i className="codicon codicon-go-to-file" aria-hidden="true" /> Open page {t.page}
+            <i className="codicon codicon-go-to-file" aria-hidden="true" /> {t("kb.openPageN", { n: tb.page })}
           </button>
         )}
       </figcaption>
       <p className="t3-muted hint">
-        {t.detection === "borderless" ? "No ruling lines: columns from the gaps between words. " : ""}
-        {t.rotated ? "Scanned sideways, read turned. " : ""}
-        {low ? `${plural(low, "cell")} to check (marked). ` : ""}
-        {ai ? `${plural(ai, "cell")} corrected by AI. ` : ""}
-        {t.verify && !t.verify.ok ? `${t.verify.note} ` : ""}
-        {t.verify?.ok && t.verify.note ? `${t.verify.note} ` : ""}
+        {tb.detection === "borderless" ? `${t("scan.borderless")} ` : ""}
+        {tb.rotated ? `${t("scan.sideways")} ` : ""}
+        {low ? `${t("scan.toCheck", { cells: t("scan.cells", { count: low }) })} ` : ""}
+        {ai ? `${t("scan.byAi", { cells: t("scan.cells", { count: ai }) })} ` : ""}
+        {tb.verify && !tb.verify.ok ? `${tb.verify.note} ` : ""}
+        {tb.verify?.ok && tb.verify.note ? `${tb.verify.note} ` : ""}
       </p>
       <div className="scan-pair">
-        <PageCrop doc={doc} page={t.page} box={t.box} />
+        <PageCrop doc={doc} page={tb.page} box={tb.box} />
         <div className="scan-grid-scroll">
-          <ScanTableGrid t={t} {...(onEdit && t.status !== "rejected" ? { onEdit } : {})} />
+          <ScanTableGrid t={tb} {...(onEdit && tb.status !== "rejected" ? { onEdit } : {})} />
         </div>
       </div>
       <div className="scan-actions">
-        {t.status !== "accepted" && onReview && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onReview("accept")}>Accept table</button>}
-        {t.status !== "rejected" && onReview && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onReview("reject")}>Reject table</button>}
-        {t.status !== "draft" && onReview && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onReview("draft")}>Back to draft</button>}
+        {tb.status !== "accepted" && onReview && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onReview("accept")}>{t("scan.accept")}</button>}
+        {tb.status !== "rejected" && onReview && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onReview("reject")}>{t("scan.reject")}</button>}
+        {tb.status !== "draft" && onReview && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onReview("draft")}>{t("scan.backDraft")}</button>}
         <span className="grow" />
-        {onExport && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onExport}>Export CSV</button>}
+        {onExport && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onExport}>{t("batch.exportCsv")}</button>}
       </div>
     </figure>
   );
@@ -193,6 +196,7 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
   onSave: (s: Partial<TableReadSettings>, consent?: boolean) => Promise<void>;
   onLoadReaders: () => void;
 }) {
+  const t = useT();
   const s = view.settings;
   const [ask, setAsk] = useState<{ settings: Partial<TableReadSettings>; host: string }>();
   const pickValue = s.reader ? `${s.reader.accountId}\n${s.reader.model}` : "";
@@ -208,9 +212,9 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
     void onSave(next);
   };
   return (
-    <section className="scan-reader" aria-label="Table reader model">
+    <section className="scan-reader" aria-label={t("scan.reader")}>
       <div className="scan-reader-row">
-        <label className="t3-label" htmlFor="scan-reader-model">Table reader model</label>
+        <label className="t3-label" htmlFor="scan-reader-model">{t("scan.reader")}</label>
         <select
           id="scan-reader-model"
           className="t3-select"
@@ -221,10 +225,10 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
             save({ reader: accountId && model ? { accountId, model } : null });
           }}
         >
-          <option value="">None (OCR only)</option>
+          <option value="">{t("scan.noneOcr")}</option>
           {s.reader && !readers?.some((r) => r.models.some((m) => r.accountId === s.reader!.accountId && m.id === s.reader!.model)) && <option value={pickValue}>{s.reader.model}</option>}
           {readers?.map((r) => (
-            <optgroup key={r.accountId} label={`${r.label} (${r.where === "cloud" ? `Cloud: ${r.host ?? ""}` : WHERE[r.where ?? "this-pc"]})`}>
+            <optgroup key={r.accountId} label={`${r.label} (${r.where === "cloud" ? `${t("common.cloud")}: ${r.host ?? ""}` : t(WHERE[r.where ?? "this-pc"]!)})`}>
               {r.models.map((m) => <option key={m.id} value={`${r.accountId}\n${m.id}`}>{m.displayName}</option>)}
             </optgroup>
           ))}
@@ -234,37 +238,37 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
           role="switch"
           className="t3-switch"
           aria-checked={s.enabled}
-          aria-label="Check tables with the model"
+          aria-label={t("scan.checkWith")}
           disabled={!s.reader}
           onClick={() => save({ enabled: !s.enabled })}
         />
-        <span className="t3-muted hint">{s.enabled ? "On" : "Off"}{s.reader && view.where ? `, ${view.where === "cloud" ? `cloud (${view.host})` : WHERE[view.where]}` : ""}</span>
+        <span className="t3-muted hint">{s.enabled ? t("common.on") : t("common.off")}{s.reader && view.where ? `, ${view.where === "cloud" ? `${t("scan.cloudLower")} (${view.host})` : t(WHERE[view.where]!)}` : ""}</span>
       </div>
-      {readers && !readers.some((r) => r.models.length) && <p className="t3-faint hint">No model with image input is listed. Start a vision model in Ollama or LM Studio, or connect a cloud account in Connections.</p>}
-      {view.needsConsent && <p className="hint t3-status t3-status--warn">Page images would go to {view.host}. Turn the reader on again to confirm.</p>}
+      {readers && !readers.some((r) => r.models.length) && <p className="t3-faint hint">{t("scan.noVision")}</p>}
+      {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (
-        <div className="scan-consent" role="alertdialog" aria-label="Page images leave this PC">
-          <p className="t3-title">Page images leave this PC</p>
-          <p className="t3-muted">The table areas of this {view.source === "knowledge-base" || view.kbId ? "knowledge base" : "document"} are sent as images to <span className="t3-data">{ask.host}</span>, with the OCR text. Nothing is sent until you start a check.</p>
+        <div className="scan-consent" role="alertdialog" aria-label={t("scan.leave")}>
+          <p className="t3-title">{t("scan.leave")}</p>
+          <p className="t3-muted">{t.rich("scan.consent", { what: view.source === "knowledge-base" || view.kbId ? t("scan.kbWord") : t("scan.docWord"), host: <span className="t3-data">{ask.host}</span> })}</p>
           <div className="scan-actions">
-            <button className="t3-btn t3-btn--sm" onClick={() => void onSave(ask.settings, true).then(() => setAsk(undefined))}>Send page images to {ask.host}</button>
-            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setAsk(undefined)}>Cancel</button>
+            <button className="t3-btn t3-btn--sm" onClick={() => void onSave(ask.settings, true).then(() => setAsk(undefined))}>{t("scan.sendTo", { host: ask.host })}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setAsk(undefined)}>{t("common.cancel")}</button>
           </div>
         </div>
       )}
       <div className="scan-reader-row">
-        <label className="t3-label" htmlFor="scan-threshold">Knowledge threshold</label>
+        <label className="t3-label" htmlFor="scan-threshold">{t("scan.threshold")}</label>
         <input id="scan-threshold" className="t3-input scan-num" type="number" min={0} max={100} step={5} value={Math.round(s.threshold * 100)} onChange={(e) => void onSave({ threshold: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} />
-        <span className="t3-muted hint">% confidence; accepted tables always count</span>
-        <button type="button" role="switch" className="t3-switch" aria-checked={s.draftsSearchable} aria-label="Search drafts below the threshold" onClick={() => void onSave({ draftsSearchable: !s.draftsSearchable })} />
-        <span className="t3-muted hint">Search drafts too (tagged draft)</span>
+        <span className="t3-muted hint">{t("scan.thresholdHint")}</span>
+        <button type="button" role="switch" className="t3-switch" aria-checked={s.draftsSearchable} aria-label={t("scan.searchDrafts")} onClick={() => void onSave({ draftsSearchable: !s.draftsSearchable })} />
+        <span className="t3-muted hint">{t("scan.draftsToo")}</span>
       </div>
       <div className="scan-reader-row">
-        <label className="t3-label" htmlFor="scan-max-pages">Limit per check</label>
+        <label className="t3-label" htmlFor="scan-max-pages">{t("scan.limit")}</label>
         <input id="scan-max-pages" className="t3-input scan-num" type="number" min={1} max={200} value={s.maxPages} onChange={(e) => void onSave({ maxPages: Math.max(1, Number(e.target.value)) })} />
-        <span className="t3-muted hint">pages</span>
-        <input aria-label="Tables per check" className="t3-input scan-num" type="number" min={1} max={500} value={s.maxTables} onChange={(e) => void onSave({ maxTables: Math.max(1, Number(e.target.value)) })} />
-        <span className="t3-muted hint">tables</span>
+        <span className="t3-muted hint">{t("scan.pagesUnit")}</span>
+        <input aria-label={t("scan.perCheck")} className="t3-input scan-num" type="number" min={1} max={500} value={s.maxTables} onChange={(e) => void onSave({ maxTables: Math.max(1, Number(e.target.value)) })} />
+        <span className="t3-muted hint">{t("scan.tablesUnit")}</span>
       </div>
     </section>
   );
@@ -272,19 +276,20 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
 
 /** The cost guard shown before a check starts. */
 export function PlanCard({ plan, onStart, onCancel }: { plan: ScanVerifyPlan; onStart: () => void; onCancel: () => void }) {
+  const t = useT();
   return (
-    <div className="scan-plan" role="group" aria-label="Check with AI">
+    <div className="scan-plan" role="group" aria-label={t("scan.checkAi")}>
       <p>
-        <span className="t3-data">{plural(plan.tables, "table")}</span> on <span className="t3-data">{plural(plan.pages, "page")}</span>; estimated tokens <span className="t3-data">{plan.estTokens.toLocaleString("en-US")}</span>
-        {plan.skipped ? `. ${plan.skipped} more wait for the next check (limits).` : "."}
+        {t.rich("scan.plan", { tables: <span className="t3-data">{t("kb.tables", { count: plan.tables })}</span>, pages: <span className="t3-data">{t("composer.pages", { count: plan.pages })}</span>, tokens: <span className="t3-data">{formatNumber(plan.estTokens)}</span> })}
+        {plan.skipped ? `. ${t("scan.skipped", { n: plan.skipped })}` : "."}
       </p>
-      <p className="t3-muted hint">{plan.reader?.model}, {plan.where === "cloud" ? `cloud: page images go to ${plan.host}` : `${WHERE[plan.where ?? "this-pc"]}: nothing leaves the office`}. Runs in the background after chats.</p>
+      <p className="t3-muted hint">{plan.reader?.model}, {plan.where === "cloud" ? t("scan.cloudGo", { host: plan.host ?? "" }) : t("scan.stays", { where: t(WHERE[plan.where ?? "this-pc"]!) })}. {t("scan.background")}</p>
       {plan.blocked ? (
         <p className="hint t3-status t3-status--warn">{plan.blocked}</p>
       ) : (
         <div className="scan-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!plan.tables} onClick={onStart}>Start check</button>
-          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>Cancel</button>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!plan.tables} onClick={onStart}>{t("scan.startCheck")}</button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
         </div>
       )}
     </div>
@@ -301,6 +306,7 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
   onClose?: () => void;
   onChanged?: () => void;
 }) {
+  const t = useT();
   const core = useCore();
   const [file, setFile] = useState<ScanTablesFile>();
   const [view, setView] = useState<TableSettingsView>();
@@ -338,12 +344,12 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
       fail(e);
     }
   };
-  const review = async (t: ScanTable, action: "accept" | "reject" | "draft" | "edit", cell?: { r: number; c: number; text: string }) => {
-    setBusy(t.id);
+  const review = async (tb: ScanTable, action: "accept" | "reject" | "draft" | "edit", cell?: { r: number; c: number; text: string }) => {
+    setBusy(tb.id);
     setError(undefined);
     try {
-      setFile(await core.call("tables.scan.review", { projectId, path, id: t.id, action, ...(cell ? { cell } : {}) }));
-      setNote(action === "accept" ? "Accepted. The knowledge base reads the document again." : action === "reject" ? "Rejected. It is left out of the knowledge base." : action === "edit" ? "Cell saved." : "Back to draft.");
+      setFile(await core.call("tables.scan.review", { projectId, path, id: tb.id, action, ...(cell ? { cell } : {}) }));
+      setNote(action === "accept" ? t("scan.nAccepted") : action === "reject" ? t("scan.nRejected") : action === "edit" ? t("scan.nCell") : t("scan.nDraft"));
       onChanged?.();
     } catch (e) {
       fail(e);
@@ -351,9 +357,9 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
       setBusy(undefined);
     }
   };
-  const exportCsv = async (t: ScanTable) => {
+  const exportCsv = async (tb: ScanTable) => {
     try {
-      const r = await core.call("tables.scan.export", { projectId, path, id: t.id, format: "csv" });
+      const r = await core.call("tables.scan.export", { projectId, path, id: tb.id, format: "csv" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([r.text], { type: r.mediaType }));
       a.download = r.name;
@@ -378,7 +384,7 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
     try {
       const r = await core.call("tables.scan.verify", { projectId, path });
       setFile(r.file);
-      setNote(`Checked ${plural(r.verified, "table")}; ${plural(r.changedCells, "cell")} corrected.${r.invalid ? ` ${r.invalid} answer${r.invalid === 1 ? " was" : "s were"} not valid JSON: the OCR draft was kept.` : ""}${r.failed ? ` ${r.failed} failed: ${r.notes[0] ?? ""}` : ""}`);
+      setNote(`${t("scan.checked", { tables: t("kb.tables", { count: r.verified }), cells: t("scan.cells", { count: r.changedCells }) })}${r.invalid ? ` ${t("scan.invalid", { count: r.invalid })}` : ""}${r.failed ? ` ${t("scan.failed", { n: r.failed, note: r.notes[0] ?? "" })}` : ""}`);
       onChanged?.();
     } catch (e) {
       fail(e);
@@ -397,45 +403,45 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
     }
   };
 
-  const drafts = file?.tables.filter((t) => t.status === "draft" && t.method === "ocr").length ?? 0;
+  const drafts = file?.tables.filter((x) => x.status === "draft" && x.method === "ocr").length ?? 0;
   return (
-    <section className="scan-panel" aria-label={`Scanned tables of ${fileName(path)}`}>
+    <section className="scan-panel" aria-label={t("scan.of", { name: fileName(path) })}>
       <div className="kb-hit-head">
-        <h2 className="t3-title section kb-chunks-title">Scanned tables of {fileName(path)}</h2>
+        <h2 className="t3-title section kb-chunks-title">{t("scan.of", { name: fileName(path) })}</h2>
         <span className="grow" />
-        {onClose && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>Close</button>}
+        {onClose && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.close")}</button>}
       </div>
       <p className="t3-muted hint">
-        Found by the OCR engine on this PC from ruling lines and the gaps between words. A table reader model can check each one against the page image. Accepted tables, and drafts above the threshold, are searchable knowledge.
+        {t("scan.lead")}
       </p>
       {file && (
         <p className="t3-faint hint">
-          {plural(file.tables.length, "table")} on {plural(file.pages.length, "OCR'd page")}.{file.unread.length ? ` ${plural(file.unread.length, "scanned page")} not read with OCR yet: read them in Drawings.` : ""}
+          {t("scan.fileLine", { tables: t("kb.tables", { count: file.tables.length }), pages: t("scan.ocrPages", { count: file.pages.length }) })}{file.unread.length ? ` ${t("scan.unread", { pages: t("kb.scannedPages", { count: file.unread.length }) })}` : ""}
           {file.pages.length > 0 && !file.tables.length && (
-            <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy === "detect"} onClick={() => void detect()}>Find tables on OCR'd pages</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy === "detect"} onClick={() => void detect()}>{t("scan.findOcr")}</button>
           )}
         </p>
       )}
       {view && <ReaderSettings view={view} {...(readers ? { readers } : {})} onSave={saveSettings} onLoadReaders={loadReaders} />}
       <div className="scan-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!drafts || busy === "verify" || !view?.settings.reader} onClick={() => void showPlan()}>
-          {busy === "verify" ? "Checking…" : `Check ${plural(drafts, "draft")} with AI`}
+          {busy === "verify" ? t("upd.checking") : t("scan.checkDrafts", { drafts: t("scan.drafts", { count: drafts }) })}
         </button>
       </div>
       {plan && <PlanCard plan={plan} onStart={() => void runCheck()} onCancel={() => setPlan(undefined)} />}
       {note && <p className="hint t3-status t3-status--ok" role="status">{note}</p>}
       {error && <p className="hint err" role="alert">{error}</p>}
-      {file?.tables.map((t, i) => (
+      {file?.tables.map((tb, i) => (
         <ScanTableCard
-          key={t.id}
+          key={tb.id}
           n={i + 1}
-          t={t}
+          t={tb}
           {...(pdf ? { doc: pdf } : {})}
-          busy={busy === t.id}
-          onEdit={(c, text) => void review(t, "edit", { r: c.r, c: c.c, text })}
-          onReview={(a) => void review(t, a)}
-          onExport={() => void exportCsv(t)}
-          {...(onOpen ? { onOpen: () => onOpen(t, i + 1) } : {})}
+          busy={busy === tb.id}
+          onEdit={(c, text) => void review(tb, "edit", { r: c.r, c: c.c, text })}
+          onReview={(a) => void review(tb, a)}
+          onExport={() => void exportCsv(tb)}
+          {...(onOpen ? { onOpen: () => onOpen(tb, i + 1) } : {})}
         />
       ))}
     </section>

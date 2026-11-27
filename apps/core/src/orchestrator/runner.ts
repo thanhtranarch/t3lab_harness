@@ -104,6 +104,8 @@ export interface RunnerOptions {
   agents?: AgentRegistry;
   /** The active profile of the native agent (self-improvement). */
   nativeSettings?: () => NativeSettings | undefined;
+  /** The line on the answer language for the native agent's harness instructions (12.2); none for "same as my message". */
+  answerLanguage?: () => string | undefined;
   /** The run guard settings (5.6), read at the start of every run and tool call. */
   guards?: () => GuardSettings;
   /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
@@ -269,7 +271,7 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
   }
 

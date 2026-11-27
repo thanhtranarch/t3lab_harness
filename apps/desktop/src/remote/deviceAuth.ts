@@ -1,4 +1,5 @@
 import { PAIR_ROUTE, normalizePairingCode, type Device } from "@t3lab/protocol";
+import { t } from "../i18n";
 
 /** What a paired phone keeps in its own storage: no account, no password. */
 export interface SavedDevice {
@@ -60,6 +61,6 @@ export async function pairWithCode(origin: string, code: string, name: string): 
     cache: "no-store",
   });
   const body = (await res.json().catch(() => ({}))) as { token?: string; device?: Device; error?: string };
-  if (!res.ok || !body.token || !body.device) throw new Error(body.error ?? `The PC answered ${res.status}`);
+  if (!res.ok || !body.token || !body.device) throw new Error(body.error ?? t("app.pcAnswered", { status: res.status }));
   return { token: body.token, id: body.device.id, name: body.device.name };
 }

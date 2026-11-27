@@ -5,6 +5,7 @@ import { useCore } from "../core/useCore";
 import { ApsViewer } from "./ApsViewer";
 import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
+import { useT } from "../i18n";
 
 // three.js and web-ifc (with its WebAssembly) load only when an IFC model opens.
 const IfcViewer = lazy(() => import("./IfcViewer").then((m) => ({ default: m.IfcViewer })));
@@ -26,6 +27,7 @@ export const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(
 
 /** Models (IFC in the project folder, cloud models), Autodesk Docs and clash results in one view. */
 export function ModelsView() {
+  const t = useT();
   const core = useCore();
   const { projectId, setProjectId } = useAppState();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -64,15 +66,15 @@ export function ModelsView() {
   const side = (
     <div className="mdl-files">
       <div className="side-head">
-        <span className="t3-label">IFC models</span>
-        <button className="t3-icon-btn" title="Look for IFC files again" onClick={() => setReload((n) => n + 1)} disabled={!project?.rootFolder}>
+        <span className="t3-label">{t("models.ifcModels")}</span>
+        <button className="t3-icon-btn" title={t("models.lookAgain")} onClick={() => setReload((n) => n + 1)} disabled={!project?.rootFolder}>
           <i className="codicon codicon-refresh" aria-hidden="true" />
         </button>
       </div>
       <div className="side-body">
-        {project && !project.rootFolder && <p className="t3-muted side-empty">This project has no folder. Set one in the project settings in Chat.</p>}
+        {project && !project.rootFolder && <p className="t3-muted side-empty">{t("models.noFolder")}</p>}
         {listError && <p className="hint err side-empty">{listError}</p>}
-        {files?.length === 0 && <p className="t3-muted side-empty">No .ifc files in the project folder. Download one from Autodesk Docs, or open a cloud model there.</p>}
+        {files?.length === 0 && <p className="t3-muted side-empty">{t("models.noIfc")}</p>}
         {files?.map((f) => (
           <button key={f.path} className="item" aria-current={open?.kind === "ifc" && open.path === f.path} title={f.path} onClick={() => setOpen({ kind: "ifc", path: f.path })}>
             <span className="item-title">{fileName(f.path)}</span>
@@ -82,7 +84,7 @@ export function ModelsView() {
         {open?.kind === "aps" && (
           <button className="item" aria-current="true" title={open.name}>
             <span className="item-title">{open.name}</span>
-            <span className="item-sub t3-faint">Cloud model (Autodesk Viewer)</span>
+            <span className="item-sub t3-faint">{t("models.cloudModel")}</span>
           </button>
         )}
       </div>
@@ -90,15 +92,15 @@ export function ModelsView() {
   );
 
   return (
-    <main className="main-span mdl" aria-label="Models">
+    <main className="main-span mdl" aria-label={t("models.models")}>
       <div className="t3-tile mdl-head">
-        <div className="t3-tabs" role="tablist" aria-label="Models">
-          <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>Model</button>
+        <div className="t3-tabs" role="tablist" aria-label={t("models.models")}>
+          <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
           <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
-          <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>Clashes</button>
+          <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
         </div>
         <span className="grow" />
-        <select className="t3-select mdl-project" aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+        <select className="t3-select mdl-project" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
@@ -107,7 +109,7 @@ export function ModelsView() {
       {tab === "model" && (
         <div className="mdl-body">
           {open?.kind === "ifc" && project ? (
-            <Suspense fallback={<div className="mdl-grid"><aside className="t3-tile mdl-side">{side}</aside><section className="t3-tile empty">Loading the 3D viewer…</section></div>}>
+            <Suspense fallback={<div className="mdl-grid"><aside className="t3-tile mdl-side">{side}</aside><section className="t3-tile empty">{t("models.loading3d")}</section></div>}>
               <IfcViewer key={`${project.id}:${open.path}`} projectId={project.id} path={open.path} side={side} {...(focus ? { focus } : {})} />
             </Suspense>
           ) : (
@@ -118,8 +120,8 @@ export function ModelsView() {
               ) : (
                 <section className="t3-tile empty-view">
                   <div>
-                    <h1 className="t3-display">Model</h1>
-                    <p className="t3-muted">Open an IFC model of the project folder from the list, or a cloud model from Autodesk Docs. Select an element to see its properties; clashes and issues can show their elements here.</p>
+                    <h1 className="t3-display">{t("common.model")}</h1>
+                    <p className="t3-muted">{t("models.emptyText")}</p>
                   </div>
                 </section>
               )}

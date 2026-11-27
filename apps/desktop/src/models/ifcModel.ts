@@ -3,6 +3,7 @@
  * (never fetched). This module knows nothing about three.js, so tests run it in Node.
  */
 import type { IfcAPI } from "web-ifc";
+import { t } from "../i18n";
 
 export interface IfcTreeNode {
   expressID: number;
@@ -75,7 +76,7 @@ export function ifcApi(wasmUrl?: string): Promise<IfcAPI> {
 export async function openIfc(bytes: Uint8Array, opts: { wasmUrl?: string } = {}): Promise<IfcModel> {
   const api = await ifcApi(opts.wasmUrl);
   const id = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false });
-  if (id < 0) throw new Error("web-ifc could not open this file.");
+  if (id < 0) throw new Error(t("models.ifcOpenFail"));
   const schema = api.GetModelSchema(id);
   const guidById = new Map<number, string>();
   const idByGuid = new Map<string, number>();

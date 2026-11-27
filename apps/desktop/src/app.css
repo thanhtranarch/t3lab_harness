@@ -986,3 +986,21 @@ body:has(.remote-pair) { overflow: auto; }
 .licenses-group { margin: var(--t3-sp-5) 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .licenses-file { margin: var(--t3-sp-4) var(--t3-sp-2) var(--t3-sp-2); }
 .licenses-text { margin: 0 var(--t3-sp-2) var(--t3-sp-5); padding: var(--t3-sp-5); max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t3-fs-micro); color: var(--t3-text-2); background: var(--t3-surface-2); border: 1px solid var(--t3-line); border-radius: 6px; }
+
+/* Language (Settings → Language, phone Device tab) */
+.lang-settings { display: grid; gap: var(--t3-sp-5); max-width: 720px; }
+.lang-group { border: 0; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.lang-options { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3) var(--t3-sp-6); }
+.lang-option { display: inline-flex; align-items: center; gap: var(--t3-sp-3); cursor: pointer; }
+
+/* Longer strings (Vietnamese): rows of buttons wrap, labels wrap or end in an ellipsis; type keeps its scale. */
+.perm-actions, .row-actions, .review-actions, .scan-actions, .updates-actions, .kb-actions, .export-row, .foot, .chat-head, .remote-head, .settings-pages, .device-confirm { flex-wrap: wrap; row-gap: var(--t3-sp-3); }
+.t3-btn { max-width: 100%; }
+.t3-tag, .t3-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.t3-table th { overflow-wrap: anywhere; hyphens: auto; }
+.t3-label { overflow-wrap: anywhere; }
+.side-head .t3-label, .rail-btn, .remote-tab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) {
+  .remote .t3-btn { white-space: normal; height: auto; min-height: 30px; padding-block: 4px; text-align: center; line-height: 1.25; }
+  .remote .t3-table td, .remote .t3-table th { overflow-wrap: anywhere; }
+}
