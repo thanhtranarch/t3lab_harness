@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE } from "@t3lab/protocol";
 import { EventBus } from "./bus/bus.js";
@@ -21,6 +22,7 @@ import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
 import { KnowledgeService } from "./knowledge/service.js";
+import { LocalModels } from "./knowledge/localEmbed.js";
 import { KnowledgeServer } from "./tools/knowledge.js";
 import { ImproveService } from "./improve/service.js";
 import { AcpAgent } from "./agents/acp.js";
@@ -105,7 +107,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
-  const kb = new KnowledgeService(db, store, drawings, { providers });
+  // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
+  const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];

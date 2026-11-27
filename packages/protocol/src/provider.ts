@@ -91,6 +91,8 @@ export interface ProviderAdapter {
   embed?(model: string, texts: string[], signal?: AbortSignal): Promise<number[][]>;
   /** Models that can embed, when the provider says which (Gemini). Otherwise use listModels. */
   listEmbeddingModels?(): Promise<ModelInfo[]>;
+  /** Relevance 0..1 of each document to the query, in input order. Only for servers with a `/rerank` endpoint. */
+  rerank?(model: string, query: string, documents: string[], signal?: AbortSignal): Promise<number[]>;
 }
 
 export const NO_CAPS: ModelCaps = {

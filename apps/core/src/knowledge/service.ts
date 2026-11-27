@@ -7,11 +7,16 @@
  * (vectors.ts) and search is hybrid: keyword + vector, merged by reciprocal rank fusion.
  */
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import {
   DEFAULT_CHUNKING,
+  KNOWLEDGE_OFFICE_EXTENSIONS,
   KNOWLEDGE_TEXT_EXTENSIONS,
+  LOCAL_EMBEDDING_ACCOUNT,
+  NO_CAPS,
+  knowledgeSettings,
   type ChunkSettings,
   type KnowledgeBase,
   type KnowledgeChunk,
@@ -22,6 +27,10 @@ import {
   type KnowledgeEmbedding,
   type KnowledgeFile,
   type KnowledgeHit,
+  type KnowledgeModelRef,
+  type KnowledgeNetworkInfo,
+  type KnowledgeRetrieval,
+  type KnowledgeSettings,
   type ModelInfo,
   type SheetBox,
 } from "@t3lab/protocol";
@@ -35,9 +44,17 @@ import { fold, pageTextSource, type OutlineEntry, type PageText } from "../drawi
 import { insideRoot } from "../tools/files.js";
 import { chunkPdf, chunkText, documentTitle, ftsQuery, matchBox, matchLine, matchRanges, snippet, type Chunk, type ChunkLine } from "./chunk.js";
 import { reciprocalRankFusion, SqliteVectorStore, type VectorStore } from "./vectors.js";
+import { chunkDocx, chunkXlsx, docxTitle } from "./office.js";
+import { fetchPage, webUnits, WebFetchError, type WebBlock } from "./web.js";
+import { rerankWithLlm, rerankWithModel } from "./rerank.js";
+import { loadGlossary, rewriteQuery, type Glossary } from "./rewrite.js";
+import { LOCAL_LABEL, type LocalModels } from "./localEmbed.js";
+import { chunkUnits } from "./chunk.js";
 
 /** Larger text files are refused (they are logs or data dumps, not documents). */
 export const MAX_TEXT_BYTES = 20 * 1024 * 1024;
+/** Word and Excel files (ZIP); the unpacked parts have their own limits in office.ts. */
+export const MAX_OFFICE_BYTES = 50 * 1024 * 1024;
 const MAX_FILES_PER_KB = 5000;
 const MAX_LISTED = 2000;
 /** Chunks per embeddings request. */
@@ -54,23 +71,28 @@ const slash = (p: string) => p.split(sep).join("/");
 export function kindOf(path: string): KnowledgeDocKind | undefined {
   const p = path.toLowerCase();
   if (p.endsWith(".pdf")) return "pdf";
+  if (p.endsWith(".docx")) return "docx";
+  if (p.endsWith(".xlsx")) return "xlsx";
   return KNOWLEDGE_TEXT_EXTENSIONS.some((e) => p.endsWith(e)) ? "text" : undefined;
 }
 
-interface KbRow { id: string; project_id: string; name: string; sources_json: string; excluded_json: string; chunking_json: string; created_at: string; embedding_json: string | null }
+interface KbRow { id: string; project_id: string; name: string; sources_json: string; excluded_json: string; chunking_json: string; created_at: string; embedding_json: string | null; settings_json: string | null }
 interface DocRow {
   id: string; kb_id: string; path: string; kind: KnowledgeDocKind; title: string; sha256: string | null; size: number; mtime_ms: number;
   status: KnowledgeDocStatus; pages: number | null; chunks: number; scanned_pages: number; error: string | null; indexed_at: string | null; embed_error: string | null;
+  url: string | null; fetched_at: string | null; web_json: string | null;
 }
 interface HitRow {
   id: number; document_id: string; page: number | null; line: number | null; heading_path: string; text: string; lines_json: string | null; bbox_json: string | null;
-  path: string; title: string; kind: KnowledgeDocKind; kb_id: string; kb_name: string; score: number;
+  path: string; title: string; kind: KnowledgeDocKind; kb_id: string; kb_name: string; score: number; cell_range: string | null; url: string | null;
 }
 
 const toDoc = (r: DocRow, embedded: number): KnowledgeDocument => ({
   id: r.id, kbId: r.kb_id, path: r.path, ...(r.title ? { title: r.title } : {}), kind: r.kind, status: r.status, pages: r.pages, chunks: r.chunks, scannedPages: r.scanned_pages, size: r.size,
   ...(r.error ? { error: r.error } : {}), indexedAt: r.indexed_at, embedded, ...(r.embed_error ? { embedError: r.embed_error } : {}),
+  ...(r.url ? { url: r.url } : {}), ...(r.fetched_at ? { fetchedAt: r.fetched_at } : {}),
 });
+const settingsOf = (r: KbRow): KnowledgeSettings => knowledgeSettings(r.settings_json ? (JSON.parse(r.settings_json) as Partial<KnowledgeSettings>) : null);
 const embeddingOf = (r: KbRow): KnowledgeEmbedding | null => (r.embedding_json ? (JSON.parse(r.embedding_json) as KnowledgeEmbedding) : null);
 
 export interface SearchOptions {
@@ -99,6 +121,12 @@ export interface KnowledgeServiceOptions {
   providers?: ProviderRegistry;
   vectors?: VectorStore;
   now?: () => Date;
+  /** The built-in local embedding model (multilingual-e5-small in the Python worker). */
+  localModels?: LocalModels;
+  /** The user's query rewrite glossary (knowledge-glossary.json in the data folder), merged with the built-in one. */
+  glossaryFile?: string;
+  /** Web page fetches (tests pass a local fixture). */
+  fetchImpl?: typeof fetch;
 }
 
 export class KnowledgeError extends Error {
@@ -118,6 +146,9 @@ export class KnowledgeService {
   private readonly providers: ProviderRegistry | undefined;
   readonly vectors: VectorStore;
   private readonly now: () => Date;
+  readonly local: LocalModels | undefined;
+  private readonly glossaryFile: string | undefined;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(
     private readonly db: Db,
@@ -128,6 +159,9 @@ export class KnowledgeService {
     this.providers = opts.providers;
     this.vectors = opts.vectors ?? new SqliteVectorStore(db);
     this.now = opts.now ?? (() => new Date());
+    this.local = opts.localModels;
+    this.glossaryFile = opts.glossaryFile;
+    this.fetchImpl = opts.fetchImpl;
     // Nothing is embedding at start: the queue lives in memory. The user presses Embed to go on.
     db.prepare("UPDATE kb_document SET status = 'indexed' WHERE status = 'embedding'").run();
   }
@@ -152,7 +186,7 @@ export class KnowledgeService {
     }
     return {
       id: r.id, projectId: r.project_id, name: r.name, createdAt: r.created_at, sources: JSON.parse(r.sources_json), chunking: JSON.parse(r.chunking_json),
-      embedding, documents: docs.map((d) => toDoc(d, counts.get(d.id) ?? 0)),
+      embedding, settings: settingsOf(r), documents: docs.map((d) => toDoc(d, counts.get(d.id) ?? 0)),
     };
   }
 
@@ -178,6 +212,11 @@ export class KnowledgeService {
 
   /** Checks the account can embed and records where the text goes. Calls nothing. */
   private embeddingFor(e: { accountId: string; model: string }): KnowledgeEmbedding {
+    if (e.accountId === LOCAL_EMBEDDING_ACCOUNT) {
+      if (!this.local) throw new KnowledgeError("bad_request", "The built-in embedding model is not available in this installation");
+      if (e.model !== this.local.manifest.model) throw new KnowledgeError("bad_request", `The built-in model is ${this.local.manifest.model}`);
+      return { accountId: LOCAL_EMBEDDING_ACCOUNT, model: e.model, dims: this.local.manifest.dims, where: "this-pc", label: LOCAL_LABEL };
+    }
     const account = this.providers?.account(e.accountId);
     const adapter = this.providers?.get(e.accountId);
     if (!account || !adapter) throw new KnowledgeError("bad_request", `Unknown provider account: ${e.accountId}`);
@@ -189,6 +228,10 @@ export class KnowledgeService {
 
   /** Models of an account that can be used for embeddings, from the provider (a network call, on the user's request). */
   async embeddingModels(accountId: string): Promise<ModelInfo[]> {
+    if (accountId === LOCAL_EMBEDDING_ACCOUNT) {
+      if (!this.local) throw new KnowledgeError("not_found", "The built-in embedding model is not available in this installation");
+      return [{ id: this.local.manifest.model, displayName: this.local.manifest.model, caps: { ...NO_CAPS }, source: "user" }];
+    }
     const account = this.providers?.account(accountId);
     const adapter = this.providers?.get(accountId);
     if (!account || !adapter) throw new KnowledgeError("not_found", `Unknown provider account: ${accountId}`);
@@ -256,16 +299,15 @@ export class KnowledgeService {
     const emb = embeddingOf(this.kbRow(d.kb_id));
     if (!emb) return this.setStatus(docId, "indexed");
     const key = modelKey(emb);
-    const adapter = this.providers?.get(emb.accountId);
     try {
-      if (!adapter?.embed) throw new Error(`The model account "${emb.label}" is not available. Add it again in Connections, then press Embed.`);
+      this.embedder(emb);
       this.setStatus(docId, "embedding");
       for (;;) {
         if (this.closed) return;
         const batch = this.missingVectors(docId, emb, EMBED_BATCH);
         if (!batch.length) break;
         const texts = batch.map((c) => (c.heading_path ? `${c.heading_path}\n\n${c.text}` : c.text).slice(0, EMBED_CHARS));
-        const vecs = await adapter.embed(emb.model, texts, this.abort.signal);
+        const vecs = await this.embedTexts(emb, texts, "passage", this.abort.signal);
         if (vecs.length !== batch.length) throw new Error(`The model returned ${vecs.length} vectors for ${batch.length} chunks`);
         // The model may have changed, or the document been removed, while we waited.
         const now = this.db.prepare("SELECT k.embedding_json FROM kb_document d JOIN kb k ON k.id = d.kb_id WHERE d.id = ?").get(docId) as { embedding_json: string | null } | undefined;
@@ -287,6 +329,26 @@ export class KnowledgeService {
       if (this.closed) return;
       this.db.prepare("UPDATE kb_document SET status = 'indexed', embed_error = ? WHERE id = ? AND status = 'embedding'").run(err instanceof Error ? err.message : String(err), docId);
     }
+  }
+
+  /** Throws when the base's embedding model cannot be reached from here. */
+  private embedder(emb: KnowledgeEmbedding): void {
+    if (emb.accountId === LOCAL_EMBEDDING_ACCOUNT) {
+      if (!this.local) throw new Error("The built-in embedding model is not available in this installation");
+      return;
+    }
+    if (!this.providers?.get(emb.accountId)?.embed) throw new Error(`The model account "${emb.label}" is not available. Add it again in Connections, then press Embed.`);
+  }
+
+  /** Vectors from the base's model: a provider's embeddings endpoint, or the built-in model (with e5's query / passage prefixes). */
+  private async embedTexts(emb: KnowledgeEmbedding, texts: string[], kind: "query" | "passage", signal?: AbortSignal): Promise<number[][]> {
+    if (emb.accountId === LOCAL_EMBEDDING_ACCOUNT) {
+      if (!this.local) throw new Error("The built-in embedding model is not available in this installation");
+      return this.local.embed(texts, kind, signal);
+    }
+    const adapter = this.providers?.get(emb.accountId);
+    if (!adapter?.embed) throw new Error(`the model account "${emb.label}" is not available`);
+    return adapter.embed(emb.model, texts, signal);
   }
 
   delete(id: string): boolean {
@@ -351,7 +413,7 @@ export class KnowledgeService {
       }
       const s = await stat(insideRoot(root, rel)).catch(() => undefined);
       if (!s) throw new KnowledgeError("bad_request", `Not found in the project folder: ${p}`);
-      if (s.isFile() && !kindOf(rel)) throw new KnowledgeError("bad_request", `${p} is not a PDF or a text file`);
+      if (s.isFile() && !kindOf(rel)) throw new KnowledgeError("bad_request", `${p} is not a PDF, Word, Excel or text file`);
       sources.add(rel);
       excluded = excluded.filter((x) => x !== rel && !(rel === "." || x.startsWith(`${rel}/`)));
     }
@@ -386,7 +448,8 @@ export class KnowledgeService {
 
     const docs = this.db.prepare("SELECT * FROM kb_document WHERE kb_id = ?").all(kbId) as unknown as DocRow[];
     this.tx(() => {
-      for (const d of docs) if (!found.has(d.path)) this.dropDoc(d.id);
+      // Web pages are not files of the folder: they stay until removed, and are fetched again only on Refresh.
+      for (const d of docs) if (d.kind !== "web" && !found.has(d.path)) this.dropDoc(d.id);
       const have = new Set(docs.map((d) => d.path));
       const add = this.db.prepare("INSERT INTO kb_document (id, kb_id, path, kind, title, status) VALUES (?, ?, ?, ?, ?, 'queued')");
       for (const [path, kind] of found) {
@@ -396,6 +459,10 @@ export class KnowledgeService {
         this.queue.set(id, force);
       }
       for (const d of docs) {
+        if (d.kind === "web" && force && d.web_json) {
+          this.db.prepare("UPDATE kb_document SET status = 'queued' WHERE id = ?").run(d.id);
+          this.queue.set(d.id, true);
+        }
         if (!found.has(d.path)) continue;
         this.db.prepare("UPDATE kb_document SET status = 'queued' WHERE id = ?").run(d.id);
         this.queue.set(d.id, force || (this.queue.get(d.id) ?? false));
@@ -467,6 +534,7 @@ export class KnowledgeService {
     if (!d) return;
     const kb = this.kbRow(d.kb_id);
     try {
+      if (d.kind === "web") return this.ingestWeb(d, kb);
       const root = this.root(kb.project_id);
       const file = insideRoot(root, d.path);
       const s = await stat(file).catch(() => undefined);
@@ -474,7 +542,7 @@ export class KnowledgeService {
       const wasIndexed = d.indexed_at !== null && !d.error;
       // Same size and date as last time: nothing to read.
       if (!force && wasIndexed && d.size === s.size && d.mtime_ms === s.mtimeMs) return this.afterIndex(id);
-      const limit = d.kind === "pdf" ? MAX_PDF_BYTES : MAX_TEXT_BYTES;
+      const limit = d.kind === "pdf" ? MAX_PDF_BYTES : d.kind === "docx" || d.kind === "xlsx" ? MAX_OFFICE_BYTES : MAX_TEXT_BYTES;
       if (s.size > limit) throw new Error(`The file is ${Math.round(s.size / 1048576)} MB; the limit is ${limit / 1048576} MB`);
       this.setStatus(id, "parsing");
       const buf = await readFile(file);
@@ -496,32 +564,143 @@ export class KnowledgeService {
         pages = text.pages.length;
         scanned = text.pages.filter((p) => pageTextSource(p) === "none").length;
         chunks = chunkPdf(text.pages, text.outline, chunking);
+      } else if (d.kind === "docx") {
+        title = docxTitle(buf) ?? title;
+        chunks = chunkDocx(buf, chunking);
+      } else if (d.kind === "xlsx") {
+        chunks = chunkXlsx(buf, title, chunking);
       } else {
         if (buf.subarray(0, 8000).includes(0)) throw new Error("This looks like a binary file, not text");
         const t = buf.toString("utf8").replace(/^﻿/, "").normalize("NFC");
         title = documentTitle(d.path, t);
         chunks = chunkText(t, d.path, chunking);
       }
-      const doc = this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id);
-      if (!doc) return; // removed while it was read
-      this.tx(() => {
-        this.dropChunks(id);
-        const ins = this.db.prepare("INSERT INTO kb_chunk (document_id, ordinal, page, line, heading_path, text, tokens, bbox_json, lines_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        const fts = this.db.prepare("INSERT INTO kb_chunk_fts (rowid, title, heading, body) VALUES (?, ?, ?, ?)");
-        for (const c of chunks) {
-          const r = ins.run(id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null);
-          // The title has its own column: leave it out of the section path, so it does not count twice.
-          const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
-          fts.run(r.lastInsertRowid, fold(title), fold(heading), fold(c.text));
-        }
-        this.db
-          .prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?")
-          .run(title, sha, s.size, s.mtimeMs, pages, chunks.length, scanned, this.now().toISOString(), id);
-      });
-      this.afterIndex(id);
+      this.saveChunks(id, chunks, title, { sha, size: s.size, mtimeMs: s.mtimeMs, pages, scanned });
     } catch (err) {
       if (this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id)) this.setStatus(id, "error", err instanceof Error ? err.message : String(err));
     }
+  }
+
+  /** Replaces the chunks and keyword index of a document, marks it indexed and queues its vectors. */
+  private saveChunks(id: string, chunks: Chunk[], title: string, f: { sha: string; size: number; mtimeMs: number; pages: number | null; scanned: number }): void {
+    if (!this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id)) return; // removed while it was read
+    this.tx(() => {
+      this.dropChunks(id);
+      const ins = this.db.prepare("INSERT INTO kb_chunk (document_id, ordinal, page, line, heading_path, text, tokens, bbox_json, lines_json, cell_range) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      const fts = this.db.prepare("INSERT INTO kb_chunk_fts (rowid, title, heading, body) VALUES (?, ?, ?, ?)");
+      for (const c of chunks) {
+        const r = ins.run(id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null, c.range ?? null);
+        // The title has its own column: leave it out of the section path, so it does not count twice.
+        const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
+        fts.run(r.lastInsertRowid, fold(title), fold(heading), fold(c.text));
+      }
+      this.db
+        .prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?")
+        .run(title, f.sha, f.size, f.mtimeMs, f.pages, chunks.length, f.scanned, this.now().toISOString(), id);
+    });
+    this.afterIndex(id);
+  }
+
+  /** A web page: chunked from the text kept at the last fetch (Refresh fetches it again). */
+  private ingestWeb(d: DocRow, kb: KbRow): void {
+    if (!d.web_json) throw new Error("The page text is missing. Press Refresh to fetch it again.");
+    const page = JSON.parse(d.web_json) as { title: string; blocks: WebBlock[] };
+    const chunking = JSON.parse(kb.chunking_json) as ChunkSettings;
+    const title = page.title || d.title;
+    // The page title is the top of every section path.
+    const chunks = chunkUnits([{ text: title, para: true, heading: 1 }, ...webUnits(page.blocks).map((u) => (u.heading ? { ...u, heading: u.heading + 1 } : u))], chunking);
+    const sha = createHash("sha256").update(d.web_json).digest("hex");
+    this.saveChunks(d.id, chunks, title, { sha, size: Buffer.byteLength(d.web_json), mtimeMs: Date.parse(d.fetched_at ?? "") || 0, pages: null, scanned: 0 });
+  }
+
+  /* ── Web pages ── */
+
+  /** Fetches a page now (the user's Add click), keeps its main text and indexes it. */
+  async addUrl(kbId: string, url: string, signal?: AbortSignal): Promise<KnowledgeBase> {
+    this.kbRow(kbId);
+    const page = await this.fetchWeb(url, signal);
+    const have = this.db.prepare("SELECT id FROM kb_document WHERE kb_id = ? AND path = ?").get(kbId, page.url) as { id: string } | undefined;
+    const id = have?.id ?? `doc_${ulid()}`;
+    const json = JSON.stringify({ title: page.title, blocks: page.blocks });
+    if (have) this.db.prepare("UPDATE kb_document SET web_json = ?, fetched_at = ?, title = ?, status = 'queued', error = NULL WHERE id = ?").run(json, page.fetchedAt, page.title, id);
+    else
+      this.db
+        .prepare("INSERT INTO kb_document (id, kb_id, path, kind, title, status, url, fetched_at, web_json) VALUES (?, ?, ?, 'web', ?, 'queued', ?, ?, ?)")
+        .run(id, kbId, page.url, page.title, page.url, page.fetchedAt, json);
+    this.queue.set(id, true);
+    this.kick();
+    return this.get(kbId);
+  }
+
+  /** Fetches a web page of the base again (the user's Refresh click). */
+  async refreshUrl(kbId: string, documentId: string, signal?: AbortSignal): Promise<KnowledgeBase> {
+    const d = this.db.prepare("SELECT * FROM kb_document WHERE id = ? AND kb_id = ?").get(documentId, kbId) as DocRow | undefined;
+    if (!d) throw new KnowledgeError("not_found", "Document not found");
+    if (d.kind !== "web" || !d.url) throw new KnowledgeError("bad_request", "Only web pages can be refreshed. Re-index reads files again.");
+    const page = await this.fetchWeb(d.url, signal);
+    this.db.prepare("UPDATE kb_document SET web_json = ?, fetched_at = ?, title = ?, status = 'queued', error = NULL WHERE id = ?").run(JSON.stringify({ title: page.title, blocks: page.blocks }), page.fetchedAt, page.title, d.id);
+    this.queue.set(d.id, true);
+    this.kick();
+    return this.get(kbId);
+  }
+
+  private async fetchWeb(url: string, signal?: AbortSignal) {
+    try {
+      const page = await fetchPage(url, { ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}), now: this.now, ...(signal ? { signal } : {}) });
+      if (!page.blocks.length) throw new WebFetchError("The page has no readable text. If it needs a sign-in or runs as an app, save it as PDF and add the file.");
+      return page;
+    } catch (err) {
+      if (err instanceof WebFetchError) throw new KnowledgeError("bad_request", err.message);
+      throw err;
+    }
+  }
+
+  /** Web pages and the model download, for Settings → Network calls. */
+  network(): KnowledgeNetworkInfo {
+    const pages = this.db.prepare("SELECT d.url, d.fetched_at, k.name FROM kb_document d JOIN kb k ON k.id = d.kb_id WHERE d.kind = 'web' ORDER BY d.fetched_at DESC LIMIT 200").all() as { url: string; fetched_at: string | null; name: string }[];
+    return {
+      pages: pages.map((p) => ({ url: p.url, kbName: p.name, ...(p.fetched_at ? { fetchedAt: p.fetched_at } : {}) })),
+      localModel: { host: this.local?.manifest.host ?? "huggingface.co", installed: this.local?.status().state === "installed" },
+    };
+  }
+
+  /* ── Settings (Knowledge 3) ── */
+
+  /** Fills in label and place of a chosen model; checks the account exists and can do the job. Calls nothing. */
+  private modelRef(m: { accountId: string; model: string }, job: "rerank" | "chat"): KnowledgeModelRef {
+    const account = this.providers?.account(m.accountId);
+    const adapter = this.providers?.get(m.accountId);
+    if (!account || !adapter) throw new KnowledgeError("bad_request", `Unknown provider account: ${m.accountId}`);
+    if (job === "rerank" && !adapter.rerank) throw new KnowledgeError("bad_request", `${account.label} has no rerank endpoint. Add a llama.cpp, vLLM, TEI or other server with /rerank in Connections, or use the chat model rerank.`);
+    if (job === "chat" && account.kind === "mock") throw new KnowledgeError("bad_request", "The offline mock cannot score passages or rewrite queries");
+    return { accountId: account.id, model: m.model.trim(), label: account.label, where: account.where ?? "cloud" };
+  }
+
+  setSettings(kbId: string, s: { rerank: { mode: "off" | "model" | "llm"; model: { accountId: string; model: string } | null; topN: number; minScore: number }; helper: { accountId: string; model: string } | null; vectorCutoff: number; rewrite: { glossary: boolean; llm: boolean }; groundedDefault: boolean }): KnowledgeBase {
+    this.kbRow(kbId);
+    const rerankModel = s.rerank.model ? this.modelRef(s.rerank.model, "rerank") : null;
+    const helper = s.helper ? this.modelRef(s.helper, "chat") : null;
+    if (s.rerank.mode === "model" && !rerankModel) throw new KnowledgeError("bad_request", "Choose a rerank model, or another rerank mode");
+    if (s.rerank.mode === "llm" && !helper) throw new KnowledgeError("bad_request", "Choose the chat model that scores passages, or another rerank mode");
+    const next: KnowledgeSettings = knowledgeSettings({ ...s, rerank: { ...s.rerank, model: rerankModel }, helper });
+    this.db.prepare("UPDATE kb SET settings_json = ? WHERE id = ?").run(JSON.stringify(next), kbId);
+    return this.get(kbId);
+  }
+
+  /** The glossary, read again when the user's file changed. */
+  private glossaryCache: { mtime: number; g: Glossary; error?: string } | undefined;
+  glossary(): { glossary: Glossary; error?: string } {
+    let mtime = 0;
+    try {
+      mtime = this.glossaryFile ? statSync(this.glossaryFile).mtimeMs : 0;
+    } catch {
+      mtime = 0;
+    }
+    if (!this.glossaryCache || this.glossaryCache.mtime !== mtime) {
+      const l = loadGlossary(this.glossaryFile);
+      this.glossaryCache = { mtime, g: l.glossary, ...(l.error ? { error: l.error } : {}) };
+    }
+    return { glossary: this.glossaryCache.g, ...(this.glossaryCache.error ? { error: this.glossaryCache.error } : {}) };
   }
 
   /* ── Search ── */
@@ -545,7 +724,7 @@ export class KnowledgeService {
       return this.db
         .prepare(
           `SELECT c.id, c.document_id, c.page, c.line, c.heading_path, c.text, c.lines_json, c.bbox_json,
-                  d.path, d.title, d.kind, k.id AS kb_id, k.name AS kb_name,
+                  d.path, d.title, d.kind, d.url, c.cell_range, k.id AS kb_id, k.name AS kb_name,
                   bm25(kb_chunk_fts, 0.3, 0.6, 1.0) AS score
            FROM kb_chunk_fts
            JOIN kb_chunk c ON c.id = kb_chunk_fts.rowid
@@ -573,7 +752,8 @@ export class KnowledgeService {
     return {
       chunkId: r.id, kbId: r.kb_id, kbName: r.kb_name, documentId: r.document_id, path: r.path, title: r.title,
       ...(r.page ? { page: r.page } : {}), ...(line ? { line } : {}), ...(r.heading_path ? { heading: r.heading_path } : {}),
-      snippet: s.snippet, marks: s.marks, text: r.text, score: r.score,
+      snippet: s.snippet, marks: s.marks, text: r.text, score: r.score, kind: r.kind,
+      ...(r.cell_range ? { range: r.cell_range } : {}), ...(r.url ? { url: r.url } : {}),
       ...(box ? { box } : {}),
       ...(r.kind === "pdf" && r.page ? { ref: { path: r.path, page: r.page, ...(box ? { box } : {}), label: `${name}, p. ${r.page}` } } : {}),
     };
@@ -602,10 +782,8 @@ export class KnowledgeService {
       byModel.set(modelKey(e), g);
     }
     for (const [key, g] of byModel) {
-      const adapter = this.providers?.get(g.e.accountId);
       try {
-        if (!adapter?.embed) throw new Error(`the model account "${g.e.label}" is not available`);
-        const [qv] = await adapter.embed(g.e.model, [query], opts.signal);
+        const [qv] = await this.embedTexts(g.e, [query], "query", opts.signal);
         if (!qv?.length) throw new Error("no vector for the query");
         for (const kbId of g.kbIds) vector.push(...this.vectors.search(kbId, key, qv, CANDIDATES, pathOk));
       } catch (err) {
@@ -624,7 +802,7 @@ export class KnowledgeService {
       const rows = this.db
         .prepare(
           `SELECT c.id, c.document_id, c.page, c.line, c.heading_path, c.text, c.lines_json, c.bbox_json,
-                  d.path, d.title, d.kind, k.id AS kb_id, k.name AS kb_name, 0 AS score
+                  d.path, d.title, d.kind, d.url, c.cell_range, k.id AS kb_id, k.name AS kb_name, 0 AS score
            FROM kb_chunk c JOIN kb_document d ON d.id = c.document_id JOIN kb k ON k.id = d.kb_id
            WHERE c.id IN (${missing.map(() => "?").join(",")})`,
         )
@@ -640,6 +818,95 @@ export class KnowledgeService {
       return [{ ...h, score: f.score, match: inKw && inVec ? "both" : inKw ? "keyword" : "vector", ...(s !== undefined ? { similarity: s } : {}) }];
     });
     return { hits, hybrid: true, ...(notes.length ? { note: notes.join(" ") } : {}) };
+  }
+
+  /**
+   * The agent's retrieval (8.3, Knowledge 3), per knowledge base with its own settings:
+   * 1. query rewrite: the question, a glossary rewrite, an LLM rewrite or a variant without diacritics (at most 3);
+   * 2. hybrid search for each query, fused with reciprocal rank fusion, duplicates merged;
+   * 3. rerank the top N with the base's rerank model or helper chat model, and drop passages below
+   *    the score floor; without rerank, drop meaning-only hits far below the best similarity;
+   * then the bases' lists are fused by rank. The cut-off and floors are reported as `dropped`.
+   */
+  async retrieve(projectId: string, question: string, opts: SearchOptions & { signal?: AbortSignal } = {}): Promise<KnowledgeRetrieval> {
+    const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 10)), 50);
+    const bases = (this.db.prepare("SELECT * FROM kb WHERE project_id = ? ORDER BY created_at").all(projectId) as unknown as KbRow[]).filter((b) => !opts.kbId || b.id === opts.kbId);
+    const out: KnowledgeRetrieval = { hits: [], queries: [], dropped: { belowScore: 0, belowCutoff: 0 }, hybrid: false, notes: [] };
+    if (!bases.length || !question.trim()) return out;
+    const g = this.glossary();
+    if (g.error) out.notes.push(`Glossary not read: ${g.error}`);
+    // One LLM rewrite per helper model and question, shared by bases that use the same helper.
+    const rewrites = new Map<string, Promise<{ queries: string[]; notes: string[] }>>();
+    const perBase: KnowledgeHit[][] = [];
+    const rerankers = new Set<string>();
+    for (const b of bases) {
+      const s = settingsOf(b);
+      const llm = s.rewrite.llm && s.helper && this.providers ? { providers: this.providers, ref: s.helper } : undefined;
+      const rkey = `${s.rewrite.glossary}|${llm ? `${llm.ref.accountId}\n${llm.ref.model}` : ""}`;
+      if (!rewrites.has(rkey)) rewrites.set(rkey, rewriteQuery(question, g.glossary, { glossary: s.rewrite.glossary, ...(llm ? { llm } : {}), ...(opts.signal ? { signal: opts.signal } : {}) }));
+      const rw = await rewrites.get(rkey)!;
+      for (const n of rw.notes) if (!out.notes.includes(n)) out.notes.push(n);
+      for (const q of rw.queries) if (!out.queries.includes(q)) out.queries.push(q);
+
+      const lists: KnowledgeHit[][] = [];
+      for (const q of rw.queries) {
+        const r = await this.searchHybrid(projectId, q, { kbId: b.id, limit: CANDIDATES, ...(opts.path ? { path: opts.path } : {}), ...(opts.signal ? { signal: opts.signal } : {}) });
+        out.hybrid ||= r.hybrid;
+        if (r.note && !out.notes.includes(r.note)) out.notes.push(r.note);
+        lists.push(r.hits);
+      }
+      // Fuse the queries' lists; a chunk keeps its first hit (snippet of the query that found it first).
+      const first = new Map<number, KnowledgeHit>();
+      const how = new Map<number, { kw: boolean; vec: boolean; sim?: number }>();
+      for (const l of lists) {
+        for (const h of l) {
+          if (!first.has(h.chunkId)) first.set(h.chunkId, h);
+          const m = how.get(h.chunkId) ?? { kw: false, vec: false };
+          if (h.match === "keyword" || h.match === "both" || !h.match) m.kw = true;
+          if (h.match === "vector" || h.match === "both") m.vec = true;
+          if (h.similarity !== undefined) m.sim = Math.max(m.sim ?? -1, h.similarity);
+          how.set(h.chunkId, m);
+        }
+      }
+      let hits = (lists.length === 1 ? lists[0]!.map((h) => h.chunkId) : reciprocalRankFusion(lists, (h) => h.chunkId).map((f) => f.key as number)).map((id, i) => {
+        const h = first.get(id)!;
+        const m = how.get(id)!;
+        return { ...h, ...(lists.length > 1 ? { score: 1 / (60 + i + 1) } : {}), match: m.kw && m.vec ? ("both" as const) : m.vec ? ("vector" as const) : ("keyword" as const), ...(m.sim !== undefined ? { similarity: m.sim } : {}) };
+      });
+
+      let reranked = false;
+      if (s.rerank.mode !== "off" && hits.length) {
+        const ref = s.rerank.mode === "model" ? s.rerank.model : s.helper;
+        try {
+          if (!ref || !this.providers) throw new Error("no model chosen");
+          const top = hits.slice(0, s.rerank.topN);
+          const passages = top.map((h) => (h.heading ? `${h.heading}\n${h.text}` : h.text));
+          const scores = s.rerank.mode === "model" ? await rerankWithModel(this.providers, ref, question, passages, opts.signal) : await rerankWithLlm(this.providers, ref, question, passages, opts.signal);
+          const scored = top.map((h, i) => ({ ...h, rerankScore: Math.round(scores[i]! * 1000) / 1000, rerankedBy: ref.model })).sort((a, b) => b.rerankScore - a.rerankScore);
+          const kept = scored.filter((h) => h.rerankScore >= s.rerank.minScore);
+          out.dropped.belowScore += scored.length - kept.length;
+          hits = kept;
+          reranked = true;
+          rerankers.add(ref.model);
+        } catch (err) {
+          if (opts.signal?.aborted) throw err;
+          out.notes.push(`Rerank with ${ref?.model ?? "the chosen model"} failed, so passages keep the search order: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (!reranked && s.vectorCutoff > 0) {
+        const best = Math.max(-1, ...hits.flatMap((h) => (h.similarity !== undefined ? [h.similarity] : [])));
+        if (best > 0) {
+          const kept = hits.filter((h) => h.match !== "vector" || (h.similarity ?? 0) >= best * s.vectorCutoff);
+          out.dropped.belowCutoff += hits.length - kept.length;
+          hits = kept;
+        }
+      }
+      perBase.push(hits);
+    }
+    const merged = perBase.length === 1 ? perBase[0]! : reciprocalRankFusion(perBase, (h) => h.chunkId).flatMap((f) => perBase.flatMap((l) => l.filter((h) => h.chunkId === f.key)).slice(0, 1));
+    out.hits = merged.slice(0, limit);
+    if (rerankers.size) out.rerankedBy = [...rerankers].join(", ");
+    return out;
   }
 
   /** Chunk ids of documents whose path contains `path`. */

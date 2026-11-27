@@ -12,6 +12,8 @@ import { DrawingsServer } from "../tools/drawings.js";
 import { FilesServer } from "../tools/files.js";
 import { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
+import { KnowledgeService } from "../knowledge/service.js";
+import { KnowledgeServer } from "../tools/knowledge.js";
 import { writeEvalProject } from "./cases.js";
 
 const norm = (s: string) => s.normalize("NFC").toLowerCase();
@@ -77,9 +79,12 @@ export interface EvalDeps {
 export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal): Promise<EvalCaseResult> {
   const root = mkdtempSync(join(tmpdir(), "t3-eval-"));
   const t0 = Date.now();
+  // Grounded cases ("Answer only from sources"): the specs are a keyword knowledge base.
+  let kb: KnowledgeService | undefined;
   try {
     writeEvalProject(root);
-    const store = new Store(openDatabase(":memory:"));
+    const db = openDatabase(":memory:");
+    const store = new Store(db);
     const bus = new EventBus(store);
     const tools = new ToolHost();
     tools.add(new FilesServer());
@@ -87,8 +92,14 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
     const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background" });
     const project = store.createProject("Eval sample", "", root);
+    if (c.grounded) {
+      kb = new KnowledgeService(db, store, deps.drawings);
+      tools.add(new KnowledgeServer(kb, store));
+      await kb.addSources(kb.create(project.id, "Specs").id, ["Specs"]);
+      await kb.idle();
+    }
     const conv = store.createConversation("Eval", project.id);
-    const run = runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt });
+    const run = runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt, ...(c.grounded ? { grounded: true } : {}) });
     const stop = () => runner.cancel(run.runId);
     signal?.addEventListener("abort", stop, { once: true });
     await run.done;
@@ -118,6 +129,7 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
       answer: answer.slice(0, 2000),
     };
   } finally {
+    await kb?.close();
     rmSync(root, { recursive: true, force: true });
   }
 }

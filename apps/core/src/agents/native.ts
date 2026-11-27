@@ -20,6 +20,7 @@ import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
+import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
 
 /** Characters of new text between two repeat checks (the check is cheap, but not free). */
 const REPEAT_CHECK_EVERY = 256;
@@ -122,12 +123,15 @@ export class NativeAgent implements AgentRuntime {
     // A delegated run gets the turns its parent had left (Hub, 5.4).
     const maxSteps = Math.min(set?.maxSteps ?? this.maxSteps, ctx.guards.limits.maxSteps ?? Infinity);
     const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
+    // "Answer only from sources": its rules go first in the harness instructions.
+    const instructions = input.grounded ? [GROUNDED_INSTRUCTIONS, set?.instructions ?? ""].filter((x) => x.trim()).join("\n\n") : set?.instructions;
     const history = async () => {
       if (ctx.context) {
-        return ctx.context({ accountId: input.accountId!, model: input.model!, tools: specs, ...(set ? { instructions: set.instructions, toolResultChars: set.toolResultChars } : {}) });
+        return ctx.context({ accountId: input.accountId!, model: input.model!, tools: specs, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
       }
       let h = ctx.history();
-      if (set) h = withInstructions(limitToolResults(h, set.toolResultChars), set.instructions);
+      if (set) h = limitToolResults(h, set.toolResultChars);
+      if (instructions) h = withInstructions(h, instructions);
       return h;
     };
 
@@ -137,6 +141,20 @@ export class NativeAgent implements AgentRuntime {
     const loops = new ToolLoopTracker();
 
     if (maxSteps <= 0) return { finishReason: "error", failed: { code: "max_steps", message: "No model turns were left for this delegated run.", retryable: true } };
+
+    // Grounded: search the knowledge bases with the question before the first model turn. With
+    // nothing above the score floors, answer "Not found in the sources." without a model call.
+    if (input.grounded && !ctx.signal.aborted && specs.some((s) => s.name === KNOWLEDGE_SEARCH_TOOL)) {
+      const call = { id: `ground_${ulid()}`, name: KNOWLEDGE_SEARCH_TOOL, args: { query: input.text.trim().slice(0, 500) } };
+      ctx.emit<MessageCreatedPayload>({ type: "message.created", from: model, causedBy: ctx.startedId, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: "", model: input.model, accountId, toolCalls: [call] } });
+      const r = await ctx.runTool(call, model);
+      if (ctx.signal.aborted) return { finishReason: "cancelled", ...usage };
+      if (!r.isError && r.knowledge && r.knowledge.citations.length === 0) {
+        ctx.emit<MessageCreatedPayload>({ type: "message.created", from: model, causedBy: ctx.startedId, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: notFoundAnswer(r.knowledge.queries), model: input.model, accountId } });
+        return { finishReason: "not_found", ...usage };
+      }
+    }
+
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       g.step(maxSteps);
       const messageId = `msg_${ulid()}`;

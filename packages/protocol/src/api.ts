@@ -12,7 +12,7 @@ import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem } from "./mcpCatalog.js";
-import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit } from "./knowledge.js";
+import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, LocalModelStatus } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
@@ -41,6 +41,17 @@ export const AgentProfileSchema = z.object({
   toolResultChars: z.number().int().min(500).max(200_000),
 });
 
+const KnowledgeModelRefSchema = z.object({ accountId: z.string().min(1), model: z.string().min(1).max(300) });
+
+/** Settings of one knowledge base (Knowledge 3). Labels and "where" of the models are filled in by the Core. */
+export const KnowledgeSettingsSchema = z.object({
+  rerank: z.object({ mode: z.enum(["off", "model", "llm"]), model: KnowledgeModelRefSchema.nullable(), topN: z.number().int().min(2).max(50), minScore: z.number().min(0).max(1) }),
+  helper: KnowledgeModelRefSchema.nullable(),
+  vectorCutoff: z.number().min(0).max(1),
+  rewrite: z.object({ glossary: z.boolean(), llm: z.boolean() }),
+  groundedDefault: z.boolean(),
+});
+
 export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
@@ -63,6 +74,8 @@ export const RequestSchemas = {
     /** `@` mentions and files from disk (step 17). The Core resolves them and refuses paths outside the project folder. */
     attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
+    /** "Answer only from sources": the native agent searches first and answers from cited passages only; external agents get the rule as text. */
+    grounded: z.boolean().optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
@@ -138,6 +151,23 @@ export const RequestSchemas = {
    * search merged by reciprocal rank fusion where a base has vectors. "keyword" skips the vectors.
    */
   "knowledge.search": z.object({ projectId: z.string(), query: z.string().min(1).max(500), kbId: z.string().optional(), limit: z.number().int().min(1).max(50).default(10), mode: z.enum(["hybrid", "keyword"]).default("hybrid") }),
+  /**
+   * The agent's full pipeline (Knowledge 3): query rewrite, hybrid search per query, fusion, rerank and
+   * score floors, per the base's settings. May call the rerank or helper model. UI only.
+   */
+  "knowledge.retrieve": z.object({ projectId: z.string(), query: z.string().min(1).max(500), kbId: z.string().optional(), limit: z.number().int().min(1).max(50).default(10) }),
+  /** Rerank, score floors, query rewrite and grounded default of one base. Calls nothing. UI only. */
+  "knowledge.setSettings": z.object({ kbId: z.string(), settings: KnowledgeSettingsSchema }),
+  /** Fetches one web page now (robots.txt first, size and time limits) and adds it. The user's Add click; UI only. */
+  "knowledge.addUrl": z.object({ kbId: z.string(), url: z.string().min(1).max(2000) }),
+  /** Fetches a web page of the base again. The user's Refresh click; UI only. */
+  "knowledge.refreshUrl": z.object({ kbId: z.string(), documentId: z.string() }),
+  /** The built-in local embedding model (multilingual-e5-small): pinned files, installed or not. Calls nothing. */
+  "knowledge.localModel": z.object({}),
+  /** Downloads the pinned model files from Hugging Face into the data folder, SHA-256 checked. The user's Install click; UI only. */
+  "knowledge.installLocalModel": z.object({}),
+  /** Web pages and the model download, for Settings → Network calls. */
+  "knowledge.network": z.object({}),
   "ocr.status": z.object({}),
   /** Downloads and installs the OCR engine (Python and packages, with uv). UI only. */
   "ocr.install": z.object({}),
@@ -373,6 +403,13 @@ export interface Results {
   "knowledge.setEmbedding": KnowledgeBase;
   "knowledge.embed": KnowledgeBase;
   "knowledge.chunks": KnowledgeChunkPage;
+  "knowledge.retrieve": KnowledgeRetrieval;
+  "knowledge.setSettings": KnowledgeBase;
+  "knowledge.addUrl": KnowledgeBase;
+  "knowledge.refreshUrl": KnowledgeBase;
+  "knowledge.localModel": LocalModelStatus;
+  "knowledge.installLocalModel": LocalModelStatus;
+  "knowledge.network": KnowledgeNetworkInfo;
   "ocr.status": OcrStatus;
   "ocr.install": OcrStatus;
   "improve.profile": { current: ProfileVersion | null; history: ProfileVersion[] };

@@ -120,7 +120,17 @@ export function attachmentModelText(a: MessageAttachment): string {
 }
 
 /** "[Spec.pdf, p. 14]" or "[notes.md, line 12]": the citation form answers use for knowledge. */
-export function knowledgeCitation(h: { path: string; page?: number | undefined; line?: number | undefined }): string {
-  const name = h.path.split("/").pop() ?? h.path;
-  return `[${name}${h.page ? `, p. ${h.page}` : h.line ? `, line ${h.line}` : ""}]`;
+export function knowledgeCitation(h: { path: string; page?: number | undefined; line?: number | undefined; range?: string | undefined }): string {
+  return `[${knowledgeDocName(h.path)}${h.page ? `, p. ${h.page}` : h.range ? `, ${h.range}` : h.line ? `, line ${h.line}` : ""}]`;
+}
+
+/** Short name of a knowledge document: the file name, or host and path of a web page. */
+export function knowledgeDocName(path: string): string {
+  const web = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(path);
+  if (web) {
+    const rest = web[2]!.replace(/\/+$/, "");
+    const tail = rest.split("/").filter(Boolean).pop();
+    return `${web[1]!.replace(/^www\./, "")}${tail ? `/…/${tail}`.replace("/…/", rest.split("/").filter(Boolean).length > 1 ? "/…/" : "/") : ""}`;
+  }
+  return path.split("/").pop() ?? path;
 }

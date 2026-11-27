@@ -157,7 +157,7 @@ export class KnowledgeWorker {
     if (this.ready) return this.ready;
     const s = this.status();
     if (s.state !== "ready" && s.state !== "running") {
-      return Promise.reject(new Error(s.state === "not-installed" ? "The OCR engine is not installed. Ask the user to install it in Connections, OCR engine." : s.detail ?? "OCR is not available"));
+      return Promise.reject(new Error(s.state === "not-installed" ? "The knowledge worker (OCR and the built-in embedding model) is not installed. Ask the user to install it in Connections, OCR engine." : s.detail ?? "OCR is not available"));
     }
     const cmd = this.opts.command ?? { program: this.python, args: ["-m", "t3lab_knowledge"] };
     const spawnOpts: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" } };

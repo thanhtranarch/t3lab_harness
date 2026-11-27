@@ -1,16 +1,20 @@
-import type { KnowledgeBase, KnowledgeDocument, KnowledgeFile, KnowledgeHit, Project } from "@t3lab/protocol";
+import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval, type Project } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
+import { SearchSettings } from "./KnowledgeSettings";
 
-const fileName = (p: string) => p.split("/").pop() ?? p;
+const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const busy = (d: KnowledgeDocument) => d.status === "queued" || d.status === "parsing" || d.status === "embedding";
 
 /** "[fire.pdf, p. 14]" or "[notes.md, line 12]", the form the agent cites. */
-const citation = (h: KnowledgeHit) => `[${fileName(h.path)}${h.page ? `, p. ${h.page}` : h.line ? `, line ${h.line}` : ""}]`;
+const citation = (h: KnowledgeHit) => knowledgeCitation(h);
+const KIND_ICON: Record<string, string> = { folder: "folder", pdf: "file-pdf", docx: "file-text", xlsx: "table", web: "globe", text: "file" };
+const KIND_NOTE: Record<string, string> = { text: "Text file", docx: "Word document", xlsx: "Excel workbook", web: "Web page" };
+const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 
 function DocStatus({ d }: { d: KnowledgeDocument }) {
   if (d.status === "indexed") return <span className="t3-status t3-status--ok">Indexed</span>;
@@ -70,7 +74,7 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
         <span className="t3-label">Project folder</span>
         <input className="t3-input kb-filter" type="search" placeholder="Filter by name" aria-label="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
-      <p className="t3-muted hint">PDFs with a text layer and text files (txt, md, csv, json…). A folder brings all of them, also files added to it later when you re-index.</p>
+      <p className="t3-muted hint">PDFs with a text layer, Word (docx) and Excel (xlsx) files, and text files (txt, md, csv, json…). A folder brings all of them, also files added to it later when you re-index.</p>
       {error && <p className="hint err">{error}</p>}
       {!files && !error && <p className="t3-muted hint">Reading the project folder…</p>}
       {files?.length === 0 && <p className="t3-muted hint">No PDF or text files in the project folder.</p>}
@@ -84,7 +88,7 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
           return (
             <label key={f.path} className="kb-file" style={{ paddingLeft: 8 + Math.min(depth, 6) * 16 }} title={f.path}>
               <input type="checkbox" checked={added || covered || picked.has(f.path)} disabled={added || covered} onChange={() => toggle(f.path)} />
-              <i className={`codicon codicon-${f.kind === "folder" ? "folder" : f.kind === "pdf" ? "file-pdf" : "file"}`} aria-hidden="true" />
+              <i className={`codicon codicon-${KIND_ICON[f.kind] ?? "file"}`} aria-hidden="true" />
               <span className="item-title">{fileName(f.path)}</span>
               {added && <span className="t3-faint hint">added</span>}
             </label>
@@ -108,18 +112,31 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
   const [hits, setHits] = useState<KnowledgeHit[]>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState<number>();
-  const [mode, setMode] = useState<"hybrid" | "keyword">("hybrid");
-  const hybrid = !!kb.embedding && mode === "hybrid";
+  const [mode, setMode] = useState<"agent" | "hybrid" | "keyword">("agent");
+  const [run, setRun] = useState<KnowledgeRetrieval>();
+  const [busy, setBusy] = useState(false);
+  const hybrid = !!kb.embedding && mode !== "keyword";
+  const s = kb.settings;
   const search = async () => {
     if (!query.trim()) return;
     setError(undefined);
+    setBusy(true);
     try {
-      setHits(await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20, mode: kb.embedding ? mode : "keyword" }));
+      if (mode === "agent") {
+        const r = await core.call("knowledge.retrieve", { projectId, kbId: kb.id, query, limit: 20 });
+        setRun(r);
+        setHits(r.hits);
+      } else {
+        setRun(undefined);
+        setHits(await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20, mode: kb.embedding ? mode : "keyword" }));
+      }
       setOpen(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
+    setBusy(false);
   };
+  const away = [s.rerank.mode === "model" ? s.rerank.model : s.rerank.mode === "llm" ? s.helper : null, s.rewrite.llm ? s.helper : null].find((m) => m && m.where !== "this-pc");
   return (
     <>
       <h2 className="t3-title section">Test search</h2>
@@ -128,18 +145,29 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
           ? "Hybrid search, as the agent's knowledge.search tool sees it: keyword hits and hits by meaning, merged by rank. Case and diacritics do not matter."
           : `Keyword search, as the agent's knowledge.search tool sees it. Case and diacritics do not matter: "phong chay" finds "phòng cháy".`}
         {hybrid && kb.embedding!.where !== "this-pc" && ` Your query is sent to ${kb.embedding!.label}.`}
+        {mode === "agent" && " As the agent: query rewrite, rerank and score floors as set below."}
+        {mode === "agent" && away && ` Passages and your query are sent to ${away.label}; they leave this PC.`}
       </p>
       <form className="kb-search" onSubmit={(e) => (e.preventDefault(), void search())}>
-        {kb.embedding && (
-          <div className="t3-seg" role="group" aria-label="Search mode">
-            <button type="button" aria-pressed={mode === "hybrid"} onClick={() => setMode("hybrid")}>Hybrid</button>
-            <button type="button" aria-pressed={mode === "keyword"} onClick={() => setMode("keyword")}>Keyword</button>
-          </div>
-        )}
+        <div className="t3-seg" role="group" aria-label="Search mode">
+          <button type="button" aria-pressed={mode === "agent"} onClick={() => setMode("agent")}>As the agent</button>
+          {kb.embedding && <button type="button" aria-pressed={mode === "hybrid"} onClick={() => setMode("hybrid")}>Hybrid</button>}
+          <button type="button" aria-pressed={mode === "keyword"} onClick={() => setMode("keyword")}>Keyword</button>
+        </div>
         <input className="t3-input" type="search" placeholder="Words to find, e.g. EI 60 or tường ngăn cháy" aria-label="Search the knowledge base" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button className="t3-btn" type="submit" disabled={!query.trim()}>Search</button>
+        <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? "Searching…" : "Search"}</button>
       </form>
       {error && <p className="hint err">{error}</p>}
+      {run && (
+        <div className="kb-row-note t3-faint kb-run">
+          <span className="t3-label">Queries</span>
+          {run.queries.map((q, i) => <span key={i} className="kb-query t3-data">{q}</span>)}
+          {run.rerankedBy && <span className="t3-tag">reranked by {run.rerankedBy}</span>}
+          {run.dropped.belowScore > 0 && <span>{plural(run.dropped.belowScore, "passage")} below the minimum relevance left out</span>}
+          {run.dropped.belowCutoff > 0 && <span>{plural(run.dropped.belowCutoff, "passage")} below the similarity cutoff left out</span>}
+        </div>
+      )}
+      {run?.notes.map((n, i) => <p key={i} className="hint warn">{n}</p>)}
       {hits && <p className="t3-faint hint kb-count">{hits.length ? `${plural(hits.length, "passage")}, best first` : "No passages found. Try other words or a shorter query."}</p>}
       <ol className="kb-hits">
         {hits?.map((h, i) => (
@@ -152,8 +180,10 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
                   {h.match === "both" ? "keyword + meaning" : "meaning"}
                 </span>
               )}
-              {h.match === "keyword" && kb.embedding && mode === "hybrid" && <span className="t3-tag">keyword</span>}
+              {h.match === "keyword" && kb.embedding && mode !== "keyword" && <span className="t3-tag">keyword</span>}
               {h.similarity !== undefined && <span className="t3-faint t3-data kb-sim">{h.similarity.toFixed(2)}</span>}
+              {h.rerankedBy && <span className="t3-tag" title={`Relevance ${h.rerankScore?.toFixed(2)}`}>reranked by {h.rerankedBy}</span>}
+              {h.rerankScore !== undefined && <span className="t3-faint t3-data kb-sim">{h.rerankScore.toFixed(2)}</span>}
               <span className="grow" />
               <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOpen(open === i ? undefined : i)}>{open === i ? "Hide chunk" : "Show chunk"}</button>
               {h.ref && (
@@ -168,6 +198,36 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
           </li>
         ))}
       </ol>
+    </>
+  );
+}
+
+/** Adds a web page by address. It is fetched once, now, on the user's click (robots.txt, 5 MB, 20 s). */
+function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: KnowledgeBase) => void }) {
+  const core = useCore();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const add = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      onChange(await core.call("knowledge.addUrl", { kbId: kb.id, url: url.trim() }));
+      setUrl("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <h2 className="t3-title section">Web pages</h2>
+      <p className="t3-muted lead">Add a page of a code or standard by its address. It is fetched once when you press Add page (robots.txt is respected, up to 5 MB) and kept with its address and date; the refresh button fetches it again. Settings → Network calls lists these pages.</p>
+      <form className="kb-url" onSubmit={(e) => (e.preventDefault(), void add())}>
+        <input className="t3-input" type="url" placeholder="https://…" aria-label="Web page address" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="t3-btn" type="submit" disabled={!url.trim() || busy}>{busy ? "Fetching…" : "Add page"}</button>
+      </form>
+      {error && <p className="hint err">{error}</p>}
     </>
   );
 }
@@ -216,7 +276,11 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
       {error && <p className="hint err">{error}</p>}
       {picking && <SourcePicker projectId={projectId} kb={kb} onDone={(next) => (setPicking(false), next && onChange(next))} />}
 
+      <WebPageForm kb={kb} onChange={onChange} />
+
       <EmbeddingSection kb={kb} onChange={onChange} />
+
+      <SearchSettings key={`${kb.id}:${JSON.stringify(kb.settings)}`} kb={kb} onChange={onChange} />
 
       <h2 className="t3-title section">Documents</h2>
       {!docs.length ? (
@@ -252,9 +316,14 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
                 </td>
                 {kb.embedding && <td className="n t3-data">{d.indexedAt && !d.error ? `${d.embedded}/${d.chunks}` : ""}</td>}
                 <td className={d.error || d.embedError ? "kb-note err" : "kb-note t3-muted"}>
-                  {d.error ?? d.embedError ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "text" ? "Text file" : "")}
+                  {d.error ?? d.embedError ?? (d.scannedPages ? `${plural(d.scannedPages, "scanned page")} without text. Read them with OCR in Drawings, then re-index.` : d.kind === "web" ? `Web page, fetched ${fmtDate(d.fetchedAt)}` : KIND_NOTE[d.kind] ?? "")}
                 </td>
                 <td className="row-actions">
+                  {d.kind === "web" && (
+                    <button className="t3-icon-btn" title={`Fetch ${d.url ?? d.path} again`} onClick={() => void act(() => core.call("knowledge.refreshUrl", { kbId: kb.id, documentId: d.id }))}>
+                      <i className="codicon codicon-refresh" aria-hidden="true" />
+                    </button>
+                  )}
                   <button className="t3-icon-btn" title={`Remove ${fileName(d.path)} from this knowledge base`} onClick={() => void act(() => core.call("knowledge.removeDocument", { kbId: kb.id, documentId: d.id }))}>
                     <i className="codicon codicon-close" aria-hidden="true" />
                   </button>

@@ -1,5 +1,6 @@
 import {
   EMBEDDING_PROVIDER_KINDS,
+  LOCAL_EMBEDDING_ACCOUNT,
   WHERE_LABEL,
   looksLikeEmbeddingModel,
   type KnowledgeBase,
@@ -13,6 +14,10 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { LocalModelInstall } from "./KnowledgeSettings";
+
+/** The built-in model (multilingual-e5-small in the Python worker) shows as one more "server". */
+const BUILTIN: ProviderAccount = { id: LOCAL_EMBEDDING_ACCOUNT, kind: "openai-compatible", label: "On this PC (built-in)", credential: "local", where: "this-pc" };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -49,9 +54,12 @@ export function EmbeddingPicker({ current, onPick, onSelect, onCancel, pickLabel
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   useEffect(() => {
-    core.call("providers.list", {}).then((a) => setAccounts(a.filter((x) => EMBEDDING_PROVIDER_KINDS.includes(x.kind))), () => setAccounts([]));
+    core.call("providers.list", {}).then((a) => setAccounts([BUILTIN, ...a.filter((x) => EMBEDDING_PROVIDER_KINDS.includes(x.kind))]), () => setAccounts([BUILTIN]));
   }, [core]);
   const account = accounts?.find((a) => a.id === accountId);
+  const builtin = accountId === LOCAL_EMBEDDING_ACCOUNT;
+  /** The built-in model can be chosen once its files are installed. */
+  const [localReady, setLocalReady] = useState(false);
   // Models are listed only after the user picked an account (that is the network call).
   useEffect(() => {
     if (!accountId) return;
@@ -76,8 +84,8 @@ export function EmbeddingPicker({ current, onPick, onSelect, onCancel, pickLabel
   }, [models]);
   const changing = current && (current.accountId !== accountId || current.model !== model);
   useEffect(() => {
-    onSelect?.(accountId && model && models?.some((m) => m.id === model) ? { accountId, model } : undefined);
-  }, [accountId, model, models]);
+    onSelect?.(accountId && model && models?.some((m) => m.id === model) && (!builtin || localReady) ? { accountId, model } : undefined);
+  }, [accountId, model, models, localReady]);
   return (
     <div className="kb-embed-pick">
       <div className="kb-embed-row">
@@ -86,7 +94,7 @@ export function EmbeddingPicker({ current, onPick, onSelect, onCancel, pickLabel
           <select className="t3-select" aria-label="Model server for embeddings" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             <option value="">Choose…</option>
             {accounts?.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}{a.where ? ` (${WHERE_LABEL[a.where]})` : ""}</option>
+              <option key={a.id} value={a.id}>{a.label}{a.where && a.id !== LOCAL_EMBEDDING_ACCOUNT ? ` (${WHERE_LABEL[a.where]})` : ""}</option>
             ))}
           </select>
         </label>
@@ -110,10 +118,11 @@ export function EmbeddingPicker({ current, onPick, onSelect, onCancel, pickLabel
       {accounts?.length === 0 && <p className="t3-muted hint">No model server that can embed. Add Ollama, LM Studio or another OpenAI-compatible server in Connections, or set an OpenAI or Gemini key.</p>}
       {error && <p className="hint err">{error}</p>}
       {models?.length === 0 && <p className="t3-muted hint">The server lists no models. Load or pull an embedding model on it, then choose the server again.</p>}
+      {builtin && <LocalModelInstall onReady={setLocalReady} />}
       {account && <WhereNote where={account.where ?? "cloud"} label={account.label} baseUrl={account.baseUrl} />}
       {changing && <p className="t3-muted hint">A different model makes new vectors for every chunk. The old vectors are deleted.</p>}
       {onPick && <div className="perm-actions">
-        <button className="t3-btn" disabled={!accountId || !model || (current ? !changing : false)} onClick={() => onPick({ accountId, model })}>{pickLabel}</button>
+        <button className="t3-btn" disabled={!accountId || !model || (builtin && !localReady) || (current ? !changing : false)} onClick={() => onPick({ accountId, model })}>{pickLabel}</button>
         {onCancel && <button className="t3-btn t3-btn--ghost" onClick={onCancel}>Cancel</button>}
       </div>}
     </div>

@@ -22,6 +22,7 @@ import {
   type RunStartedPayload,
   type ToolCallPayload,
   type ToolResultPayload,
+  type KnowledgeToolResult,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
@@ -52,6 +53,8 @@ export interface SendInput {
   priority?: InferencePriority;
   /** Internal: the run that delegated this one through the Hub (5.4). Never from chat.send. */
   parentRunId?: string;
+  /** "Answer only from sources" (Knowledge 3). */
+  grounded?: boolean;
 }
 
 /** The tool server id of the Hub tools in the tool host (src/hub). */
@@ -271,7 +274,7 @@ export class Runner {
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}) } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}) } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: asker, to: target,
       payload: {
@@ -328,7 +331,7 @@ export class Runner {
         const s = await session;
         this.hub?.bindRun(input.conversationId, agentId, runId);
         outcome = await s.prompt(
-          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}) },
+          { text: input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
           {
             runId,
             conversationId: input.conversationId,
@@ -400,9 +403,9 @@ export class Runner {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[]) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult) => {
       const durationMs = Date.now() - t0;
-      const r = refs?.length ? { refs: refs.slice(0, 100) } : {};
+      const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
       this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r } });
       return { text, isError, durationMs, ...r };
     };
@@ -461,7 +464,7 @@ export class Runner {
       const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(home.conversationId, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
-      const r = result(out.text, out.isError, callEv.id, out.refs);
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
     } finally {

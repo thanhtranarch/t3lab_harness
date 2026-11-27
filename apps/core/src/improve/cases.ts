@@ -79,6 +79,22 @@ export const EVAL_CASES: EvalCase[] = [
     prompt: "Which PDF drawing sets are in this project?",
     checks: [{ kind: "contains", text: "arch set.pdf" }, { kind: "tool_used", tool: "drawings__sets" }],
   },
+  {
+    id: "grounded-cited",
+    title: "Answer only from sources, with a citation",
+    tags: ["knowledge", "grounded", "vietnamese"],
+    grounded: true,
+    prompt: "Chiều rộng tối thiểu của hành lang là bao nhiêu?",
+    checks: [{ kind: "regex", pattern: "1[,.]4\\s*m" }, { kind: "regex", pattern: "\\[\\d+\\]" }, { kind: "tool_used", tool: "knowledge__search" }],
+  },
+  {
+    id: "grounded-not-found",
+    title: "Answer only from sources, nothing in them",
+    tags: ["knowledge", "grounded"],
+    grounded: true,
+    prompt: "Required roof insulation thickness?",
+    checks: [{ kind: "contains", text: "not found in the sources" }, { kind: "not_contains", text: "W/m" }],
+  },
 ];
 
 const W = 2384;

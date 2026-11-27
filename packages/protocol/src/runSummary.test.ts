@@ -57,6 +57,28 @@ describe("summarizeRun", () => {
     expect(s.changes).toBeUndefined();
   });
 
+  it("keeps cited knowledge passages of Word, Excel, text and web documents as sources", () => {
+    const { out, add } = recorder();
+    add(0, "run.started", {}, { from: USER, to: MODEL });
+    add(10, "tool.call", { callId: "k1", toolId: "knowledge__search", server: "knowledge", name: "search", args: {}, risk: "read" });
+    const cite = { kbId: "kb1", title: "t", text: "…" };
+    add(20, "tool.result", {
+      callId: "k1", toolId: "knowledge__search", text: "…", isError: false, durationMs: 10, refs: [{ path: "spec.pdf", page: 4, label: "spec.pdf, p. 4" }],
+      knowledge: { queries: ["q"], dropped: 0, citations: [
+        { ...cite, n: 1, chunkId: 1, documentId: "d1", path: "spec.pdf", kind: "pdf", page: 4, ref: { path: "spec.pdf", page: 4 } },
+        { ...cite, n: 2, chunkId: 2, documentId: "d2", path: "Schedules/doors.xlsx", kind: "xlsx", range: "Doors!A2:D9" },
+        { ...cite, n: 3, chunkId: 3, documentId: "d3", path: "https://example.org/codes/fire", kind: "web", url: "https://example.org/codes/fire" },
+      ] },
+    });
+    add(30, "run.finished", { finishReason: "stop" });
+    const s = summarizeRun(out)!;
+    expect(s.sources.map((x) => [x.kind, x.ref.label, x.cite?.n])).toEqual([
+      ["sheet", "spec.pdf, p. 4", undefined],
+      ["knowledge", "doors.xlsx, Doors!A2:D9", 2],
+      ["knowledge", "example.org/…/fire", 3],
+    ]);
+  });
+
   it("counts failed and denied tools and the time spent waiting for approval", () => {
     const { out, add } = recorder();
     add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });

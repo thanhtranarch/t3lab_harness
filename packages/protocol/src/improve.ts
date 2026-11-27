@@ -39,6 +39,8 @@ export interface EvalCase {
   tags: string[];
   prompt: string;
   checks: EvalCheck[];
+  /** Run with "Answer only from sources" on, with the sample specs as a knowledge base. */
+  grounded?: boolean;
 }
 
 export interface EvalCaseResult {

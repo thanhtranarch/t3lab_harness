@@ -169,7 +169,8 @@ memory, behind `VectorStore` (`apps/core/src/knowledge/vectors.ts`). Reasons: `@
 (0.41, Apache-2.0) needs a native module (the win32-x64 package is about 350 MB unpacked) and
 `apache-arrow`, which the single-file esbuild bundle of the Core and the installer would have to
 carry outside the bundle; `node:sqlite` cannot load sqlite-vec without an extension binary either.
-Brute force over 384–1024 dims is fast enough below about 100k chunks per base. Keyword search
+Brute force over 384–1024 dims is fast enough below about 100k chunks per base. Knowledge 3 keeps
+this store: reranking and score floors work on the fused list after the search (8.3). Keyword search
 stays SQLite FTS5. Revisit LanceDB (or sqlite-vec) when a base passes that size.
 
 ### 2.6 Embeddings: local vs API
@@ -194,6 +195,23 @@ Notes:
   and a model download (about 120–470 MB) pinned by revision and SHA-256 on the user's Install
   click, and we could not test it on Windows in this step. Until then "local" means a local model
   server.
+- **[DECISION, Knowledge 3] Built-in local model: `multilingual-e5-small`, ONNX int8, in the
+  knowledge worker.** Files from the official repository `intfloat/multilingual-e5-small` (MIT) at
+  commit `614241f622f53c4eeff9890bdc4f31cfecc418b3`: `onnx/model_qint8_avx512_vnni.onnx`
+  (118,346,824 bytes) and `onnx/sentencepiece.bpe.model` (5,069,051 bytes), each pinned by
+  SHA-256 in `apps/core/src/knowledge/localEmbed.ts`, downloaded by the Core only on the user's
+  **Install model** click into `data/models/<model>/<revision>/` (`.part` file, hash checked,
+  then renamed). This is a pinned file artifact, not a provider model id; it is the only model
+  name in the code. The int8 graph gives vectors with a cosine of 0.994–0.997 to the float32
+  graph's on our check and is about twice as fast on a CPU, at a quarter of the size.
+  Tokenizer: `sentencepiece==0.2.3` (Apache-2.0, no dependencies) with the XLM-R id mapping
+  (`<s>` 0, `<pad>` 1, `</s>` 2, `<unk>` 3, piece ids + 1), checked id for id against the
+  repository's `tokenizer.json`; the `tokenizers` package was rejected because it pulls
+  `huggingface-hub` and about 10 other packages. Vectors: mean of the last hidden states over the
+  real tokens, unit length; e5's `query: ` / `passage: ` prefixes are added by the worker (queries
+  and chunks are embedded with their own kind). Shown in the embedding picker as **On this PC
+  (built-in)** (account id `builtin`). Tested on Linux with the real download and embedding; not
+  yet on Windows.
 
 ### 2.7 OCR
 
@@ -1579,6 +1597,7 @@ What is realistic per file type:
 | **Scanned PDF / images** | OCR text with boxes | Small text on A0/A1 sheets needs tiling (cut the page into overlapping tiles at high DPI). Slow on CPU. |
 | **Drawings as PDF** | Title block fields (sheet number, name, revision) with a special extractor, notes, legends | Geometry is not "understood". For questions about geometry, use a vision model on the page image at question time. |
 | **DOCX / XLSX / CSV / MD** | Text, headings, tables (one row = one small chunk with header names) | — |
+| **Web page (Knowledge 3)** | Main text, headings and tables of one page, fetched on the user's Add or Refresh click | No sign-in pages, no JavaScript rendering, one page at a time (no crawl). |
 | **DXF** | Layers, blocks, block attributes, text/MTEXT, dimensions text, layout names (`ezdxf`) | No semantic understanding of lines. |
 | **DWG** | Same as DXF **after conversion** | DWG is a closed format. Options: (a) ask the AutoCAD plug-in to export DXF or extract data while AutoCAD is open — best; (b) ODA File Converter if the user installs it (licence terms apply); (c) APS Model Derivative in the cloud. No pure offline path that we can bundle freely **[VERIFY]**. |
 | **IFC** | Spatial tree, element types, property sets, quantities (`ifcopenshell`) → one text record per type or per element group | Large IFC files are slow; ingest summaries, not every element. |
@@ -1600,6 +1619,22 @@ so re-adding the same file does nothing.
 - **Metadata stored per chunk:** document id, page, heading path, bounding box, language, type
   (text/table/titleblock/cad), sheet number if found.
 - Chunking settings are saved per knowledge base, so results can be reproduced.
+- **[DECISION, Knowledge 3] DOCX and XLSX are read in the Core**, not in the Python worker: a
+  ZIP reader on `node:zlib` (size limits against ZIP bombs, no ZIP64) and a small XML scanner
+  (`apps/core/src/knowledge/office.ts`), no new package. Reason: 2.4 keeps text documents working
+  without Python, and installing the worker (about 150 MB) to read a Word file is too much.
+  DOCX: Word heading styles and outline levels (the Title style sits above level 1), then the
+  numbered / `Điều` / `Chương` rules for other paragraphs; tracked deletions left out; a table is
+  one chunk when it fits, else row groups with the header row repeated, as Markdown. XLSX: one
+  chunk group per sheet (hidden sheets kept, very hidden left out), the first row with values is
+  the header and is repeated in every chunk, dates by number format, formulas as saved values;
+  each chunk stores its range (`kb_chunk.cell_range`, e.g. `'Door schedule'!A4:E7`), which is the
+  citation.
+- **Web pages:** readability-style extraction in the Core (`web.ts`): scripts, navigation,
+  headers, footers, sidebars and hidden nodes dropped, blocks scored by text length, commas and
+  link density, the best container kept with its headings and tables. The extracted text is kept
+  in `kb_document.web_json` with the address and fetch time, so re-index re-chunks without a
+  fetch.
 
 ### 8.3 Search: hybrid + rerank
 
@@ -1614,6 +1649,56 @@ so re-adding the same file does nothing.
 6. **Filters:** by document, folder, type, page range.
 7. **Answer with citations:** each chunk carries `document + page (+ box)`. The chat shows
    source chips; a click opens the page with the area highlighted.
+
+**[DECISION, Knowledge 3] What is built** (`KnowledgeService.retrieve`, used by the
+`knowledge.search` tool, the Hub's `knowledge_search` and `knowledge.retrieve`; settings per
+knowledge base in `kb.settings_json`):
+
+- **Query rewrite:** at most 3 queries: the question; a glossary rewrite (abbreviations both
+  ways, PCCC ↔ phòng cháy chữa cháy, TCVN, QCVN…, and synonym groups; built-in `glossary.json`
+  merged with the user's `knowledge-glossary.json` in the data folder; matching ignores case and
+  diacritics but keeps the question's own spelling); then a rewrite by the base's helper chat
+  model (background priority; on when a helper is chosen) or a variant without diacritics (useful
+  for the meaning search; keyword search folds anyway). Each query runs the hybrid search; the
+  lists are fused with RRF and duplicates merged. The queries are in the tool result and the
+  chat's tool row.
+- **Rerank:** the top N (default 20) of the fused list. (a) a rerank model the user picks from a
+  server's own model list, on a server added by address; request `{model, query, documents,
+  top_n}`, answer `results[{index, relevance_score}]`; on a 422 that names `texts`, or a 404
+  under `/v1`, TEI's native `POST /rerank {query, texts}` → `[{index, score}]` at the server
+  root. Checked against the official docs on 2026-11-27: llama.cpp server README (`/rerank`,
+  `/v1/rerank`, `/v1/reranking`; `documents` gives the Jina shape, `texts` the TEI shape), vLLM
+  scoring docs (`/rerank`, `/v1/rerank`, `/v2/rerank`, Jina v1 and Cohere v1/v2 compatible,
+  example answer with `results[].index` and `relevance_score`), Cohere `POST /v2/rerank`
+  reference (`model`, `query`, `documents`, `top_n`; `results[].index`, `relevance_score` in
+  0..1), TEI `openapi.json` (`RerankRequest {query, texts, raw_scores, truncate}`, `Rank {index,
+  score}`), Jina's reranker page (request `model`, `query`, `documents`, `top_n`; the answer
+  shape is not shown there, so it is taken as the Jina-compatible shape the others document).
+  Scores outside 0..1 (llama.cpp returns raw logits) go through a sigmoid. OpenAI and Ollama
+  have no rerank endpoint. (b) otherwise the helper chat model scores passages cut to 360
+  characters in one prompt that must answer `{"scores": [...]}` (strictly checked), at
+  background priority. (c) otherwise no rerank. A failed rerank keeps the fused order, with a
+  note. The rerank call itself does not go through the inference queue (only chat does).
+- **Score floors:** reranked passages below the minimum relevance (default 0.2) are dropped;
+  without rerank, a hit found only by meaning is dropped when its cosine is below 0.75 × the best
+  one (both per base; 0 turns the cutoff off). The dropped count is reported. Note that e5
+  similarities are compressed (about 0.7–0.95), so the 0.75 cutoff rarely drops anything with e5;
+  rerank is the better floor.
+- **Citations:** passages come back numbered `[1]`, `[2]`… The number is per run (the tool keeps
+  chunk → number for the run; the Hub's calls carry the run id too; a CLI call numbers its own
+  passages from 1), so a chunk found again keeps its number. The numbered passages
+  (`KnowledgeCitation`: document, kind, page, line, cell range, address, section, passage text,
+  sheet ref, reranker) are stored in `tool.result.knowledge`, so the UI, a reload and
+  `summarizeRun` sources keep them. The UI turns markers into chips with a popover (passage,
+  document, page or range, section, "reranked by", Open sheet / Open file / Open page); a marker
+  with no passage in the run stays text, marked "unverified citation".
+- **"Answer only from sources"** (per chat, `chat.send.grounded`, stored on the user's
+  `message.created` so the toggle survives a reload; a base can make it the default for new
+  chats): the native agent gets grounding rules first in its system instructions, runs
+  `knowledge.search` with the question before its first model turn, and answers "Not found in
+  the sources." without a model call when nothing passed the floors. The UI marks answer
+  sentences without a valid marker as "no source" (a cheap check on markers only, not on
+  meaning). External ACP agents get the rules as text in the prompt only.
 
 Vietnamese note: default full-text tokenizers split on spaces, which is acceptable for
 Vietnamese (syllables are space-separated) but not ideal. Normalise Unicode to NFC and
@@ -2039,6 +2124,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Several Revit documents and batch runs | **Documents:** the add-in reports every open document per window (not linked models) in `hello` and on open, close, save-as and activation (title, path, workshared, read-only, family, active); `HostBridge` keeps the list per session (`locate`, `findDocument` by key). Every Revit tool and add-in method takes `document` (path, file name, title) next to `target`; `revit.status` lists all documents; new `revit.warnings`. **Change sets per document** (5.8): `changeSetKey` = path, or title and window when unsaved; `stageRevit` opens one set per document instead of refusing a second one; each set has its own change bar, review panel, Apply (one undo item in that document, also when it is not active) and Discard; Apply refuses a closed document; selection only in the active document, else a note "Open B.rvt in Revit to see the selection"; linked, read-only and family documents refused. `summarizeRun` gives `changes.sets` (per set: target, document, counts, elements) with totals; the run summary card has one Changes row per document with its own Review; the UI reducer keeps the latest set per key. **Batch runs:** `BatchService` (`apps/core/src/batch`) with tasks `check` (counts, warnings, sheets, views, levels, naming by regex) and `write` (setParameter by category with an optional where, rename sheets / views by regex), add-in `batch.inspect` / `open` / `close` / `closeAll` (Batch.cs), one file at a time through the ExternalEvent queue, detached opening of workshared files for checks, refusal of workshared writes, newer files and (unless allowed) older files, per-file time limit, Cancel, per-file failure isolation, review then Apply with "save a copy to <folder>" (default) or "save in place", reports and CSV in `data/batches`, pushed progress (`batch.subscribe`). `batch.start` and `batch.apply` are user-only RPCs (`USER_ONLY_METHODS`; the CLI token gets no `batch.*` at all); agents propose with `revit.propose_batch`, and the proposal waits for the user's Start. UI: change bars per document (`ChangeBars`), Batch view with history, setup, live report table, per-file details, review with include / exclude, Apply and Export CSV. Tests: fake add-in with many documents and closed files (`fakeRevitApp`), per-document sets, two Applies, non-active writes, linked / read-only / family refusals, closed document, unsaved documents in two windows, batch progress, cancel, time-out, per-file failure, upgrade policy, workshared write refusal, save copy vs in place, CLI token refused; desktop reducer and run-row tests; the add-in builds for Revit 2024–2027. **Not done:** a test inside a real Revit (document events, `OpenDocumentFile` with detach, `SaveAs`, `BasicFileInfo` on real files, undo items in a non-active document are untested), dismissing Revit dialogs during a background open, writes to workshared models (detach and save as a new central), "apply to a copy" for open documents, one Apply for several documents, more check types, a batch spread over several Revit windows |
 | Releases and updates | One version everywhere (`scripts/bump-version.mjs`) and `CHANGELOG.md`. `.github/workflows/release.yml` on a tag `vX.Y.Z` (or by hand): checks the tag against every version field, the updater public key (not the placeholder) and the update address; builds the Revit add-in 2024–2027 as zips, and the installer and portable zip with the same composite action as CI (`.github/actions/windows-build`) plus updater artifacts signed with `TAURI_SIGNING_PRIVATE_KEY`; writes `latest.json` (static format, `windows-x86_64`, notes from CHANGELOG.md or the tag message, plus page, installer, portable and add-in URLs with SHA-256), `SHA256SUMS.txt` and a static download page in T3 Lattice styling (`scripts/release-manifest.mjs`); uploads to any S3-compatible bucket from secrets and variables, or attaches the files as an artifact and says why. App: `tauri-plugin-updater` 2.14.1 behind Shell commands (`update_info`, `update_set_daily`, `update_check`, `update_download`, `update_install`, `update_open_link`; links only HTTPS on the update host), `requireSignedVersion`, passive per-user install that stops the Core after the package is verified and restarts the app. Settings → About and updates: version, channel, address, last checked, result, notes, Check for updates, Download and install (asks the Core `runs.active` first, Wait or Stop), "Check once a day" (off by default, listed in Network calls), portable link instead of install, "Revit add-in is older than the app" from the hello's `addinVersion` (`hosts` in `tools.servers`). Tests: release scripts (node --test), Rust (`check_due`, config, links, settings), UI states. **Not done:** Authenticode signing (SmartScreen warns on first install), the add-in inside the installer, a beta channel, a real end-to-end Windows release and update (needs the owner's key and host) |
 | Hub MCP server (step 18) | The Hub of 5.4 in `apps/core/src/hub/`: `agents_list`, `agent_delegate`, `knowledge_search`, `ask_user`. External agents get it in ACP `session/new` as a stdio MCP server, `t3lab hub`, a relay to a second loopback listener where the official MCP SDK `Server` runs; the native agent gets the tools from the tool host. A Hub token per agent session, acting only for the session's active run, scoped to the four tools and the run's project, deleted with the session; the UI, CLI and device tokens do not open the Hub and the CLI token gains nothing. Delegation: child run in a linked child chat (`run.started.parent`, `agent.delegated` / `agent.returned`), answer plus run summary back to the caller; depth limit 2, no cycles, one delegate at a time, the child inherits the parent's remaining wall clock, token budget and turns, Stop cancels the child; native children queue as `agent`; the child's writes land in the parent chat's change sets and its approvals are asked in the parent chat "via <agent>". `ask_user`: question card (one primary button), `question.respond` (UI only, never a permission answer), 10-minute timeout, Stop ends it. Connections → Agents: "Can be delegated to" (agents-state.json), locked off for Google sign-ins (4.3 rule 9). Chat: "Asked <agent>: <task>" rows with live state, the delegate's messages and a link to its chat; the run summary shows delegations and the child as a nested timeline lane. No migration. Tests: Hub over the real relay with a fake ACP agent (list, delegate, depth, cycle, one at a time, inherited guards, Stop, change set and approvals in the parent chat, ask_user answer, timeout and cancel, token scope and revocation, CLI token), `summarizeRun` with nested runs, reducer tests. **Not done:** pipeline and parallel + judge patterns, handoff across runtimes, `agent_message`, `memory_search` / `memory_save`, router agent, questions from other chats in the approvals dock, per-agent permissions inside the Hub, hiding an ACP agent's own report of a Hub call |
+| Knowledge 3: rerank, citations, grounded mode, more sources, local embeddings, query rewrite | **Rerank** per knowledge base after the hybrid fusion (top 20): a rerank model from a server's own list on its `/rerank` endpoint (Jina / Cohere v2 / vLLM / llama.cpp shape, TEI's native shape as a fallback; checked against their docs, see 8.3) or the helper chat model scoring short passages in one strict-JSON prompt at background priority; "reranked by <model>" on hits; minimum relevance 0.2 for reranked passages, a 0.75 × best similarity cutoff for meaning-only hits without rerank, both per base, dropped count reported; the pickers say when passages leave this PC. **Citations:** `knowledge.search` (same input; also the Hub's `knowledge_search`) returns passages numbered per run and asks the model to cite `[n]`; the numbered passages go into `tool.result.knowledge`; the chat turns markers into chips with a popover (passage, document, page or cell range, section, Open sheet / Open file / Open page), unknown markers stay text as "unverified citation"; run summary sources keep them. **Only from sources** per chat (composer toggle, stored on the user message; a base can make it the default): grounding rules in the native agent's instructions, a forced search before the first turn, "Not found in the sources." without a model call when nothing passes the floors, "no source" marks on uncited sentences; ACP agents get the rules as text only. Two grounded cases in the BIM eval set. **Sources:** DOCX (heading styles, outline levels, `Điều` / `Chương`, tables with the header repeated) and XLSX (per sheet, Markdown rows with the header repeated, `Sheet!A12:F30` citations) read in the Core without a new package; web pages by address, fetched only on Add or Refresh (robots.txt, 5 redirects, 20 s, 5 MB, readability-style text, address and date kept), listed in Settings → Network calls. **Local embeddings:** multilingual-e5-small (ONNX int8, pinned commit and SHA-256 per file, 118 MB, installed on the user's click into `data/models`) run by the knowledge worker with onnxruntime and `sentencepiece==0.2.3`, with e5's query / passage prefixes; "On this PC (built-in)" in the embedding picker. **Query rewrite:** up to 3 queries (the question, a glossary rewrite with Vietnamese building-code abbreviations and synonyms from `glossary.json` plus the user's `knowledge-glossary.json`, an LLM rewrite at background priority or a variant without diacritics), fused with RRF; shown in the tool result and the chat's tool row. RPCs `knowledge.retrieve` / `setSettings` / `addUrl` / `refreshUrl` / `localModel` / `installLocalModel` / `network`, UI token only (not in `CLI_METHODS`, not in the device scopes). Migration 8 (only adds columns to `kb`, `kb_document`, `kb_chunk`). Tests: rerank with a fake `/rerank` server and a fake LLM, floors, citation numbering and the event map, grounded instructions and the not-found path, DOCX / XLSX fixtures written in the test, web fetch against a local HTTP fixture, glossary and rewrite fusion, the model download against a local fixture (SHA-256 refusal), the network test; desktop marker parsing, chips, unverified markers, sentence check; Python tokenizer, pooling and (with `T3_E5_DIR`) the real model. **Not done:** a local cross-encoder reranker, the reranker through the inference queue, the "no source" check by meaning (it only looks for markers), web pages that need a sign-in or JavaScript, crawling, DOCX images / footnotes / comments, XLSX merged cells and charts, highlighting inside Word / Excel files (Open file shows the document's passages), ACP agents cannot be forced to search or cite, e5 not tested on Windows yet, the default e5 vs. a server model not measured on a Vietnamese test set |
 
 #### Next steps, in order (each one is one small PR)
 

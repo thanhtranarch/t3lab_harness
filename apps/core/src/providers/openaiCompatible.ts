@@ -1,6 +1,7 @@
 import { NO_CAPS, type ChatMessage, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type ProviderKind, type StreamEvent } from "@t3lab/protocol";
 import { errorEvent, isAbort } from "./errors.js";
 import { parseSse } from "./sse.js";
+import { parseRerankResponse } from "../knowledge/rerank.js";
 
 export interface OpenAICompatibleOptions {
   kind: Extract<ProviderKind, "openai" | "openai-compatible" | "ollama">;
@@ -53,10 +54,45 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   private readonly base: string;
   private readonly fetch: typeof fetch;
 
+  /**
+   * POST /rerank, only on servers added by URL (llama.cpp server, vLLM, TEI, Jina- or Cohere-style
+   * gateways). OpenAI and Ollama have no rerank endpoint, so they get none.
+   */
+  readonly rerank?: (model: string, query: string, documents: string[], signal?: AbortSignal) => Promise<number[]>;
+
   constructor(private readonly opts: OpenAICompatibleOptions) {
     this.kind = opts.kind;
     this.base = opts.baseUrl.replace(/\/+$/, "");
     this.fetch = opts.fetchImpl ?? globalThis.fetch;
+    if (opts.kind === "openai-compatible") this.rerank = (model, query, documents, signal) => this.rerankCall(model, query, documents, signal);
+  }
+
+  /**
+   * Request `{ model, query, documents, top_n }` (Jina v1, Cohere v2, vLLM, llama.cpp) and read
+   * `results[{ index, relevance_score }]`. TEI's native endpoint wants `{ query, texts }` and
+   * answers `[{ index, score }]`: on a 422 that names `texts`, or a 404 under /v1, try that shape at
+   * the server root.
+   */
+  private async rerankCall(model: string, query: string, documents: string[], signal?: AbortSignal): Promise<number[]> {
+    if (!documents.length) return [];
+    const post = async (url: string, body: unknown) => {
+      try {
+        return await this.fetch(url, { method: "POST", headers: this.headers(), signal: signal ?? AbortSignal.timeout(60_000), body: JSON.stringify(body) });
+      } catch (err) {
+        if (isAbort(err)) throw err;
+        const cause = (err as { cause?: { code?: string } }).cause?.code;
+        throw new Error(`Could not reach ${this.base}: ${cause ?? (err instanceof Error ? err.message : String(err))}`);
+      }
+    };
+    let res = await post(`${this.base}/rerank`, { model, query, documents, top_n: documents.length });
+    let detail = res.ok ? "" : await res.text().catch(() => "");
+    const root = this.base.replace(/\/v\d+$/, "");
+    if (!res.ok && ((res.status === 422 && /texts/.test(detail)) || (res.status === 404 && root !== this.base))) {
+      res = await post(`${root}/rerank`, { query, texts: documents, truncate: true });
+      detail = res.ok ? "" : await res.text().catch(() => "");
+    }
+    if (!res.ok) throw new Error(`Rerank failed (${res.status}): ${detail.slice(0, 300) || res.statusText}`);
+    return parseRerankResponse(await res.json(), documents.length);
   }
 
   private headers(): Record<string, string> {

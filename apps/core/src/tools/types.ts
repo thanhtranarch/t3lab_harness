@@ -1,4 +1,4 @@
-import type { DrawingRef, JsonSchema, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { DrawingRef, JsonSchema, KnowledgeToolResult, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { RevitRow } from "../changesets/changesets.js";
 
 export interface ToolDef {
@@ -16,6 +16,8 @@ export interface ToolOutput {
   isError: boolean;
   /** Places in drawing sets the result is about. */
   refs?: DrawingRef[];
+  /** knowledge.search: queries and numbered passages, stored in the tool.result event. */
+  knowledge?: KnowledgeToolResult;
 }
 
 export interface CallContext {
@@ -29,7 +31,7 @@ export interface CallContext {
   actorLabel?: string;
   /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
   revitStaging?: RevitStaging;
-  /** The run the call belongs to and its tool.call event (Hub tools act for that run). Missing for CLI calls. */
+  /** The run the call belongs to and its tool.call event (Hub tools act for that run; knowledge citations are numbered per run). Missing for CLI calls. */
   runId?: string;
   callEventId?: string;
   callId?: string;

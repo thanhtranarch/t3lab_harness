@@ -1,4 +1,4 @@
-import type { ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import type { KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
 import { WHERE_LABEL, isLocalWhere } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -25,6 +25,7 @@ export function SettingsView() {
   const [info, setInfo] = useState<Results["core.info"]>();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
+  const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
   const [page, setPage] = useState<"general" | "devices">(() => (location.hash === "#devices" ? "devices" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
@@ -34,6 +35,7 @@ export function SettingsView() {
     core.call("core.info", {}).then(setInfo).catch(() => {});
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
     core.call("tools.servers", {}).then(setServers).catch(() => {});
+    core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
   }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
@@ -123,6 +125,31 @@ export function SettingsView() {
             <td className="t3-muted">Your devices connect in to this PC, over your Wi-Fi or your own Tailscale. No T3Lab server</td>
             <td className="t3-muted">You turn on Wi-Fi access or press Run tailscale serve in Settings → Devices</td>
             <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("devices")}>Devices</button></td>
+          </tr>
+          <tr>
+            <td>Web pages in knowledge bases</td>
+            <td className="t3-muted">Each page's address, and robots.txt of its site</td>
+            <td className="t3-muted">You press Add page or Refresh in Knowledge. Never in the background</td>
+            <td>
+              {kbNet?.pages.length ? (
+                <ul className="net-list">
+                  {kbNet.pages.slice(0, 20).map((p) => (
+                    <li key={p.url}>
+                      <span className="t3-data">{p.url}</span> <span className="t3-muted">{p.kbName}</span>{p.fetchedAt ? <span className="t3-data t3-faint"> {p.fetchedAt.slice(0, 16).replace("T", " ")}</span> : null}
+                    </li>
+                  ))}
+                  {kbNet.pages.length > 20 && <li className="t3-faint">{kbNet.pages.length - 20} more</li>}
+                </ul>
+              ) : (
+                <span className="t3-faint">None</span>
+              )}
+            </td>
+          </tr>
+          <tr>
+            <td>Built-in embedding model download</td>
+            <td className="t3-muted">{kbNet?.localModel.host ?? "huggingface.co"} (pinned files, SHA-256 checked)</td>
+            <td className="t3-muted">You press Install model in Knowledge. Once; then it runs on this PC</td>
+            <td>{kbNet?.localModel.installed ? <span className="t3-muted">Installed</span> : <span className="t3-faint">Not installed</span>}</td>
           </tr>
           <tr>
             <td>External agents (Claude Code, Codex…)</td>

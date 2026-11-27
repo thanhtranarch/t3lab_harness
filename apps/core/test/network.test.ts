@@ -58,7 +58,7 @@ describe("network privacy", () => {
       throw new Error(`no answer to ${method}`);
     };
 
-    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list"]) await call(m);
+    for (const m of ["core.info", "providers.list", "project.list", "tools.list", "tools.servers", "conversation.list", "knowledge.localModel", "knowledge.network"]) await call(m);
     const conv = (await call("conversation.create")) as { id: string };
     await call("events.subscribe", { conversationId: conv.id });
     await call("provider.models", { accountId: "mock" });

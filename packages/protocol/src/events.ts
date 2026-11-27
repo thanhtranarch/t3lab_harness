@@ -93,6 +93,8 @@ export interface MessageCreatedPayload {
   reasoning?: { text: string; opaque?: unknown }[];
   /** Tool calls the assistant made in this message. Their results follow as tool.result events. */
   toolCalls?: { id: string; name: string; args: unknown }[];
+  /** User messages: "Answer only from sources" was on for this question. The chat's toggle restores from it. */
+  grounded?: boolean;
 }
 export interface MessageDeltaPayload {
   messageId: string;

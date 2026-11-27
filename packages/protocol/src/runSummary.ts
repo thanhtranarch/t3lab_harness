@@ -4,6 +4,8 @@
  */
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
 import type { DrawingRef } from "./drawings.js";
+import type { KnowledgeCitation } from "./knowledge.js";
+import { knowledgeCitation } from "./composer.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
@@ -24,9 +26,12 @@ export interface RunToolStat {
 /** A place the run looked at: a sheet in a drawing set, or a knowledge document. */
 export interface RunSource {
   kind: "sheet" | "knowledge";
+  /** For a document that is not a PDF (Word, Excel, text, web page) the page is 0: open it with `cite`. */
   ref: DrawingRef;
   /** How many results pointed here. */
   hits: number;
+  /** A cited knowledge passage (Knowledge 3): its number in the run and where it is. */
+  cite?: Pick<KnowledgeCitation, "n" | "kbId" | "documentId" | "chunkId" | "path" | "title" | "kind" | "line" | "range" | "url" | "heading">;
 }
 
 /**
@@ -304,6 +309,18 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
             c.span.status = "error";
           } else c.span.status = "ok";
           addSources("sheet", p.refs);
+          // Cited passages of documents that are not PDFs (PDF passages came in as sheet refs above).
+          for (const c of p.knowledge?.citations ?? []) {
+            if (c.ref) continue;
+            const key = `knowledge|${c.documentId}|${c.chunkId}`;
+            const cur = sources.get(key);
+            if (cur) cur.hits++;
+            else
+              sources.set(key, {
+                kind: "knowledge", ref: { path: c.path, page: 0, label: knowledgeCitation(c).slice(1, -1) }, hits: 1,
+                cite: { n: c.n, kbId: c.kbId, documentId: c.documentId, chunkId: c.chunkId, path: c.path, title: c.title, kind: c.kind, ...(c.line ? { line: c.line } : {}), ...(c.range ? { range: c.range } : {}), ...(c.url ? { url: c.url } : {}), ...(c.heading ? { heading: c.heading } : {}) },
+              });
+          }
           if (c.call.server === "revit" || /revit|warning/i.test(c.call.name)) {
             const n = revitWarnings(p.text);
             if (n !== undefined) warnings.push(n);

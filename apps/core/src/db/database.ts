@@ -125,6 +125,14 @@ const MIGRATIONS: string[] = [
      detail_json TEXT
    );
    CREATE INDEX device_audit_ts ON device_audit(ts);`,
+  // Knowledge 3: search settings per base (rerank, floors, rewrite, grounded default), web pages
+  // (address, fetch time, extracted text) and the cell range of XLSX chunks. Only adds columns
+  // to the kb tables, so it can be renumbered freely.
+  `ALTER TABLE kb ADD COLUMN settings_json TEXT;
+   ALTER TABLE kb_document ADD COLUMN url TEXT;
+   ALTER TABLE kb_document ADD COLUMN fetched_at TEXT;
+   ALTER TABLE kb_document ADD COLUMN web_json TEXT;
+   ALTER TABLE kb_chunk ADD COLUMN cell_range TEXT;`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

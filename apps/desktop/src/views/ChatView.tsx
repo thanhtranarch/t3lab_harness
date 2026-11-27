@@ -12,6 +12,9 @@ import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
+import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
+import { citationsOfRun } from "../core/citations";
+import type { KnowledgeCitation } from "@t3lab/protocol";
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
@@ -83,6 +86,7 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
         )}
       </div>
     </details>
+    {tool.knowledge && <KnowledgeRowNote k={tool.knowledge} />}
     {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
     </>
   );
@@ -177,6 +181,13 @@ export function ChatView() {
   /** The message whose "Remember this" form is open; COMPOSER_MEMORY for /remember. */
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
+  /** The cited passage open in the source panel ("Open file"). */
+  const [source, setSource] = useState<KnowledgeCitation>();
+  /** "Answer only from sources": the user's choice per chat ("" = a chat not created yet). */
+  const [groundedPick, setGroundedPick] = useState<Record<string, boolean>>({});
+  /** A knowledge base of the project has "grounded by default" on. */
+  const [groundedDefault, setGroundedDefault] = useState(false);
+  const [hasKnowledge, setHasKnowledge] = useState(false);
 
   /* ── Composer keys: `/` commands and `@` mentions (step 17) ── */
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -363,6 +374,14 @@ export function ChatView() {
   }, [core]);
 
   useEffect(() => {
+    if (!projectId) return;
+    core.call("knowledge.list", { projectId }).then((b) => {
+      setHasKnowledge(b.length > 0);
+      setGroundedDefault(b.some((x) => x.settings?.groundedDefault));
+    }, () => setHasKnowledge(false));
+  }, [core, projectId]);
+
+  useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id);
   }, [projects, projectId, setProjectId]);
 
@@ -398,6 +417,7 @@ export function ChatView() {
   useEffect(() => {
     setReviewing(null);
     setRemembering(undefined);
+    setSource(undefined);
     if (!current) return;
     setThread(emptyThread);
     setChildEvents({});
@@ -506,7 +526,9 @@ export function ChatView() {
         ...(usesModel ? { accountId, model, ...(reasoning ? { reasoning } : {}) } : {}),
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
+        ...(grounded ? { grounded: true } : {}),
       });
+      if (!current) setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
     } catch (err) {
       // Give the draft back so nothing the user wrote or marked is lost.
       setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : atts }));
@@ -562,6 +584,13 @@ export function ChatView() {
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
   const question = pendingQuestion(thread);
   const meter = contextMeter(snap, selectedModel?.contextWindow);
+  /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
+  const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
+  const grounded = groundedPick[current ?? ""] ?? (lastUser ? !!lastUser.grounded : groundedDefault);
+  /** Which runs were grounded, and their numbered passages, for the answer chips. */
+  const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
+  const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
+  const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
 
   return (
     <>
@@ -608,7 +637,7 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className={`chat t3-tile${reviewed || inspecting ? " chat--review" : ""}`} aria-label="Chat">
+      <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label="Chat">
         <div className="msgs" ref={scroller}>
           {thread.parent && (
             <div className="parent-link" role="note">
@@ -660,7 +689,11 @@ export function ChatView() {
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : "a-text"}>
-                {m.text}
+                {m.role === "assistant" && !m.streaming && m.text ? (
+                  <AnswerText text={m.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />
+                ) : (
+                  m.text
+                )}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
               {m.toolCallIds?.map((id) => thread.tools[id] && (thread.delegations[id]
@@ -692,7 +725,11 @@ export function ChatView() {
             </div>
             {cards.get(m.id) && (
               <div className="turn">
-                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))} />
+                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
+                  onOpenSource={(src) => {
+                    const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
+                    if (c) (setReviewing(null), setInspecting(false), setSource(c));
+                  }} />
               </div>
             )}
             </Fragment>
@@ -810,6 +847,14 @@ export function ChatView() {
                   <option value="high">High effort</option>
                 </select>
               )}
+              {(hasKnowledge || grounded) && (
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost ground-toggle" aria-pressed={grounded}
+                  title={usesModel ? "Answer only from the knowledge bases: search first, cite every fact, say when the sources do not answer" : `${agent?.name ?? "This agent"} gets this rule as text only; the harness cannot force its search or check its answer`}
+                  onClick={() => setGroundedPick((g) => ({ ...g, [current ?? ""]: !grounded }))}>
+                  <i className="codicon codicon-book" aria-hidden="true" /> Only from sources
+                </button>
+              )}
+              {grounded && !usesModel && <span className="t3-faint hint agent-note">Sent as text only</span>}
               <span className="grow" />
               {usesModel && meter && (
                 <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} Click to see the blocks.`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
@@ -826,6 +871,7 @@ export function ChatView() {
           </div>
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
+        {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
         {inspecting && !reviewed && <ContextPanel snap={snap} {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})} onClose={() => setInspecting(false)} />}
       </main>
     </>

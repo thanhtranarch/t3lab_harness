@@ -12,6 +12,7 @@ import type {
   ChangeSetTarget,
   DrawingRef,
   ImageAttachment,
+  KnowledgeToolResult,
   MessageAttachment,
   MessageCreatedPayload,
   ModelQueuedPayload,
@@ -49,6 +50,8 @@ export interface ThreadTool {
   staged?: boolean;
   /** A delegated agent asks (Hub): its approval is shown here, "via" this agent. */
   via?: string;
+  /** knowledge.search: queries, numbered passages, reranker and dropped count. */
+  knowledge?: KnowledgeToolResult;
 }
 
 /** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
@@ -84,6 +87,8 @@ export interface ThreadMessage {
   reasoning: string;
   /** Files, documents and text the user attached (step 17). */
   attachments?: MessageAttachment[];
+  /** User messages sent with "Answer only from sources" on. */
+  grounded?: boolean;
   /** Images the user attached. */
   images?: ImageAttachment[];
   model?: string;
@@ -254,6 +259,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(p.model ? { model: p.model } : {}),
         ...(p.images?.length ? { images: p.images } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
+        ...(p.grounded ? { grounded: true } : {}),
         // An external agent answers under its own name.
         ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
@@ -329,7 +335,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}) });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {

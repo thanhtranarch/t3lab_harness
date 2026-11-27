@@ -69,7 +69,7 @@ function RunTimeline({ s }: { s: RunSummary }) {
 }
 
 /** The summary card at the end of a run (screen 2): quiet label / value rows, sources, timeline on request. */
-export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void }) {
+export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void }) {
   const [open, setOpen] = useState(false);
   const [cls, label] = RUN_STATUS[s.status];
   const rows = summaryRows(s);
@@ -110,9 +110,11 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview }: { summary: R
             <dt className="t3-label">Sources</dt>
             <dd className="refs run-sources">
               {sheets.map((r) => (
-                <button key={`${r.kind}:${r.ref.path}:${r.ref.page}`} className="t3-btn t3-btn--sm ref-btn" title={`${r.ref.path}, page ${r.ref.page}`} onClick={() => onOpenRef(r.ref)}>
-                  <i className={`codicon ${r.kind === "sheet" ? "codicon-file-pdf" : "codicon-book"}`} aria-hidden="true" />
-                  <span className="t3-data">{r.ref.label ?? `Page ${r.ref.page}`}</span>
+                // Word, Excel, text and web passages (page 0) open their passages, not the sheet viewer.
+                <button key={`${r.kind}:${r.ref.path}:${r.ref.page}:${r.cite?.chunkId ?? ""}`} className="t3-btn t3-btn--sm ref-btn" title={r.cite ? `[${r.cite.n}] ${r.cite.kind === "web" ? (r.cite.url ?? r.ref.path) : r.ref.path}` : `${r.ref.path}, page ${r.ref.page}`}
+                  disabled={!!r.cite && !onOpenSource} onClick={() => (r.cite ? onOpenSource?.(r) : onOpenRef(r.ref))}>
+                  <i className={`codicon ${r.kind === "sheet" ? "codicon-file-pdf" : r.cite?.kind === "web" ? "codicon-globe" : "codicon-book"}`} aria-hidden="true" />
+                  <span className="t3-data">{r.cite ? `[${r.cite.n}] ` : ""}{r.ref.label ?? `Page ${r.ref.page}`}</span>
                 </button>
               ))}
               {s.sources.length > sheets.length && <span className="t3-faint t3-data">{s.sources.length - sheets.length} more</span>}

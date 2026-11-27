@@ -11,7 +11,11 @@ import type { ServerWhere } from "./servers.js";
 /** File types a knowledge base reads. PDFs use their text layer (and OCR text the Drawings view has read). */
 export const KNOWLEDGE_TEXT_EXTENSIONS = [".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".ini", ".log", ".rst"] as const;
 
-export type KnowledgeDocKind = "pdf" | "text";
+/** Word and Excel files, read in the Core (no Python needed). */
+export const KNOWLEDGE_OFFICE_EXTENSIONS = [".docx", ".xlsx"] as const;
+
+/** web: a page fetched by URL when the user pressed Add (or Refresh); its path is the URL. */
+export type KnowledgeDocKind = "pdf" | "text" | "docx" | "xlsx" | "web";
 
 /**
  * queued: waits for the background job; parsing: being read; indexed: keyword searchable;
@@ -52,6 +56,9 @@ export interface KnowledgeDocument {
   embedded: number;
   /** Last embedding error; the document stays keyword searchable. */
   embedError?: string;
+  /** Web pages: the address and when it was fetched (ISO time). */
+  url?: string;
+  fetchedAt?: string;
 }
 
 /** The embedding model of a knowledge base (2.6). Changing it means embedding every chunk again. */
@@ -78,7 +85,65 @@ export interface KnowledgeBase {
   chunking: ChunkSettings;
   /** null: keyword search only. */
   embedding: KnowledgeEmbedding | null;
+  /** Rerank, score floors, query rewrite and the grounded default (Knowledge 3). */
+  settings: KnowledgeSettings;
   documents: KnowledgeDocument[];
+}
+
+/** A chat model or rerank model of a provider account, as the user picked it. Never a built-in default. */
+export interface KnowledgeModelRef {
+  accountId: string;
+  model: string;
+  /** Account label when it was chosen. */
+  label: string;
+  /** Where passages and the query go. */
+  where: ServerWhere;
+}
+
+/** Search settings of one knowledge base (docs/architecture.md 8.3). */
+export interface KnowledgeSettings {
+  rerank: {
+    /** off: fused order. model: a rerank model (`/rerank` endpoint). llm: the helper chat model scores passages. */
+    mode: "off" | "model" | "llm";
+    /** The rerank model for mode "model". */
+    model: KnowledgeModelRef | null;
+    /** Passages at the top of the fused list that are reranked. */
+    topN: number;
+    /** Reranked passages below this relevance (0..1) are dropped. */
+    minScore: number;
+  };
+  /** Chat model for LLM rerank and the LLM query rewrite, run at background priority. */
+  helper: KnowledgeModelRef | null;
+  /** Without rerank: a hit found only by meaning is dropped when its similarity is below this share of the best one. 0 turns it off. */
+  vectorCutoff: number;
+  rewrite: {
+    /** Expand abbreviations from the glossary (PCCC → phòng cháy chữa cháy) and add a variant without diacritics. */
+    glossary: boolean;
+    /** Ask the helper chat model for one more search query. */
+    llm: boolean;
+  };
+  /** New chats of the project start with "Answer only from sources" on. */
+  groundedDefault: boolean;
+}
+
+export const DEFAULT_KNOWLEDGE_SETTINGS: KnowledgeSettings = {
+  rerank: { mode: "off", model: null, topN: 20, minScore: 0.2 },
+  helper: null,
+  vectorCutoff: 0.75,
+  rewrite: { glossary: true, llm: true },
+  groundedDefault: false,
+};
+
+/** Fills settings stored by an older version with the defaults. */
+export function knowledgeSettings(s: Partial<KnowledgeSettings> | null | undefined): KnowledgeSettings {
+  const d = DEFAULT_KNOWLEDGE_SETTINGS;
+  return {
+    rerank: { ...d.rerank, ...(s?.rerank ?? {}) },
+    helper: s?.helper ?? null,
+    vectorCutoff: typeof s?.vectorCutoff === "number" ? s.vectorCutoff : d.vectorCutoff,
+    rewrite: { ...d.rewrite, ...(s?.rewrite ?? {}) },
+    groundedDefault: s?.groundedDefault ?? d.groundedDefault,
+  };
 }
 
 /** One search result: a chunk, with where it is and the matched words. */
@@ -113,7 +178,94 @@ export interface KnowledgeHit {
   box?: SheetBox;
   /** Opens the page in the sheet viewer; PDFs only. */
   ref?: DrawingRef;
+  /** Document kind (older hits have none: pdf or text). */
+  kind?: KnowledgeDocKind;
+  /** XLSX: the cell range of the chunk, "Sheet1!A12:F30". */
+  range?: string;
+  /** Web pages: the address. */
+  url?: string;
+  /** Relevance from the reranker, 0..1. */
+  rerankScore?: number;
+  /** The model that reranked this hit. */
+  rerankedBy?: string;
 }
+
+/**
+ * A passage the agent may cite as [n] in its answer. Numbers are stable within one run:
+ * the same chunk keeps its number when a later search finds it again.
+ */
+export interface KnowledgeCitation {
+  n: number;
+  chunkId: number;
+  kbId: string;
+  documentId: string;
+  path: string;
+  title: string;
+  kind: KnowledgeDocKind;
+  page?: number;
+  line?: number;
+  heading?: string;
+  range?: string;
+  url?: string;
+  /** The passage given to the model. */
+  text: string;
+  /** Opens the PDF page with the passage highlighted. */
+  ref?: DrawingRef;
+  rerankedBy?: string;
+  rerankScore?: number;
+}
+
+/** What knowledge.search returned in one call, kept in its tool.result event. */
+export interface KnowledgeToolResult {
+  /** The search queries that ran: the question first, then rewrites. */
+  queries: string[];
+  citations: KnowledgeCitation[];
+  rerankedBy?: string;
+  /** Hits left out by the score floor or the similarity cutoff. */
+  dropped: number;
+}
+
+/** The full retrieval pipeline (8.3): rewrite, hybrid search per query, fusion, rerank, score floors. */
+export interface KnowledgeRetrieval {
+  hits: KnowledgeHit[];
+  queries: string[];
+  /** Name of the reranker, when one ran. */
+  rerankedBy?: string;
+  dropped: { belowScore: number; belowCutoff: number };
+  /** True when vectors took part. */
+  hybrid: boolean;
+  notes: string[];
+}
+
+/** Account id of the built-in local embedding model (multilingual-e5-small in the Python worker). */
+export const LOCAL_EMBEDDING_ACCOUNT = "builtin";
+
+/** The built-in local embedding model: downloaded on the user's Install click, then it runs on this PC. */
+export interface LocalModelStatus {
+  /** unavailable: the knowledge worker cannot run here. */
+  state: "unavailable" | "not-installed" | "downloading" | "installed";
+  /** e.g. "multilingual-e5-small". A pinned file download, not a provider model id. */
+  model: string;
+  /** Hugging Face repository and pinned commit. */
+  repo: string;
+  revision: string;
+  /** Total download size in bytes. */
+  bytes: number;
+  /** Downloaded so far, while downloading. */
+  done?: number;
+  /** The knowledge worker (Python) must be installed too: Connections, OCR engine. */
+  workerReady: boolean;
+  detail?: string;
+  error?: string;
+}
+
+/** Web pages of knowledge bases, for Settings → Network calls. */
+export interface KnowledgeNetworkInfo {
+  pages: { url: string; kbName: string; fetchedAt?: string }[];
+  localModel: { host: string; installed: boolean };
+}
+
+export const looksLikeRerankModel = (id: string): boolean => /rerank/i.test(id);
 
 /** A file or folder in the project folder that can be added to a knowledge base. */
 export interface KnowledgeFile {

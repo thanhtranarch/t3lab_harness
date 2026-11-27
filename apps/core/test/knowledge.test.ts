@@ -287,7 +287,7 @@ describe("knowledge service", () => {
     await expect(kb.addSources(base.id, ["../x"])).rejects.toThrow(/outside/);
     await expect(kb.addSources(base.id, ["missing.txt"])).rejects.toThrow(/Not found/);
     writeFileSync(join(root, "model.ifc"), "x");
-    await expect(kb.addSources(base.id, ["model.ifc"])).rejects.toThrow(/not a PDF or a text file/);
+    await expect(kb.addSources(base.id, ["model.ifc"])).rejects.toThrow(/not a PDF, Word, Excel or text file/);
     await kb.addSources(base.id, ["bad.pdf", "bin.txt", "ok.md"]);
     await kb.idle();
     const docs = kb.get(base.id).documents;
@@ -320,12 +320,15 @@ describe("knowledge.search tool", () => {
     expect(tool.listTools()[0]).toMatchObject({ name: "search", risk: "read" });
     const out = await tool.call("search", { query: "fire wall EI 60" }, ctx);
     expect(out.isError).toBe(false);
-    expect(out.text).toContain("[fire.pdf, p. 1] 3 Fire safety (Specs/fire.pdf)");
+    expect(out.text).toContain("[1] fire.pdf, p. 1, 3 Fire safety (Specs/fire.pdf)");
+    // The glossary's synonym "fire wall" → "tường ngăn cháy" also finds the Vietnamese spec.
+    expect(out.knowledge?.queries).toEqual(["fire wall EI 60", "tường ngăn cháy EI 60"]);
+    expect(out.knowledge?.citations.map((c) => [c.n, c.path])).toEqual([[1, "Specs/fire.pdf"], [2, "spec.md"]]);
     expect(out.text).toContain("Fire walls between fire compartments");
     expect(out.refs![0]).toMatchObject({ path: "Specs/fire.pdf", page: 1, label: "fire.pdf, p. 1" });
 
     const vn = await tool.call("search", { query: "tuong ngan chay", max: 1 }, ctx);
-    expect(vn.text).toContain("[spec.md, line 7]");
+    expect(vn.text).toMatch(/\[\d\] spec\.md, line 7/);
     expect(vn.refs).toBeUndefined();
 
     expect((await tool.call("search", { query: "zebra" }, ctx)).text).toMatch(/No passages found/);
@@ -386,7 +389,7 @@ describe("knowledge RPCs", () => {
     await expect(ui.call("knowledge.reindex", { kbId: "nope" })).rejects.toThrow(/not found/);
 
     const cli = await rpc("cli");
-    for (const m of ["knowledge.create", "knowledge.addSources", "knowledge.delete", "knowledge.search"]) await expect(cli.call(m, { projectId: proj!.id, kbId: base.id, name: "x", paths: ["."], query: "x" })).rejects.toThrow(/CLI token cannot/);
+    for (const m of ["knowledge.create", "knowledge.addSources", "knowledge.delete", "knowledge.search", "knowledge.retrieve", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.localModel", "knowledge.network"]) await expect(cli.call(m, { projectId: proj!.id, kbId: base.id, name: "x", paths: ["."], query: "x" })).rejects.toThrow(/CLI token cannot/);
 
     const after = await ui.call<{ documents: unknown[] }>("knowledge.removeDocument", { kbId: base.id, documentId: list[0]!.documents[0]!.id });
     expect(after.documents).toHaveLength(1);

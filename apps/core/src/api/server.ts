@@ -497,7 +497,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "knowledge.embeddingModels":
         case "knowledge.setEmbedding":
         case "knowledge.embed":
-        case "knowledge.chunks": {
+        case "knowledge.chunks":
+        case "knowledge.retrieve":
+        case "knowledge.setSettings":
+        case "knowledge.addUrl":
+        case "knowledge.refreshUrl":
+        case "knowledge.localModel":
+        case "knowledge.installLocalModel":
+        case "knowledge.network": {
           const q = p as unknown as {
             projectId: string; kbId: string; name: string; paths: string[]; force?: boolean; documentId: string; query: string; limit: number; mode?: "hybrid" | "keyword";
             accountId: string; embedding?: { accountId: string; model: string } | null; text?: string; page?: number; embedded?: boolean; offset?: number;
@@ -529,6 +536,21 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return d.kb.removeDocument(q.kbId, q.documentId);
               case "knowledge.delete":
                 return { ok: d.kb.delete(q.kbId) };
+              case "knowledge.setSettings":
+                return d.kb.setSettings(q.kbId, (p as unknown as { settings: Parameters<KnowledgeService["setSettings"]>[1] }).settings);
+              case "knowledge.addUrl":
+                return await d.kb.addUrl(q.kbId, (p as unknown as { url: string }).url, life.signal);
+              case "knowledge.refreshUrl":
+                return await d.kb.refreshUrl(q.kbId, q.documentId, life.signal);
+              case "knowledge.localModel":
+              case "knowledge.installLocalModel":
+                if (!d.kb.local) throw new RpcFailure("not_found", "The built-in embedding model is not available in this installation");
+                return method === "knowledge.localModel" ? d.kb.local.status() : await d.kb.local.install();
+              case "knowledge.network":
+                return d.kb.network();
+              case "knowledge.retrieve":
+                if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+                return await d.kb.retrieve(q.projectId, q.query, { limit: q.limit, signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) });
               default:
                 if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
                 return (await d.kb.searchHybrid(q.projectId, q.query, { limit: q.limit, mode: q.mode ?? "hybrid", signal: life.signal, ...(q.kbId ? { kbId: q.kbId } : {}) })).hits;

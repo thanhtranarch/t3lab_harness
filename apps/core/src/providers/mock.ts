@@ -23,6 +23,18 @@ export class MockAdapter implements ProviderAdapter {
     // After a tool ran, report what it returned.
     if (lastMsg?.role === "tool") {
       const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
+      // Knowledge passages come numbered: answer from the first two and cite them, as a real model should.
+      const passages = [...results.map((r) => r.content.map((c) => (c.type === "text" ? c.text : "")).join("")).join("\n\n").matchAll(/^\[(\d+)\] [^\n]*\n([\s\S]*?)(?=\n\n\[\d+\] |$(?![\s\S]))/gm)].slice(0, 2);
+      if (passages.length) {
+        // The first full sentence of the passage (headings are short lines without a full stop).
+        const sentence = (t: string) => {
+          const line = t.split("\n").map((l) => l.replace(/^…|…$/g, "").trim()).find((l) => l.length >= 30 && /[.!?]$/.test(l) && !l.startsWith("|")) ?? t.replace(/\s+/g, " ").trim().slice(0, 160);
+          return (/^(.{20,240}?[.!?])(\s|$)/u.exec(line)?.[1] ?? line.slice(0, 200)).trim().replace(/[.!?]$/, "");
+        };
+        const cited = passages.map((m) => `${sentence(m[2]!)} [${m[1]}].`).join(" ");
+        yield* this.say(`From the sources: ${cited} This summary was written by the offline mock provider.`, req);
+        return;
+      }
       const summary = results.map((r) => `${r.isError ? "Error: " : ""}${r.content.map((c) => (c.type === "text" ? c.text : "")).join("").slice(0, 400)}`).join("\n");
       yield* this.say(`The tool returned:\n${summary}`, req);
       return;

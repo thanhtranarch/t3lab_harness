@@ -20,6 +20,10 @@ export interface Unit {
   para?: boolean;
   /** Heading level (1 = top), when this line is a heading. */
   heading?: number;
+  /** A block that is its own chunk (a table part with its header): never merged with text around it. */
+  own?: boolean;
+  /** XLSX: cell range of the block, "Sheet1!A12:F30". */
+  range?: string;
 }
 
 export interface Chunk {
@@ -33,6 +37,8 @@ export interface Chunk {
   box?: SheetBox;
   /** Start offset in `text` of each line, with its box (PDF) or line number (text file). */
   lines?: ChunkLine[];
+  /** XLSX: cell range, "Sheet1!A12:F30". */
+  range?: string;
 }
 
 export interface ChunkLine {
@@ -109,6 +115,7 @@ export function chunkUnits(units: Unit[], s: ChunkSettings): Chunk[] {
       tokens: tokensOf(text),
       ...(boxes.length ? { box: round(union(boxes)) } : {}),
       ...(lines.length ? { lines } : {}),
+      ...(cur[0]!.range ? { range: cur[0]!.range } : {}),
     });
     let tail: Unit[] = [];
     if (overlap && s.overlap > 0) {
@@ -122,6 +129,13 @@ export function chunkUnits(units: Unit[], s: ChunkSettings): Chunk[] {
   };
 
   for (const raw of units) {
+    // A block of its own (a table part) closes the chunk before it and after it.
+    if (raw.own) {
+      if (cur.some((c) => !c.heading)) emit(false);
+      cur = [...cur.filter((c) => c.heading), { ...raw, text: raw.text.slice(0, maxC) }];
+      emit(false);
+      continue;
+    }
     for (const u of splitLong(raw, maxC)) {
       if (u.heading) {
         if (cur.some((c) => !c.heading)) emit(false);

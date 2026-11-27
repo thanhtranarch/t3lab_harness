@@ -28,6 +28,7 @@ import type { AcpAgentConfig } from "./config.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.js";
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
+import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
 
 /** ACP tool kinds that only look at things; the rest may change something. */
 const READ_KINDS = new Set(["read", "search", "think", "fetch"]);
@@ -338,6 +339,8 @@ class AcpSession implements AgentSession {
     this.firstTurn = false;
     if (guide) blocks.push({ type: "text", text: guide });
     blocks.push(...attachmentBlocks(input.attachments ?? [], this.cwd, !!this.caps.promptCapabilities?.embeddedContext));
+    // "Answer only from sources": rules as text only; we cannot force the agent's search or check its answer.
+    if (input.grounded) blocks.push({ type: "text", text: GROUNDED_PROMPT_FOR_AGENTS });
     blocks.push({ type: "text", text: input.text });
 
     const conn = this.conn;

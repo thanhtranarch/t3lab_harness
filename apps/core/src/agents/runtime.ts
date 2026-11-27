@@ -5,7 +5,7 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
 export interface ContextRequest {
@@ -45,6 +45,11 @@ export interface AgentPrompt {
   accountId?: string;
   model?: string;
   reasoning?: ReasoningLevel;
+  /**
+   * "Answer only from sources" (Knowledge 3). The native agent searches first and answers only
+   * from cited passages; external agents get the rule as text, which they may not follow.
+   */
+  grounded?: boolean;
 }
 
 export interface EmitInput<P = unknown> {
@@ -61,6 +66,7 @@ export interface ToolRunResult {
   isError: boolean;
   durationMs: number;
   refs?: DrawingRef[];
+  knowledge?: KnowledgeToolResult;
 }
 
 export interface TurnContext {

@@ -190,7 +190,7 @@ describe("embedding during ingestion and hybrid search", () => {
     const { kb, store, project, root } = setup({ "fire.md": FIRE_SPEC, "long.md": `# Long\n\n${long}` }, server);
     kbs.push(kb);
     expect(() => kb.create(project.id, "X", undefined, { accountId: "nope", model: "m" })).toThrow(/Unknown provider account/);
-    expect((await kb.embeddingModels("srv-fake")).map((m) => m.id)).toEqual(["fake-embed-small", "fake-embed-large", "fake-chat"]);
+    expect((await kb.embeddingModels("srv-fake")).map((m) => m.id)).toEqual(["fake-embed-small", "fake-embed-large", "fake-chat", "fake-reranker"]);
     const base = kb.create(project.id, "Specs", undefined, { accountId: "srv-fake", model: "fake-embed-small" });
     expect(base.embedding).toEqual({ accountId: "srv-fake", model: "fake-embed-small", dims: null, where: "this-pc", label: "Fake server" });
     expect(server.requests).toHaveLength(0); // choosing a model calls nothing
@@ -225,7 +225,7 @@ describe("embedding during ingestion and hybrid search", () => {
     const conv = store.createConversation("c", project.id);
     const out = await tool.call("search", { query: "blaze partition", max: 2 }, { conversationId: conv.id, rootFolder: root });
     expect(out.text).toContain("(keyword and meaning)");
-    expect(out.text).toContain("[fire.md, line");
+    expect(out.text).toContain("] fire.md, line");
 
     // Re-index of unchanged files embeds nothing again.
     const before = server.requests.length;
