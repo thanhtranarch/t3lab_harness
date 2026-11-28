@@ -19,6 +19,10 @@ export const CloudProviderSettingsSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type CloudProviderSettings = z.infer<typeof CloudProviderSettingsSchema>;
+export const CloudCredentialSlotSchema = z.union([z.literal(0), z.literal(1)]);
+export type CloudCredentialSlot = z.infer<typeof CloudCredentialSlotSchema>;
+export type CloudProviderConnection = CloudProviderSettings & { credentialSlot?: CloudCredentialSlot };
+export const cloudCredentialName = (name: string, slot: CloudCredentialSlot) => slot === 0 ? name : `${name}_ALT`;
 
 /** Keychain and environment names. Long PEMs and session tokens are split before saving in Windows. */
 export const CLOUD_PROVIDER_SECRETS = {

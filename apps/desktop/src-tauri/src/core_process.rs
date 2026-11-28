@@ -166,8 +166,8 @@ impl CoreProcess {
     pub fn start(app: &AppHandle) -> Result<Self, String> {
         let mut cmd = core_command(app)?;
         // Keys from the keychain reach the Core as environment variables of its own process only.
-        for name in crate::secrets::allowed() {
-            if let Some(v) = crate::secrets::get(name) {
+        for name in crate::secrets::startup_names() {
+            if let Some(v) = crate::secrets::get(&name) {
                 cmd.env(name, v);
             }
         }

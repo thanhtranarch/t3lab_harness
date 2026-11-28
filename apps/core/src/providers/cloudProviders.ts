@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { CLOUD_PROVIDER_SECRETS as KEYS, CloudProviderSettingsSchema, type CloudProviderKind, type CloudProviderSettings, type ProviderAdapter } from "@t3lab/protocol";
+import { CLOUD_PROVIDER_SECRETS as KEYS, CloudCredentialSlotSchema, CloudProviderSettingsSchema, cloudCredentialName, type CloudCredentialSlot, type CloudProviderConnection, type CloudProviderKind, type CloudProviderSettings, type ProviderAdapter } from "@t3lab/protocol";
 import { AzureAdapter } from "./azure.js";
 import { BedrockAdapter } from "./bedrock.js";
 import type { ProviderRegistry, SecretSource } from "./registry.js";
@@ -12,7 +12,7 @@ export function takeCloudSecrets(): SecretSource {
   const values = new Map<string, string>();
   for (const keys of Object.values(KEYS)) {
     for (const names of Object.values(keys)) {
-      for (const name of names) {
+      for (const name of names.flatMap((base: string) => [base, cloudCredentialName(base, 1)])) {
         const value = process.env[name];
         if (value) values.set(name, value);
         delete process.env[name];
@@ -33,7 +33,7 @@ function devSettings(env: NodeJS.ProcessEnv): unknown[] {
 
 /** Persists only non-secret settings. Credentials arrive at startup from dev or from the Shell. */
 export class CloudProviders {
-  private settings = new Map<CloudProviderKind, CloudProviderSettings>();
+  private settings = new Map<CloudProviderKind, CloudProviderConnection>();
   private overrides = new Set<CloudProviderKind>();
 
   constructor(private readonly registry: ProviderRegistry, private readonly secrets: SecretSource, private readonly file: string | null, private readonly inShell: boolean) {}
@@ -45,7 +45,9 @@ export class CloudProviders {
         if (!Array.isArray(stored)) throw new Error("Expected a list of provider settings");
         for (const item of stored) {
           const parsed = CloudProviderSettingsSchema.safeParse(item);
-          if (parsed.success) this.settings.set(parsed.data.kind, parsed.data);
+          if (!parsed.success) continue;
+          const slot = CloudCredentialSlotSchema.optional().safeParse(item.credentialSlot);
+          if (slot.success) this.settings.set(parsed.data.kind, { ...parsed.data, ...(slot.data === 1 ? { credentialSlot: 1 as const } : {}) });
         }
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -62,26 +64,26 @@ export class CloudProviders {
     for (const setting of this.settings.values()) this.register(setting);
   }
 
-  list(): CloudProviderSettings[] {
+  list(): CloudProviderConnection[] {
     return [...this.settings.values()];
   }
 
-  save(setting: CloudProviderSettings): void {
-    if (!this.inShell && this.file) throw new Error("Use environment variables to configure providers in the browser.");
+  save(setting: CloudProviderSettings, credentialSlot: CloudCredentialSlot = 0): void {
+    if (!this.inShell) throw new Error("Use environment variables to configure providers in the browser.");
     const next = new Map(this.settings);
-    next.set(setting.kind, setting);
+    next.set(setting.kind, { ...setting, ...(credentialSlot === 1 ? { credentialSlot } : {}) });
     this.persist(next, setting.kind);
   }
 
   remove(kind: CloudProviderKind): void {
-    if (!this.inShell && this.file) throw new Error("Remove the provider from your development environment.");
+    if (!this.inShell) throw new Error("Remove the provider from your development environment.");
     const next = new Map(this.settings);
     next.delete(kind);
     this.persist(next, kind);
     this.registry.remove(kind);
   }
 
-  private persist(next: Map<CloudProviderKind, CloudProviderSettings>, changed: CloudProviderKind): void {
+  private persist(next: Map<CloudProviderKind, CloudProviderConnection>, changed: CloudProviderKind): void {
     if (this.file) {
       const stored = [...next.values()].filter((entry) => entry.kind === changed || !this.overrides.has(entry.kind));
       const temp = `${this.file}.tmp`;
@@ -92,8 +94,8 @@ export class CloudProviders {
     this.overrides.delete(changed);
   }
 
-  private register(setting: CloudProviderSettings): void {
-    const read = (names: readonly string[]): string => names.map((name) => this.secrets.get(name) ?? "").join("");
+  private register(setting: CloudProviderConnection): void {
+    const read = (names: readonly string[]): string => names.map((name) => this.secrets.get(cloudCredentialName(name, setting.credentialSlot ?? 0)) ?? "").join("");
     let adapter: ProviderAdapter;
     let baseUrl: string;
     switch (setting.kind) {

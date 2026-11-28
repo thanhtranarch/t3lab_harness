@@ -1227,10 +1227,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "provider.cloudSettings":
           return d.cloudProviders?.list() ?? [];
-        case "provider.saveCloudSettings":
+        case "provider.saveCloudSettings": {
           if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
-          d.cloudProviders.save(RequestSchemas["provider.saveCloudSettings"].parse(raw).settings);
+          const { settings, credentialSlot } = RequestSchemas["provider.saveCloudSettings"].parse(raw);
+          d.cloudProviders.save(settings, credentialSlot);
           return { ok: true };
+        }
         case "provider.removeCloudSettings":
           if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
           d.cloudProviders.remove(RequestSchemas["provider.removeCloudSettings"].parse(raw).kind);

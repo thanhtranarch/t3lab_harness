@@ -578,6 +578,8 @@ Design rules:
 Connections → Providers also supports one connection each for Claude on Amazon Bedrock,
 Claude on Google Vertex AI, and Azure OpenAI in public Azure. The app saves connection settings
 in `cloud-providers.json` and credentials in Windows Credential Manager through the Shell.
+Connection edits stage the new credentials in an alternate keychain slot before switching the
+saved settings to it. A failed save leaves the prior connection active.
 Restart the Core to apply changes. In browser development, set the corresponding variables
 from `.env.example` and restart the Core.
 
@@ -2979,7 +2981,9 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
-- Bedrock / Vertex / Azure adapters (DONE, see 4.3 and the status table).
+- Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
+  Live Windows validation remains: save each connection, restart the Core, use **Check connection**
+  to load the catalog, then send a chat with a model or deployment from that list.
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.
 - macOS/Linux builds (without Autodesk desktop bridges).

@@ -1,5 +1,5 @@
 import { generateKeyPairSync, verify } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { createServer as createHttp2Server, type Http2ServerRequest, type ServerHttp2Session } from "node:http2";
 import { tmpdir } from "node:os";
@@ -258,6 +258,43 @@ it("persists only cloud connection settings and removes inherited cloud secrets"
     new CloudProviders(registry, secrets, file, true).load({});
     expect(registry.account("bedrock")).toMatchObject({ kind: "bedrock", where: "cloud", credential: "keychain" });
     expect(JSON.stringify(registry.list())).not.toContain("test-secret");
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
+it("keeps the old credential slot active when staging succeeds but saving settings fails", () => {
+  const temporary = mkdtempSync(join(tmpdir(), "t3-cloud-slots-"));
+  const file = join(temporary, "cloud-providers.json");
+  const oldSettings = CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-east-1" });
+  const newSettings = CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-west-2" });
+  const accessed: string[] = [];
+  const secrets = { get: (name: string) => {
+    accessed.push(name);
+    return name.includes("SESSION_TOKEN") ? undefined : "fixture";
+  } };
+  const reload = () => {
+    accessed.length = 0;
+    const registry = new ProviderRegistry();
+    new CloudProviders(registry, secrets, file, true).load({});
+    return registry.account("bedrock")?.baseUrl;
+  };
+  try {
+    const cloud = new CloudProviders(new ProviderRegistry(), secrets, file, true);
+    cloud.save(oldSettings);
+    mkdirSync(file + ".tmp");
+    expect(() => cloud.save(newSettings, 1)).toThrow();
+    expect(cloud.list()).toEqual([oldSettings]);
+    expect(reload()).toContain("us-east-1");
+    expect(accessed).toContain("T3_BEDROCK_SECRET_ACCESS_KEY");
+    expect(accessed.every((name) => !name.endsWith("_ALT"))).toBe(true);
+
+    rmSync(file + ".tmp", { recursive: true });
+    cloud.save(newSettings, 1);
+    expect(reload()).toContain("us-west-2");
+    expect(accessed).toContain("T3_BEDROCK_SECRET_ACCESS_KEY_ALT");
+    expect(accessed.every((name) => name.endsWith("_ALT"))).toBe(true);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ ...newSettings, credentialSlot: 1 }]);
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
