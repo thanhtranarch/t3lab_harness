@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { HostBridge } from "../src/bridge/hostBridge.js";
+import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { loadConfig } from "../src/config.js";
 import { DrawingIndex } from "../src/drawings/index.js";
 import { loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
@@ -67,6 +68,7 @@ function registry(): ProviderRegistry {
   const cfg = loadConfig();
   const secrets = envSecrets();
   const r = ProviderRegistry.fromConfig(cfg, secrets);
+  new CloudProviders(r, takeCloudSecrets(), null, false).load();
   const servers = new CustomServers(r, secrets, join(cfg.dataDir, "accounts.json"));
   servers.load();
   if (servers.loadError) console.error(servers.loadError);

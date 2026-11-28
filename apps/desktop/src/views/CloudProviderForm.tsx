@@ -1,0 +1,141 @@
+import { useEffect, useState } from "react";
+import { CLOUD_PROVIDER_KINDS, CLOUD_PROVIDER_SECRETS, CloudProviderSettingsSchema, type CloudProviderKind, type CloudProviderSettings } from "@t3lab/protocol";
+import { useCore } from "../core/useCore";
+import { keychain, type Keychain } from "../core/secrets";
+import { shellDiag } from "../core/shell";
+import { useT, type MessageKey } from "../i18n";
+
+const PROVIDERS = {
+  bedrock: { name: "cloud.bedrock", settings: { region: "cloud.region" }, secrets: { accessKey: "cloud.accessKey", secretKey: "cloud.secretKey", sessionToken: "cloud.sessionToken" } },
+  vertex: { name: "cloud.vertex", settings: { project: "cloud.project", location: "cloud.location", serviceAccount: "cloud.serviceAccount" }, secrets: { privateKey: "cloud.privateKey" } },
+  azure: { name: "cloud.azure", settings: { tenant: "cloud.tenant", client: "cloud.client", subscription: "cloud.subscription", resourceGroup: "cloud.resourceGroup", resource: "cloud.resource" }, secrets: { clientSecret: "cloud.clientSecret" } },
+} as const;
+
+// Windows Credential Manager stores each part as UTF-16. Use no more than 2,000 bytes per part.
+const PART_LENGTH = 1000;
+async function saveSecret(vault: Keychain, names: readonly string[], value: string) {
+  for (const [index, name] of names.entries()) {
+    const part = value.slice(index * PART_LENGTH, (index + 1) * PART_LENGTH);
+    if (part) await vault.set(name, part);
+    else await vault.remove(name);
+  }
+}
+
+export function CloudProviderForm() {
+  const t = useT();
+  const core = useCore();
+  const [kind, setKind] = useState<CloudProviderKind>();
+  const [saved, setSaved] = useState<CloudProviderSettings[]>([]);
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [credentials, setCredentials] = useState<Record<string, string>>({});
+  const [error, setError] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [restart, setRestart] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const shell = shellDiag();
+  const vault = keychain();
+
+  useEffect(() => {
+    void core.call("provider.cloudSettings", {}).then(setSaved, () => setError(true));
+  }, [core]);
+
+  const open = (next: CloudProviderKind | undefined) => {
+    setKind(next);
+    setSettings(Object.fromEntries(Object.entries(saved.find((entry) => entry.kind === next) ?? {}).filter(([key]) => key !== "kind")));
+    setCredentials({});
+    setError(false);
+    setRemoving(false);
+  };
+  if (!vault || !shell) return <p className="t3-muted hint">{t("cloud.dev")}</p>;
+
+  const provider = kind ? PROVIDERS[kind] : undefined;
+  const names = kind ? CLOUD_PROVIDER_SECRETS[kind] as Record<string, readonly string[]> : {};
+  const parsed = CloudProviderSettingsSchema.safeParse({ ...settings, kind });
+  const ready = parsed.success && Object.entries(names).every(([key, keys]) => {
+    const value = credentials[key]?.trim() ?? "";
+    return (key === "sessionToken" || value.length > 0) && value.length <= keys.length * PART_LENGTH;
+  });
+
+  const save = async () => {
+    if (!ready || !parsed.success) return;
+    setPending(true);
+    setError(false);
+    try {
+      for (const [key, keys] of Object.entries(names)) await saveSecret(vault, keys, credentials[key]?.trim() ?? "");
+      await core.call("provider.saveCloudSettings", { settings: parsed.data });
+      setSaved((previous) => [...previous.filter((p) => p.kind !== kind), parsed.data]);
+      open(undefined);
+      setRestart(true);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!kind) return;
+    setPending(true);
+    setError(false);
+    try {
+      for (const keys of Object.values(names)) await saveSecret(vault, keys, "");
+      await core.call("provider.removeCloudSettings", { kind });
+      setSaved((previous) => previous.filter((p) => p.kind !== kind));
+      open(undefined);
+      setRestart(true);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const restartCore = async () => {
+    setPending(true);
+    setError(false);
+    try {
+      await shell.restartCore();
+      location.reload();
+    } catch {
+      setError(true);
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="add-server">
+      {restart && <p className="t3-muted hint">
+        {t("cloud.restartHint")} <button className="t3-btn t3-btn--sm" onClick={() => void restartCore()} disabled={pending}>{t("cloud.restart")}</button>
+      </p>}
+      <label className="t3-field">
+        <span className="t3-label">{t("cloud.configure")}</span>
+        <select className="t3-select" value={kind ?? ""} onChange={(e) => open(CLOUD_PROVIDER_KINDS.find((value) => value === e.target.value))} disabled={pending}>
+          <option value="">{t("cloud.choose")}</option>
+          {CLOUD_PROVIDER_KINDS.map((value) => <option key={value} value={value}>{t(PROVIDERS[value].name)}</option>)}
+        </select>
+      </label>
+      {provider && <form className="server-form t3-card" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); else setError(true); }}>
+        <p className="t3-muted hint">{t("cloud.storage")}</p>
+        {Object.entries(provider.settings).map(([key, label]) => <label key={key} className="t3-field">
+          <span className="t3-label">{t(label as MessageKey)}</span>
+          <input className="t3-input t3-data" required spellCheck={false} value={settings[key] ?? ""} disabled={pending}
+            onChange={(e) => setSettings((values) => ({ ...values, [key]: e.target.value }))} />
+        </label>)}
+        {Object.entries(provider.secrets).map(([key, label]) => <label key={key} className="t3-field">
+          <span className="t3-label">{t(label as MessageKey)}</span>
+          <input className="t3-input" type="password" autoComplete="off" required={key !== "sessionToken"} disabled={pending}
+            maxLength={(names[key]?.length ?? 1) * PART_LENGTH} value={credentials[key] ?? ""}
+            onChange={(e) => setCredentials((values) => ({ ...values, [key]: e.target.value }))} />
+        </label>)}
+        {kind === "vertex" && <p className="t3-muted hint">{t("cloud.pemHint")}</p>}
+        <div className="row-actions">
+          <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={pending}>{t("common.save")}</button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" disabled={pending} onClick={() => open(undefined)}>{t("common.cancel")}</button>
+          {saved.some((entry) => entry.kind === kind) && <button className="t3-btn t3-btn--sm" type="button" disabled={pending}
+            onClick={() => removing ? void remove() : setRemoving(true)}>{t(removing ? "cloud.confirmRemove" : "common.remove")}</button>}
+        </div>
+      </form>}
+      {error && <p className="hint err" role="alert">{t("cloud.saveError")}</p>}
+    </div>
+  );
+}

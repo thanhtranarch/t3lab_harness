@@ -267,7 +267,13 @@ export function fillTexts(packages, npmTexts = {}) {
 
 export function collect(root = repoRoot) {
   const tree = npmTree(root);
-  fillTexts(tree.packages, readJson(join(root, "scripts/third-party/downloaded.json")).npmTexts);
+  const thirdPartyDir = join(root, "scripts/third-party");
+  const { npmTexts, npmTextFiles } = readJson(join(thirdPartyDir, "downloaded.json"));
+  // The AWS SDK packages without licence files share the repository's Apache licence
+  // from aws/aws-sdk-js-v3 commit 54a3d0dbe09dac8bfa05f6e0d2654bac2b85d3e1.
+  const fileTexts = Object.fromEntries(Object.entries(npmTextFiles ?? {}).map(([name, file]) =>
+    [name, readFileSync(join(thirdPartyDir, file), "utf8").trim()]));
+  fillTexts(tree.packages, { ...npmTexts, ...fileTexts });
   return { shipped: [...tree.packages, ...shippedExtras(root)], downloaded: downloadedParts(root), missing: tree.missing };
 }
 

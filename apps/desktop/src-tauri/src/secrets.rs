@@ -12,7 +12,13 @@
 const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
-const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN"];
+const ALLOWED: &[&str] = &[
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN",
+    "T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY",
+    "T3_BEDROCK_SESSION_TOKEN", "T3_BEDROCK_SESSION_TOKEN_2", "T3_BEDROCK_SESSION_TOKEN_3", "T3_BEDROCK_SESSION_TOKEN_4",
+    "T3_VERTEX_PRIVATE_KEY", "T3_VERTEX_PRIVATE_KEY_2", "T3_VERTEX_PRIVATE_KEY_3", "T3_VERTEX_PRIVATE_KEY_4",
+    "T3_AZURE_CLIENT_SECRET",
+];
 
 /// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
 const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN"];
@@ -104,6 +110,17 @@ pub fn allowed() -> &'static [&'static str] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allows_cloud_provider_credentials_from_the_ui() {
+        for name in ["T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY", "T3_BEDROCK_SESSION_TOKEN_4",
+            "T3_VERTEX_PRIVATE_KEY", "T3_VERTEX_PRIVATE_KEY_4", "T3_AZURE_CLIENT_SECRET"] {
+            assert!(is_allowed(name));
+            assert!(!core_writable(name));
+        }
+        assert!(!is_allowed("T3_VERTEX_PRIVATE_KEY_5"));
+        assert!(!is_allowed("T3_AZURE_TENANT"));
+    }
 
     #[test]
     fn rejects_unknown_names() {

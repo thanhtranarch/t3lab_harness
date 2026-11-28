@@ -453,7 +453,7 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
 | Works offline | Yes, with local models | No |
 | Policy risk | Low | Medium to high, different per vendor (4.3) |
-| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, mock) | Designed, steps 4–6 in 12.2 |
+| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, Bedrock, Vertex AI, Azure OpenAI, mock) | Designed, steps 4–6 in 12.2 |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
 consumer service itself and never sends a plan token to a model API.
@@ -524,7 +524,7 @@ export type StreamEvent =
   | { type: "error"; code: string; message: string; retryable: boolean };
 
 export interface ProviderAdapter {
-  readonly kind: "anthropic" | "openai" | "gemini" | "openai-compatible" | "ollama";
+  readonly kind: ProviderKind; // includes the Bedrock, Vertex and Azure kinds
   listModels(): Promise<ModelInfo[]>;
   chat(req: ChatRequest): AsyncIterable<StreamEvent>;
   countTokens?(req: ChatRequest): Promise<number>;       // optional; else estimate
@@ -570,13 +570,27 @@ Design rules:
 |---|---|---|---|
 | **Anthropic** | Messages API (`api.anthropic.com`) | API key from the Anthropic Console | Streaming, tools, images, PDF input, prompt caching. |
 | **OpenAI** | Responses API (preferred); Chat Completions kept for compatibility | API key from the OpenAI platform | Streaming, tools, images. |
-| **Google Gemini** | Gemini API (Google AI Studio key). Vertex AI as a later option for companies. | API key | Streaming, tools, images. |
+| **Google Gemini** | Gemini API (Google AI Studio key). Vertex AI is available as a separate company connection. | API key | Streaming, tools, images. |
 | **Ollama** | `http://localhost:11434` (native API or its OpenAI-compatible `/v1`) | none | Auto-detect on start. Tool support depends on the model. |
 | **LM Studio** | `http://localhost:1234/v1` (OpenAI-compatible) | none | Auto-detect on start. |
 | **Other OpenAI-compatible** | User gives base URL (+ optional key) | optional key | llama.cpp server, vLLM, company gateways, OpenRouter, etc. |
 
-Companies may also use Claude through Amazon Bedrock or Google Vertex AI, and OpenAI through
-Azure. These are extra adapters for v2; the interface above already fits them.
+Connections → Providers also supports one connection each for Claude on Amazon Bedrock,
+Claude on Google Vertex AI, and Azure OpenAI in public Azure. The app saves connection settings
+in `cloud-providers.json` and credentials in Windows Credential Manager through the Shell.
+Restart the Core to apply changes. In browser development, set the corresponding variables
+from `.env.example` and restart the Core.
+
+| Provider | Discovery and inference | Credentials and access |
+|---|---|---|
+| Amazon Bedrock | Lists streaming Anthropic foundation models and active inference profiles in the configured region. Uses ConverseStream with the returned model or profile ID. | AWS IAM access key ID and secret access key, plus a session token for temporary credentials. The identity needs `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles` for profile discovery, and `bedrock:InvokeModelWithResponseStream` on the resources invoked. |
+| Google Vertex AI | Lists the Anthropic publisher catalog. Calls `streamRawPredict` with the returned model name in the configured project and location. Catalog entries may require model access to be enabled or may be unavailable in the selected location. | The service account email and private key obtain a short-lived Google Cloud access token. Enable the Vertex AI API and grant the service account access to use it and to invoke the selected publisher models. |
+| Azure OpenAI | Lists OpenAI deployments on the configured Azure resource through Azure Resource Manager. Sends chat completions to the resource's OpenAI v1 API using the deployment name. | The Microsoft Entra service principal acquires separate tokens for deployment discovery and inference. Grant resource-level Reader and Cognitive Services OpenAI User, or equivalent permissions. |
+
+All three stream chat, tool calls and usage through the existing provider interface. Azure
+and Bedrock use input capabilities where their discovery responses report them. Vertex's
+publisher listing does not report usable input capability limits, so the UI offers text by
+default. The catalog checks do not send prompts. The new adapters do not supply embeddings.
 
 #### B. Subscription connections (be careful)
 
@@ -2820,6 +2834,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
@@ -2964,7 +2979,7 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
-- Bedrock / Vertex / Azure adapters.
+- Bedrock / Vertex / Azure adapters (DONE, see 4.3 and the status table).
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.
 - macOS/Linux builds (without Autodesk desktop bridges).
