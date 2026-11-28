@@ -19,6 +19,12 @@ interface PublisherModel {
   versionState?: string;
 }
 
+export function vertexOrigin(location: string): string {
+  if (location === "global") return "https://aiplatform.googleapis.com";
+  if (location === "us" || location === "eu") return `https://aiplatform.${location}.rep.googleapis.com`;
+  return `https://${location}-aiplatform.googleapis.com`;
+}
+
 /** Claude via Vertex AI's Publisher catalog and streaming raw prediction. */
 export class VertexAdapter implements ProviderAdapter {
   readonly kind = "vertex";
@@ -28,8 +34,7 @@ export class VertexAdapter implements ProviderAdapter {
 
   constructor(private readonly options: Options) {
     const { location, tokenEndpoint = "https://oauth2.googleapis.com/token" } = options;
-    const api = location === "global" ? "aiplatform.googleapis.com" : `${location}-aiplatform.googleapis.com`;
-    this.endpoint = options.endpoint ?? `https://${api}`;
+    this.endpoint = options.endpoint ?? vertexOrigin(location);
     this.catalog = options.catalogEndpoint ?? "https://aiplatform.googleapis.com";
     this.token = accessToken(async (signal) => {
       const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");

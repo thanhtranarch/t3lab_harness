@@ -326,6 +326,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       yield errorEvent("stream", err instanceof Error ? err.message : String(err), true);
       return;
     }
+    if (this.kind === "azure" && !finish) {
+      if (req.signal?.aborted) yield { type: "finish", reason: "error" };
+      else yield errorEvent("incomplete_stream", "The Azure stream ended before the model finished.", true);
+      return;
+    }
     for (const call of calls.values()) {
       let args: unknown = {};
       try {

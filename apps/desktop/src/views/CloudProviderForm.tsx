@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CLOUD_PROVIDER_KINDS, CLOUD_PROVIDER_SECRETS, CloudProviderSettingsSchema, cloudCredentialName, type CloudCredentialSlot, type CloudProviderKind, type CloudProviderConnection } from "@t3lab/protocol";
+import { CLOUD_PROVIDER_KINDS, CLOUD_PROVIDER_SECRETS, CloudProviderSettingsSchema, cloudCredentialName, type CloudProviderKind, type CloudProviderConnection } from "@t3lab/protocol";
 import { useCore } from "../core/useCore";
 import { keychain, type Keychain } from "../core/secrets";
 import { shellDiag } from "../core/shell";
@@ -43,7 +43,7 @@ export function CloudProviderForm() {
     setKind(next);
     const connection = saved.find((entry) => entry.kind === next);
     const fields = Object.entries(connection ?? {}).filter((entry): entry is [string, string] =>
-      entry[0] !== "kind" && typeof entry[1] === "string");
+      entry[0] !== "kind" && entry[0] !== "credentialRef" && typeof entry[1] === "string");
     setSettings(Object.fromEntries(fields));
     setCredentials({});
     setError(false);
@@ -66,17 +66,26 @@ export function CloudProviderForm() {
     try {
       const latest = await core.call("provider.cloudSettings", {});
       const previous = latest.find((entry) => entry.kind === kind);
-      const oldSlot = previous?.credentialSlot ?? 0;
-      const credentialSlot: CloudCredentialSlot = previous && oldSlot === 0 ? 1 : 0;
-      // Keep the saved set usable if a password write or the settings save fails.
-      for (const [key, keys] of Object.entries(names)) {
-        await saveSecret(vault, keys.map((name) => cloudCredentialName(name, credentialSlot)), credentials[key]?.trim() ?? "");
+      const credentialRef = crypto.randomUUID().replaceAll("-", "").toUpperCase();
+      // A save publishes its own immutable set after the whole set has reached the vault.
+      const staged = Object.entries(names).map(([key, keys]) => ({
+        value: credentials[key]?.trim() ?? "",
+        names: keys.map((name) => cloudCredentialName(name, credentialRef)),
+      }));
+      try {
+        for (const secret of staged) await saveSecret(vault, secret.names, secret.value);
+      } catch (err) {
+        // Nothing was published, so these staged keys cannot be in use.
+        for (const secret of staged) {
+          for (const name of secret.names) await vault.remove(name).catch(() => {});
+        }
+        throw err;
       }
-      await core.call("provider.saveCloudSettings", { settings: parsed.data, credentialSlot });
-      if (previous) {
-        for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, oldSlot)).catch(() => {});
+      await core.call("provider.saveCloudSettings", { settings: parsed.data, credentialRef });
+      if (previous?.credentialRef) {
+        for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, previous.credentialRef)).catch(() => {});
       }
-      setSaved((entries) => [...entries.filter((p) => p.kind !== kind), { ...parsed.data, credentialSlot }]);
+      setSaved((entries) => [...entries.filter((p) => p.kind !== kind), { ...parsed.data, credentialRef }]);
       open(undefined);
       setRestart(true);
     } catch {
@@ -91,10 +100,11 @@ export function CloudProviderForm() {
     setPending(true);
     setError(false);
     try {
+      const latest = await core.call("provider.cloudSettings", {});
+      const removed = latest.find((entry) => entry.kind === kind)?.credentialRef;
       await core.call("provider.removeCloudSettings", { kind });
-      for (const name of Object.values(names).flat()) {
-        await vault.remove(name);
-        await vault.remove(cloudCredentialName(name, 1));
+      if (removed) {
+        for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, removed)).catch(() => {});
       }
       setSaved((previous) => previous.filter((p) => p.kind !== kind));
       open(undefined);

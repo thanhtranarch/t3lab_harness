@@ -219,6 +219,31 @@ describe("fallback server (4.5)", () => {
     await ui.call("run.cancel", { runId: busy });
   });
 
+  it("asks again when a cloud account has a new configuration under the same provider ID", async () => {
+    const { c, ui, project, conv } = await boot(failing("network", true));
+    const setAzure = (resource: string) => c.providers.add({
+      id: "azure", kind: "azure", label: "Azure OpenAI", credential: "keychain",
+      baseUrl: `https://${resource}.openai.azure.com`, where: "cloud",
+    }, new MockAdapter(), `cloud:${resource}`);
+    setAzure("first");
+    await ui.call("fallback.set", { accountId: "local", entry: { list: [{ accountId: "azure", model: "deployment" }], queueWaitMs: null } });
+    const first = await send(ui, conv.id);
+    const request = await until(() => of<ConsentRequestedPayload>(c, first, "consent.requested")[0]);
+    expect(request.payload.to.host).toBe("first.openai.azure.com");
+    await ui.call("consent.respond", { consentId: request.payload.consentId, decision: "allow_project" });
+    expect((await until(() => ended(c, first))).type).toBe("run.finished");
+    expect(await ui.call("fallback.get")).toMatchObject({ projectConsents: { [project.id]: ["azure"] } });
+
+    setAzure("second");
+    expect(await ui.call("fallback.get")).toMatchObject({ projectConsents: { [project.id]: [] } });
+    const second = await send(ui, conv.id);
+    const changed = await until(() => of<ConsentRequestedPayload>(c, second, "consent.requested")[0]);
+    expect(changed.payload.to.host).toBe("second.openai.azure.com");
+    await ui.call("consent.respond", { consentId: changed.payload.consentId, decision: "deny" });
+    expect((await until(() => ended(c, second))).type).toBe("run.failed");
+    expect(of(c, second, "model.fallback")).toHaveLength(0);
+  });
+
   it("local → cloud asks once per chat; 'always for this project' is stored; Deny fails with a clear message", async () => {
     const { c, ui, project, conv } = await boot(failing("network", true));
     await ui.call("fallback.set", { accountId: "local", entry: { list: [{ accountId: "cloud", model: "cloud-model" }], queueWaitMs: null } });
