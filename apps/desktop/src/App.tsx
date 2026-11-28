@@ -13,6 +13,7 @@ import { KnowledgeView } from "./views/KnowledgeView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsView } from "./views/SettingsView";
 import { SkillsView } from "./views/SkillsView";
+import { StartupError } from "./views/StartupError";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 // pdf.js is large; load the viewer when the Drawings view first opens.
@@ -91,7 +92,7 @@ export function App() {
           <span className="brand-name">T3Lab Harness</span>
         </div>
         <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
-          {error ? t("app.coreNotFound", { error }) : state === "open" ? t("app.coreConnected") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
+          {error ? t("startup.coreTitle") : state === "open" ? t("app.coreConnected") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
         </span>
       </header>
 
@@ -136,7 +137,7 @@ export function App() {
             <ApprovalsDock />
           </>
         ) : (
-          <main className="main-span t3-tile empty">{error ? t("app.coreNotFoundLong", { error }) : t("app.starting")}</main>
+          error ? <StartupError kind="core" detail={error} /> : <main className="main-span t3-tile empty">{t("app.starting")}</main>
         )}
       </AppStateContext.Provider>
       </OpenChatContext.Provider>

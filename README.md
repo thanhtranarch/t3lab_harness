@@ -529,6 +529,26 @@ pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.js
 - **Licences:** `THIRD_PARTY_NOTICES.txt` in the install folder and **Settings → About → Licences** (searchable, with full texts) list every part that ships (Core, CLI and UI packages, Node.js, uv, fonts) and, separately, what is downloaded on your click (the knowledge worker's Python wheels, ifcopenshell LGPL-3.0 in a separate process, the e5 model, MCP servers, the APS Viewer from Autodesk's CDN). CI fails on a missing licence or a GPL/AGPL one (`node scripts/third-party.mjs check`).
 - **Not yet:** a test on a locked-down company PC.
 
+## If the window stays empty or black
+
+The installed app writes logs to **`%LOCALAPPDATA%\T3Lab\Harness\logs`** (portable: `logs` next to the exe):
+
+- `shell.log`: app start, the Core start (and why it failed), page loads, UI errors before and after start-up, crashes.
+- `core.log`: the Core's own output. Neither file holds keys or chat text. Each is cut to `<name>.1` at 2 MB.
+
+What the window shows instead of a blank screen:
+
+- **The Core did not start:** the reason and the Core's last log lines, with **Start the Core again** and **Open log folder**. The window opens at once; the Core starts in the background (up to 60 s on a first start while antivirus scans it).
+- **The page could not start** (a script did not load, or threw before the app drew anything, or nothing after 20 s): a plain error screen from `public/boot.js` with the error, **Reload window**, **Open log folder** and **Open DevTools**. A render error later shows the same kind of screen (React error boundary).
+
+**DevTools in the installed app:** start it once with `T3_DEVTOOLS=1` (DevTools open at start), or turn on **Settings → Diagnostics → Allow DevTools (F12)** and restart. Off by default.
+
+In PowerShell, in the app's install folder (by default under `%LOCALAPPDATA%`; the shortcut's Properties → Target shows it):
+
+```powershell
+$env:T3_DEVTOOLS = "1"; Start-Process (Get-ChildItem *.exe -Exclude uninstall.exe)[0].FullName
+```
+
 ## Download and update
 
 Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).

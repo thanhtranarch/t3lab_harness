@@ -12,16 +12,19 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "T3Lab Harness",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "backgroundColor": "#0E0E10"
+        "backgroundColor": "#0E0E10",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src http://127.0.0.1:*"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src http://127.0.0.1:*"
     }
   },
   "bundle": {

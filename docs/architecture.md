@@ -401,7 +401,9 @@ flowchart TB
     remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
-    logs\
+    shell.json         Shell settings (Allow DevTools)
+  logs\                shell.log (Shell start, Core start, page loads, UI errors, panics) and
+                       core.log (the Core's stderr); each cut to <name>.1 at 2 MB
   runtimes\            managed, downloaded on demand
     python\            Python builds managed by uv
     venvs\<server-id>\ one environment per MCP server / worker
@@ -410,7 +412,12 @@ flowchart TB
   cache\               safe to delete
 ```
 
-Portable mode: if a file `portable.flag` is next to the exe, `data\` and `runtimes\` are created
+The Shell passes `data\` to the Core as `T3_DATA_DIR`; it is the same folder the Core and the `t3lab`
+CLI use by default. (Builds before 2026-11-28 used `%LOCALAPPDATA%\vn.t3lab.harness\data`, so the CLI
+did not find the app's Core; the Shell moves that folder once, if the new one does not exist yet.
+WebView2's own profile stays in `%LOCALAPPDATA%\vn.t3lab.harness\EBWebView`.)
+
+Portable mode: if a file `portable.flag` is next to the exe, `data\`, `logs\` and `runtimes\` are created
 next to the exe instead (USB stick or network folder). Secrets still go to the Credential
 Manager of the current Windows user.
 

@@ -11,6 +11,7 @@ import { LicensesPanel } from "./LicensesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
 import { LanguageSettings } from "./LanguageSettings";
+import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
 /**
@@ -202,6 +203,9 @@ export function SettingsView() {
 
       <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
       <ChangeSetSettings />
+
+      <h2 className="t3-title section" id="diagnostics">{t("diagnostics.title")}</h2>
+      <DiagnosticsSettings />
 
       <h2 className="t3-title section">{t("settings.data")}</h2>
       <table className="t3-table">
