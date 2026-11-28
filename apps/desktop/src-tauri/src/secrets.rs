@@ -12,7 +12,15 @@
 const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
-const ALLOWED: &[&str] = &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN"];
+const ALLOWED: &[&str] = &[
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN",
+];
+const CLOUD_KEYS: &[&str] = &[
+    "T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY",
+    "T3_BEDROCK_SESSION_TOKEN", "T3_BEDROCK_SESSION_TOKEN_2", "T3_BEDROCK_SESSION_TOKEN_3", "T3_BEDROCK_SESSION_TOKEN_4",
+    "T3_VERTEX_PRIVATE_KEY", "T3_VERTEX_PRIVATE_KEY_2", "T3_VERTEX_PRIVATE_KEY_3", "T3_VERTEX_PRIVATE_KEY_4",
+    "T3_AZURE_CLIENT_SECRET",
+];
 
 /// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
 const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN"];
@@ -29,7 +37,9 @@ pub fn is_server_key(name: &str) -> bool {
 
 /// A name the keychain may hold: a fixed one, or a custom server's key.
 pub fn is_allowed(name: &str) -> bool {
-    ALLOWED.contains(&name) || is_server_key(name)
+    ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
+        || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
+        || is_server_key(name)
 }
 
 /// The keychain name of a server's key, as the Core computes it: `srv-office-gpu-1a2b` → `T3_SERVER_KEY_OFFICE_GPU_1A2B`.
@@ -97,13 +107,29 @@ pub fn delete(name: &str) -> Result<(), String> {
     }
 }
 
-pub fn allowed() -> &'static [&'static str] {
-    ALLOWED
+pub fn startup_names() -> impl Iterator<Item = String> {
+    ALLOWED.iter().chain(CLOUD_KEYS).map(|name| name.to_string())
+        .chain(CLOUD_KEYS.iter().map(|name| format!("{name}_ALT")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allows_cloud_provider_credentials_from_the_ui() {
+        for name in ["T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY", "T3_BEDROCK_SESSION_TOKEN_4",
+            "T3_VERTEX_PRIVATE_KEY", "T3_VERTEX_PRIVATE_KEY_4", "T3_AZURE_CLIENT_SECRET"] {
+            assert!(is_allowed(name));
+            assert!(!core_writable(name));
+            let alternate = format!("{name}_ALT");
+            assert!(is_allowed(&alternate));
+            assert!(startup_names().any(|key| key == alternate));
+        }
+        assert!(!is_allowed("T3_VERTEX_PRIVATE_KEY_5"));
+        assert!(!is_allowed("T3_AZURE_TENANT"));
+        assert!(!is_allowed("APS_REFRESH_TOKEN_ALT"));
+    }
 
     #[test]
     fn rejects_unknown_names() {

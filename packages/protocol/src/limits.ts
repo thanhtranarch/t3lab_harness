@@ -35,6 +35,9 @@ export const UNKNOWN_WINDOW: Record<ProviderKind, number> = {
   "openai-compatible": 8_192,
   ollama: 8_192,
   mock: 32_000,
+  bedrock: 32_768,
+  vertex: 32_768,
+  azure: 32_768,
 };
 
 /** Images per request, from the provider docs above. Our own composer sends at most MAX_IMAGES per message. */

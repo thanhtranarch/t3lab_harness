@@ -4,6 +4,7 @@
  * The Core also pushes { type: "event", event } for subscribed conversations.
  */
 import { z } from "zod";
+import { CLOUD_PROVIDER_KINDS, CloudCredentialSlotSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
@@ -417,6 +418,9 @@ export const RequestSchemas = {
   "queue.set": QueueSetSchema,
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
+  "provider.cloudSettings": z.object({}),
+  "provider.saveCloudSettings": z.object({ settings: CloudProviderSettingsSchema, credentialSlot: CloudCredentialSlotSchema }),
+  "provider.removeCloudSettings": z.object({ kind: z.enum(CLOUD_PROVIDER_KINDS) }),
   /** Adds an OpenAI-compatible server by base URL (4.5). Makes no network call. */
   "provider.addServer": z.object({
     label: z.string().trim().min(1).max(80),
@@ -658,6 +662,9 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "queue.set": QueueInfo;
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;
+  "provider.cloudSettings": CloudProviderConnection[];
+  "provider.saveCloudSettings": { ok: true };
+  "provider.removeCloudSettings": { ok: true };
   "provider.addServer": ProviderAccount;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;

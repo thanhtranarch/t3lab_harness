@@ -1,3 +1,4 @@
+import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
@@ -67,6 +68,7 @@ export interface ServerDeps {
   providers: ProviderRegistry;
   /** Custom model servers. Account editing is for the UI token only, never in CLI_METHODS. */
   servers?: CustomServers;
+  cloudProviders?: CloudProviders;
   tools: ToolHost;
   /** Built-in MCP catalogue. Connect and disconnect are for the UI token only, never in CLI_METHODS. */
   catalog?: McpCatalog;
@@ -140,6 +142,7 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
   "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
@@ -1222,6 +1225,18 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!a) throw new RpcFailure("not_found", "Unknown provider account");
           return a.healthCheck();
         }
+        case "provider.cloudSettings":
+          return d.cloudProviders?.list() ?? [];
+        case "provider.saveCloudSettings": {
+          if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
+          const { settings, credentialSlot } = RequestSchemas["provider.saveCloudSettings"].parse(raw);
+          d.cloudProviders.save(settings, credentialSlot);
+          return { ok: true };
+        }
+        case "provider.removeCloudSettings":
+          if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
+          d.cloudProviders.remove(RequestSchemas["provider.removeCloudSettings"].parse(raw).kind);
+          return { ok: true };
         case "provider.addServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           const q = RequestSchemas["provider.addServer"].parse(raw);

@@ -4,7 +4,7 @@ import { parseSse } from "./sse.js";
 import { parseRerankResponse } from "../knowledge/rerank.js";
 
 export interface OpenAICompatibleOptions {
-  kind: Extract<ProviderKind, "openai" | "openai-compatible" | "ollama">;
+  kind: Extract<ProviderKind, "openai" | "openai-compatible" | "ollama" | "azure">;
   /** For example https://api.openai.com/v1 or http://127.0.0.1:11434/v1 */
   baseUrl: string;
   apiKey?: string;
@@ -259,7 +259,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           messages: toOpenAIMessages(req.messages, { files: this.kind === "openai" }),
           stream: true,
           stream_options: { include_usage: true },
-          ...(req.maxOutputTokens ? { max_tokens: req.maxOutputTokens } : {}),
+          ...(req.maxOutputTokens ? (this.kind === "azure" ? { max_completion_tokens: req.maxOutputTokens } : { max_tokens: req.maxOutputTokens }) : {}),
           ...(req.tools?.length
             ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })), tool_choice: req.toolChoice ?? "auto" }
             : {}),

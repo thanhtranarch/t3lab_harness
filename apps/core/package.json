@@ -19,6 +19,8 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.6.0",
     "@anthropic-ai/sdk": "^1.14.0",
+    "@aws-sdk/client-bedrock": "^3.1179.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1179.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@t3lab/protocol": "workspace:*",
     "pdfjs-dist": "6.5.438",

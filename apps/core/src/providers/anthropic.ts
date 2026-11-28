@@ -11,6 +11,8 @@ export interface AnthropicAdapterOptions {
   /** Pass a client for tests; otherwise one is built from apiKey (or the SDK's own credential lookup). */
   client?: Anthropic;
   apiKey?: string;
+  /** Vertex has a separate catalog and no Messages API model lookup. */
+  messagesOnly?: boolean;
   /**
    * Server-side refusal fallback (beta). "default" lets the API pick a fallback model
    * when a safety classifier declines a request. Turned off per model if the API rejects it.
@@ -160,12 +162,12 @@ export class AnthropicAdapter implements ProviderAdapter {
   }
 
   async buildParams(req: ChatRequest, withFallback: boolean): Promise<BetaStreamParams> {
-    const info = await this.modelInfo(req.model);
+    const info = this.opts.messagesOnly ? undefined : await this.modelInfo(req.model);
     const caps = info?.capabilities;
     const { system, messages } = toAnthropicMessages(req.messages);
     const adaptive = supported(caps, "thinking", "types", "adaptive");
     const effortLevel = req.reasoning && req.reasoning !== "off" ? req.reasoning : req.reasoning === "off" ? "low" : undefined;
-    const maxTokens = req.maxOutputTokens ?? Math.min(info?.max_tokens ?? 16_000, 64_000);
+    const maxTokens = req.maxOutputTokens ?? Math.min(info?.max_tokens ?? (this.opts.messagesOnly ? 4096 : 16_000), 64_000);
     return {
       model: req.model,
       max_tokens: maxTokens,
@@ -177,7 +179,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       ...(effortLevel && supported(caps, "effort", effortLevel) ? { output_config: { effort: effortLevel } } : {}),
       ...(req.tools?.length
         ? {
-            tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema, eager_input_streaming: true })),
+            tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema, ...(!this.opts.messagesOnly ? { eager_input_streaming: true } : {}) })),
             tool_choice: { type: req.toolChoice === "none" ? ("none" as const) : ("auto" as const) },
           }
         : {}),

@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Enterprise model providers.** Connections → Providers adds Claude on Amazon Bedrock and Google Vertex AI, and Azure OpenAI deployments. Models are discovered at runtime. Credentials are stored in Windows Credential Manager in the app or set through environment variables in development. Failed edits preserve the previous saved credentials.
+
 - **Fixed: the installed Windows app could show only a black window.** The Shell started the Core on the main thread before the window could draw, and quit without a message if the Core failed. The window now opens at once and the Core starts in the background. WebView2's Local Network Access check, which blocks the page from connecting to the Core on `127.0.0.1`, is turned off for the app's own window, and the window's security policy now allows WebAssembly (the IFC viewer).
 - **Logs and error screens.** `%LOCALAPPDATA%\T3Lab\Harness\logs\shell.log` and `core.log`. If the Core does not start, the window shows why, with **Start the Core again** and **Open log folder**; if the page itself cannot start, a plain error screen replaces the empty window.
 - **DevTools in the installed app**, off by default: start it with `T3_DEVTOOLS=1`, or Settings → Diagnostics → Allow DevTools and restart.
