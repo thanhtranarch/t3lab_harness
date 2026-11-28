@@ -15,6 +15,7 @@
     "dev:web": "pnpm --filter @t3lab/desktop dev",
     "dev:app": "pnpm --filter @t3lab/desktop tauri dev",
     "t3lab": "pnpm --silent --filter @t3lab/cli dev",
+    "eval:bim": "pnpm --silent --filter @t3lab/core eval:bim",
     "package:resources": "node scripts/package-resources.mjs",
     "bump-version": "node scripts/bump-version.mjs",
     "release:check": "node scripts/release-check.mjs"

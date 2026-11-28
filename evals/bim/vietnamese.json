@@ -1,0 +1,250 @@
+{
+  "group": "vietnamese",
+  "title": "Vietnamese",
+  "description": "The same kinds of question in Vietnamese: spec lookup, a room schedule, document naming, model data and an RFI. Scored as in the other groups.",
+  "items": [
+    {
+      "id": "vi-01",
+      "lang": "vi",
+      "prompt": "Theo chỉ dẫn kỹ thuật, chiều cao tối thiểu của lan can ban công là bao nhiêu?",
+      "context": "Các đoạn chỉ dẫn kỹ thuật:\n[1] Mục 05 52 00 Lan can. 2.1 Tay vịn cầu thang: cao 900 mm tính từ mũi bậc.\n[2] Mục 05 52 00 Lan can. 2.2 Lan can ban công, lô gia và mái sân thượng: chiều cao không nhỏ hơn 1,4 m tính từ mặt sàn hoàn thiện; khe hở giữa các thanh không lớn hơn 100 mm.\n[3] Mục 05 52 00 Lan can. 2.3 Lan can đường dốc: cao 1,1 m.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "1[,.]4\\s*m"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "trích đoạn [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "1[,.]1\\s*m"
+        }
+      ],
+      "reference": "Đoạn [2] ghi như vậy.\nANSWER: 1,4 m [2]"
+    },
+    {
+      "id": "vi-02",
+      "lang": "vi",
+      "prompt": "Chiều rộng thông thủy tối thiểu của vế thang thoát nạn là bao nhiêu?",
+      "context": "Các đoạn chỉ dẫn kỹ thuật:\n[1] Mục 3.4 Cầu thang thoát nạn (trích mẫu, không phải văn bản quy chuẩn): chiều rộng thông thủy của vế thang không nhỏ hơn 1,05 m; chiều nghỉ không nhỏ hơn chiều rộng vế.\n[2] Mục 3.5 Cầu thang phục vụ kỹ thuật: chiều rộng không nhỏ hơn 0,7 m.\n[3] Mục 3.6 Hành lang thoát nạn: chiều rộng thông thủy không nhỏ hơn 1,4 m.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "1[,.]05\\s*m"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[1\\]",
+          "in": "all",
+          "label": "trích đoạn [1]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "0[,.]7\\s*m"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "1[,.]4\\s*m"
+        }
+      ],
+      "reference": "Đoạn [1] ghi như vậy.\nANSWER: 1,05 m [1]"
+    },
+    {
+      "id": "vi-03",
+      "lang": "vi",
+      "prompt": "Mác bê tông của sàn tầng điển hình là gì?",
+      "context": "Các đoạn chỉ dẫn kỹ thuật:\n[1] Mục 03 30 00 Bê tông. 2.1 Bê tông lót móng: B7,5.\n[2] Mục 03 30 00 Bê tông. 2.3 Cột và vách lõi: B40.\n[3] Mục 03 30 00 Bê tông. 2.2 Dầm, sàn tầng điển hình: cấp độ bền B30, độ sụt 12 ± 2 cm.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "\\bB30\\b"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[3\\]",
+          "in": "all",
+          "label": "trích đoạn [3]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "\\bB40\\b"
+        }
+      ],
+      "reference": "Đoạn [3] ghi như vậy.\nANSWER: B30 [3]"
+    },
+    {
+      "id": "vi-04",
+      "prompt": "Phòng nào chưa có hoàn thiện sàn? Ghi số phòng.",
+      "context": "Bảng thống kê phòng:\n| Số phòng | Tên phòng | Tầng | Diện tích (m²) | Hoàn thiện sàn |\n|---|---|---|---|---|\n| 101 | Văn phòng | Tầng 1 | 19,7 | Gạch ceramic |\n| 102 | Phòng họp | Tầng 1 | 55,5 | Đá granite |\n| 103 | Kho | Tầng 1 | 18,7 | Sàn vinyl |\n| 104 | Vệ sinh | Tầng 1 | 50,8 |  |\n| 105 | Văn phòng | Tầng 1 | 6,4 |  |\n| 106 | Sảnh | Tầng 1 | 53,6 |  |\n| 201 | Văn phòng | Tầng 2 | 11,5 |  |\n| 202 | Phòng họp | Tầng 2 | 59,7 | Gạch ceramic |\n| 203 | Kho | Tầng 2 | 12,4 | Gạch ceramic |\n| 204 | Vệ sinh | Tầng 2 | 6,5 | Sàn vinyl |\n| 205 | Văn phòng | Tầng 2 | 6,3 | Đá granite |\n| 206 | Sảnh | Tầng 2 | 36,7 | Gạch ceramic |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106",
+            "201",
+            "202",
+            "203",
+            "204",
+            "205",
+            "206"
+          ],
+          "expected": [
+            "104",
+            "105",
+            "106",
+            "201"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 104, 105, 106, 201",
+      "lang": "vi"
+    },
+    {
+      "id": "vi-05",
+      "prompt": "Tổng diện tích các phòng Văn phòng ở Tầng 2 là bao nhiêu m²?",
+      "context": "Bảng thống kê phòng:\n| Số phòng | Tên phòng | Tầng | Diện tích (m²) | Hoàn thiện sàn |\n|---|---|---|---|---|\n| 101 | Văn phòng | Tầng 1 | 19,7 | Gạch ceramic |\n| 102 | Phòng họp | Tầng 1 | 55,5 | Đá granite |\n| 103 | Kho | Tầng 1 | 18,7 | Sàn vinyl |\n| 104 | Vệ sinh | Tầng 1 | 50,8 |  |\n| 105 | Văn phòng | Tầng 1 | 6,4 |  |\n| 106 | Sảnh | Tầng 1 | 53,6 |  |\n| 201 | Văn phòng | Tầng 2 | 11,5 |  |\n| 202 | Phòng họp | Tầng 2 | 59,7 | Gạch ceramic |\n| 203 | Kho | Tầng 2 | 12,4 | Gạch ceramic |\n| 204 | Vệ sinh | Tầng 2 | 6,5 | Sàn vinyl |\n| 205 | Văn phòng | Tầng 2 | 6,3 | Đá granite |\n| 206 | Sảnh | Tầng 2 | 36,7 | Gạch ceramic |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 17.8,
+          "tolerance": 0.1
+        }
+      ],
+      "reference": "ANSWER: 17,8 m²",
+      "lang": "vi"
+    },
+    {
+      "id": "vi-06",
+      "prompt": "Có bao nhiêu phòng lát gạch ceramic?",
+      "context": "Bảng thống kê phòng:\n| Số phòng | Tên phòng | Tầng | Diện tích (m²) | Hoàn thiện sàn |\n|---|---|---|---|---|\n| 101 | Văn phòng | Tầng 1 | 19,7 | Gạch ceramic |\n| 102 | Phòng họp | Tầng 1 | 55,5 | Đá granite |\n| 103 | Kho | Tầng 1 | 18,7 | Sàn vinyl |\n| 104 | Vệ sinh | Tầng 1 | 50,8 |  |\n| 105 | Văn phòng | Tầng 1 | 6,4 |  |\n| 106 | Sảnh | Tầng 1 | 53,6 |  |\n| 201 | Văn phòng | Tầng 2 | 11,5 |  |\n| 202 | Phòng họp | Tầng 2 | 59,7 | Gạch ceramic |\n| 203 | Kho | Tầng 2 | 12,4 | Gạch ceramic |\n| 204 | Vệ sinh | Tầng 2 | 6,5 | Sàn vinyl |\n| 205 | Văn phòng | Tầng 2 | 6,3 | Đá granite |\n| 206 | Sảnh | Tầng 2 | 36,7 | Gạch ceramic |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 4
+        }
+      ],
+      "reference": "ANSWER: 4",
+      "lang": "vi"
+    },
+    {
+      "id": "vi-07",
+      "lang": "vi",
+      "prompt": "Hãy lập số hiệu tài liệu cho khung tên này. Chỉ ghi số hiệu.",
+      "context": "Quy tắc đặt tên (kiểu ISO 19650), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nKhung tên: dự án Riverside Office (RVO); đơn vị lập T3Lab (mã T3L); khối: toàn bộ công trình; tầng: tầng 3; loại tài liệu: bản vẽ; bộ môn: kiến trúc (architect); số 307.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-T3L-ZZ-03-DR-A-0307"
+        }
+      ],
+      "reference": "ANSWER: RVO-T3L-ZZ-03-DR-A-0307"
+    },
+    {
+      "id": "vi-08",
+      "lang": "vi",
+      "prompt": "Số hiệu này sai quy tắc: rvo-mkm-b2-rf-dr-m-51. Hãy viết lại cho đúng, giữ nguyên các mã. Chỉ ghi số hiệu đã sửa.",
+      "context": "Quy tắc đặt tên (kiểu ISO 19650), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-MKM-B2-RF-DR-M-0051"
+        }
+      ],
+      "reference": "ANSWER: RVO-MKM-B2-RF-DR-M-0051"
+    },
+    {
+      "id": "vi-09",
+      "prompt": "Liệt kê IFC GUID của các tường ở Level 1 có Fire Rating EI60.",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "0Xvw_DgrozkMKxTR3XM2tD",
+            "1Fef553ZZaSpeqTMF4Woey",
+            "1HQUugguuK3GL79HxUIknr",
+            "2YwZLTvF0qRH0ti_CzAq5M",
+            "3U2VypvZwKII1lfKVUlmRW",
+            "3g8skZUcD5zktyW6h_bmNi",
+            "1g5PZAEBLHJhwqyEVZibQL",
+            "2$OjQXghZTGLbKLWLRXCO7",
+            "0uzT0$Q6uRheTsyC4gdE8S",
+            "2EKUXwhredgU70TfOANQfm",
+            "2pNQI4i7Co9W9nxr1sISEE",
+            "12FwUli_0ivQeVQjXJWLV8",
+            "3JmHDDXt0EIPUjMwtHpaIU",
+            "0gvFFPxMfxT7T0VL3FAD6q",
+            "1igUvGcy9Su3KWm6e1wccr",
+            "1A9ZRKHEvWPUScjD4xT4tw",
+            "2l1uccHqSGV3dB2lsuJN8V",
+            "1o6oAaPEzIv$IkKr4SCGYg",
+            "1RgIzKk0AebJ6yfzTOZ_C9",
+            "0$YEmI6iTk_5yWEJQbpjjA",
+            "1xlHQSV9NHc5fbJDbKIbNj",
+            "0TLLGGv5o$Zi_1f0q801Gs",
+            "2zPVnKTfM3MRlC5A95$EpP",
+            "2baOo45xoyCQZHXrX9pwol",
+            "0DiY7Xz8s_Dhqba940pA1n",
+            "2ouTrA5$rKnrl31_42hb6R"
+          ],
+          "expected": [
+            "1Fef553ZZaSpeqTMF4Woey"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 1Fef553ZZaSpeqTMF4Woey",
+      "lang": "vi"
+    },
+    {
+      "id": "vi-10",
+      "lang": "vi",
+      "prompt": "Ghi chú bản vẽ mâu thuẫn với chỉ dẫn kỹ thuật. Hãy viết một RFI ngắn gửi đơn vị thiết kế: nêu số bản vẽ, điều khoản, cả hai giá trị và một câu hỏi rõ ràng.",
+      "context": "Bản vẽ A-204, ghi chú: \"Cửa D-312 vào buồng thang: EI30.\"\nChỉ dẫn kỹ thuật mục 08 11 00 điều 3.4: \"Cửa giữa hành lang và buồng thang bộ: EI60, có tay co thủy lực.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "A-204",
+          "in": "all",
+          "label": "nêu bản vẽ A-204"
+        },
+        {
+          "kind": "contains",
+          "text": "3.4",
+          "in": "all",
+          "label": "nêu điều 3.4"
+        },
+        {
+          "kind": "contains",
+          "text": "EI30",
+          "in": "all"
+        },
+        {
+          "kind": "contains",
+          "text": "EI60",
+          "in": "all"
+        },
+        {
+          "kind": "contains",
+          "text": "D-312",
+          "in": "all"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "có câu hỏi"
+        }
+      ],
+      "reference": "RFI: Bản vẽ A-204 ghi cửa D-312 là EI30, nhưng chỉ dẫn kỹ thuật mục 08 11 00 điều 3.4 yêu cầu EI60. Xin cho biết áp dụng giá trị nào?"
+    }
+  ]
+}

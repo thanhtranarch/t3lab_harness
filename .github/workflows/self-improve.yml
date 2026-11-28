@@ -126,7 +126,7 @@ jobs:
             Rules:
             - Keep the change small (about 400 changed lines at most) and in one area.
             - Do not edit anything under .github/, runtime.json pins, secrets, or the expected
-              answers of the eval set (apps/core/src/improve/cases.ts). Never lower a budget, a
+              answers of the eval sets (apps/core/src/improve/cases.ts and evals/bim/). Never lower a budget, a
               test expectation or a check to make something pass. Never skip or disable a test.
             - No new dependency unless it is needed; pin it exactly, and it must be at least two weeks old.
             - Never hard-code model ids. Follow DESIGN.md for any UI change.

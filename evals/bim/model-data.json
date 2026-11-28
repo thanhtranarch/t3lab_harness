@@ -1,0 +1,292 @@
+{
+  "group": "model-data",
+  "title": "Model data",
+  "description": "Element rows (category, family, type, level, parameters, IFC GUID) and questions on them. Scored: the exact set of ids or GUIDs, or the exact number.",
+  "items": [
+    {
+      "id": "model-01",
+      "prompt": "List the IFC GUIDs of the walls on Level 2 with an empty Fire Rating.",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "0Xvw_DgrozkMKxTR3XM2tD",
+            "1Fef553ZZaSpeqTMF4Woey",
+            "1HQUugguuK3GL79HxUIknr",
+            "2YwZLTvF0qRH0ti_CzAq5M",
+            "3U2VypvZwKII1lfKVUlmRW",
+            "3g8skZUcD5zktyW6h_bmNi",
+            "1g5PZAEBLHJhwqyEVZibQL",
+            "2$OjQXghZTGLbKLWLRXCO7",
+            "0uzT0$Q6uRheTsyC4gdE8S",
+            "2EKUXwhredgU70TfOANQfm",
+            "2pNQI4i7Co9W9nxr1sISEE",
+            "12FwUli_0ivQeVQjXJWLV8",
+            "3JmHDDXt0EIPUjMwtHpaIU",
+            "0gvFFPxMfxT7T0VL3FAD6q",
+            "1igUvGcy9Su3KWm6e1wccr",
+            "1A9ZRKHEvWPUScjD4xT4tw",
+            "2l1uccHqSGV3dB2lsuJN8V",
+            "1o6oAaPEzIv$IkKr4SCGYg",
+            "1RgIzKk0AebJ6yfzTOZ_C9",
+            "0$YEmI6iTk_5yWEJQbpjjA",
+            "1xlHQSV9NHc5fbJDbKIbNj",
+            "0TLLGGv5o$Zi_1f0q801Gs",
+            "2zPVnKTfM3MRlC5A95$EpP",
+            "2baOo45xoyCQZHXrX9pwol",
+            "0DiY7Xz8s_Dhqba940pA1n",
+            "2ouTrA5$rKnrl31_42hb6R"
+          ],
+          "expected": [
+            "0gvFFPxMfxT7T0VL3FAD6q"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 0gvFFPxMfxT7T0VL3FAD6q",
+      "lang": "en"
+    },
+    {
+      "id": "model-02",
+      "prompt": "How many structural columns are on Level 1?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 2
+        }
+      ],
+      "reference": "ANSWER: 2",
+      "lang": "en"
+    },
+    {
+      "id": "model-03",
+      "prompt": "What is the IFC GUID of the door with Mark D-112?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "0Xvw_DgrozkMKxTR3XM2tD",
+            "1Fef553ZZaSpeqTMF4Woey",
+            "1HQUugguuK3GL79HxUIknr",
+            "2YwZLTvF0qRH0ti_CzAq5M",
+            "3U2VypvZwKII1lfKVUlmRW",
+            "3g8skZUcD5zktyW6h_bmNi",
+            "1g5PZAEBLHJhwqyEVZibQL",
+            "2$OjQXghZTGLbKLWLRXCO7",
+            "0uzT0$Q6uRheTsyC4gdE8S",
+            "2EKUXwhredgU70TfOANQfm",
+            "2pNQI4i7Co9W9nxr1sISEE",
+            "12FwUli_0ivQeVQjXJWLV8",
+            "3JmHDDXt0EIPUjMwtHpaIU",
+            "0gvFFPxMfxT7T0VL3FAD6q",
+            "1igUvGcy9Su3KWm6e1wccr",
+            "1A9ZRKHEvWPUScjD4xT4tw",
+            "2l1uccHqSGV3dB2lsuJN8V",
+            "1o6oAaPEzIv$IkKr4SCGYg",
+            "1RgIzKk0AebJ6yfzTOZ_C9",
+            "0$YEmI6iTk_5yWEJQbpjjA",
+            "1xlHQSV9NHc5fbJDbKIbNj",
+            "0TLLGGv5o$Zi_1f0q801Gs",
+            "2zPVnKTfM3MRlC5A95$EpP",
+            "2baOo45xoyCQZHXrX9pwol",
+            "0DiY7Xz8s_Dhqba940pA1n",
+            "2ouTrA5$rKnrl31_42hb6R"
+          ],
+          "expected": [
+            "3g8skZUcD5zktyW6h_bmNi"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 3g8skZUcD5zktyW6h_bmNi",
+      "lang": "en"
+    },
+    {
+      "id": "model-04",
+      "prompt": "List the element ids of the walls of type Ext 300 Brick.",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "310033",
+            "310037",
+            "310040",
+            "310055",
+            "310076",
+            "310099",
+            "310107",
+            "310131",
+            "310162",
+            "310202",
+            "310211",
+            "310221",
+            "310229",
+            "310248",
+            "310257",
+            "310284",
+            "310310",
+            "310335",
+            "310370",
+            "310400",
+            "310407",
+            "310416",
+            "310423",
+            "310434",
+            "310464",
+            "310480"
+          ],
+          "expected": [
+            "310248",
+            "310407",
+            "310416"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 310248, 310407, 310416",
+      "lang": "en"
+    },
+    {
+      "id": "model-05",
+      "prompt": "How many windows are there in total?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 5
+        }
+      ],
+      "reference": "ANSWER: 5",
+      "lang": "en"
+    },
+    {
+      "id": "model-06",
+      "prompt": "List the element ids of the doors that have no Mark.",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "310033",
+            "310037",
+            "310040",
+            "310055",
+            "310076",
+            "310099",
+            "310107",
+            "310131",
+            "310162",
+            "310202",
+            "310211",
+            "310221",
+            "310229",
+            "310248",
+            "310257",
+            "310284",
+            "310310",
+            "310335",
+            "310370",
+            "310400",
+            "310407",
+            "310416",
+            "310423",
+            "310434",
+            "310464",
+            "310480"
+          ],
+          "expected": [
+            "310076"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 310076",
+      "lang": "en"
+    },
+    {
+      "id": "model-07",
+      "prompt": "List the IFC GUIDs of all elements with Fire Rating EI90.",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "0Xvw_DgrozkMKxTR3XM2tD",
+            "1Fef553ZZaSpeqTMF4Woey",
+            "1HQUugguuK3GL79HxUIknr",
+            "2YwZLTvF0qRH0ti_CzAq5M",
+            "3U2VypvZwKII1lfKVUlmRW",
+            "3g8skZUcD5zktyW6h_bmNi",
+            "1g5PZAEBLHJhwqyEVZibQL",
+            "2$OjQXghZTGLbKLWLRXCO7",
+            "0uzT0$Q6uRheTsyC4gdE8S",
+            "2EKUXwhredgU70TfOANQfm",
+            "2pNQI4i7Co9W9nxr1sISEE",
+            "12FwUli_0ivQeVQjXJWLV8",
+            "3JmHDDXt0EIPUjMwtHpaIU",
+            "0gvFFPxMfxT7T0VL3FAD6q",
+            "1igUvGcy9Su3KWm6e1wccr",
+            "1A9ZRKHEvWPUScjD4xT4tw",
+            "2l1uccHqSGV3dB2lsuJN8V",
+            "1o6oAaPEzIv$IkKr4SCGYg",
+            "1RgIzKk0AebJ6yfzTOZ_C9",
+            "0$YEmI6iTk_5yWEJQbpjjA",
+            "1xlHQSV9NHc5fbJDbKIbNj",
+            "0TLLGGv5o$Zi_1f0q801Gs",
+            "2zPVnKTfM3MRlC5A95$EpP",
+            "2baOo45xoyCQZHXrX9pwol",
+            "0DiY7Xz8s_Dhqba940pA1n",
+            "2ouTrA5$rKnrl31_42hb6R"
+          ],
+          "expected": [
+            "0Xvw_DgrozkMKxTR3XM2tD",
+            "2YwZLTvF0qRH0ti_CzAq5M",
+            "2EKUXwhredgU70TfOANQfm",
+            "2l1uccHqSGV3dB2lsuJN8V"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 0Xvw_DgrozkMKxTR3XM2tD, 2YwZLTvF0qRH0ti_CzAq5M, 2EKUXwhredgU70TfOANQfm, 2l1uccHqSGV3dB2lsuJN8V",
+      "lang": "en"
+    },
+    {
+      "id": "model-08",
+      "prompt": "Which wall type has the most instances?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "Ext 300 Brick"
+        }
+      ],
+      "reference": "ANSWER: Ext 300 Brick",
+      "lang": "en"
+    },
+    {
+      "id": "model-09",
+      "prompt": "Which element id has the IFC GUID 0gvFFPxMfxT7T0VL3FAD6q?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 310248
+        }
+      ],
+      "reference": "ANSWER: 310248",
+      "lang": "en"
+    },
+    {
+      "id": "model-10",
+      "prompt": "How many doors on Level 3 have a fire rating?",
+      "context": "Elements exported from the model:\n| Id | Category | Family | Type | Level | Fire Rating | Mark | IfcGUID |\n|---|---|---|---|---|---|---|---|\n| 310033 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI90 |  | 0Xvw_DgrozkMKxTR3XM2tD |\n| 310037 | Walls | Basic Wall | Int 100 Gypsum | Level 1 | EI60 |  | 1Fef553ZZaSpeqTMF4Woey |\n| 310040 | Walls | Basic Wall | Core 200 Concrete | Level 1 |  |  | 1HQUugguuK3GL79HxUIknr |\n| 310055 | Walls | Basic Wall | Core 200 Concrete | Level 1 | EI90 |  | 2YwZLTvF0qRH0ti_CzAq5M |\n| 310076 | Doors | Single Flush | 900x2100 | Level 1 |  |  | 3U2VypvZwKII1lfKVUlmRW |\n| 310099 | Doors | Single Flush | 900x2100 | Level 1 |  | D-112 | 3g8skZUcD5zktyW6h_bmNi |\n| 310107 | Doors | Single Flush | 1000x2100 | Level 1 |  | D-113 | 1g5PZAEBLHJhwqyEVZibQL |\n| 310131 | Floors | Floor | Slab 250 Concrete | Level 1 |  |  | 2$OjQXghZTGLbKLWLRXCO7 |\n| 310162 | Structural Columns | Concrete Column | 500x500 | Level 1 |  |  | 0uzT0$Q6uRheTsyC4gdE8S |\n| 310202 | Structural Columns | Concrete Column | 400x400 | Level 1 | EI90 |  | 2EKUXwhredgU70TfOANQfm |\n| 310211 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 2pNQI4i7Co9W9nxr1sISEE |\n| 310221 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 12FwUli_0ivQeVQjXJWLV8 |\n| 310229 | Windows | Fixed Window | 1200x1500 | Level 1 |  |  | 3JmHDDXt0EIPUjMwtHpaIU |\n| 310248 | Walls | Basic Wall | Ext 300 Brick | Level 2 |  |  | 0gvFFPxMfxT7T0VL3FAD6q |\n| 310257 | Doors | Single Flush | 1000x2100 | Level 2 | EI60 | D-217 | 1igUvGcy9Su3KWm6e1wccr |\n| 310284 | Doors | Single Flush | 900x2100 | Level 2 |  | D-212 | 1A9ZRKHEvWPUScjD4xT4tw |\n| 310310 | Doors | Single Flush | 1000x2100 | Level 2 | EI90 | D-208 | 2l1uccHqSGV3dB2lsuJN8V |\n| 310335 | Floors | Floor | Slab 250 Concrete | Level 2 |  |  | 1o6oAaPEzIv$IkKr4SCGYg |\n| 310370 | Structural Columns | Concrete Column | 400x400 | Level 2 |  |  | 1RgIzKk0AebJ6yfzTOZ_C9 |\n| 310400 | Windows | Fixed Window | 1200x1500 | Level 2 |  |  | 0$YEmI6iTk_5yWEJQbpjjA |\n| 310407 | Walls | Basic Wall | Ext 300 Brick | Level 3 | EI30 |  | 1xlHQSV9NHc5fbJDbKIbNj |\n| 310416 | Walls | Basic Wall | Ext 300 Brick | Level 3 |  |  | 0TLLGGv5o$Zi_1f0q801Gs |\n| 310423 | Doors | Single Flush | 900x2100 | Level 3 | EI30 | D-320 | 2zPVnKTfM3MRlC5A95$EpP |\n| 310434 | Floors | Floor | Slab 250 Concrete | Level 3 |  |  | 2baOo45xoyCQZHXrX9pwol |\n| 310464 | Structural Columns | Concrete Column | 500x500 | Level 3 | EI60 |  | 0DiY7Xz8s_Dhqba940pA1n |\n| 310480 | Windows | Fixed Window | 1200x1500 | Level 3 |  |  | 2ouTrA5$rKnrl31_42hb6R |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 1
+        }
+      ],
+      "reference": "ANSWER: 1",
+      "lang": "en"
+    }
+  ]
+}

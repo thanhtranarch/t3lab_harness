@@ -1,0 +1,337 @@
+{
+  "group": "rfi",
+  "title": "RFI drafts",
+  "description": "Write a short RFI from a spec clause that conflicts with a drawing note. Scored by a checklist of required facts (sheet, clause, both values, a question), no model as judge.",
+  "items": [
+    {
+      "id": "rfi-01",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing A-102, note: \"Door D-205 to the stair lobby: FD30 (EI30).\"\nSpecification 08 11 00 clause 3.4: \"Doors between a corridor and a stair lobby: EI60 with a self-closer.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "A-102",
+          "in": "all",
+          "label": "names sheet A-102"
+        },
+        {
+          "kind": "contains",
+          "text": "3.4",
+          "in": "all",
+          "label": "names clause 3.4"
+        },
+        {
+          "kind": "contains",
+          "text": "EI30",
+          "in": "all",
+          "label": "states EI30"
+        },
+        {
+          "kind": "contains",
+          "text": "EI60",
+          "in": "all",
+          "label": "states EI60"
+        },
+        {
+          "kind": "contains",
+          "text": "D-205",
+          "in": "all",
+          "label": "names D-205"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing A-102 conflicts with specification 08 11 00 clause 3.4.\nThe drawing note says \"Door D-205 to the stair lobby: FD30 (EI30).\" The specification says \"Doors between a corridor and a stair lobby: EI60 with a self-closer.\"\nQuestion: which one applies, EI30 or EI60? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-02",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing A-301, note: \"Corridor ceiling at 2.4 m above finished floor.\"\nSpecification 09 51 00 clause 2.1: \"Clear height of corridors not less than 2.6 m.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "A-301",
+          "in": "all",
+          "label": "names sheet A-301"
+        },
+        {
+          "kind": "contains",
+          "text": "2.1",
+          "in": "all",
+          "label": "names clause 2.1"
+        },
+        {
+          "kind": "contains",
+          "text": "2.4",
+          "in": "all",
+          "label": "states 2.4"
+        },
+        {
+          "kind": "contains",
+          "text": "2.6",
+          "in": "all",
+          "label": "states 2.6"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing A-301 conflicts with specification 09 51 00 clause 2.1.\nThe drawing note says \"Corridor ceiling at 2.4 m above finished floor.\" The specification says \"Clear height of corridors not less than 2.6 m.\"\nQuestion: which one applies, 2.4 or 2.6? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-03",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing S-201, note: \"Basement wall reinforcement cover 35 mm.\"\nSpecification 03 20 00 clause 3.5: \"Cover to reinforcement for basement walls in contact with soil: 50 mm.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "S-201",
+          "in": "all",
+          "label": "names sheet S-201"
+        },
+        {
+          "kind": "contains",
+          "text": "3.5",
+          "in": "all",
+          "label": "names clause 3.5"
+        },
+        {
+          "kind": "contains",
+          "text": "35",
+          "in": "all",
+          "label": "states 35"
+        },
+        {
+          "kind": "contains",
+          "text": "50",
+          "in": "all",
+          "label": "states 50"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing S-201 conflicts with specification 03 20 00 clause 3.5.\nThe drawing note says \"Basement wall reinforcement cover 35 mm.\" The specification says \"Cover to reinforcement for basement walls in contact with soil: 50 mm.\"\nQuestion: which one applies, 35 or 50? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-04",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing M-401, note: \"Duct DS-12 insulation 25 mm mineral wool.\"\nSpecification 23 07 13 clause 2.2: \"Supply ducts in plant rooms: 50 mm mineral wool with foil facing.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "M-401",
+          "in": "all",
+          "label": "names sheet M-401"
+        },
+        {
+          "kind": "contains",
+          "text": "2.2",
+          "in": "all",
+          "label": "names clause 2.2"
+        },
+        {
+          "kind": "contains",
+          "text": "25",
+          "in": "all",
+          "label": "states 25"
+        },
+        {
+          "kind": "contains",
+          "text": "50",
+          "in": "all",
+          "label": "states 50"
+        },
+        {
+          "kind": "contains",
+          "text": "DS-12",
+          "in": "all",
+          "label": "names DS-12"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing M-401 conflicts with specification 23 07 13 clause 2.2.\nThe drawing note says \"Duct DS-12 insulation 25 mm mineral wool.\" The specification says \"Supply ducts in plant rooms: 50 mm mineral wool with foil facing.\"\nQuestion: which one applies, 25 or 50? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-05",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing A-501, note: \"Handrail height 850 mm above pitch line.\"\nSpecification 05 52 00 clause 2.1: \"Handrail height 900 mm above the pitch line.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "A-501",
+          "in": "all",
+          "label": "names sheet A-501"
+        },
+        {
+          "kind": "contains",
+          "text": "2.1",
+          "in": "all",
+          "label": "names clause 2.1"
+        },
+        {
+          "kind": "contains",
+          "text": "850",
+          "in": "all",
+          "label": "states 850"
+        },
+        {
+          "kind": "contains",
+          "text": "900",
+          "in": "all",
+          "label": "states 900"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing A-501 conflicts with specification 05 52 00 clause 2.1.\nThe drawing note says \"Handrail height 850 mm above pitch line.\" The specification says \"Handrail height 900 mm above the pitch line.\"\nQuestion: which one applies, 850 or 900? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-06",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing E-110, note: \"Emergency luminaires: 1 hour duration.\"\nSpecification 26 52 00 clause 2.2: \"Duration: 3 hours on battery for all escape routes.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "E-110",
+          "in": "all",
+          "label": "names sheet E-110"
+        },
+        {
+          "kind": "contains",
+          "text": "2.2",
+          "in": "all",
+          "label": "names clause 2.2"
+        },
+        {
+          "kind": "contains",
+          "text": "1 hour",
+          "in": "all",
+          "label": "states 1 hour"
+        },
+        {
+          "kind": "contains",
+          "text": "3 hours",
+          "in": "all",
+          "label": "states 3 hours"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing E-110 conflicts with specification 26 52 00 clause 2.2.\nThe drawing note says \"Emergency luminaires: 1 hour duration.\" The specification says \"Duration: 3 hours on battery for all escape routes.\"\nQuestion: which one applies, 1 hour or 3 hours? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-07",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing P-210, note: \"WC partitions: 12 mm compact laminate.\"\nSpecification 10 21 13 clause 2.1: \"Toilet partitions: 13 mm compact laminate, moisture resistant.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "P-210",
+          "in": "all",
+          "label": "names sheet P-210"
+        },
+        {
+          "kind": "contains",
+          "text": "2.1",
+          "in": "all",
+          "label": "names clause 2.1"
+        },
+        {
+          "kind": "contains",
+          "text": "12",
+          "in": "all",
+          "label": "states 12"
+        },
+        {
+          "kind": "contains",
+          "text": "13",
+          "in": "all",
+          "label": "states 13"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing P-210 conflicts with specification 10 21 13 clause 2.1.\nThe drawing note says \"WC partitions: 12 mm compact laminate.\" The specification says \"Toilet partitions: 13 mm compact laminate, moisture resistant.\"\nQuestion: which one applies, 12 or 13? Please confirm before we order.",
+      "lang": "en"
+    },
+    {
+      "id": "rfi-08",
+      "prompt": "The drawing note conflicts with the spec clause. Write a short RFI (request for information) to the designer. It must name the sheet, the clause, both values, and ask one clear question.",
+      "context": "Drawing A-120, note: \"Floor finish to Store 104: carpet.\"\nSpecification 09 65 00 clause 1.3: \"Stores and plant rooms: sheet vinyl with welded joints.\"",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "A-120",
+          "in": "all",
+          "label": "names sheet A-120"
+        },
+        {
+          "kind": "contains",
+          "text": "1.3",
+          "in": "all",
+          "label": "names clause 1.3"
+        },
+        {
+          "kind": "contains",
+          "text": "carpet",
+          "in": "all",
+          "label": "states carpet"
+        },
+        {
+          "kind": "contains",
+          "text": "vinyl",
+          "in": "all",
+          "label": "states vinyl"
+        },
+        {
+          "kind": "contains",
+          "text": "104",
+          "in": "all",
+          "label": "names 104"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\?",
+          "in": "all",
+          "label": "asks a question"
+        }
+      ],
+      "reference": "RFI: Drawing A-120 conflicts with specification 09 65 00 clause 1.3.\nThe drawing note says \"Floor finish to Store 104: carpet.\" The specification says \"Stores and plant rooms: sheet vinyl with welded joints.\"\nQuestion: which one applies, carpet or vinyl? Please confirm before we order.",
+      "lang": "en"
+    }
+  ]
+}

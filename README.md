@@ -378,6 +378,7 @@ Two loops, both measured and both under your control:
 
 **1. In the app (Improve view, rail icon with the pulse line).** The Assistant has a versioned **agent profile**: default provider and model, reasoning, harness instructions, turn limit and tool-result limit.
 - **Eval set:** 10 BIM questions on a small sample project (sheet numbers, titles, revisions, tags and notes on drawings, rooms, a spec in Vietnamese and one in English, sheet-naming rules), checked automatically, no model as judge. Each case runs in a throw-away chat; write tools are always refused.
+- **Offline BIM eval set for choosing a model** (`evals/bim/`, `pnpm eval:bim --account <id> --model <id>`): 78 single requests in 8 groups (spec lookup, naming, schedules, model data with IFC GUIDs, clash grouping, RFI drafts, tool calls with the real schemas, Vietnamese), scored by code, with time to first token and tokens per second; results in `evals/bim/RESULTS.md`. See [evals/bim/README.md](evals/bim/README.md).
 - **Find better settings:** the optimizer measures the current profile, makes candidates, measures each on the whole eval set, and proposes the best. Built-in search (no extra cost) changes one setting at a time from what failed and what it cost; or pick a model as optimizer, and it reads the failures and writes candidates. A candidate wins only if it is **at least as accurate** and either more accurate or at least 10 % cheaper in time and tokens.
 - **You decide:** nothing changes until you press **Apply**. Every change is a profile version; **Undo** goes back. The chat then defaults to the profile's model, and the Assistant uses the new settings at once.
 - **Real use:** time (average and p95), tokens and failures per model, and time and errors per tool, from your own chats (nothing leaves the PC).
@@ -528,6 +529,26 @@ pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.js
 - **Code signing (Authenticode):** optional, from CI secrets: a PFX certificate or Azure Trusted Signing (docs/release.md, "Code signing" and "Which one to choose": Trusted Signing is not open to companies in Vietnam, so an OV certificate as a PFX or in a cloud HSM). It signs the app exe, the installer, the uninstaller and the add-in DLLs. Without the secrets the build is unsigned and the workflow summary says "unsigned: SmartScreen will warn". **Pull-request builds are always unsigned**; only the release workflow signs.
 - **Licences:** `THIRD_PARTY_NOTICES.txt` in the install folder and **Settings → About → Licences** (searchable, with full texts) list every part that ships (Core, CLI and UI packages, Node.js, uv, fonts) and, separately, what is downloaded on your click (the knowledge worker's Python wheels, ifcopenshell LGPL-3.0 in a separate process, the e5 model, MCP servers, the APS Viewer from Autodesk's CDN). CI fails on a missing licence or a GPL/AGPL one (`node scripts/third-party.mjs check`).
 - **Not yet:** a test on a locked-down company PC.
+
+## If the window stays empty or black
+
+The installed app writes logs to **`%LOCALAPPDATA%\T3Lab\Harness\logs`** (portable: `logs` next to the exe):
+
+- `shell.log`: app start, the Core start (and why it failed), page loads, UI errors before and after start-up, crashes.
+- `core.log`: the Core's own output. Neither file holds keys or chat text. Each is cut to `<name>.1` at 2 MB.
+
+What the window shows instead of a blank screen:
+
+- **The Core did not start:** the reason and the Core's last log lines, with **Start the Core again** and **Open log folder**. The window opens at once; the Core starts in the background (up to 60 s on a first start while antivirus scans it).
+- **The page could not start** (a script did not load, or threw before the app drew anything, or nothing after 20 s): a plain error screen from `public/boot.js` with the error, **Reload window**, **Open log folder** and **Open DevTools**. A render error later shows the same kind of screen (React error boundary).
+
+**DevTools in the installed app:** start it once with `T3_DEVTOOLS=1` (DevTools open at start), or turn on **Settings → Diagnostics → Allow DevTools (F12)** and restart. Off by default.
+
+In PowerShell, in the app's install folder (by default under `%LOCALAPPDATA%`; the shortcut's Properties → Target shows it):
+
+```powershell
+$env:T3_DEVTOOLS = "1"; Start-Process (Get-ChildItem *.exe -Exclude uninstall.exe)[0].FullName
+```
 
 ## Download and update
 

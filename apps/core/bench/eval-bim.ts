@@ -1,0 +1,196 @@
+/**
+ * Runs the offline BIM eval set (evals/bim, docs/architecture.md 4.6) against one model:
+ *
+ *   pnpm eval:bim --list                                   accounts and their models
+ *   pnpm eval:bim --account ollama --model <model id>      the whole set, results saved
+ *   pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <id>   a server by URL (llama.cpp, vLLM, LM Studio)
+ *   pnpm eval:bim --check                                  checks the set itself (no model)
+ *   pnpm eval:bim --table                                  rebuilds evals/bim/RESULTS.md from evals/bim/results/
+ *
+ * Options: --group spec-lookup,naming  --item spec-01  --limit 5  --timeout 300 (s per item)
+ *          --note "RTX 4070 12 GB"  --no-save  --verbose
+ *
+ * Accounts are the Core's: cloud keys from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+ * GEMINI_API_KEY), Ollama on T3_OLLAMA_URL, and the custom servers in <data>/accounts.json with
+ * their T3_SERVER_KEY_* variables. No model id is built in: pass one from --list.
+ * Requests go through the account's inference queue at background priority. A local account
+ * needs no internet.
+ */
+import { cpus, platform, release, totalmem } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { HostBridge } from "../src/bridge/hostBridge.js";
+import { loadConfig } from "../src/config.js";
+import { DrawingIndex } from "../src/drawings/index.js";
+import { loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
+import { OpenAICompatibleAdapter } from "../src/providers/openaiCompatible.js";
+import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
+import { CustomServers } from "../src/providers/servers.js";
+import { classifyHost } from "@t3lab/protocol";
+import { DrawingsServer } from "../src/tools/drawings.js";
+import { ToolHost } from "../src/tools/host.js";
+import { RevitServer } from "../src/tools/revit.js";
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const setDir = join(repo, "evals", "bim");
+
+const { values: o } = parseArgs({
+  options: {
+    list: { type: "boolean" },
+    check: { type: "boolean" },
+    table: { type: "boolean" },
+    account: { type: "string" },
+    model: { type: "string" },
+    "base-url": { type: "string" },
+    group: { type: "string" },
+    item: { type: "string" },
+    limit: { type: "string" },
+    timeout: { type: "string" },
+    note: { type: "string" },
+    out: { type: "string" },
+    "no-save": { type: "boolean" },
+    verbose: { type: "boolean" },
+  },
+});
+
+/** The real tool schemas the tool-use items offer (nothing is connected or run). */
+function toolSpecs() {
+  const host = new ToolHost();
+  host.add(new RevitServer(new HostBridge("t3lab-eval-unused")));
+  host.add(new DrawingsServer(new DrawingIndex()));
+  return host.specs();
+}
+
+function registry(): ProviderRegistry {
+  const cfg = loadConfig();
+  const secrets = envSecrets();
+  const r = ProviderRegistry.fromConfig(cfg, secrets);
+  const servers = new CustomServers(r, secrets, join(cfg.dataDir, "accounts.json"));
+  servers.load();
+  if (servers.loadError) console.error(servers.loadError);
+  if (o["base-url"]) {
+    const url = o["base-url"];
+    let where: "this-pc" | "lan" | "cloud" = "cloud";
+    try {
+      where = classifyHost(new URL(url).hostname);
+    } catch {
+      throw new Error(`--base-url is not a URL: ${url}`);
+    }
+    r.add({ id: "url", kind: "openai-compatible", label: `Server at ${url}`, credential: "none", baseUrl: url, where }, new OpenAICompatibleAdapter({ kind: "openai-compatible", baseUrl: url, apiKey: process.env.T3_EVAL_API_KEY }));
+  }
+  return r;
+}
+
+function machine() {
+  const c = cpus();
+  return { os: `${platform()} ${release()}`, cpu: (c[0]?.model ?? "unknown CPU").replace(/\s+/g, " ").trim(), cores: c.length, ramGb: Math.round(totalmem() / 2 ** 30) };
+}
+
+function rebuildTable(): string {
+  const set = loadBimSet(setDir);
+  const dir = join(setDir, "results");
+  const runs = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as BimRunFile) : [];
+  const md = readFileSync(join(setDir, "RESULTS.md"), "utf8");
+  const start = "<!-- results:start -->";
+  const end = "<!-- results:end -->";
+  const body = runs.length ? resultsTable(set, runs) : "No runs yet. Run `pnpm eval:bim --account <id> --model <model>` and commit the file it writes to `evals/bim/results/`.";
+  const next = md.slice(0, md.indexOf(start) + start.length) + "\n" + body + "\n" + md.slice(md.indexOf(end));
+  writeFileSync(join(setDir, "RESULTS.md"), next);
+  return `${runs.length} run(s) in evals/bim/RESULTS.md`;
+}
+
+async function main(): Promise<number> {
+  const set = loadBimSet(setDir);
+  if (o.check) {
+    const specs = toolSpecs();
+    const problems = validateBimSet(set, new Set(specs.map((s) => s.name)));
+    for (const p of problems) console.error(p);
+    const n = set.groups.reduce((s, g) => s + g.items.length, 0);
+    console.log(problems.length ? `${problems.length} problem(s)` : `OK: ${n} items in ${set.groups.length} groups; every reference passes its checks.`);
+    return problems.length ? 1 : 0;
+  }
+  if (o.table) {
+    console.log(rebuildTable());
+    return 0;
+  }
+
+  const providers = registry();
+  if (o.list) {
+    for (const a of providers.list()) {
+      const models = await providers.get(a.id)!.listModels().then((ms) => ms.map((m) => m.id), (e: Error) => [`(not reachable: ${e.message})`]);
+      console.log(`${a.id}  ${a.label}  [${a.where ?? ""}]\n  ${models.join("\n  ") || "(no models)"}`);
+    }
+    return 0;
+  }
+
+  const accountId = o.account ?? (o["base-url"] ? "url" : undefined);
+  const account = accountId ? providers.account(accountId) : undefined;
+  if (!account) {
+    console.error(`Give --account (one of: ${providers.list().map((a) => a.id).join(", ")}) or --base-url. --list shows the models.`);
+    return 2;
+  }
+  if (!o.model) {
+    const models = await providers.get(account.id)!.listModels().catch(() => []);
+    console.error(`Give --model. ${account.label} lists: ${models.map((m) => m.id).join(", ") || "nothing (is it running?)"}`);
+    return 2;
+  }
+  const groups = o.group ? new Set(o.group.split(",")) : undefined;
+  const only = o.item ? new Set(o.item.split(",")) : undefined;
+  let todo = set.groups.flatMap((g) => (groups && !groups.has(g.group) ? [] : g.items.filter((i) => !only || only.has(i.id)).map((item) => ({ g, item }))));
+  if (o.limit) todo = todo.slice(0, Number(o.limit));
+  if (!todo.length) {
+    console.error("No items match --group / --item.");
+    return 2;
+  }
+  const partial = todo.length < set.groups.reduce((s, g) => s + g.items.length, 0);
+  const specs = toolSpecs();
+  const startedAt = new Date().toISOString();
+  const results: BimItemResult[] = [];
+  const stop = new AbortController();
+  process.on("SIGINT", () => stop.abort());
+  console.log(`${set.name} v${set.version}: ${todo.length} items, ${account.label} (${account.where ?? "?"}), model ${o.model}`);
+  for (const [n, { g, item }] of todo.entries()) {
+    if (stop.signal.aborted) break;
+    const r = await runBimItem(providers, account.id, o.model, set, g, item, specs, { timeoutMs: Number(o.timeout ?? 300) * 1000, signal: stop.signal });
+    results.push(r);
+    const mark = r.error ? "ERR " : r.score === 1 ? "pass" : "FAIL";
+    const t = r.ttftMs !== undefined ? ` first token ${(r.ttftMs / 1000).toFixed(1)} s` : "";
+    console.log(`[${n + 1}/${todo.length}] ${mark} ${item.id} ${Math.round(r.score * 100)} %  ${(r.durationMs / 1000).toFixed(1)} s${t}${r.tokensPerSec ? ` ${r.tokensPerSec} tok/s` : ""}${r.error ? `  ${r.error}` : ""}`);
+    if (o.verbose || (r.score < 1 && !r.error)) for (const c of r.checks.filter((x) => o.verbose || !x.ok)) console.log(`      ${c.ok ? "ok " : "no "} ${c.label}`);
+  }
+  const summary = summarizeBim(set, results);
+  const run: BimRunFile = {
+    set: { name: set.name, version: set.version },
+    account: { id: account.id, kind: account.kind, label: account.label, ...(account.where ? { where: account.where } : {}) },
+    model: o.model,
+    ...(o.note ? { note: o.note } : {}),
+    machine: machine(),
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    partial: partial || results.length < todo.length,
+    summary,
+    results,
+  };
+  console.log(`\nScore ${Math.round(summary.score * 100)} % (${summary.passed}/${summary.items} items fully right, ${summary.errors} errors)`);
+  for (const gs of summary.groups) console.log(`  ${gs.title.padEnd(28)} ${String(Math.round(gs.score * 100)).padStart(3)} %  ${gs.passed}/${gs.items}`);
+  if (summary.medianTtftMs !== undefined) console.log(`  first token (median) ${(summary.medianTtftMs / 1000).toFixed(1)} s${summary.medianTokensPerSec ? `, ${summary.medianTokensPerSec} tokens/s` : ""}`);
+  if (!o["no-save"]) {
+    const dir = o.out ?? join(setDir, "results");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${startedAt.slice(0, 10)}-${account.id}-${o.model.replace(/[^A-Za-z0-9._-]+/g, "_")}.json`);
+    writeFileSync(file, JSON.stringify(run, null, 1) + "\n");
+    console.log(`Saved ${file}`);
+    if (!o.out) console.log(rebuildTable());
+  }
+  return 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err: unknown) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  },
+);

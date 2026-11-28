@@ -7,9 +7,10 @@ import "@vscode/codicons/dist/codicon.css";
 import "../../../design/design-system/tokens.css";
 import "../../../design/design-system/components.css";
 import "./app.css";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary } from "./views/StartupError";
 import { RemoteApp } from "./remote/RemoteApp";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
 
@@ -20,8 +21,24 @@ if (web) {
   void registerServiceWorker();
 }
 
+declare global {
+  interface Window {
+    /** The start-up watchdog of public/boot.js. */
+    __t3Boot?: { mounted(): void };
+  }
+}
+
+/** Tells the watchdog that React rendered, so it stops waiting (public/boot.js). */
+function Mounted() {
+  useEffect(() => window.__t3Boot?.mounted(), []);
+  return null;
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {web ? <RemoteApp /> : <App />}
+    <ErrorBoundary>
+      <Mounted />
+      {web ? <RemoteApp /> : <App />}
+    </ErrorBoundary>
   </StrictMode>,
 );

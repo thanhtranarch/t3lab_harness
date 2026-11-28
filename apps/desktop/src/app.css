@@ -1004,3 +1004,12 @@ body:has(.remote-pair) { overflow: auto; }
   .remote .t3-btn { white-space: normal; height: auto; min-height: 30px; padding-block: 4px; text-align: center; line-height: 1.25; }
   .remote .t3-table td, .remote .t3-table th { overflow-wrap: anywhere; }
 }
+
+/* Start-up error screen (views/StartupError.tsx): the Core did not start, or the UI threw. */
+.app--error { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: var(--t3-gap-tile); }
+.app--error .main-span { grid-row: 1; grid-column: 1; }
+.startup-error { overflow: auto; padding: var(--t3-sp-9) var(--t3-sp-6); }
+.startup-error-box { max-width: 760px; margin: 0 auto; display: grid; gap: var(--t3-sp-4); }
+.startup-error-box h1, .startup-error-box p { margin: 0; }
+.startup-error-detail { margin: 0; padding: var(--t3-sp-4); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--t3-canvas); border-radius: var(--t3-r-sm); color: var(--t3-text); font-size: var(--t3-fs-sm); }
+.startup-error-actions { display: flex; gap: var(--t3-sp-3); flex-wrap: wrap; }

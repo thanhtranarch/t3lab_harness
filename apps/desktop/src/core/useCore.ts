@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { CoreClient, resolveEndpoint, type ConnectionState } from "./client";
+import { describeError, logToShell } from "./shell";
 
 export const CoreContext = createContext<CoreClient | null>(null);
 
@@ -28,7 +29,12 @@ export function useCoreConnection(): { client: CoreClient | null; state: Connect
         c.connect();
         setClient(c);
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+      .catch((err: unknown) => {
+        // The Shell's message (a string) when the Core did not start; it is in shell.log already.
+        const msg = err instanceof Error ? err.message : String(err);
+        logToShell("error", `could not get the Core endpoint: ${describeError(err)}`);
+        setError(msg);
+      });
     return () => {
       off?.();
       c?.close();

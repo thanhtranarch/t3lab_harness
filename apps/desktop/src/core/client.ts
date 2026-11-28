@@ -25,7 +25,11 @@ export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefine
 
 export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
 
-/** In the desktop app the Shell tells us where the Core is; in a browser we use the fixed dev endpoint. */
+/**
+ * In the desktop app the Shell tells us where the Core is: `core_endpoint` waits while the Core
+ * starts and fails with the reason (and the Core's last log lines) when it could not start.
+ * In a browser we use the fixed dev endpoint.
+ */
 export async function resolveEndpoint(): Promise<Endpoint> {
   if ("__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
