@@ -64,6 +64,8 @@ pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <model id>
 Each run writes `results/<date>-<account>-<model>.json` (every reply, check, time to first token
 and tokens per second, plus the CPU, threads and RAM of the PC) and rebuilds [RESULTS.md](RESULTS.md).
 Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table by itself.
+Connections → Providers shows task score badges for complete, error-free runs of the current set
+version present in `results/` when the desktop app is built.
 
 ## Change the set
 
@@ -74,6 +76,6 @@ Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table
 
 ## Not done yet
 
-- Eval badges per task group in Connections → Providers, and a "Run the eval set" button.
+- A "Run the eval set" button in Connections → Providers.
 - The measured CPU-only / GPU hardware guide for onboarding: it needs rows in RESULTS.md first.
 - Memory use of the model (no common server API reports it).
