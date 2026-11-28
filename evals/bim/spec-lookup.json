@@ -1,0 +1,249 @@
+{
+  "group": "spec-lookup",
+  "title": "Spec and code lookup",
+  "description": "A question with three numbered spec passages. Scored: the exact value, the right passage cited as [n], and not a value from another passage.",
+  "items": [
+    {
+      "id": "spec-01",
+      "prompt": "Which fire rating does the spec require for wall type W3?",
+      "context": "Spec passages:\n[1] 09 21 16 Wall types. W1: 100 mm gypsum partition on steel studs, EI30. W2: 150 mm gypsum partition, two layers each side, EI60.\n[2] 09 21 16 Wall types (continued). W3, stair and lift core walls: 200 mm reinforced concrete, fire resistance REI120. Openings in W3 get EI60 doors with self-closers.\n[3] 04 22 00 Masonry. W4: 220 mm clay brick external wall, plastered both sides, EI90.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "REI120"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "cites passage [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "EI90"
+        }
+      ],
+      "reference": "Passage [2] says so.\nANSWER: REI120 [2]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-02",
+      "prompt": "What is the maximum opening force of a door closer on an accessible route?",
+      "context": "Spec passages:\n[1] 08 71 00 Door hardware. 2.1 Lever handles: 19 mm diameter, return to the door. 2.2 Kick plates: 300 mm high, stainless steel.\n[2] 08 71 00 Door hardware. 2.3 Door closers on doors of an accessible route: opening force at the leading edge not more than 30 N. Other doors: not more than 50 N.\n[3] 08 71 13 Automatic door operators. Opening speed adjustable; a force of 67 N stops the leaf.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "30\\s*N"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "cites passage [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "50\\s*N"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "67\\s*N"
+        }
+      ],
+      "reference": "Passage [2] says so.\nANSWER: 30 N [2]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-03",
+      "prompt": "What concrete strength class does the spec ask for the ground floor slab?",
+      "context": "Spec passages:\n[1] 03 30 00 Cast-in-place concrete. 2.1 Blinding: C12/15, 50 mm thick.\n[2] 03 30 00 Cast-in-place concrete. 2.2 Foundations and pile caps: C32/40, exposure class XC2.\n[3] 03 30 00 Cast-in-place concrete. 2.3 Ground floor slab on grade: C28/35, 200 mm thick, with A393 mesh top and bottom.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "C28/35"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[3\\]",
+          "in": "all",
+          "label": "cites passage [3]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "C32/40"
+        }
+      ],
+      "reference": "Passage [3] says so.\nANSWER: C28/35 [3]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-04",
+      "prompt": "What is the minimum concrete cover to reinforcement for the basement walls?",
+      "context": "Spec passages:\n[1] 03 20 00 Reinforcement. 3.4 Cover to reinforcement: internal slabs 25 mm; beams and columns 35 mm.\n[2] 03 20 00 Reinforcement. 3.5 Cover for elements in contact with soil: basement walls and pile caps 50 mm; blinding does not count as cover.\n[3] 03 11 00 Formwork. 3.1 Tolerances: plumb within 10 mm over a storey height.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "50\\s*mm"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "cites passage [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "35\\s*mm"
+        }
+      ],
+      "reference": "Passage [2] says so.\nANSWER: 50 mm [2]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-05",
+      "prompt": "What is the required sound insulation between two hotel rooms?",
+      "context": "Spec passages:\n[1] 09 81 00 Acoustic insulation. 1.3 Between a hotel room and a corridor: Rw 48 dB minimum.\n[2] 09 81 00 Acoustic insulation. 1.2 Between two hotel rooms, including the bathroom wall: Rw 55 dB minimum, tested on site as DnT,w 50 dB.\n[3] 09 81 00 Acoustic insulation. 1.4 Plant rooms next to rooms: Rw 60 dB, with a floating floor.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "55\\s*dB"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "cites passage [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "48\\s*dB"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "60\\s*dB"
+        }
+      ],
+      "reference": "Passage [2] says so.\nANSWER: Rw 55 dB [2]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-06",
+      "prompt": "What is the maximum riser height for the main stairs?",
+      "context": "Spec passages:\n[1] 05 51 00 Metal stairs. 2.2 Main stairs: riser 150 to 175 mm, going not less than 280 mm. All risers in one flight equal.\n[2] 05 51 00 Metal stairs. 2.3 Service stairs to plant: riser up to 190 mm, going not less than 250 mm.\n[3] 05 52 00 Railings. 2.1 Handrail height 900 mm above the pitch line; guarding 1100 mm at landings.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "175\\s*mm"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[1\\]",
+          "in": "all",
+          "label": "cites passage [1]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "190\\s*mm"
+        }
+      ],
+      "reference": "Passage [1] says so.\nANSWER: 175 mm [1]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-07",
+      "prompt": "Which U-value must the external wall meet?",
+      "context": "Spec passages:\n[1] 07 21 00 Thermal insulation. 2.1 Roof: U-value not more than 0.18 W/m²K, 160 mm PIR boards.\n[2] 07 21 00 Thermal insulation. 2.3 Ground floor: U-value not more than 0.22 W/m²K.\n[3] 07 21 00 Thermal insulation. 2.2 External walls: U-value not more than 0.26 W/m²K, 100 mm mineral wool in the cavity.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "0[.,]26"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[3\\]",
+          "in": "all",
+          "label": "cites passage [3]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "0[.,]18"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "0[.,]22"
+        }
+      ],
+      "reference": "Passage [3] says so.\nANSWER: 0.26 W/m²K [3]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-08",
+      "prompt": "What is the minimum clear width of the corridor doors on escape routes?",
+      "context": "Spec passages:\n[1] 08 11 00 Doors. 3.1 Doors on escape routes: clear opening width at least 850 mm, opening in the direction of escape where more than 60 people use them.\n[2] 08 11 00 Doors. 3.2 Doors to stores and cleaners' rooms: clear width at least 750 mm.\n[3] 08 11 00 Doors. 3.3 Double doors to plant rooms: 1500 mm total, leaves 1000 + 500 mm.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "850\\s*mm"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[1\\]",
+          "in": "all",
+          "label": "cites passage [1]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "750\\s*mm"
+        }
+      ],
+      "reference": "Passage [1] says so.\nANSWER: 850 mm [1]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-09",
+      "prompt": "What is the test pressure for the domestic cold water pipework?",
+      "context": "Spec passages:\n[1] 22 11 16 Domestic water piping. 3.6 Drainage pipework: test with a 38 mm water gauge air test for 3 minutes.\n[2] 22 11 16 Domestic water piping. 3.7 Domestic cold and hot water: hydraulic test at 1.5 times the working pressure, not less than 10 bar, for 1 hour with no loss.\n[3] 22 11 16 Domestic water piping. 3.8 Sprinkler pipework: tested by the specialist to 15 bar.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "10\\s*bar"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[2\\]",
+          "in": "all",
+          "label": "cites passage [2]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "15\\s*bar"
+        }
+      ],
+      "reference": "Passage [2] says so.\nANSWER: 10 bar [2]",
+      "lang": "en"
+    },
+    {
+      "id": "spec-10",
+      "prompt": "How long must the emergency lighting run on battery?",
+      "context": "Spec passages:\n[1] 26 52 00 Emergency lighting. 2.1 Self-contained luminaires, maintained in escape stairs, non-maintained elsewhere.\n[2] 26 52 00 Emergency lighting. 2.3 Signs: 'running man' pictograms, 200 mm high, viewing distance 20 m.\n[3] 26 52 00 Emergency lighting. 2.2 Duration: 3 hours on battery for all escape routes and open areas; a monthly test of 30 seconds and a yearly full test.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "\\b3\\s*(h|hours?|giờ)"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\[3\\]",
+          "in": "all",
+          "label": "cites passage [3]"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "30 seconds"
+        }
+      ],
+      "reference": "Passage [3] says so.\nANSWER: 3 hours [3]",
+      "lang": "en"
+    }
+  ]
+}

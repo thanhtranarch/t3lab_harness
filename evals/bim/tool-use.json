@@ -1,0 +1,307 @@
+{
+  "group": "tool-use",
+  "title": "Tool use",
+  "description": "One request and the Harness's real tool schemas (Revit and drawings). Scored on the first tool call: the right tool with the right arguments. Nothing runs: the call is only checked.",
+  "items": [
+    {
+      "id": "tool-01",
+      "prompt": "List the levels of the active Revit model.",
+      "tools": [
+        "revit__levels",
+        "revit__grids",
+        "revit__sheets"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__levels",
+          "args": {}
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__levels",
+          "args": {}
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-02",
+      "prompt": "Show me the grid lines of the model.",
+      "tools": [
+        "revit__levels",
+        "revit__grids",
+        "revit__views"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__grids",
+          "args": {}
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__grids",
+          "args": {}
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-03",
+      "prompt": "Show the doors on Level 2 with their Mark and Fire Rating.",
+      "tools": [
+        "revit__elements",
+        "revit__levels",
+        "revit__schedule"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__elements",
+          "args": {
+            "category": "Doors",
+            "level": "Level 2",
+            "parameters": [
+              "Mark",
+              "Fire Rating"
+            ]
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__elements",
+          "args": {
+            "category": "Doors",
+            "level": "Level 2",
+            "parameters": [
+              "Mark",
+              "Fire Rating"
+            ]
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-04",
+      "prompt": "Set Comments to \"Check fire stopping\" on walls 312045, 312046, 312050 and 312051.",
+      "tools": [
+        "revit__set_parameters",
+        "revit__elements",
+        "revit__select"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__set_parameters",
+          "args": {
+            "ids": [
+              312045,
+              312046,
+              312050,
+              312051
+            ],
+            "parameter": "Comments",
+            "value": "Check fire stopping"
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__set_parameters",
+          "args": {
+            "ids": [
+              312045,
+              312046,
+              312050,
+              312051
+            ],
+            "parameter": "Comments",
+            "value": "Check fire stopping"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-05",
+      "prompt": "Change the number of sheet 401122 to A-103.",
+      "tools": [
+        "revit__rename",
+        "revit__sheets",
+        "revit__set_parameters"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__rename",
+          "args": {
+            "items": [
+              {
+                "id": 401122,
+                "number": "A-103"
+              }
+            ]
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__rename",
+          "args": {
+            "items": [
+              {
+                "id": 401122,
+                "number": "A-103"
+              }
+            ]
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-06",
+      "prompt": "Read the schedule called \"Door Schedule\".",
+      "tools": [
+        "revit__schedule",
+        "revit__elements",
+        "revit__sheets"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__schedule",
+          "args": {
+            "name": "Door Schedule"
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__schedule",
+          "args": {
+            "name": "Door Schedule"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-07",
+      "prompt": "Which sheets are in the model?",
+      "tools": [
+        "revit__sheets",
+        "revit__views",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__sheets",
+          "args": {}
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__sheets",
+          "args": {}
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-08",
+      "prompt": "Select elements 512001 and 512002 in Revit so I can see them.",
+      "tools": [
+        "revit__select",
+        "revit__elements",
+        "revit__set_parameters"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__select",
+          "args": {
+            "ids": [
+              512001,
+              512002
+            ]
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__select",
+          "args": {
+            "ids": [
+              512001,
+              512002
+            ]
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-09",
+      "prompt": "Find where door KD-07 appears in the drawing sets.",
+      "tools": [
+        "drawings__find",
+        "revit__elements",
+        "revit__sheets"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "drawings__find",
+          "args": {
+            "text": {
+              "$contains": "KD-07"
+            }
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "drawings__find",
+          "args": {
+            "text": "KD-07"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "tool-10",
+      "prompt": "List the floor plan views.",
+      "tools": [
+        "revit__views",
+        "revit__sheets",
+        "revit__levels"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__views",
+          "args": {
+            "viewType": "FloorPlan"
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__views",
+          "args": {
+            "viewType": "FloorPlan"
+          }
+        }
+      },
+      "lang": "en"
+    }
+  ]
+}

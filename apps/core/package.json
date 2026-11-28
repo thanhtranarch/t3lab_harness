@@ -13,7 +13,8 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "bench": "tsx --conditions=development bench/bench.ts"
+    "bench": "tsx --conditions=development bench/bench.ts",
+    "eval:bim": "tsx --conditions=development bench/eval-bim.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.6.0",

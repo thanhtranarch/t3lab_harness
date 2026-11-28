@@ -9,6 +9,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Fixed: the installed Windows app could show only a black window.** The Shell started the Core on the main thread before the window could draw, and quit without a message if the Core failed. The window now opens at once and the Core starts in the background. WebView2's Local Network Access check, which blocks the page from connecting to the Core on `127.0.0.1`, is turned off for the app's own window, and the window's security policy now allows WebAssembly (the IFC viewer).
 - **Logs and error screens.** `%LOCALAPPDATA%\T3Lab\Harness\logs\shell.log` and `core.log`. If the Core does not start, the window shows why, with **Start the Core again** and **Open log folder**; if the page itself cannot start, a plain error screen replaces the empty window.
 - **DevTools in the installed app**, off by default: start it with `T3_DEVTOOLS=1`, or Settings → Diagnostics → Allow DevTools and restart.
+- **Offline BIM eval set** (`evals/bim/`): 78 rule-checked items in 8 groups (spec lookup, naming, schedules, model data, clash results, RFI drafts, tool use, Vietnamese) and `pnpm eval:bim` to measure any model, local or cloud, with a results table.
 - **One data folder.** The app's Core now keeps its data in `%LOCALAPPDATA%\T3Lab\Harness\data`, where the `t3lab` CLI looks for it; the folder of earlier builds is moved there once.
 
 ## [0.1.0] - 2026-11-27

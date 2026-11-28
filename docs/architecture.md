@@ -694,6 +694,9 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 
 - **[DECISION]** A small **offline BIM eval set** in the repo (`evals/bim/`), run with a
   command against any account. It needs no internet when the account is local.
+  **Built (2026-11-28):** `evals/bim/README.md`, `pnpm eval:bim`, scoring in `apps/core/src/evals/bim.ts`;
+  each item is one request with the data in the message (or the real tool schemas), so it measures the
+  model, not the agent loop (that is the job of the Improve view's eval set).
 
   | Task group | Example question | How it is scored |
   |---|---|---|
@@ -2933,7 +2936,7 @@ tools; they are not a goal of their own.
 - Handoff across runtimes inside a thread (budgeted summary, 5.6).
 - **Remote clients**: phone web UI over a private tunnel, pairing, scopes, device list (9.7).
 - **Fallback server** for model accounts, with the consent rule for local → cloud (4.5). One PR.
-- **Offline BIM eval set** (`evals/bim/`, runner command, results table) — one PR; then eval
+- **Offline BIM eval set** (`evals/bim/`, runner command, results table) — one PR (DONE, see 4.6); then eval
   badges in Providers and the measured CPU-only / GPU hardware guide (4.6) — one PR.
 - More ACP agents as pre-filled entries; the limited "non-interactive JSON" fallback (5.5).
 - Live agent graph and sequence diagram with Mermaid export, replay.
@@ -2947,9 +2950,12 @@ tools; they are not a goal of their own.
 - Auto-update, beta channel, offline pack.
 - Vietnamese UI (DONE, see above).
 
-v1 is complete except for one bullet: the **offline BIM eval set as `evals/bim/` with a runner command and a
-results table, eval badges in Providers and the measured hardware guide (4.6)** are not in the repo (the 10-case eval
-set of Improve exists).
+v1 is complete except for the second half of one bullet: the **offline BIM eval set** is in the repo
+(`evals/bim/`: 78 items in the 8 task groups of 4.6, rule-checked, every item with a reference reply that the
+tests run through the scorer; `pnpm eval:bim` runs it against any account or a server URL and writes
+`evals/bim/results/*.json` and the table in `evals/bim/RESULTS.md`). Still open: **eval badges in Providers** and the
+**measured hardware guide**, which needs measured rows first (no local inference server was reachable where the set
+was built, so the table has none yet).
 
 #### v2 — "builder and beyond one machine"
 

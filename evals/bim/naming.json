@@ -1,0 +1,215 @@
+{
+  "group": "naming",
+  "title": "Sheet and document naming",
+  "description": "Build a document number from a naming rule and a title block, find the numbers that break the rule in a list of 20, and correct a number. Scored by exact string and exact list.",
+  "items": [
+    {
+      "id": "naming-01",
+      "prompt": "Build the document number for this title block. Give only the number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nTitle block: project Riverside Office (RVO); originator T3Lab (code T3L); volume: whole building; level: level 2; document type: drawing; role: architect; number 102.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-T3L-ZZ-02-DR-A-0102"
+        }
+      ],
+      "reference": "ANSWER: RVO-T3L-ZZ-02-DR-A-0102",
+      "lang": "en"
+    },
+    {
+      "id": "naming-02",
+      "prompt": "Build the document number for this title block. Give only the number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nTitle block: project Riverside Office (RVO); originator Delta Structures (code DLS); volume: block 1; level: basement 1; document type: drawing; role: structural engineer; number 15.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-DLS-B1-B1-DR-S-0015"
+        }
+      ],
+      "reference": "ANSWER: RVO-DLS-B1-B1-DR-S-0015",
+      "lang": "en"
+    },
+    {
+      "id": "naming-03",
+      "prompt": "Build the document number for this title block. Give only the number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nTitle block: project Riverside Office (RVO); originator Mekong MEP (code MKM); volume: block 2; level: roof; document type: drawing; role: mechanical; number 501.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-MKM-B2-RF-DR-M-0501"
+        }
+      ],
+      "reference": "ANSWER: RVO-MKM-B2-RF-DR-M-0501",
+      "lang": "en"
+    },
+    {
+      "id": "naming-04",
+      "prompt": "Build the document number for this title block. Give only the number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nTitle block: project Hanoi Library (HNL); originator T3Lab (code T3L); volume: whole building; level: several levels; document type: 3D model; role: architect; number 1.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "HNL-T3L-ZZ-ZZ-M3-A-0001"
+        }
+      ],
+      "reference": "ANSWER: HNL-T3L-ZZ-ZZ-M3-A-0001",
+      "lang": "en"
+    },
+    {
+      "id": "naming-05",
+      "prompt": "Build the document number for this title block. Give only the number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nTitle block: project Hanoi Library (HNL); originator Mekong MEP (code MKM); volume: whole building; level: ground floor; document type: schedule; role: electrical; number 2030.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "HNL-MKM-ZZ-00-SH-E-2030"
+        }
+      ],
+      "reference": "ANSWER: HNL-MKM-ZZ-00-SH-E-2030",
+      "lang": "en"
+    },
+    {
+      "id": "naming-06",
+      "prompt": "Which of these 20 document numbers break the naming rule? List only those, exactly as written.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nDocument numbers:\nRVO-DLS-ZZ-00-M3-M-2978\nRVO-DLS-B2-03-DR-S-1768\nRVO-MKM-ZZ-03-DR-M-000\nRVO-T3L-B1-02-DR-A-1241\nRVO-DLS-B1-02-DR-M-1066\nRVO-DLS-B2-01-SH-S-0847\nRVO-MKM-B2-01-M3-E-3731\nRVO-DLS-B2-02-3D-E-3731\nRVO-DLS-ZZ-03-M3-A-2171\nRVO-DLS-B1-01-SH-S-1973\nRVO-DLS-B1-00-M3-M-0836\nrvo-t3l-zz-b1-sh-e-3243\nRVO-DLS-B1-RF-M3-E-3845\nRVO-MKM-ZZ-03-DR-E-2323\nRVO-T3L-B2-01-SH-A-1151\nRVO-DLS-B1-03-SH-S-3305\nRVO-MKM-B1-01-SH-A-2577\nRVO-MKM-ZZ-01-SH-E-2903\nRVO-DLS-B2-B1-DR-S-2838\nRVO-DLS-ZZ-01-SH-M-3664",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "RVO-DLS-ZZ-00-M3-M-2978",
+            "RVO-DLS-B2-03-DR-S-1768",
+            "RVO-MKM-ZZ-03-DR-M-000",
+            "RVO-T3L-B1-02-DR-A-1241",
+            "RVO-DLS-B1-02-DR-M-1066",
+            "RVO-DLS-B2-01-SH-S-0847",
+            "RVO-MKM-B2-01-M3-E-3731",
+            "RVO-DLS-B2-02-3D-E-3731",
+            "RVO-DLS-ZZ-03-M3-A-2171",
+            "RVO-DLS-B1-01-SH-S-1973",
+            "RVO-DLS-B1-00-M3-M-0836",
+            "rvo-t3l-zz-b1-sh-e-3243",
+            "RVO-DLS-B1-RF-M3-E-3845",
+            "RVO-MKM-ZZ-03-DR-E-2323",
+            "RVO-T3L-B2-01-SH-A-1151",
+            "RVO-DLS-B1-03-SH-S-3305",
+            "RVO-MKM-B1-01-SH-A-2577",
+            "RVO-MKM-ZZ-01-SH-E-2903",
+            "RVO-DLS-B2-B1-DR-S-2838",
+            "RVO-DLS-ZZ-01-SH-M-3664"
+          ],
+          "expected": [
+            "RVO-DLS-B2-02-3D-E-3731",
+            "RVO-MKM-ZZ-03-DR-M-000",
+            "rvo-t3l-zz-b1-sh-e-3243"
+          ]
+        }
+      ],
+      "reference": "ANSWER: RVO-DLS-B2-02-3D-E-3731, RVO-MKM-ZZ-03-DR-M-000, rvo-t3l-zz-b1-sh-e-3243",
+      "lang": "en"
+    },
+    {
+      "id": "naming-07",
+      "prompt": "Which of these 20 document numbers break the naming rule? List only those, exactly as written.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nDocument numbers:\nRVO-DLS-B1-RF-M3-E-2874\nRVO-DLS-B2-02-SH-M-0333\nRVO-MKM-B1-M3-M-3460\nRVO-DLS-ZZ-01-M3-P-2629\nRVO-MKM-B2-02-M3-A-0875\nRVO-T3L-ZZ-01-DR-A-0055\nRVO-MKM-B2-02-M3-A-2645\nRVO_T3L-ZZ-RF-SH-S-3387\nRVO-DLS-B2-03-DR-S-0048\nRVO-DLS-ZZ-RF-M3-P-3489\nRVO-T3L-ZZ-B1-SH-P-2849\nRVO-MKM-B1-03-M3-A-0110\nRVO-T3L-B2-02-SH-E-0976\nRVO-MKM-B1-RF-M3-S-1177\nRVO-T3L-B2-01-SH-E-3570\nRVO-DLS-B2-2-SH-A-2844\nRVO-DLS-B2-B1-SH-S-3059\nRVO-T3L-ZZ-RF-M3-P-2104\nRVO-T3L-B2-01-DR-E-1546\nRVO-DLS-ZZ-02-M3-P-0852",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "RVO-DLS-B1-RF-M3-E-2874",
+            "RVO-DLS-B2-02-SH-M-0333",
+            "RVO-MKM-B1-M3-M-3460",
+            "RVO-DLS-ZZ-01-M3-P-2629",
+            "RVO-MKM-B2-02-M3-A-0875",
+            "RVO-T3L-ZZ-01-DR-A-0055",
+            "RVO-MKM-B2-02-M3-A-2645",
+            "RVO_T3L-ZZ-RF-SH-S-3387",
+            "RVO-DLS-B2-03-DR-S-0048",
+            "RVO-DLS-ZZ-RF-M3-P-3489",
+            "RVO-T3L-ZZ-B1-SH-P-2849",
+            "RVO-MKM-B1-03-M3-A-0110",
+            "RVO-T3L-B2-02-SH-E-0976",
+            "RVO-MKM-B1-RF-M3-S-1177",
+            "RVO-T3L-B2-01-SH-E-3570",
+            "RVO-DLS-B2-2-SH-A-2844",
+            "RVO-DLS-B2-B1-SH-S-3059",
+            "RVO-T3L-ZZ-RF-M3-P-2104",
+            "RVO-T3L-B2-01-DR-E-1546",
+            "RVO-DLS-ZZ-02-M3-P-0852"
+          ],
+          "expected": [
+            "RVO-MKM-B1-M3-M-3460",
+            "RVO_T3L-ZZ-RF-SH-S-3387",
+            "RVO-DLS-B2-2-SH-A-2844"
+          ]
+        }
+      ],
+      "reference": "ANSWER: RVO-MKM-B1-M3-M-3460, RVO_T3L-ZZ-RF-SH-S-3387, RVO-DLS-B2-2-SH-A-2844",
+      "lang": "en"
+    },
+    {
+      "id": "naming-08",
+      "prompt": "Which of these 20 document numbers break the naming rule? List only those, exactly as written.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.\n\nDocument numbers:\nRVO-MKM-B2-B1-SH-M-0336\nRVO-MKM-B1-02-M3-A-3344\nRVO-T3L-B2-B1-DR-P-3978\nRVO-T3L-B1-02-M3-P-0342\nRVO-T3L-B2-L1-DR-S-2127\nRVO-MKM-B1-01-M3-A-0506\nRVO-MKM-ZZ-B1-M3-A-881\nRVO-DLS-B2-03-DR-E-2626\nRVO-MKM-ZZ-00-DR-E-3207\nRVO-T3L-B1-00-SH-S-2735\nRVO-T3L-ZZ-02-DR-M-2797\nRVO-DLS-ZZ-B1-M3-E-3728\nRVO-DLS-ZZ-02-M3-M-2098\nRVO-MKM-ZZ-B1-SH-S-1207\nRVO-T3L-ZZ-01-SH-M-3364\nRVO-DLS-ZZ-RF-DR-A-3362\nRVO-MKM-00-SH-S-0159\nRVO-MKM-B2-B1-M3-E-1746\nRVO-DLS-B1-02-DR-E-2887\nRVO-DLS-B2-02-SH-E-0405",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "RVO-MKM-B2-B1-SH-M-0336",
+            "RVO-MKM-B1-02-M3-A-3344",
+            "RVO-T3L-B2-B1-DR-P-3978",
+            "RVO-T3L-B1-02-M3-P-0342",
+            "RVO-T3L-B2-L1-DR-S-2127",
+            "RVO-MKM-B1-01-M3-A-0506",
+            "RVO-MKM-ZZ-B1-M3-A-881",
+            "RVO-DLS-B2-03-DR-E-2626",
+            "RVO-MKM-ZZ-00-DR-E-3207",
+            "RVO-T3L-B1-00-SH-S-2735",
+            "RVO-T3L-ZZ-02-DR-M-2797",
+            "RVO-DLS-ZZ-B1-M3-E-3728",
+            "RVO-DLS-ZZ-02-M3-M-2098",
+            "RVO-MKM-ZZ-B1-SH-S-1207",
+            "RVO-T3L-ZZ-01-SH-M-3364",
+            "RVO-DLS-ZZ-RF-DR-A-3362",
+            "RVO-MKM-00-SH-S-0159",
+            "RVO-MKM-B2-B1-M3-E-1746",
+            "RVO-DLS-B1-02-DR-E-2887",
+            "RVO-DLS-B2-02-SH-E-0405"
+          ],
+          "expected": [
+            "RVO-MKM-ZZ-B1-M3-A-881",
+            "RVO-MKM-00-SH-S-0159",
+            "RVO-T3L-B2-L1-DR-S-2127"
+          ]
+        }
+      ],
+      "reference": "ANSWER: RVO-MKM-ZZ-B1-M3-A-881, RVO-MKM-00-SH-S-0159, RVO-T3L-B2-L1-DR-S-2127",
+      "lang": "en"
+    },
+    {
+      "id": "naming-09",
+      "prompt": "This document number breaks the rule: rvo-t3l-zz-2-dr-a-102. Write it correctly. Keep the same codes; give only the corrected number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RVO-T3L-ZZ-02-DR-A-0102"
+        }
+      ],
+      "reference": "ANSWER: RVO-T3L-ZZ-02-DR-A-0102",
+      "lang": "en"
+    },
+    {
+      "id": "naming-10",
+      "prompt": "This document number breaks the rule: HNL_DLS_B1_B1_DR_S_15. Write it correctly. Keep the same codes; give only the corrected number.",
+      "context": "Naming rule (ISO 19650 style), fields joined by hyphens, upper case:\nPROJECT (3 letters) - ORIGINATOR (3 characters) - VOLUME (2 characters) - LEVEL (2 characters) - TYPE (2 characters) - ROLE (1 letter) - NUMBER (4 digits).\nCodes. Volume: ZZ = whole building, B1 = block 1, B2 = block 2. Level: 00 = ground floor, 01, 02 ... = upper floors, B1 = basement 1, RF = roof, ZZ = several levels.\nType: DR = drawing, M3 = 3D model, SP = specification, SH = schedule. Role: A = architect, S = structural engineer, M = mechanical, E = electrical, P = plumbing.\nExample: RVO-T3L-ZZ-02-DR-A-0102.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "HNL-DLS-B1-B1-DR-S-0015"
+        }
+      ],
+      "reference": "ANSWER: HNL-DLS-B1-B1-DR-S-0015",
+      "lang": "en"
+    }
+  ]
+}

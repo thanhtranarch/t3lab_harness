@@ -1,0 +1,462 @@
+/**
+ * The offline BIM eval set (docs/architecture.md 4.6): `evals/bim/` at the repo root, plain JSON,
+ * one file per task group. Each item is one request to one model, with the data in the message
+ * (spec passages, a schedule, element rows, a clash report) or the Harness's real tool schemas.
+ * Answers are checked by code, never by a model. Nothing runs a tool: a tool call is only scored.
+ *
+ * This module loads and checks the set, sends an item to a provider account through the inference
+ * queue (background priority), scores the reply and builds the results table. The command is
+ * `pnpm eval:bim` (apps/core/bench/eval-bim.ts).
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ChatRequest, ToolSpec } from "@t3lab/protocol";
+import type { ProviderRegistry } from "../providers/registry.js";
+
+/** Where a check looks: the text after the last "ANSWER:" (the whole reply when there is none), or the whole reply. */
+export type CheckScope = "answer" | "all";
+
+interface Base {
+  /** Shown in the results instead of the generated label. */
+  label?: string;
+}
+export type BimCheck = Base &
+  (
+    | { kind: "contains"; text: string; in?: CheckScope }
+    | { kind: "not_contains"; text: string; in?: CheckScope }
+    | { kind: "any_of"; texts: string[]; in?: CheckScope }
+    | { kind: "regex"; pattern: string; in?: CheckScope }
+    | { kind: "not_regex"; pattern: string; in?: CheckScope }
+    /** The first number of the answer equals `value` (± tolerance). Decimal comma or point. */
+    | { kind: "number"; value: number; tolerance?: number }
+    /** The answer, trimmed, equals `text` exactly (case matters: naming rules are upper case). */
+    | { kind: "exact"; text: string }
+    /** Which of `among` the answer names, as whole tokens, must be exactly `expected`. */
+    | { kind: "set"; among: string[]; expected: string[]; in?: CheckScope }
+    /** The first tool call: this tool, and arguments that contain `args` (see argsMatch). */
+    | { kind: "tool_call"; name: string; args?: Record<string, unknown> }
+    | { kind: "no_tool_call" }
+  );
+
+export interface BimItem {
+  id: string;
+  lang: "en" | "vi";
+  prompt: string;
+  /** The data the question is about: passages, a table, a title block. */
+  context?: string;
+  /** Tool ids (`revit__elements`) offered with their real schemas. */
+  tools?: string[];
+  checks: BimCheck[];
+  /** A correct reply, for the self-test of the set: it must pass every check. */
+  reference: string | { toolCall: { name: string; args: unknown } };
+}
+
+export interface BimGroup {
+  group: string;
+  title: string;
+  description: string;
+  items: BimItem[];
+}
+
+export interface BimSet {
+  name: string;
+  version: number;
+  system: string;
+  groups: BimGroup[];
+}
+
+export interface BimReply {
+  text: string;
+  toolCalls: { name: string; args: unknown }[];
+}
+
+export interface BimItemResult {
+  id: string;
+  group: string;
+  lang: "en" | "vi";
+  /** Share of checks passed, 0..1; 0 on an error. */
+  score: number;
+  checks: { label: string; ok: boolean }[];
+  /** Time to the first token of any kind (text, reasoning or a tool call). */
+  ttftMs?: number;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Output tokens per second after the first token (only when the server reports usage). */
+  tokensPerSec?: number;
+  error?: string;
+  /** The reply, cut to 1500 characters, and the first tool call. */
+  answer: string;
+  toolCall?: { name: string; args: unknown };
+}
+
+export interface BimGroupSummary {
+  group: string;
+  title: string;
+  items: number;
+  passed: number;
+  /** Mean item score, 0..1. */
+  score: number;
+}
+
+export interface BimRunSummary {
+  items: number;
+  passed: number;
+  score: number;
+  errors: number;
+  medianTtftMs?: number;
+  medianTokensPerSec?: number;
+  medianDurationMs: number;
+  groups: BimGroupSummary[];
+}
+
+/** One run of the set against one model, as written to evals/bim/results/. */
+export interface BimRunFile {
+  set: { name: string; version: number };
+  account: { id: string; kind: string; label: string; where?: string };
+  model: string;
+  /** Free text from --note, for example "RTX 4070 12 GB" or "office server, 2 users". */
+  note?: string;
+  machine: { os: string; cpu: string; cores: number; ramGb: number };
+  startedAt: string;
+  finishedAt: string;
+  /** Only part of the set was run (--group / --item / --limit). */
+  partial: boolean;
+  summary: BimRunSummary;
+  results: BimItemResult[];
+}
+
+// ---------------------------------------------------------------- loading and self-check
+
+export function loadBimSet(dir: string): BimSet {
+  const head = JSON.parse(readFileSync(join(dir, "set.json"), "utf8")) as { name: string; version: number; system: string; files: string[] };
+  const groups = head.files.map((f) => {
+    const g = JSON.parse(readFileSync(join(dir, f), "utf8")) as BimGroup;
+    return { ...g, items: g.items.map((i) => ({ ...i, lang: i.lang ?? "en" })) };
+  });
+  return { name: head.name, version: head.version, system: head.system, groups };
+}
+
+/** Problems in the set: duplicate ids, bad regexes, unknown tools, and references that fail their own checks. */
+export function validateBimSet(set: BimSet, toolIds?: Set<string>): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const g of set.groups) {
+    if (!g.items.length) problems.push(`${g.group}: no items`);
+    for (const it of g.items) {
+      const at = `${g.group}/${it.id}`;
+      if (seen.has(it.id)) problems.push(`${at}: duplicate id`);
+      seen.add(it.id);
+      if (!it.checks.length) problems.push(`${at}: no checks`);
+      for (const c of it.checks) {
+        if ((c.kind === "regex" || c.kind === "not_regex") && !safeRegex(c.pattern)) problems.push(`${at}: bad regex ${c.pattern}`);
+        if (c.kind === "set") {
+          for (const e of c.expected) if (!c.among.includes(e)) problems.push(`${at}: expected ${e} is not among the candidates`);
+          if (!c.expected.length) problems.push(`${at}: empty expected set`);
+        }
+        if (c.kind === "tool_call" && !(it.tools ?? []).includes(c.name)) problems.push(`${at}: ${c.name} is not offered`);
+      }
+      for (const t of it.tools ?? []) if (toolIds && !toolIds.has(t)) problems.push(`${at}: unknown tool ${t}`);
+      const ref = typeof it.reference === "string" ? { text: it.reference, toolCalls: [] } : { text: "", toolCalls: [it.reference.toolCall] };
+      const failed = runBimChecks(it.checks, ref).filter((c) => !c.ok);
+      if (failed.length) problems.push(`${at}: the reference fails ${failed.map((c) => c.label).join("; ")}`);
+      const empty = runBimChecks(it.checks, { text: "", toolCalls: [] });
+      if (empty.every((c) => c.ok)) problems.push(`${at}: an empty reply passes every check`);
+    }
+  }
+  return problems;
+}
+
+const safeRegex = (p: string) => {
+  try {
+    new RegExp(p, "iu");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// ---------------------------------------------------------------- scoring
+
+const norm = (s: string) => s.normalize("NFC").toLowerCase();
+
+/** The text after the last "ANSWER:" (Markdown bold and code marks removed), or the whole reply. */
+export function answerScope(text: string): string {
+  const re = /\*{0,2}\s*(?:ANSWER|TRẢ LỜI|ĐÁP ÁN)\s*\*{0,2}\s*[:：]\s*\*{0,2}/giu;
+  let last = -1;
+  for (let m = re.exec(text); m; m = re.exec(text)) last = m.index + m[0].length;
+  const s = last >= 0 ? text.slice(last) : text;
+  return s.replace(/[*`]/g, "").trim();
+}
+
+const hasAnswerLine = (text: string) => /(?:ANSWER|TRẢ LỜI|ĐÁP ÁN)\s*\*{0,2}\s*[:：]/iu.test(text);
+
+/** Numbers in a text: "1,234.5", "45,6" (decimal comma), "1.234.567", "-89". */
+export function parseNumbers(s: string): number[] {
+  const out: number[] = [];
+  for (const m of s.matchAll(/-?\d+(?:[.,]\d+)*/g)) {
+    let t = m[0];
+    const commas = (t.match(/,/g) ?? []).length;
+    const dots = (t.match(/\./g) ?? []).length;
+    if (commas && dots) t = t.indexOf(",") < t.indexOf(".") ? t.replace(/,/g, "") : t.replace(/\./g, "").replace(",", ".");
+    else if (commas === 1 && !/,\d{3}$/.test(t)) t = t.replace(",", ".");
+    else if (commas) t = t.replace(/,/g, "");
+    else if (dots > 1) t = t.replace(/\./g, "");
+    const n = Number(t);
+    if (Number.isFinite(n)) out.push(n);
+  }
+  return out;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** `token` appears in `text` on its own, not as part of a longer id, mark or GUID. */
+export const hasToken = (text: string, token: string) => new RegExp(`(?<![A-Za-z0-9_$-])${escapeRe(token)}(?![A-Za-z0-9_$-])`, "u").test(text);
+
+const clean = (s: string) => s.replace(/^["'“”\s]+|["'“”.。\s]+$/g, "");
+
+/**
+ * Whether a tool call's arguments contain the expected ones: objects by subset, arrays as sets of
+ * the same length, strings without case, numbers also when sent as text, `{ "$contains": "x" }`
+ * for a string that contains x.
+ */
+export function argsMatch(expected: unknown, actual: unknown): boolean {
+  if (expected === undefined) return true;
+  if (expected && typeof expected === "object" && !Array.isArray(expected) && "$contains" in expected) {
+    return typeof actual === "string" && norm(actual).includes(norm(String((expected as { $contains: unknown }).$contains)));
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    const left = [...actual];
+    return expected.every((e) => {
+      const i = left.findIndex((a) => argsMatch(e, a));
+      if (i < 0) return false;
+      left.splice(i, 1);
+      return true;
+    });
+  }
+  if (expected && typeof expected === "object") {
+    const a = actual === undefined || actual === null ? {} : actual;
+    if (typeof a !== "object" || Array.isArray(a)) return false;
+    return Object.entries(expected).every(([k, v]) => argsMatch(v, (a as Record<string, unknown>)[k]));
+  }
+  if (typeof expected === "number") return actual !== null && actual !== "" && Number(actual) === expected;
+  if (typeof expected === "string") return typeof actual === "string" && norm(actual.trim()) === norm(expected.trim());
+  return actual === expected;
+}
+
+export function checkLabel(c: BimCheck): string {
+  if (c.label) return c.label;
+  switch (c.kind) {
+    case "contains":
+      return `mentions "${c.text}"`;
+    case "not_contains":
+      return `does not mention "${c.text}"`;
+    case "any_of":
+      return `mentions one of ${c.texts.map((t) => `"${t}"`).join(", ")}`;
+    case "regex":
+      return `matches /${c.pattern}/`;
+    case "not_regex":
+      return `does not match /${c.pattern}/`;
+    case "number":
+      return `answer is ${c.value}${c.tolerance ? ` ± ${c.tolerance}` : ""}`;
+    case "exact":
+      return `answer is exactly ${c.text}`;
+    case "set":
+      return `names exactly ${c.expected.join(", ")}`;
+    case "tool_call":
+      return `calls ${c.name}${c.args && Object.keys(c.args).length ? ` with ${JSON.stringify(c.args)}` : ""}`;
+    case "no_tool_call":
+      return "calls no tool";
+  }
+}
+
+export function runBimChecks(checks: BimCheck[], reply: BimReply): { label: string; ok: boolean }[] {
+  const all = reply.text;
+  const answer = answerScope(all);
+  const scope = (c: { in?: CheckScope }) => (c.in === "all" ? all : answer);
+  const first = reply.toolCalls[0];
+  return checks.map((c) => {
+    let ok: boolean;
+    switch (c.kind) {
+      case "contains":
+        ok = norm(scope(c)).includes(norm(c.text));
+        break;
+      case "not_contains":
+        ok = !norm(scope(c)).includes(norm(c.text));
+        break;
+      case "any_of":
+        ok = c.texts.some((t) => norm(scope(c)).includes(norm(t)));
+        break;
+      case "regex":
+        ok = new RegExp(c.pattern, "iu").test(scope(c));
+        break;
+      case "not_regex":
+        ok = !new RegExp(c.pattern, "iu").test(scope(c));
+        break;
+      case "number": {
+        // With an ANSWER line: its first number. Without one: the last number of the reply.
+        const nums = parseNumbers(hasAnswerLine(all) ? answer : all);
+        const n = hasAnswerLine(all) ? nums[0] : nums.at(-1);
+        ok = n !== undefined && Math.abs(n - c.value) <= (c.tolerance ?? 0) + 1e-9;
+        break;
+      }
+      case "exact": {
+        const lines = answer.split(/\r?\n/).map(clean).filter(Boolean);
+        ok = (hasAnswerLine(all) ? lines[0] : lines.at(-1)) === c.text;
+        break;
+      }
+      case "set": {
+        const s = scope(c);
+        const named = new Set(c.among.filter((t) => hasToken(s, t)));
+        ok = named.size === c.expected.length && c.expected.every((e) => named.has(e));
+        break;
+      }
+      case "tool_call":
+        ok = !!first && first.name === c.name && argsMatch(c.args ?? {}, first.args);
+        break;
+      case "no_tool_call":
+        ok = !first;
+        break;
+    }
+    return { label: checkLabel(c), ok };
+  });
+}
+
+// ---------------------------------------------------------------- running
+
+/** The request for one item: the set's instructions, the data and the question, and the item's tools. */
+export function buildRequest(set: BimSet, item: BimItem, model: string, specs: ToolSpec[]): ChatRequest {
+  const text = item.context ? `${item.context}\n\n${item.prompt}` : item.prompt;
+  const tools = (item.tools ?? []).map((id) => {
+    const s = specs.find((x) => x.name === id);
+    if (!s) throw new Error(`${item.id}: unknown tool ${id}`);
+    return s;
+  });
+  return {
+    model,
+    messages: [
+      { role: "system", parts: [{ type: "text", text: set.system }] },
+      { role: "user", parts: [{ type: "text", text }] },
+    ],
+    ...(tools.length ? { tools, toolChoice: "auto" as const } : {}),
+    maxOutputTokens: 2048,
+  };
+}
+
+/** Sends one item to the account (background priority in its queue) and scores the reply. */
+export async function runBimItem(
+  providers: ProviderRegistry,
+  accountId: string,
+  model: string,
+  set: BimSet,
+  group: BimGroup,
+  item: BimItem,
+  specs: ToolSpec[],
+  opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<BimItemResult> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 300_000);
+  const onAbort = () => ac.abort();
+  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  const req = { ...buildRequest(set, item, model, specs), signal: ac.signal };
+  let text = "";
+  const calls = new Map<string, { name: string; args: unknown }>();
+  let error: string | undefined;
+  let firstAt: number | undefined;
+  let usage: { inputTokens: number; outputTokens: number } | undefined;
+  // The clock starts when the request leaves the queue, so waiting for a busy server is not counted.
+  let t0 = Date.now();
+  try {
+    for await (const ev of providers.chat(accountId, req, { priority: "background", onRequest: () => (t0 = Date.now()) })) {
+      if (firstAt === undefined && (ev.type === "text_delta" || ev.type === "reasoning_delta" || ev.type === "tool_call_start")) firstAt = Date.now();
+      if (ev.type === "text_delta") text += ev.text;
+      else if (ev.type === "tool_call_start") calls.set(ev.id, { name: ev.name, args: {} });
+      else if (ev.type === "tool_call_end") calls.set(ev.id, { name: calls.get(ev.id)?.name ?? "", args: ev.args });
+      else if (ev.type === "usage") usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens };
+      else if (ev.type === "error") error = ev.message;
+    }
+  } catch (err) {
+    error = ac.signal.aborted ? (opts.signal?.aborted ? "Cancelled" : "Timed out") : err instanceof Error ? err.message : String(err);
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onAbort);
+  }
+  const end = Date.now();
+  const toolCalls = [...calls.values()];
+  const checks = runBimChecks(item.checks, { text, toolCalls });
+  const gen = firstAt !== undefined ? (end - firstAt) / 1000 : 0;
+  return {
+    id: item.id,
+    group: group.group,
+    lang: item.lang,
+    score: error ? 0 : round(checks.filter((c) => c.ok).length / Math.max(1, checks.length), 3),
+    checks,
+    ...(firstAt !== undefined ? { ttftMs: firstAt - t0 } : {}),
+    durationMs: end - t0,
+    ...(usage ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } : {}),
+    ...(usage && gen > 0.05 ? { tokensPerSec: round(usage.outputTokens / gen, 1) } : {}),
+    ...(error ? { error } : {}),
+    answer: text.slice(0, 1500),
+    ...(toolCalls[0] ? { toolCall: toolCalls[0] } : {}),
+  };
+}
+
+const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+const median = (xs: number[]) => {
+  if (!xs.length) return undefined;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
+
+export function summarizeBim(set: BimSet, results: BimItemResult[]): BimRunSummary {
+  const groups = set.groups
+    .map((g) => {
+      const rs = results.filter((r) => r.group === g.group);
+      return { group: g.group, title: g.title, items: rs.length, passed: rs.filter((r) => r.score === 1).length, score: rs.length ? round(rs.reduce((s, r) => s + r.score, 0) / rs.length, 3) : 0 };
+    })
+    .filter((g) => g.items > 0);
+  const ttft = median(results.flatMap((r) => (r.ttftMs !== undefined ? [r.ttftMs] : [])));
+  const tps = median(results.flatMap((r) => (r.tokensPerSec !== undefined ? [r.tokensPerSec] : [])));
+  return {
+    items: results.length,
+    passed: results.filter((r) => r.score === 1).length,
+    score: results.length ? round(results.reduce((s, r) => s + r.score, 0) / results.length, 3) : 0,
+    errors: results.filter((r) => r.error).length,
+    ...(ttft !== undefined ? { medianTtftMs: Math.round(ttft) } : {}),
+    ...(tps !== undefined ? { medianTokensPerSec: round(tps, 1) } : {}),
+    medianDurationMs: Math.round(median(results.map((r) => r.durationMs)) ?? 0),
+    groups,
+  };
+}
+
+const pct = (v: number) => `${Math.round(v * 100)} %`;
+
+/** The Markdown table of evals/bim/RESULTS.md: one row per run, one column per task group. */
+export function resultsTable(set: BimSet, runs: BimRunFile[]): string {
+  const groups = set.groups.map((g) => g.group);
+  const head = ["Model", "Account", "Where", "Machine", "Date", "All", ...set.groups.map((g) => g.title), "First token (median)", "Tokens/s (median)", "Errors"];
+  const lines = [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`];
+  const sorted = [...runs].sort((a, b) => b.summary.score - a.summary.score || a.model.localeCompare(b.model));
+  for (const r of sorted) {
+    const by = new Map(r.summary.groups.map((g) => [g.group, g]));
+    const machine = [r.note, `${r.machine.cpu} (${r.machine.cores} threads), ${r.machine.ramGb} GB RAM`].filter(Boolean).join("; ");
+    const cells = [
+      `\`${r.model}\``,
+      r.account.label,
+      r.account.where ?? "",
+      machine.replace(/\|/g, "/"),
+      r.finishedAt.slice(0, 10),
+      `${pct(r.summary.score)} (${r.summary.passed}/${r.summary.items})${r.partial ? " partial" : ""}`,
+      ...groups.map((g) => {
+        const s = by.get(g);
+        return s ? `${pct(s.score)} (${s.passed}/${s.items})` : "–";
+      }),
+      r.summary.medianTtftMs !== undefined ? `${(r.summary.medianTtftMs / 1000).toFixed(1)} s` : "–",
+      r.summary.medianTokensPerSec !== undefined ? String(r.summary.medianTokensPerSec) : "–",
+      String(r.summary.errors),
+    ];
+    lines.push(`| ${cells.join(" | ")} |`);
+  }
+  return lines.join("\n");
+}
