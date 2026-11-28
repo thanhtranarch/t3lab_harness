@@ -958,7 +958,8 @@ key**, or a native agent on the Gemini API.
   step's output. A step that does not finish stops the pipeline. Writes go to the parent chat's
   change sets, as for agent_delegate. Events `pipeline.started`, `pipeline.step` (running /
   ended), `pipeline.finished`. Pipelines are data: `pipelines.json` in the data folder, edited
-  in Connections → Agents → Pipelines (at most 8 steps).
+  in Builder or Connections → Agents → Pipelines (at most 8 steps).
+  A saved pipeline can be duplicated into a new draft with the same ordered steps.
 - **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
   **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
   external agent's file write go to the change set of the child's own chat, so siblings never
@@ -2959,7 +2960,7 @@ was built, so the table has none yet).
 
 #### v2 — "builder and beyond one machine"
 
-- Tool Builder (HTTP and script tools) and agent wizard, pipeline editor.
+- Builder: pipeline editor and workflow duplication (built). HTTP and script tools and the agent wizard are still open.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
