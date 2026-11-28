@@ -3,8 +3,9 @@
  * children of delegate, pipeline and parallel runs use) and the pipeline editor. Pipelines are
  * data (pipelines.json); "Run" starts one in the open chat.
  */
+import { HUB2_DEFAULTS } from "@t3lab/protocol";
 import type { AgentDescriptor, HubSettings, ModelChoice, ModelInfo, Pipeline, PipelineStep, ProviderAccount } from "@t3lab/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { usableAgents } from "./Hub2Parts";
@@ -22,7 +23,12 @@ function ModelPick({ value, accounts, onChange, label }: { value: ModelChoice | 
     setError(undefined);
     if (!accountId) return;
     // Models always come from the provider at run time, never from a list in the code.
-    core.call("provider.models", { accountId }).then(setModels, (e: Error) => setError(e.message));
+    let current = true;
+    void core.call("provider.models", { accountId }).then(
+      (list) => { if (current) setModels(list); },
+      (e: Error) => { if (current) setError(e.message); },
+    );
+    return () => { current = false; };
   }, [core, accountId]);
   return (
     <span className="hub-model">
@@ -66,33 +72,47 @@ function DelegateModel({ accounts }: { accounts: ProviderAccount[] }) {
 
 const newStep = (agentId: string): PipelineStep => ({ agentId, instruction: "" });
 
-function PipelineEditor({ initial, agents, accounts, onSaved, onCancel }: { initial: Pipeline | { name: string; steps: PipelineStep[] }; agents: AgentDescriptor[]; accounts: ProviderAccount[]; onSaved: () => void; onCancel: () => void }) {
+function PipelineEditor({ initial, agents, accounts, onSaved, onCancel }: { initial: { id?: string; name: string; steps: PipelineStep[] }; agents: AgentDescriptor[]; accounts: ProviderAccount[]; onSaved: () => void; onCancel: () => void }) {
   const t = useT();
   const core = useCore();
   const [name, setName] = useState(initial.name);
   const [steps, setSteps] = useState<PipelineStep[]>(initial.steps);
   const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { nameInput.current?.focus(); }, []);
   const set = (i: number, p: Partial<PipelineStep>) => setSteps((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const move = (i: number, d: -1 | 1) => setSteps((xs) => { const ys = [...xs]; const [x] = ys.splice(i, 1); ys.splice(i + d, 0, x!); return ys; });
-  const save = () => {
-    const clean = steps.map((s) => ({ agentId: s.agentId, instruction: s.instruction.trim(), ...(s.model?.model ? { model: s.model } : {}) }));
+  const save = async () => {
+    const clean = steps.map(({ agentId, instruction, model }) => ({
+      agentId, instruction: instruction.trim(), ...(model?.model ? { model } : {}),
+    }));
     if (clean.some((s) => !s.instruction)) return setError(t("pipe.needInstr"));
-    core.call("pipeline.save", { pipeline: { ...("id" in initial ? { id: initial.id } : {}), name: name.trim() || "Pipeline", steps: clean } }).then(onSaved, (e: Error) => setError(e.message));
+    setError(undefined);
+    setSaving(true);
+    try {
+      await core.call("pipeline.save", { pipeline: { id: initial.id, name: name.trim(), steps: clean } });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
   };
   return (
     <div className="t3-card pipeline-edit">
       <label className="t3-field">
         <span className="t3-label">{t("common.name")}</span>
-        <input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} />
+        <input ref={nameInput} className="t3-input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <ol className="pipeline-steps">
         {steps.map((s, i) => (
           <li key={i} className="pipeline-step">
             <span className="t3-label">{t("flow.step", { n: i + 1 })}</span>
-            <select className="t3-select" aria-label={t("pipe.stepAgent", { n: i + 1 })} value={s.agentId} onChange={(e) => set(i, { agentId: e.target.value })}>
+            <select className="t3-select" aria-label={t("pipe.stepAgent", { n: i + 1 })} value={s.agentId} onChange={(e) => set(i, { agentId: e.target.value, model: undefined })}>
+              {!agents.some((a) => a.id === s.agentId) && <option value={s.agentId} disabled>{t("pipe.unavailableAgent", { id: s.agentId })}</option>}
               {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
-            <textarea className="t3-textarea" rows={2} aria-label={t("pipe.stepInstr", { n: i + 1 })} value={s.instruction} onChange={(e) => set(i, { instruction: e.target.value })}
+            <textarea className="t3-textarea" rows={2} maxLength={4000} aria-label={t("pipe.stepInstr", { n: i + 1 })} value={s.instruction} onChange={(e) => set(i, { instruction: e.target.value })}
               placeholder={t("pipe.instrPh")} />
             {agents.find((a) => a.id === s.agentId)?.caps.choosesModel && (
               <ModelPick label={t("pipe.stepModel", { n: i + 1 })} value={s.model ?? null} accounts={accounts} onChange={(m) => set(i, m ? { model: m } : { model: undefined })} />
@@ -107,10 +127,10 @@ function PipelineEditor({ initial, agents, accounts, onSaved, onCancel }: { init
       </ol>
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm" disabled={steps.length >= 8 || !agents.length} onClick={() => setSteps((xs) => [...xs, newStep(agents[0]!.id)])}>{t("pipe.addStep")}</button>
+        <button className="t3-btn t3-btn--sm" disabled={steps.length >= HUB2_DEFAULTS.pipelineMaxSteps || !agents.length} onClick={() => setSteps((xs) => [...xs, newStep(agents[0]!.id)])}>{t("pipe.addStep")}</button>
         <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={save}>{t("pipe.savePipe")}</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()} disabled={saving || !name.trim()}>{t("pipe.savePipe")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel} disabled={saving}>{t("common.cancel")}</button>
       </div>
     </div>
   );
@@ -123,7 +143,10 @@ function RunHere({ p, onDone }: { p: Pipeline; onDone: () => void }) {
   const app = useAppState();
   const [task, setTask] = useState("");
   const [error, setError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
   const run = async () => {
+    setError(undefined);
+    setSubmitting(true);
     const conversationId = app.conversationId ?? (await core.call("conversation.create", app.projectId ? { projectId: app.projectId } : {})).id;
     await core.call("pipeline.run", { conversationId, pipelineId: p.id, task: task.trim() });
     app.setConversationId(conversationId);
@@ -133,7 +156,7 @@ function RunHere({ p, onDone }: { p: Pipeline; onDone: () => void }) {
   return (
     <span className="pipeline-run">
       <input className="t3-input" aria-label={t("pipe.taskFor", { name: p.name })} value={task} onChange={(e) => setTask(e.target.value)} placeholder={t("hub.task")} />
-      <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!task.trim()} onClick={() => void run().catch((e: Error) => setError(e.message))}>{t("pipe.runOpen")}</button>
+      <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={submitting || !task.trim()} onClick={() => void run().catch((e: Error) => { setError(e.message); setSubmitting(false); })}>{t("pipe.runOpen")}</button>
       {error && <span className="hint err" role="alert">{error}</span>}
     </span>
   );
@@ -144,46 +167,58 @@ export function PipelinesPanel({ agents }: { agents: AgentDescriptor[] }) {
   const core = useCore();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [editing, setEditing] = useState<Pipeline | "new" | undefined>();
+  const [editing, setEditing] = useState<{ id?: string; name: string; steps: PipelineStep[] }>();
+  const [error, setError] = useState<string>();
   const [running, setRunning] = useState<string>();
-  const load = useCallback(() => core.call("pipeline.list", {}).then(setPipelines).catch(() => {}), [core]);
+  const load = useCallback(() => core.call("pipeline.list", {}).then(setPipelines, (e: Error) => setError(e.message)), [core]);
   useEffect(() => {
     void load();
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
   }, [core, load]);
   const usable = usableAgents(agents);
+  const onSaved = () => { setEditing(undefined); setError(undefined); void load(); };
   const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
   return (
     <section className="hub2-panel" aria-label={t("pipe.panelAria")}>
       <h2 className="t3-title">{t("pipe.pipelines")}</h2>
       <p className="t3-muted lead">{t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> })}</p>
       <DelegateModel accounts={accounts} />
+      {error && <p className="hint err" role="alert">{error}</p>}
       {pipelines.length === 0 && !editing && <p className="t3-muted">{t("pipe.noPipes")}</p>}
       <ul className="pipeline-list">
         {pipelines.map((p) => (
           <li key={p.id} className="pipeline-item">
-            {editing !== p ? (
+            {editing?.id !== p.id ? (
               <>
                 <div className="pipeline-head">
                   <b>{p.name}</b>
                   <span className="t3-faint t3-data">{p.steps.map((s) => name(s.agentId)).join(" → ")}</span>
                   <span className="grow" />
                   <button className="t3-btn t3-btn--sm" onClick={() => setRunning((x) => (x === p.id ? undefined : p.id))}>{t("hub.runPipeline")}</button>
-                  <button className="t3-icon-btn" title={t("common.edit")} onClick={() => setEditing(p)}><i className="codicon codicon-edit" aria-hidden="true" /></button>
-                  <button className="t3-icon-btn" title="Delete" onClick={() => void core.call("pipeline.delete", { id: p.id }).then(load)}><i className="codicon codicon-trash" aria-hidden="true" /></button>
+                  <button className="t3-icon-btn" title={t("common.edit")} disabled={!!editing} onClick={() => setEditing(p)}><i className="codicon codicon-edit" aria-hidden="true" /></button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!editing}
+                    onClick={() => setEditing({ name: t("pipe.copyName", { name: p.name.slice(0, 100) }), steps: p.steps })}>
+                    {t("pipe.duplicate")}
+                  </button>
+                  <button className="t3-icon-btn" title={t("common.remove")} onClick={() => {
+                    setError(undefined);
+                    void core.call("pipeline.delete", { id: p.id }).then(load, (e: Error) => setError(e.message));
+                  }}><i className="codicon codicon-trash" aria-hidden="true" /></button>
                 </div>
                 {running === p.id && <RunHere p={p} onDone={() => setRunning(undefined)} />}
               </>
             ) : (
-              <PipelineEditor initial={p} agents={usable} accounts={accounts} onSaved={() => (setEditing(undefined), void load())} onCancel={() => setEditing(undefined)} />
+              <PipelineEditor key={p.id} initial={p} agents={usable} accounts={accounts} onSaved={onSaved} onCancel={() => setEditing(undefined)} />
             )}
           </li>
         ))}
       </ul>
-      {editing === "new" ? (
-        <PipelineEditor initial={{ name: t("pipe.nameN", { n: pipelines.length + 1 }), steps: usable.slice(0, 2).map((a) => newStep(a.id)) }} agents={usable} accounts={accounts} onSaved={() => (setEditing(undefined), void load())} onCancel={() => setEditing(undefined)} />
+      {editing && !editing.id ? (
+        <PipelineEditor initial={editing} agents={usable} accounts={accounts} onSaved={onSaved} onCancel={() => setEditing(undefined)} />
       ) : (
-        <button className="t3-btn t3-btn--sm" disabled={!usable.length} onClick={() => setEditing("new")}><i className="codicon codicon-add" aria-hidden="true" /> {t("pipe.newPipe")}</button>
+        <button className="t3-btn t3-btn--sm" disabled={!!editing || !usable.length} onClick={() => {
+          setEditing({ name: t("pipe.nameN", { n: pipelines.length + 1 }), steps: usable.slice(0, 2).map((a) => newStep(a.id)) });
+        }}><i className="codicon codicon-add" aria-hidden="true" /> {t("pipe.newPipe")}</button>
       )}
     </section>
   );

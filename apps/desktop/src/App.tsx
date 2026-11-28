@@ -7,7 +7,7 @@ import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { ConnectionsView } from "./views/ConnectionsView";
 import { BatchView } from "./views/BatchView";
-import { Placeholder } from "./views/Placeholder";
+import { BuilderView } from "./views/BuilderView";
 import { ImproveView } from "./views/ImproveView";
 import { KnowledgeView } from "./views/KnowledgeView";
 import { MemoryView } from "./views/MemoryView";
@@ -29,7 +29,7 @@ const RAIL: { id: View; icon: string; label: MessageKey }[] = [
   { id: "memory", icon: "bookmark", label: "app.railMemory" },
   { id: "batch", icon: "checklist", label: "app.railBatch" },
   { id: "skills", icon: "wand", label: "app.railSkills" },
-  { id: "agents", icon: "extensions", label: "app.railAgents" },
+  { id: "agents", icon: "type-hierarchy-sub", label: "app.railAgents" },
   { id: "improve", icon: "pulse", label: "app.railImprove" },
   { id: "connections", icon: "plug", label: "app.railConnections" },
 ];
@@ -133,7 +133,7 @@ export function App() {
             {view === "memory" && <MemoryView />}
             {view === "batch" && <BatchView />}
             {view === "skills" && <SkillsView />}
-            {view === "agents" && <Placeholder title={t("app.railAgents")} text={t("app.agentsText")} />}
+            {view === "agents" && <BuilderView />}
             <ApprovalsDock />
           </>
         ) : (
