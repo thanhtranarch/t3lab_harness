@@ -194,6 +194,8 @@ export function ChatView() {
   const app = useAppState();
   const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [editing, setEditing] = useState(false);
+  const [showStartSidebar, setShowStartSidebar] = useState(false);
+  const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [liveThread, setThread] = useState<ThreadState>(emptyThread);
   /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
@@ -757,10 +759,18 @@ export function ChatView() {
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
+  const hasReview = !!(reviewed || inspecting || source);
+  const start = live && tab === "chat" && !hasReview && !thread.parent &&
+    !thread.activeRun && !thread.lastError && thread.messages.length === 0;
+  const startTasks = [
+    { icon: "layers", label: t("chat.startDrawings"), prompt: t("chat.startDrawingsPrompt") },
+    { icon: "symbol-structure", label: t("chat.startModel"), prompt: t("chat.startModelPrompt") },
+    { icon: "edit", label: t("chat.startRfi"), prompt: t("chat.startRfiPrompt") },
+  ];
 
   return (
     <>
-      <aside className="side t3-tile" aria-label={t("chat.projectAndChats")}>
+      <aside id="chat-sidebar" className={`side t3-tile${start ? showStartSidebar ? " side--start-open" : " side--start-closed" : ""}`} aria-label={t("chat.projectAndChats")}>
         <div className="proj">
           <div className="side-head">
             <span className="t3-label">{t("chat.project")}</span>
@@ -771,6 +781,11 @@ export function ChatView() {
               <button className="t3-icon-btn" title={t("chat.newProject")} onClick={() => void newProject()}>
                 <i className="codicon codicon-new-folder" aria-hidden="true" />
               </button>
+              {start && showStartSidebar && (
+                <button className="t3-icon-btn" aria-label={t("common.close")} onClick={() => { setShowStartSidebar(false); startSidebarToggle.current?.focus(); }}>
+                  <i className="codicon codicon-close" aria-hidden="true" />
+                </button>
+              )}
             </span>
           </div>
           <div className="proj-body">
@@ -803,7 +818,7 @@ export function ChatView() {
         </div>
       </aside>
 
-      <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label={t("app.railChat")}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}`} aria-label={t("app.railChat")}>
         <div className="chat-top">
         <div className="chat-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
@@ -833,8 +848,8 @@ export function ChatView() {
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
-                <h1 className="t3-display">{t("chat.emptyTitle")}</h1>
-                <p className="t3-muted">{t("chat.emptyText")}</p>
+                <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
+                {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
             </div>
           )}
@@ -1091,6 +1106,35 @@ export function ChatView() {
               )}
             </div>
           </div>
+          {start && (
+            <div className="chat-start-actions">
+              <div className="chat-start-tools">
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" ref={startSidebarToggle} aria-controls="chat-sidebar"
+                  aria-label={t("chat.projectAndChats")} aria-expanded={showStartSidebar} onClick={() => setShowStartSidebar((show) => !show)}>
+                  <i className="codicon codicon-folder" aria-hidden="true" />
+                  {project?.name ?? t("chat.projectAndChats")}
+                </button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => fileInput.current?.click()}>
+                  <i className="codicon codicon-file-add" aria-hidden="true" />
+                  {t("chat.startAttach")}
+                </button>
+              </div>
+              <div className="chat-start-tasks" role="group" aria-label={t("chat.startTasks")}>
+                {startTasks.map((task) => (
+                  <button key={task.icon} type="button" className="t3-card chat-start-task" onClick={() => {
+                    const next = [text.trimEnd(), task.prompt].filter(Boolean).join("\n\n");
+                    setText(next);
+                    setDismissed(undefined);
+                    focusAt(next.length);
+                  }}>
+                    <i className={`codicon codicon-${task.icon}`} aria-hidden="true" />
+                    <span>{task.label}</span>
+                    <i className="codicon codicon-arrow-right" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
         {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}

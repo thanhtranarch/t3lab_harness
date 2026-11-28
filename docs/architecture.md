@@ -2953,9 +2953,9 @@ tools; they are not a goal of their own.
 v1 is complete except for the second half of one bullet: the **offline BIM eval set** is in the repo
 (`evals/bim/`: 78 items in the 8 task groups of 4.6, rule-checked, every item with a reference reply that the
 tests run through the scorer; `pnpm eval:bim` runs it against any account or a server URL and writes
-`evals/bim/results/*.json` and the table in `evals/bim/RESULTS.md`). Still open: **eval badges in Providers** and the
-**measured hardware guide**, which needs measured rows first (no local inference server was reachable where the set
-was built, so the table has none yet).
+`evals/bim/results/*.json` and the table in `evals/bim/RESULTS.md`). Connections → Providers displays
+task score badges from complete, error-free runs bundled with the build for the current set version.
+The **measured hardware guide** still needs measured CPU-only and GPU runs.
 
 #### v2 — "builder and beyond one machine"
 

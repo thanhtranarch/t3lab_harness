@@ -139,6 +139,7 @@ body { overflow: hidden; }
 .catalog-install .hint { flex-basis: 100%; }
 .catalog-path { display: flex; gap: var(--t3-sp-3); align-items: center; max-width: 80ch; }
 .catalog-path .t3-input { flex: 1; }
+.bim-eval-badges { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
 .add-server { margin-top: var(--t3-sp-5); }
 .scroll-view .server-notice { margin: var(--t3-sp-5) 0 0; }
 .server-form { margin-top: var(--t3-sp-5); padding: var(--t3-sp-6); max-width: 64ch; display: grid; gap: var(--t3-sp-5); }
@@ -1013,3 +1014,43 @@ body:has(.remote-pair) { overflow: auto; }
 .startup-error-box h1, .startup-error-box p { margin: 0; }
 .startup-error-detail { margin: 0; padding: var(--t3-sp-4); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--t3-canvas); border-radius: var(--t3-r-sm); color: var(--t3-text); font-size: var(--t3-fs-sm); }
 .startup-error-actions { display: flex; gap: var(--t3-sp-3); flex-wrap: wrap; }
+
+/* Start screen for an empty, live BIM chat. */
+.side.side--start-closed { display: none; }
+.chat--start-wide { grid-column: 2 / -1; }
+.chat--start {
+  grid-template-rows: auto minmax(6rem, 1fr) auto minmax(1rem, 1fr);
+  overflow: auto;
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--t3-data-1) 7%, transparent), transparent 64%),
+    var(--t3-surface-1);
+}
+.chat--start > .msgs { display: grid; align-content: end; padding: 0 var(--t3-sp-4); }
+.chat--start .empty-view { padding: var(--t3-sp-3) 0 var(--t3-sp-6); }
+.chat--start h1 { color: var(--t3-text); font-size: clamp(var(--t3-fs-xl), 4vw, var(--t3-fs-2xl)); }
+.chat--start .composer { padding-top: 0; }
+.chat--start .box, .chat-start-actions { max-width: 48rem; margin-inline: auto; }
+.chat--start .box { border-radius: var(--t3-r-xl); border-color: var(--t3-line-strong); }
+.chat--start .box:focus-within { border-color: var(--t3-focus); }
+.chat--start .box textarea { min-height: 4.75rem; padding: var(--t3-sp-5) var(--t3-sp-6); }
+.chat--start .foot { padding: 0 var(--t3-sp-4) var(--t3-sp-4); }
+.chat-start-tools { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); padding-block: var(--t3-sp-3); }
+.chat-start-tools .t3-btn { max-width: 100%; overflow-wrap: anywhere; }
+.chat-start-tasks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--t3-sp-3); }
+.chat-start-task {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: var(--t3-sp-3); padding: var(--t3-sp-4); min-width: 0; min-height: 3rem; border: 1px solid var(--t3-line);
+  border-radius: var(--t3-r-md); color: var(--t3-text); text-align: start; cursor: pointer;
+}
+.chat-start-task:hover { border-color: var(--t3-line-strong); background: var(--t3-surface-3); }
+.chat-start-task > .codicon:first-child { color: var(--t3-data-1); }
+.chat-start-task > .codicon:last-child { color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+@media (max-width: 860px) {
+  .chat--start { grid-column: 2; }
+  .side.side--start-open { display: grid; grid-column: 2; z-index: 3; width: min(272px, 100%); background: var(--t3-surface-1); box-shadow: var(--t3-shadow-pop); }
+}
+@media (max-width: 640px) {
+  .chat--start, .side.side--start-open { grid-column: 1; }
+  .side.side--start-open { align-self: stretch; }
+  .chat-start-tasks { grid-template-columns: 1fr; }
+}
