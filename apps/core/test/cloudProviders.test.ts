@@ -1,17 +1,17 @@
 import { generateKeyPairSync, verify } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { createServer as createHttp2Server, type Http2ServerRequest, type ServerHttp2Session } from "node:http2";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-import { CloudProviderSettingsSchema, type ChatRequest, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { CloudProviderSettingsSchema, cloudCredentialName, type ChatRequest, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import { AzureAdapter } from "../src/providers/azure.js";
 import { BedrockAdapter } from "../src/providers/bedrock.js";
 import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
-import { VertexAdapter } from "../src/providers/vertex.js";
+import { VertexAdapter, vertexOrigin } from "../src/providers/vertex.js";
 
 type Request = IncomingMessage | Http2ServerRequest;
 interface Reply {
@@ -221,6 +221,40 @@ describe("enterprise providers over loopback HTTP", () => {
     expect(local.errors).toEqual([]);
   });
 
+  it("resolves sparse Azure deployment capabilities by model version and rejects a truncated turn", async () => {
+    const catalogPath = "/subscriptions/sub/resourceGroups/office/providers/Microsoft.CognitiveServices/accounts/team";
+    const local = await serve((req, res) => {
+      if (req.url === "/token") return json(res, { access_token: "test-token", expires_in: 3600 });
+      if (req.url === catalogPath + "/deployments?api-version=2024-10-01") {
+        return json(res, { value: [
+          { name: "embedding-only", properties: { model: { format: "OpenAI", name: "embed-fixture", version: "1" } } },
+          { name: "chat", properties: { model: { format: "OpenAI", name: "model-fixture", version: "2" } } },
+          { name: "chat-default-version", properties: { model: { format: "OpenAI", name: "model-fixture" } } },
+          { name: "other-version", properties: { model: { format: "OpenAI", name: "model-fixture", version: "1" } } },
+        ] });
+      }
+      if (req.url === catalogPath + "/models?api-version=2024-10-01") {
+        expect(req.headers.authorization).toBe("Bearer test-token");
+        return json(res, { value: [
+          { format: "OpenAI", name: "embed-fixture", version: "1", capabilities: { embeddings: "true" } },
+          { format: "OpenAI", name: "model-fixture", version: "2", isDefaultVersion: true, capabilities: { chatCompletion: "true" } },
+        ] });
+      }
+      expect(req.url).toBe("/openai/v1/chat/completions");
+      return sse(res, [
+        { choices: [{ delta: { content: "Partial response" } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: "find_sheet", arguments: '{"sheet":42}' } }] } }] },
+      ]);
+    });
+    const adapter = new AzureAdapter({ tenant: "tenant", client: "test-client", clientSecret: "test-secret", subscription: "sub",
+      resourceGroup: "office", resource: "team", managementEndpoint: local.url, endpoint: local.url, tokenEndpoint: local.url + "/token" });
+    expect((await adapter.listModels()).map(({ id }) => id)).toEqual(["chat", "chat-default-version"]);
+    const result = await stream(adapter, request("chat"));
+    expect(result.at(-1)).toMatchObject({ type: "error", code: "incomplete_stream", retryable: true });
+    expect(result.some((event) => event.type === "tool_call_end" || event.type === "finish")).toBe(false);
+    expect(local.errors).toEqual([]);
+  });
+
   it("redacts failed token responses and cancels an in-flight request", async () => {
     let requestReceived!: () => void;
     const received = new Promise<void>((resolve) => { requestReceived = resolve; });
@@ -243,59 +277,90 @@ describe("enterprise providers over loopback HTTP", () => {
   });
 });
 
-it("persists only cloud connection settings and removes inherited cloud secrets", () => {
-  const temporary = mkdtempSync(join(tmpdir(), "t3-cloud-"));
-  const file = join(temporary, "cloud-providers.json");
-  try {
-    process.env.T3_BEDROCK_ACCESS_KEY_ID = "test-access";
-    process.env.T3_BEDROCK_SECRET_ACCESS_KEY = "test-secret";
-    const secrets = takeCloudSecrets();
-    expect(process.env.T3_BEDROCK_SECRET_ACCESS_KEY).toBeUndefined();
-    const cloud = new CloudProviders(new ProviderRegistry(), secrets, file, true);
-    cloud.save(CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-east-1", secretKey: "test-secret" }));
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ kind: "bedrock", region: "us-east-1" }]);
+
+it("isolates separate installs and overlapping saves with distinct credential references", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t3-cloud-refs-"));
+  const otherDir = join(dir, "portable");
+  mkdirSync(otherDir);
+  const file = join(dir, "cloud-providers.json");
+  const otherFile = join(otherDir, "cloud-providers.json");
+  const first = "A".repeat(32);
+  const second = "B".repeat(32);
+  const third = "C".repeat(32);
+  const setting = CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-east-1" });
+  const names = ["T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY"] as const;
+  const vault = new Map<string, string>();
+  const read: string[] = [];
+  const secrets = { get: (name: string) => {
+    read.push(name);
+    return vault.get(name);
+  } };
+  const reload = (path: string, env: NodeJS.ProcessEnv = {}) => {
+    read.length = 0;
     const registry = new ProviderRegistry();
-    new CloudProviders(registry, secrets, file, true).load({});
-    expect(registry.account("bedrock")).toMatchObject({ kind: "bedrock", where: "cloud", credential: "keychain" });
-    expect(JSON.stringify(registry.list())).not.toContain("test-secret");
+    new CloudProviders(registry, secrets, path, true).load(env);
+    return registry;
+  };
+
+  try {
+    const desktop = new CloudProviders(new ProviderRegistry(), secrets, file, true);
+    const portable = new CloudProviders(new ProviderRegistry(), secrets, otherFile, true);
+    for (const name of names) vault.set(cloudCredentialName(name, first), "desktop-fixture");
+    desktop.save(setting, first);
+    const firstScope = reload(file).consentKey("bedrock");
+    expect(firstScope).toMatch(/^cloud:/);
+    for (const name of names) vault.set(cloudCredentialName(name, second), "portable-fixture");
+    portable.save(setting, second);
+    expect(reload(otherFile).consentKey("bedrock")).not.toBe(firstScope);
+    expect(reload(file).consentKey("bedrock")).toBe(firstScope);
+    expect(read.every((name) => name.includes(first))).toBe(true);
+
+    // A partly staged edit cannot change which credentials the running settings reference.
+    vault.set(cloudCredentialName(names[0], third), "staged");
+    expect(reload(file).consentKey("bedrock")).toBe(firstScope);
+    vault.set(cloudCredentialName(names[1], third), "staged");
+    desktop.save(setting, third);
+    expect(reload(file).consentKey("bedrock")).not.toBe(firstScope);
+    expect(read.every((name) => name.includes(third))).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "cloud-providers.bedrock.json"), "utf8"))).toEqual({ ...setting, credentialRef: third });
+    const shellSnapshot = JSON.stringify([{ ...setting, credentialRef: first }]);
+    expect(reload(file, { T3_CLOUD_SETTINGS: shellSnapshot }).consentKey("bedrock")).toBe(firstScope);
   } finally {
-    rmSync(temporary, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-it("keeps the old credential slot active when staging succeeds but saving settings fails", () => {
-  const temporary = mkdtempSync(join(tmpdir(), "t3-cloud-slots-"));
-  const file = join(temporary, "cloud-providers.json");
-  const oldSettings = CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-east-1" });
-  const newSettings = CloudProviderSettingsSchema.parse({ kind: "bedrock", region: "us-west-2" });
-  const accessed: string[] = [];
-  const secrets = { get: (name: string) => {
-    accessed.push(name);
-    return name.includes("SESSION_TOKEN") ? undefined : "fixture";
-  } };
-  const reload = () => {
-    accessed.length = 0;
-    const registry = new ProviderRegistry();
-    new CloudProviders(registry, secrets, file, true).load({});
-    return registry.account("bedrock")?.baseUrl;
-  };
+it("reads legacy slots and captures only keys in memory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t3-cloud-legacy-"));
+  const file = join(dir, "cloud-providers.json");
   try {
-    const cloud = new CloudProviders(new ProviderRegistry(), secrets, file, true);
-    cloud.save(oldSettings);
-    mkdirSync(file + ".tmp");
-    expect(() => cloud.save(newSettings, 1)).toThrow();
-    expect(cloud.list()).toEqual([oldSettings]);
-    expect(reload()).toContain("us-east-1");
-    expect(accessed).toContain("T3_BEDROCK_SECRET_ACCESS_KEY");
-    expect(accessed.every((name) => !name.endsWith("_ALT"))).toBe(true);
-
-    rmSync(file + ".tmp", { recursive: true });
-    cloud.save(newSettings, 1);
-    expect(reload()).toContain("us-west-2");
-    expect(accessed).toContain("T3_BEDROCK_SECRET_ACCESS_KEY_ALT");
-    expect(accessed.every((name) => name.endsWith("_ALT"))).toBe(true);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ ...newSettings, credentialSlot: 1 }]);
+    writeFileSync(file, JSON.stringify([{ kind: "bedrock", region: "us-east-1", credentialSlot: 1 }]));
+    const ref = "A".repeat(32);
+    const staged = cloudCredentialName("T3_BEDROCK_SECRET_ACCESS_KEY", ref);
+    process.env.T3_BEDROCK_ACCESS_KEY_ID_ALT = "fixture";
+    process.env.T3_BEDROCK_SECRET_ACCESS_KEY_ALT = "fixture";
+    process.env[staged] = "staged";
+    const secrets = takeCloudSecrets();
+    expect(process.env.T3_BEDROCK_SECRET_ACCESS_KEY_ALT).toBeUndefined();
+    expect(process.env[staged]).toBeUndefined();
+    expect(secrets.get(staged)).toBe("staged");
+    const registry = new ProviderRegistry();
+    const cloud = new CloudProviders(registry, secrets, file, true);
+    cloud.load({});
+    expect(registry.account("bedrock")).toMatchObject({ kind: "bedrock", where: "cloud", credential: "keychain" });
+    cloud.remove("bedrock");
+    expect(cloud.list()).toEqual([]);
+    const restarted = new ProviderRegistry();
+    new CloudProviders(restarted, secrets, file, true).load({});
+    expect(restarted.account("bedrock")).toBeUndefined();
   } finally {
-    rmSync(temporary, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it.each(["us", "eu"])("routes Vertex residency location %s to its endpoint", (location) => {
+  expect(CloudProviderSettingsSchema.safeParse({
+    kind: "vertex", project: "test-project", location, serviceAccount: "service@example.test",
+  }).success).toBe(true);
+  expect(vertexOrigin(location)).toBe(`https://aiplatform.${location}.rep.googleapis.com`);
 });

@@ -14,11 +14,22 @@ interface Options {
   tokenEndpoint?: string;
 }
 
+interface AccountModel {
+  format?: string;
+  name?: string;
+  version?: string;
+  isDefaultVersion?: boolean;
+  capabilities?: Record<string, unknown>;
+}
+
+const isTrue = (value: unknown): boolean => value === true || value === "true";
+const modelKey = ({ format, name, version }: AccountModel) => JSON.stringify([format?.toLowerCase(), name, version]);
+
 interface Deployment {
   name?: string;
   properties?: {
     provisioningState?: string;
-    model?: { format?: string; name?: string };
+    model?: AccountModel;
     capabilities?: Record<string, unknown>;
   };
 }
@@ -37,29 +48,49 @@ export class AzureAdapter implements ProviderAdapter {
     this.runtimeToken = tokenFor("https://cognitiveservices.azure.com/.default");
   }
 
+  private async *pages<T>(origin: URL, path: string, headers: Record<string, string>): AsyncGenerator<T> {
+    let url: URL | undefined = new URL(`${path}?api-version=2024-10-01`, origin);
+    const visited = new Set<string>();
+    while (url) {
+      if (url.origin !== origin.origin || visited.has(url.href)) throw new Error("Azure returned an invalid catalog page.");
+      visited.add(url.href);
+      const page: { value?: T[]; nextLink?: string } = await cloudJson(fetch, url.href, { headers }, "Azure model discovery");
+      yield* page.value ?? [];
+      url = page.nextLink ? new URL(page.nextLink, url) : undefined;
+    }
+  }
+
   async listModels(): Promise<ModelInfo[]> {
     const o = this.options;
     const [subscription, group, account] = [o.subscription, o.resourceGroup, o.resource].map(encodeURIComponent);
     const origin = new URL(o.managementEndpoint ?? "https://management.azure.com");
-    let url: URL | undefined = new URL(`/subscriptions/${subscription}/resourceGroups/${group}/providers/Microsoft.CognitiveServices/accounts/${account}/deployments?api-version=2024-10-01`, origin);
+    const path = `/subscriptions/${subscription}/resourceGroups/${group}/providers/Microsoft.CognitiveServices/accounts/${account}`;
     const headers = bearer(await this.managementToken());
     const models = new Map<string, ModelInfo>();
-    const pages = new Set<string>();
-    while (url) {
-      if (url.origin !== origin.origin || pages.has(url.href)) throw new Error("Azure returned an invalid deployment page.");
-      pages.add(url.href);
-      const page: { value?: Deployment[]; nextLink?: string } = await cloudJson(fetch, url.href, { headers }, "Azure deployment discovery");
-      for (const d of page.value ?? []) {
-        const props = d.properties;
-        if (!d.name || !props || props.model?.format?.toLowerCase() !== "openai") continue;
-        if (props.provisioningState && props.provisioningState !== "Succeeded") continue;
-        const caps = props.capabilities;
-        if (caps?.chatCompletion === "false" || caps?.chatCompletion === false) continue;
-        if ((caps?.embeddings === "true" || caps?.embeddings === true) && !(caps.chatCompletion === "true" || caps.chatCompletion === true)) continue;
-        const info = toOpenAIModelInfo("azure", { id: d.name, ...(caps ? { capabilities: { ...caps, vision: caps.vision === true || caps.vision === "true" } } : {}) });
-        models.set(d.name, { ...info, source: "api", caps: { ...info.caps, streaming: true } });
+    let catalog: Map<string, Record<string, unknown>> | undefined;
+    for await (const d of this.pages<Deployment>(origin, `${path}/deployments`, headers)) {
+      const props = d.properties;
+      if (!d.name || !props || props.model?.format?.toLowerCase() !== "openai") continue;
+      if (props.provisioningState && props.provisioningState !== "Succeeded") continue;
+      let caps = props.capabilities;
+      if (caps?.chatCompletion === "false" || caps?.chatCompletion === false) continue;
+      if (!isTrue(caps?.chatCompletion)) {
+        if (isTrue(caps?.embeddings)) continue;
+        if (!catalog) {
+          catalog = new Map();
+          for await (const model of this.pages<AccountModel>(origin, `${path}/models`, headers)) {
+            if (!model.capabilities) continue;
+            catalog.set(modelKey(model), model.capabilities);
+            if (model.isDefaultVersion && model.name) {
+              catalog.set(modelKey({ format: model.format ?? "", name: model.name }), model.capabilities);
+            }
+          }
+        }
+        caps = { ...catalog.get(modelKey(props.model)), ...caps };
       }
-      url = page.nextLink ? new URL(page.nextLink, url) : undefined;
+      if (!isTrue(caps?.chatCompletion)) continue;
+      const info = toOpenAIModelInfo("azure", { id: d.name, capabilities: { ...caps, vision: isTrue(caps?.vision) } });
+      models.set(d.name, { ...info, source: "api", caps: { ...info.caps, streaming: true } });
     }
     return [...models.values()];
   }

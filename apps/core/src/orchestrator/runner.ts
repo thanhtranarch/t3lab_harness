@@ -258,7 +258,7 @@ export class Runner {
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
-    providers: ProviderRegistry,
+    private readonly providers: ProviderRegistry,
     private readonly tools?: ToolHost,
     private readonly permissions?: PermissionEngine,
     opts: RunnerOptions = {},
@@ -702,8 +702,9 @@ export class Runner {
     if (!fb) return "deny";
     const home = tc.home.conversationId;
     const projectId = tc.run?.projectId ?? this.store.getConversation(home)?.projectId ?? null;
-    if (this.chatConsents.get(home)?.has(to.accountId)) return "chat";
-    if (fb.store.projectAllows(projectId, to.accountId)) return "project";
+    const consentKey = this.providers.consentKey(to.accountId);
+    if (this.chatConsents.get(home)?.has(consentKey)) return "chat";
+    if (fb.store.projectAllows(projectId, consentKey)) return "project";
     const delegated = tc.home.runId !== tc.base.runId;
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;
@@ -726,12 +727,12 @@ export class Runner {
     this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) } });
     if (d === "deny") return "deny";
     if (d === "allow_project" && projectId) {
-      fb.store.allowProject(projectId, to.accountId);
+      fb.store.allowProject(projectId, consentKey);
       return "project";
     }
     let set = this.chatConsents.get(home);
     if (!set) this.chatConsents.set(home, (set = new Set()));
-    set.add(to.accountId);
+    set.add(consentKey);
     return "chat";
   }
 

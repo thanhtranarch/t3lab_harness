@@ -174,6 +174,22 @@ impl CoreProcess {
         // The Core may save its own sign-in tokens through us (see parse_secret_line).
         cmd.env("T3_SHELL_SECRETS", "1");
         if let Some(dir) = data_dir(app) {
+            // Read the published settings and their secret set together. If a save
+            // switches the reference during startup, retry with the latest snapshot.
+            cmd.env("T3_CLOUD_SETTINGS", "[]");
+            let mut cloud = crate::secrets::cloud_settings(&dir);
+            for _ in 0..3 {
+                let keys: Vec<_> = crate::secrets::cloud_key_names(&cloud).into_iter()
+                    .filter_map(|name| crate::secrets::get(&name).map(|value| (name, value)))
+                    .collect();
+                let latest = crate::secrets::cloud_settings(&dir);
+                if cloud == latest {
+                    cmd.env("T3_CLOUD_SETTINGS", serde_json::to_string(&cloud).map_err(|e| e.to_string())?);
+                    cmd.envs(keys);
+                    break;
+                }
+                cloud = latest;
+            }
             // Keys of custom servers: the ids come from accounts.json, the keys from the keychain.
             if let Ok(json) = std::fs::read_to_string(dir.join("accounts.json")) {
                 for name in crate::secrets::server_key_names(&json) {

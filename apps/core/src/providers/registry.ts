@@ -16,6 +16,7 @@ export const envSecrets = (env: NodeJS.ProcessEnv = process.env): SecretSource =
 interface Entry {
   account: ProviderAccount;
   adapter: ProviderAdapter;
+  consentKey: string;
 }
 
 export class ProviderRegistry {
@@ -26,8 +27,8 @@ export class ProviderRegistry {
     return !!a && a.kind !== "mock" && isLocalWhere(a.where);
   });
 
-  add(account: ProviderAccount, adapter: ProviderAdapter): void {
-    this.entries.set(account.id, { account, adapter });
+  add(account: ProviderAccount, adapter: ProviderAdapter, consentKey = account.id): void {
+    this.entries.set(account.id, { account, adapter, consentKey });
   }
 
   list(): ProviderAccount[] {
@@ -40,6 +41,10 @@ export class ProviderRegistry {
 
   account(accountId: string): ProviderAccount | undefined {
     return this.entries.get(accountId)?.account;
+  }
+
+  consentKey(accountId: string): string {
+    return this.entries.get(accountId)?.consentKey ?? accountId;
   }
 
   get(accountId: string): ProviderAdapter | undefined {

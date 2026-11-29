@@ -9,7 +9,7 @@ export const CloudProviderSettingsSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("vertex"),
     project: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-    location: z.string().trim().regex(/^(?:global|[a-z]+-[a-z]+\d+)$/),
+    location: z.string().trim().regex(/^(?:global|us|eu|[a-z]+-[a-z]+\d+)$/),
     serviceAccount: z.string().trim().email().max(250),
   }),
   z.object({
@@ -21,8 +21,10 @@ export const CloudProviderSettingsSchema = z.discriminatedUnion("kind", [
 export type CloudProviderSettings = z.infer<typeof CloudProviderSettingsSchema>;
 export const CloudCredentialSlotSchema = z.union([z.literal(0), z.literal(1)]);
 export type CloudCredentialSlot = z.infer<typeof CloudCredentialSlotSchema>;
-export type CloudProviderConnection = CloudProviderSettings & { credentialSlot?: CloudCredentialSlot };
-export const cloudCredentialName = (name: string, slot: CloudCredentialSlot) => slot === 0 ? name : `${name}_ALT`;
+export const CloudCredentialRefSchema = z.string().regex(/^[A-F0-9]{32}$/);
+export type CloudProviderConnection = CloudProviderSettings & { credentialRef?: string; credentialSlot?: CloudCredentialSlot };
+export const CLOUD_KEY_PREFIX = "T3_CLOUD_KEY_";
+export const cloudCredentialName = (name: string, ref: string) => `${CLOUD_KEY_PREFIX}${ref}_${name}`;
 
 /** Keychain and environment names. Long PEMs and session tokens are split before saving in Windows. */
 export const CLOUD_PROVIDER_SECRETS = {

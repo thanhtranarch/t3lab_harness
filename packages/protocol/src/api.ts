@@ -4,7 +4,7 @@
  * The Core also pushes { type: "event", event } for subscribed conversations.
  */
 import { z } from "zod";
-import { CLOUD_PROVIDER_KINDS, CloudCredentialSlotSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
+import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
@@ -419,7 +419,7 @@ export const RequestSchemas = {
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
   "provider.cloudSettings": z.object({}),
-  "provider.saveCloudSettings": z.object({ settings: CloudProviderSettingsSchema, credentialSlot: CloudCredentialSlotSchema }),
+  "provider.saveCloudSettings": z.object({ settings: CloudProviderSettingsSchema, credentialRef: CloudCredentialRefSchema }),
   "provider.removeCloudSettings": z.object({ kind: z.enum(CLOUD_PROVIDER_KINDS) }),
   /** Adds an OpenAI-compatible server by base URL (4.5). Makes no network call. */
   "provider.addServer": z.object({

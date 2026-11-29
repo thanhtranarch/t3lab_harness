@@ -577,9 +577,13 @@ Design rules:
 
 Connections → Providers also supports one connection each for Claude on Amazon Bedrock,
 Claude on Google Vertex AI, and Azure OpenAI in public Azure. The app saves connection settings
-in `cloud-providers.json` and credentials in Windows Credential Manager through the Shell.
-Connection edits stage the new credentials in an alternate keychain slot before switching the
-saved settings to it. A failed save leaves the prior connection active.
+in a separate `cloud-providers.<kind>.json` file for each provider. Windows Credential Manager
+holds each set of credentials under a fresh reference. An edit writes its complete set before
+publishing the reference. Separate installs and overlapping edits use independent sets.
+The Core still reads the earlier shared settings file and slot-based credentials until a
+connection is edited. Re-save legacy connections to assign independent references.
+Changing a cloud account's destination or saved credential reference invalidates earlier
+local-to-cloud fallback consent.
 Restart the Core to apply changes. In browser development, set the corresponding variables
 from `.env.example` and restart the Core.
 
@@ -587,7 +591,7 @@ from `.env.example` and restart the Core.
 |---|---|---|
 | Amazon Bedrock | Lists streaming Anthropic foundation models and active inference profiles in the configured region. Uses ConverseStream with the returned model or profile ID. | AWS IAM access key ID and secret access key, plus a session token for temporary credentials. The identity needs `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles` for profile discovery, and `bedrock:InvokeModelWithResponseStream` on the resources invoked. |
 | Google Vertex AI | Lists the Anthropic publisher catalog. Calls `streamRawPredict` with the returned model name in the configured project and location. Catalog entries may require model access to be enabled or may be unavailable in the selected location. | The service account email and private key obtain a short-lived Google Cloud access token. Enable the Vertex AI API and grant the service account access to use it and to invoke the selected publisher models. |
-| Azure OpenAI | Lists OpenAI deployments on the configured Azure resource through Azure Resource Manager. Sends chat completions to the resource's OpenAI v1 API using the deployment name. | The Microsoft Entra service principal acquires separate tokens for deployment discovery and inference. Grant resource-level Reader and Cognitive Services OpenAI User, or equivalent permissions. |
+| Azure OpenAI | Lists chat-capable OpenAI deployments through Azure Resource Manager. If deployment capabilities are missing, it checks the resource's model catalog for that exact model version. Sends chat completions to the resource's OpenAI v1 API using the deployment name. | The Microsoft Entra service principal acquires separate tokens for deployment discovery and inference. Grant resource-level Reader and Cognitive Services OpenAI User, or equivalent permissions. |
 
 All three stream chat, tool calls and usage through the existing provider interface. Azure
 and Bedrock use input capabilities where their discovery responses report them. Vertex's

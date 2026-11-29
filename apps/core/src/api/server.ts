@@ -1,3 +1,4 @@
+import { CLOUD_PROVIDER_KINDS } from "@t3lab/protocol";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
@@ -645,9 +646,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (s.delegateModel && !d.providers.get(s.delegateModel.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${s.delegateModel.accountId}`);
           return d.hubSettings.set(s);
         }
-        case "fallback.get":
+        case "fallback.get": {
           if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
-          return d.fallback.get();
+          const settings = d.fallback.get();
+          const scoped = new Map(d.providers.list().map(({ id }) => [d.providers.consentKey(id), id]));
+          const legacyCloudIds = new Set<string>(CLOUD_PROVIDER_KINDS);
+          for (const [projectId, keys] of Object.entries(settings.projectConsents)) {
+            settings.projectConsents[projectId] = keys.flatMap((key) => {
+              const id = scoped.get(key);
+              return id ? [id] : key.startsWith("cloud:") || legacyCloudIds.has(key) ? [] : [key];
+            });
+          }
+          return settings;
+        }
         case "fallback.set": {
           if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
           const q = RequestSchemas["fallback.set"].parse(raw);
@@ -662,7 +673,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "fallback.forget": {
           if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
           const q = p as unknown as { projectId: string; accountId?: string };
-          d.fallback.forgetProject(q.projectId, q.accountId);
+          d.fallback.forgetProject(q.projectId, q.accountId ? d.providers.consentKey(q.accountId) : undefined);
           return { ok: true };
         }
         case "consent.respond": {
@@ -1229,8 +1240,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.cloudProviders?.list() ?? [];
         case "provider.saveCloudSettings": {
           if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
-          const { settings, credentialSlot } = RequestSchemas["provider.saveCloudSettings"].parse(raw);
-          d.cloudProviders.save(settings, credentialSlot);
+          const { settings, credentialRef } = RequestSchemas["provider.saveCloudSettings"].parse(raw);
+          d.cloudProviders.save(settings, credentialRef);
           return { ok: true };
         }
         case "provider.removeCloudSettings":

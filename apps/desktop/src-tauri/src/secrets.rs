@@ -9,12 +9,15 @@
 //! are never written to accounts.json; at start the Shell reads the server ids from that file
 //! and hands each key that exists to the Core as an environment variable.
 
+use std::path::Path;
+
 const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
 const ALLOWED: &[&str] = &[
     "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN",
 ];
+const CLOUD_KEY_PREFIX: &str = "T3_CLOUD_KEY_";
 const CLOUD_KEYS: &[&str] = &[
     "T3_BEDROCK_ACCESS_KEY_ID", "T3_BEDROCK_SECRET_ACCESS_KEY",
     "T3_BEDROCK_SESSION_TOKEN", "T3_BEDROCK_SESSION_TOKEN_2", "T3_BEDROCK_SESSION_TOKEN_3", "T3_BEDROCK_SESSION_TOKEN_4",
@@ -39,7 +42,51 @@ pub fn is_server_key(name: &str) -> bool {
 pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
-        || is_server_key(name)
+        || is_cloud_key(name) || is_server_key(name)
+}
+
+fn valid_cloud_ref(value: &str) -> bool {
+    value.len() == 32 && value.bytes().all(|c| c.is_ascii_digit() || (b'A'..=b'F').contains(&c))
+}
+
+fn is_cloud_key(name: &str) -> bool {
+    name.strip_prefix(CLOUD_KEY_PREFIX)
+        .and_then(|key| key.split_once('_'))
+        .is_some_and(|(reference, base)| valid_cloud_ref(reference) && CLOUD_KEYS.contains(&base))
+}
+
+/// Each provider now publishes its own atomic settings file. Older installations
+/// may still have settings in the shared file until the connection is edited.
+pub fn cloud_settings(dir: &Path) -> Vec<serde_json::Value> {
+    const KINDS: &[&str] = &["bedrock", "vertex", "azure"];
+    let read = |filename: &str| -> Option<serde_json::Value> {
+        match std::fs::read_to_string(dir.join(filename)) {
+            Ok(contents) => Some(serde_json::from_str(&contents).unwrap_or_default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => Some(serde_json::Value::Null),
+        }
+    };
+    let legacy = read("cloud-providers.json");
+    KINDS.iter().filter_map(|kind| {
+        let entry = read(&format!("cloud-providers.{kind}.json")).or_else(|| {
+            legacy.as_ref()?.as_array()?.iter()
+                .rev().find(|entry| entry.get("kind").and_then(|value| value.as_str()) == Some(*kind))
+                .cloned()
+        })?;
+        (entry.get("kind").and_then(|value| value.as_str()) == Some(*kind)).then_some(entry)
+    }).collect()
+}
+
+pub fn cloud_key_names(settings: &[serde_json::Value]) -> Vec<String> {
+    settings.iter().flat_map(|entry| {
+        let Some(kind) = entry.get("kind").and_then(|value| value.as_str()) else { return vec![] };
+        let Some(reference) = entry.get("credentialRef").and_then(|value| value.as_str()).filter(|r| valid_cloud_ref(r)) else {
+            return vec![];
+        };
+        let prefix = format!("T3_{}_", kind.to_ascii_uppercase());
+        CLOUD_KEYS.iter().filter(|base| base.starts_with(&prefix))
+            .map(|base| format!("{CLOUD_KEY_PREFIX}{reference}_{base}")).collect()
+    }).collect()
 }
 
 /// The keychain name of a server's key, as the Core computes it: `srv-office-gpu-1a2b` → `T3_SERVER_KEY_OFFICE_GPU_1A2B`.
@@ -129,6 +176,17 @@ mod tests {
         assert!(!is_allowed("T3_VERTEX_PRIVATE_KEY_5"));
         assert!(!is_allowed("T3_AZURE_TENANT"));
         assert!(!is_allowed("APS_REFRESH_TOKEN_ALT"));
+    }
+
+    #[test]
+    fn cloud_key_names_follow_the_committed_reference() {
+        let reference = "A".repeat(32);
+        let settings = [serde_json::json!({ "kind": "azure", "credentialRef": reference })];
+        let expected = format!("T3_CLOUD_KEY_{reference}_T3_AZURE_CLIENT_SECRET");
+        assert_eq!(cloud_key_names(&settings), vec![expected.clone()]);
+        assert!(is_allowed(&expected));
+        assert!(!is_allowed(&format!("T3_CLOUD_KEY_{reference}_APS_REFRESH_TOKEN")));
+        assert!(!is_allowed("T3_CLOUD_KEY_BAD_T3_AZURE_CLIENT_SECRET"));
     }
 
     #[test]
