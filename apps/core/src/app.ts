@@ -68,7 +68,7 @@ import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
-import { A2aAgent, A2aAgentStore, takeA2aSecrets } from "./agents/a2a.js";
+import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
@@ -160,7 +160,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const bus = new EventBus(store, masker);
   const secrets = masker.wrap(opts.secrets ?? envSecrets());
   // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
-  const a2aSecrets = masker.wrap(opts.secrets ?? takeA2aSecrets());
+  // They can be forgotten when the user clears or replaces a key (agents.setA2aKey).
+  const a2aSource = opts.secrets ?? takeA2aSecrets();
+  const a2aSecrets = forgettable({ get: masker.wrap(a2aSource).get, forget: (n) => (a2aSource as { forget?: (n: string) => void }).forget?.(n) });
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));

@@ -15,7 +15,7 @@
  *   is kept in a2a-agents.json, so a follow-up continues the same conversation over there.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ulid } from "ulid";
 import {
@@ -35,6 +35,7 @@ import {
   classifyHost,
   isA2aInterrupted,
   isA2aTerminal,
+  isReservedA2aHeader,
   parseAgentCard,
   partsText,
   pickInterface,
@@ -89,15 +90,36 @@ export class A2aError extends Error {
   }
 }
 
+/** A2A keys read at start, which can be dropped when the user clears or replaces one. */
+export interface A2aSecretSource extends SecretSource {
+  /** Drops the key read at start, so it is not used again in this run of the Core. */
+  forget(name: string): void;
+}
+
 /** Keeps A2A keys from the Shell out of the environment children inherit (agents, MCP servers). */
-export function takeA2aSecrets(env: NodeJS.ProcessEnv = process.env): SecretSource {
+export function takeA2aSecrets(env: NodeJS.ProcessEnv = process.env): A2aSecretSource {
   const values = new Map<string, string>();
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith(A2A_KEY_PREFIX)) continue;
     if (value) values.set(name, value);
     delete env[name];
   }
-  return { get: (name) => values.get(name) };
+  return { get: (name) => values.get(name), forget: (name) => void values.delete(name) };
+}
+
+/**
+ * A source whose keys can be forgotten, whatever it is built on (the masker's wrapper, or a
+ * test's plain source): a forgotten name reads as unset, and the source below forgets it too.
+ */
+export function forgettable(source: SecretSource & { forget?: (name: string) => void }): A2aSecretSource {
+  const gone = new Set<string>();
+  return {
+    get: (name) => (gone.has(name) ? undefined : source.get(name)),
+    forget: (name) => {
+      gone.add(name);
+      source.forget?.(name);
+    },
+  };
 }
 
 /** Reads a response body with a size limit. */
@@ -171,7 +193,8 @@ export class A2aClient {
     try {
       res = await this.fetch(this.o.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: accept, "A2A-Version": A2A_PROTOCOL_VERSION, ...this.o.headers() },
+        // The protocol headers go last, so the key header can never replace them.
+        headers: { ...this.o.headers(), "Content-Type": "application/json", Accept: accept, "A2A-Version": A2A_PROTOCOL_VERSION },
         body,
         signal,
         // A redirect could carry the key to another host.
@@ -223,7 +246,7 @@ export class A2aClient {
     if (!res.body) return;
     let size = 0;
     for await (const data of parseSse(res.body, signal)) {
-      size += data.length;
+      size += Buffer.byteLength(data, "utf8");
       if (size > MAX_RESPONSE_BYTES) throw new A2aError(`The stream is larger than ${MAX_RESPONSE_BYTES / 1_000_000} MB`, "agent_error");
       const r = A2aStreamResponseSchema.safeParse(this.result(data));
       if (!r.success) throw invalid(this.o.name, r.error.issues);
@@ -279,7 +302,7 @@ export async function fetchAgentCard(input: string, opts: { fetch?: FetchImpl; s
   const where = classifyHost(ep.hostname);
   const warnings: string[] = [];
   if (ep.protocol === "http:" && where === "cloud") warnings.push("The agent's address uses http:// on the internet: the text and any key would travel unencrypted. Ask its owner for an https:// address.");
-  if (ep.hostname !== at.host) warnings.push(`The card is at ${at.host} but the agent answers at ${ep.host}. Messages go to ${ep.host}.`);
+  if (bareHost(ep.hostname) !== bareHost(at.host)) warnings.push(`The card is at ${at.host} but the agent answers at ${ep.host}. Messages go to ${ep.host}.`);
   if (card.authRequired && !card.authSchemes.some((s) => s.usable)) warnings.push("The agent asks for a sign-in T3Lab Harness cannot do (only a bearer token or an API key in a header).");
   if (card.requiredExtensions.length) warnings.push(`The agent requires A2A extensions T3Lab Harness does not know (${card.requiredExtensions.join(", ")}); it may refuse every message.`);
   return {
@@ -293,6 +316,9 @@ export async function fetchAgentCard(input: string, opts: { fetch?: FetchImpl; s
   };
 }
 
+/** A host name without IPv6 brackets or a trailing dot, in lower case, for comparing. */
+const bareHost = (h: string) => h.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+
 interface Saved {
   agents: A2aAgentConfig[];
   /** `<agentId>|<conversationId>` → the A2A context of that chat. */
@@ -303,22 +329,44 @@ interface Saved {
 export class A2aAgentStore {
   private data: Saved = { agents: [], contexts: {} };
   loadError: string | undefined;
+  /** Set when a file that could not be read could not be copied either: it is never overwritten. */
+  private readOnly = false;
 
   constructor(private readonly file?: string | null) {
     if (!file || !existsSync(file)) return;
     try {
       const body = JSON.parse(readFileSync(file, "utf8")) as { agents?: unknown[]; contexts?: unknown };
+      if (!body || typeof body !== "object" || (body.agents !== undefined && !Array.isArray(body.agents))) throw new Error("not a list of agents");
+      let dropped = 0;
       for (const raw of body.agents ?? []) {
         const ok = A2aAgentConfigSchema.safeParse(raw);
         if (ok.success) this.data.agents.push(ok.data);
+        else dropped++;
       }
+      // The next write would lose the entries we could not read: keep a copy of the file first.
+      if (dropped) this.loadError = `${dropped} remote agent(s) in a2a-agents.json could not be read${this.backup()}`;
       if (body.contexts && typeof body.contexts === "object") {
         for (const [k, v] of Object.entries(body.contexts as Record<string, { contextId?: unknown; taskId?: unknown; at?: unknown }>)) {
           if (v && typeof v.contextId === "string") this.data.contexts[k] = { contextId: v.contextId, ...(typeof v.taskId === "string" ? { taskId: v.taskId } : {}), at: String(v.at ?? "") };
         }
       }
     } catch (err) {
-      this.loadError = `a2a-agents.json could not be read: ${err instanceof Error ? err.message : String(err)}`;
+      this.data = { agents: [], contexts: {} };
+      this.loadError = `a2a-agents.json could not be read: ${err instanceof Error ? err.message : String(err)}${this.backup()}`;
+    }
+  }
+
+  /** Copies the file it could not read in full to a2a-agents.json.broken-<time>, before anything overwrites it. */
+  private backup(): string {
+    if (!this.file) return "";
+    const to = `${this.file}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    try {
+      copyFileSync(this.file, to);
+      return `. A copy is kept in ${to}`;
+    } catch (err) {
+      // Without a copy, never overwrite the file.
+      this.readOnly = true;
+      return `. It is left as it is and no change is saved (no copy could be made: ${err instanceof Error ? err.message : String(err)})`;
     }
   }
 
@@ -362,7 +410,7 @@ export class A2aAgentStore {
   }
 
   private write(): void {
-    if (!this.file) return;
+    if (!this.file || this.readOnly) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, `${JSON.stringify({ version: 1, ...this.data }, null, 2)}\n`, { mode: 0o600 });
@@ -373,8 +421,8 @@ export class A2aAgentStore {
 export interface A2aAgentOptions {
   store: A2aAgentStore;
   state?: AgentStateStore;
-  /** Keys from the OS keychain (through the Shell) or the environment. */
-  secrets?: SecretSource;
+  /** Keys from the OS keychain (through the Shell) or the environment; forgotten when the user clears or replaces one. */
+  secrets?: SecretSource & { forget?: (name: string) => void };
   /** Keys typed in the UI for this run of the Core. */
   sessionKeys: Map<string, string>;
   fetch?: FetchImpl;
@@ -408,11 +456,24 @@ export class A2aAgent implements AgentRuntime {
     return undefined;
   }
 
+  /**
+   * Sets the key typed in the UI for this run of the Core, or clears it (empty). Either way the
+   * key read at start (keychain or environment) is dropped: a cleared key stays cleared, and a
+   * replaced one is not used again after the new one is cleared.
+   */
+  setKey(value: string | undefined): void {
+    this.o.secrets?.forget?.(this.keyRef);
+    if (value) this.o.sessionKeys.set(this.cfg.id, value);
+    else this.o.sessionKeys.delete(this.cfg.id);
+  }
+
   headers(): Record<string, string> {
     const auth = this.cfg.auth;
     if (auth.kind === "none") return {};
     const k = this.key();
     if (!k) return {};
+    // A saved header name can never be a protocol header (A2aAuthSchema); the client also sends those last.
+    if (auth.kind === "apiKey" && isReservedA2aHeader(auth.header)) return {};
     return auth.kind === "bearer" ? { Authorization: `Bearer ${k.value}` } : { [auth.header]: k.value };
   }
 
@@ -498,9 +559,23 @@ class Collect {
     this.statusText = message ? partsText(message.parts) : "";
   }
 
+  /** The artifact texts, as the answer joins them. */
+  artifactText(): string {
+    return [...this.artifacts.values()].filter(Boolean).join("\n\n");
+  }
+
+  /**
+   * The text the chat shows while the task runs: the artifacts so far, and the whole answer once
+   * the task ends or waits for the user. Always the start of (or equal to) answer() at the end.
+   */
+  shown(): string {
+    if (this.direct !== undefined) return this.direct;
+    return isA2aTerminal(this.state) || isA2aInterrupted(this.state) ? this.answer() : this.artifactText();
+  }
+
   /** The answer the chat keeps. */
   answer(): string {
-    const arts = [...this.artifacts.values()].filter(Boolean).join("\n\n");
+    const arts = this.artifactText();
     if (this.direct !== undefined) return this.direct;
     const status = this.statusText.trim();
     // The question (input required) or the reason (failed, rejected) belongs to the answer.
@@ -558,9 +633,15 @@ class A2aSession implements AgentSession {
     const c = new Collect();
     let streamed = "";
     let note = "";
-    const delta = (text: string) => {
-      if (!text) return;
-      streamed += text;
+    /**
+     * Streams what is new in the text the answer will have. When the agent replaces text that
+     * was already streamed, nothing more is streamed: message.created carries the final answer.
+     */
+    const sync = () => {
+      const now = c.shown();
+      if (now.length <= streamed.length || !now.startsWith(streamed)) return;
+      const text = now.slice(streamed.length);
+      streamed = now;
       ctx.emit({ type: "message.delta", from: this.me, payload: { messageId, text } });
     };
     const progress = (text: string) => {
@@ -602,7 +683,8 @@ class A2aSession implements AgentSession {
         try {
           for await (const ev of client.stream(params, AbortSignal.any([signal, req.signal]))) {
             idle.kick();
-            this.apply(ev, c, delta, progress);
+            this.apply(ev, c, progress);
+            sync();
             if (isA2aTerminal(c.state) || isA2aInterrupted(c.state) || c.direct !== undefined) break;
           }
         } finally {
@@ -637,31 +719,39 @@ class A2aSession implements AgentSession {
     } catch (err) {
       if (signal.aborted) {
         await this.cancelRemote(client, c);
-        if (timedOut && !ctx.signal.aborted) return finish({ finishReason: "error", failed: { code: "run_timeout", message: `Stopped: ${cfg.name} took longer than ${fmtDuration(cfg.timeoutMs)}.`, retryable: true } });
+        if (timedOut && !ctx.signal.aborted) return finish({ finishReason: "error", failed: this.timeoutFailure() });
         return finish({ finishReason: "cancelled" });
       }
       const failed = err instanceof A2aError ? err.failed : { code: "agent_error", message: `${cfg.name}: ${err instanceof Error ? err.message : String(err)}`, retryable: false };
       return finish({ finishReason: "error", failed });
     }
     if (signal.aborted) {
+      // The stream ended because a signal fired (parseSse returns quietly): the agent's own time limit, or Stop.
       await this.cancelRemote(client, c);
+      if (timedOut && !ctx.signal.aborted) return finish({ finishReason: "error", failed: this.timeoutFailure() });
       return finish({ finishReason: "cancelled" });
     }
     return finish(this.outcome(c));
   }
 
-  /** Applies one stream event (spec 3.2.3, 4.2) and streams the new text. */
-  private apply(ev: A2aStreamResponse, c: Collect, delta: (t: string) => void, progress: (t: string) => void): void {
+  private timeoutFailure(): RunFailedPayload {
+    const cfg = this.agent.cfg;
+    return { code: "run_timeout", message: `Stopped: ${cfg.name} took longer than ${fmtDuration(cfg.timeoutMs)}.`, retryable: true };
+  }
+
+  /**
+   * Applies one stream event (spec 3.2.3, 4.2) to what the turn collected. The answer text is
+   * streamed from that afterwards (sync in prompt), so it always matches the stored answer;
+   * progress of a running task goes to the reasoning.
+   */
+  private apply(ev: A2aStreamResponse, c: Collect, progress: (t: string) => void): void {
     if (ev.message) {
       c.direct = partsText(ev.message.parts);
       if (ev.message.contextId) c.contextId = ev.message.contextId;
-      delta(c.direct);
       return;
     }
     if (ev.task) {
-      const before = new Map(c.artifacts);
       c.task(ev.task);
-      for (const [id, text] of c.artifacts) if (!before.has(id)) delta(text);
       if (c.statusText && !isA2aTerminal(c.state) && !isA2aInterrupted(c.state)) progress(c.statusText);
       return;
     }
@@ -669,12 +759,8 @@ class A2aSession implements AgentSession {
       c.taskId ??= ev.statusUpdate.taskId;
       c.contextId = ev.statusUpdate.contextId || c.contextId;
       c.status(ev.statusUpdate.status.state, ev.statusUpdate.status.message);
-      if (!c.statusText) return;
-      if (isA2aTerminal(c.state) || isA2aInterrupted(c.state)) {
-        // The question or the reason becomes part of the answer (Collect.answer).
-        const arts = [...c.artifacts.values()].join("\n\n");
-        if (!arts.includes(c.statusText.trim())) delta(arts ? `\n\n${c.statusText}` : c.statusText);
-      } else progress(c.statusText);
+      // The question or the reason of an ended task is part of the answer (Collect.answer).
+      if (c.statusText && !isA2aTerminal(c.state) && !isA2aInterrupted(c.state)) progress(c.statusText);
       return;
     }
     if (ev.artifactUpdate) {
@@ -684,14 +770,8 @@ class A2aSession implements AgentSession {
       const text = partsText(u.artifact.parts);
       const id = u.artifact.artifactId;
       const had = c.artifacts.get(id);
-      if (u.append && had !== undefined) {
-        c.artifacts.set(id, had + text);
-        delta(text);
-      } else {
-        // A new artifact, or a replacement: the stored answer uses the final text.
-        c.artifacts.set(id, text);
-        delta(c.artifacts.size > 1 && had === undefined ? `\n\n${text}` : text);
-      }
+      // Appended to the artifact, or a new artifact or a replacement (the answer uses the final text).
+      c.artifacts.set(id, u.append && had !== undefined ? had + text : text);
     }
   }
 

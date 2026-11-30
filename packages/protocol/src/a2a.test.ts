@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   A2aAgentConfigSchema,
+  A2aAuthSchema,
   A2aSendMessageResponseSchema,
   A2aStreamResponseSchema,
   a2aKeyRef,
@@ -11,6 +12,7 @@ import {
   defaultAuth,
   isA2aInterrupted,
   isA2aTerminal,
+  isReservedA2aHeader,
   parseAgentCard,
   partsText,
   pickInterface,
@@ -135,6 +137,16 @@ describe("A2A agent config", () => {
     expect(A2aAgentConfigSchema.parse(cfg)).toMatchObject({ enabled: false, auth: { kind: "none" }, timeoutMs: 600_000 });
     expect(A2aAgentConfigSchema.safeParse({ ...cfg, id: "native" }).success).toBe(false);
     expect(A2aAgentConfigSchema.safeParse({ ...cfg, auth: { kind: "apiKey", header: "Bad Header" } }).success).toBe(false);
+  });
+
+  it("an API key header cannot be a header the client sets itself", () => {
+    for (const header of ["Content-Type", "accept", "A2A-Version", "a2a-extensions", "Host"]) {
+      expect(isReservedA2aHeader(header)).toBe(true);
+      expect(A2aAuthSchema.safeParse({ kind: "apiKey", header }).success).toBe(false);
+    }
+    expect(isReservedA2aHeader("X-API-Key")).toBe(false);
+    expect(A2aAuthSchema.parse({ kind: "apiKey", header: "X-API-Key" })).toEqual({ kind: "apiKey", header: "X-API-Key" });
+    expect(A2aAuthSchema.safeParse({ kind: "apiKey", header: "Authorization" }).success).toBe(true);
   });
 
   it("the key name and the notice", () => {

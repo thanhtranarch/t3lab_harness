@@ -825,8 +825,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (key) {
             if (agent.cfg.auth.kind === "none") throw new RpcFailure("bad_request", `${agent.cfg.name} was added without a key; remove it and add it again with one`);
             ra.onSecret(key);
-            ra.opts.sessionKeys.set(q.id, key);
-          } else ra.opts.sessionKeys.delete(q.id);
+          }
+          // A cleared or replaced key also drops the one read from the keychain at start (keySet/keyFrom follow).
+          agent.setKey(key || undefined);
           return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
         }
         case "agents.removeA2a": {
@@ -835,6 +836,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!ra || !ra.opts.store.get(id)) throw new RpcFailure("not_found", "Unknown remote agent");
           await d.runner.closeSessions(id);
           ra.opts.store.remove(id);
+          const gone = ra.agents.get(id);
+          if (gone instanceof A2aAgent) gone.setKey(undefined);
           ra.agents.remove(id);
           ra.opts.sessionKeys.delete(id);
           return { ok: true };

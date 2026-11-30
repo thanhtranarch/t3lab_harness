@@ -156,11 +156,26 @@ export const A2aAgentCardSchema = z
   .passthrough();
 export type A2aAgentCard = z.infer<typeof A2aAgentCardSchema>;
 
+/**
+ * Headers the client sets itself on every A2A request (or that HTTP owns): an API key header
+ * may not use these names, or it would replace Content-Type, Accept or A2A-Version.
+ */
+export const A2A_RESERVED_HEADERS = ["content-type", "accept", "a2a-version", "a2a-extensions", "content-length", "transfer-encoding", "connection", "host"] as const;
+
+/** True when a header name is one the A2A client sets itself (any letter case). */
+export const isReservedA2aHeader = (name: string): boolean => (A2A_RESERVED_HEADERS as readonly string[]).includes(name.trim().toLowerCase());
+
 /** How we send the key: none, `Authorization: Bearer <key>`, or a named header (an API key scheme in a header). */
 export const A2aAuthSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }),
   z.object({ kind: z.literal("bearer") }),
-  z.object({ kind: z.literal("apiKey"), header: z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/, "a header name") }),
+  z.object({
+    kind: z.literal("apiKey"),
+    header: z
+      .string()
+      .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/, "a header name")
+      .refine((h) => !isReservedA2aHeader(h), "a header the A2A client sets itself (Content-Type, Accept, A2A-Version …); use the key header the agent names"),
+  }),
 ]);
 export type A2aAuth = z.infer<typeof A2aAuthSchema>;
 

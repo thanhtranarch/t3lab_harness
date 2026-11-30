@@ -3,14 +3,14 @@
  * SendMessage, SendStreamingMessage (SSE), CancelTask, the key header, contexts per chat,
  * errors, the masker and the run guards. Against a fake A2A server on 127.0.0.1.
  */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_GUARDS, a2aKeyRef, type A2aCardTest, type AgentDescriptor, type BusEvent, type MessageCreatedPayload, type RunFailedPayload, type ServerMessage } from "@t3lab/protocol";
+import { DEFAULT_GUARDS, a2aKeyRef, type A2aAgentConfig, type A2aCardTest, type AgentDescriptor, type BusEvent, type MessageCreatedPayload, type RunFailedPayload, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { A2aAgentStore, chatContext, takeA2aSecrets } from "../src/agents/a2a.js";
-import { AgentRegistry } from "../src/agents/runtime.js";
+import { A2aAgent, A2aAgentStore, chatContext, fetchAgentCard, forgettable, takeA2aSecrets } from "../src/agents/a2a.js";
+import { AgentRegistry, type TurnContext } from "../src/agents/runtime.js";
 import { startCore, type Core } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { MockAdapter } from "../src/providers/mock.js";
@@ -292,6 +292,107 @@ describe("A2A remote agents", () => {
     await until(() => ended(c, r));
     expect(said(c, r)).toEqual(["You sent ••••"]);
     expect(fake!.requests[0]!.headers["x-api-key"]).toBe("secret-token-123");
+    // The protocol headers stay the client's own.
+    expect(fake!.requests[0]!.headers).toMatchObject({ "content-type": "application/json", accept: "application/json", "a2a-version": "1.0" });
+    // A key header that would replace a protocol header is refused.
+    await expect(ui.call("agents.saveA2a", { url: fake!.url, auth: { kind: "apiKey", header: "A2A-Version" } })).rejects.toThrow(/sets itself/);
+  });
+
+  it("clearing or replacing a key also drops the keychain key read at start", async () => {
+    const keys: Record<string, string> = {};
+    const { c, ui, conv } = await boot({ auth: "apiKey" }, keys);
+    const d = (await ui.call("agents.saveA2a", { url: fake!.url, auth: { kind: "apiKey", header: "X-API-Key" } })) as AgentDescriptor;
+    keys[d.remote!.keyRef] = "secret-token-123";
+    expect(((await ui.call("agents.setEnabled", { id: d.id, enabled: true, acceptNotice: true })) as AgentDescriptor).remote).toMatchObject({ keySet: true, keyFrom: "env" });
+
+    // Cleared: no key at all until a new one is set, not the keychain one again.
+    const cleared = (await ui.call("agents.setA2aKey", { id: d.id, apiKey: "" })) as AgentDescriptor;
+    expect(cleared).toMatchObject({ status: "unavailable", detail: "its key is not set", remote: { keySet: false } });
+    expect(cleared.remote!.keyFrom).toBeUndefined();
+    expect(((await ui.call("agents.list")) as AgentDescriptor[]).find((a) => a.id === d.id)!.remote).toMatchObject({ keySet: false });
+
+    // Replaced, then cleared: the keychain key does not come back.
+    keys[d.remote!.keyRef] = "secret-token-123";
+    expect(((await ui.call("agents.setA2aKey", { id: d.id, apiKey: "other-key-456" })) as AgentDescriptor).remote).toMatchObject({ keySet: true, keyFrom: "session" });
+    const r = await send(ui, conv.id, "echo key", d.id);
+    await until(() => ended(c, r));
+    expect(fake!.requests.at(-1)!.headers["x-api-key"]).toBe("other-key-456");
+    expect(((await ui.call("agents.setA2aKey", { id: d.id, apiKey: "" })) as AgentDescriptor).remote).toMatchObject({ keySet: false });
+  });
+});
+
+const cfgX = (id: string, patch: Partial<A2aAgentConfig> = {}): A2aAgentConfig => ({
+  id, name: "X", type: "a2a", cardUrl: "http://127.0.0.1:1/.well-known/agent-card.json", endpoint: { url: "http://127.0.0.1:1/rpc", protocolVersion: "1.0" },
+  auth: { kind: "bearer" }, enabled: false, timeoutMs: 60_000,
+  card: { name: "X", description: "", version: "1", streaming: false, pushNotifications: false, skills: [], inputModes: [], outputModes: [], authSchemes: [], authRequired: false, requiredExtensions: [], signed: false },
+  ...patch,
+});
+
+/** An SSE answer from a fetch stand-in: the given events, then (when keepOpen) a comment every 20 ms until the reader stops. */
+function sseFetch(events: unknown[], keepOpen = false): typeof fetch {
+  return (async () => {
+    let timer: NodeJS.Timeout | undefined;
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        for (const result of events) ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result })}\n\n`));
+        if (keepOpen) timer = setInterval(() => ctrl.enqueue(enc.encode(": ping\n\n")), 20);
+        else ctrl.close();
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }) as typeof fetch;
+}
+
+/** One turn of a remote agent outside the Core, with a minimal turn context. */
+async function turn(cfg: A2aAgentConfig, f: typeof fetch) {
+  const agent = new A2aAgent(cfg, { store: new A2aAgentStore(null), sessionKeys: new Map(), fetch: f });
+  const session = await agent.start({ conversationId: "conv1", cwd: null });
+  const emitted: { type: string; payload: unknown }[] = [];
+  const ctx = {
+    runId: "run1", conversationId: "conv1", startedId: "ev1", signal: new AbortController().signal, priority: "chat",
+    emit: (e: { type: string; payload: unknown }) => (emitted.push(e), e),
+    history: () => [],
+    guards: { limits: { ...DEFAULT_GUARDS, idleFirstMs: 0, idleNextMs: 0 }, idleTimer: () => ({ kick() {}, stop() {} }), stop() {} },
+  } as unknown as TurnContext;
+  const outcome = await session.prompt({ text: "hello" }, ctx);
+  const of = (type: string) => emitted.filter((e) => e.type === type).map((e) => (e.payload as { text: string }).text);
+  return { outcome, deltas: of("message.delta"), said: of("message.created") };
+}
+
+describe("A2A streaming turns", () => {
+  const on = (patch: Partial<A2aAgentConfig> = {}) => cfgX("a2a-s-0001", { enabled: true, auth: { kind: "none" }, card: { ...cfgX("x").card, streaming: true }, ...patch });
+  const ids = { taskId: "t-1", contextId: "c-1" };
+
+  it("the agent's own time limit during a stream is run_timeout, also before a task id is seen", async () => {
+    const { outcome } = await turn(on({ timeoutMs: 150 }), sseFetch([], true));
+    expect(outcome).toMatchObject({ finishReason: "error", failed: { code: "run_timeout", retryable: true } });
+  });
+
+  it("the streamed text matches the stored answer: a replacing artifact and a completed status with artifacts", async () => {
+    const art = (text: string, append: boolean) => ({ artifactUpdate: { ...ids, artifact: { artifactId: "a1", parts: [{ text }] }, append } });
+    const r = await turn(on(), sseFetch([
+      { task: { id: "t-1", contextId: "c-1", status: { state: "TASK_STATE_WORKING" } } },
+      art("Draft", false),
+      art("Draft, checked", false),
+      { statusUpdate: { ...ids, status: { state: "TASK_STATE_COMPLETED", message: { messageId: "m1", role: "ROLE_AGENT", parts: [{ text: "All done" }] } } } },
+    ]));
+    expect(r.outcome.finishReason).toBe("stop");
+    expect(r.said).toEqual(["Draft, checked"]);
+    expect(r.deltas).toEqual(["Draft", ", checked"]);
+
+    // A replacement that rewrites what was streamed: nothing more is streamed, the stored answer is the final text.
+    const r2 = await turn(on(), sseFetch([art("First try", false), art("Second", false), art(" try", true), { statusUpdate: { ...ids, status: { state: "TASK_STATE_COMPLETED" } } }]));
+    expect(r2.said).toEqual(["Second try"]);
+    expect(r2.deltas).toEqual(["First try"]);
+
+    // Input required: the question follows the artifacts, as in the stored answer.
+    const r3 = await turn(on(), sseFetch([art("Found 3 doors.", false), { statusUpdate: { ...ids, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "m2", role: "ROLE_AGENT", parts: [{ text: "Which level?" }] } } } }]));
+    expect(r3.said).toEqual(["Found 3 doors.\n\nWhich level?"]);
+    expect(r3.deltas.join("")).toBe("Found 3 doors.\n\nWhich level?");
   });
 });
 
@@ -299,11 +400,7 @@ describe("A2A store and secrets", () => {
   it("keeps agents and contexts in a2a-agents.json, never a key", () => {
     const file = join(mkdtempSync(join(tmpdir(), "t3-a2a-")), "a2a-agents.json");
     const s = new A2aAgentStore(file);
-    s.add({
-      id: "a2a-x-0001", name: "X", type: "a2a", cardUrl: "http://127.0.0.1:1/.well-known/agent-card.json", endpoint: { url: "http://127.0.0.1:1/rpc", protocolVersion: "1.0" },
-      auth: { kind: "bearer" }, enabled: false, timeoutMs: 60_000,
-      card: { name: "X", description: "", version: "1", streaming: false, pushNotifications: false, skills: [], inputModes: [], outputModes: [], authSchemes: [], authRequired: false, requiredExtensions: [], signed: false },
-    });
+    s.add(cfgX("a2a-x-0001"));
     s.setContext("a2a-x-0001", "conv1", { contextId: "ctx-9", taskId: "t-1" });
     const again = new A2aAgentStore(file);
     expect(again.all().map((a) => a.id)).toEqual(["a2a-x-0001"]);
@@ -318,6 +415,47 @@ describe("A2A store and secrets", () => {
     const s = takeA2aSecrets(env);
     expect(env).toEqual({ PATH: "/bin" });
     expect(s.get("T3_A2A_KEY_X_0001")).toBe("k-123456789");
+    s.forget("T3_A2A_KEY_X_0001");
+    expect(s.get("T3_A2A_KEY_X_0001")).toBeUndefined();
+    // A forgettable source over one that cannot forget by itself.
+    const plain = forgettable({ get: () => "k-1" });
+    plain.forget("T3_A2A_KEY_X_0001");
+    expect(plain.get("T3_A2A_KEY_X_0001")).toBeUndefined();
+    expect(plain.get("T3_A2A_KEY_Y_0002")).toBe("k-1");
+  });
+
+  it("a broken a2a-agents.json is copied aside before anything overwrites it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-a2a-"));
+    const file = join(dir, "a2a-agents.json");
+    writeFileSync(file, '{"agents": [ {"id": "a2a-x-0001", oops');
+    const s = new A2aAgentStore(file);
+    expect(s.loadError).toMatch(/could not be read.*A copy is kept in .*a2a-agents\.json\.broken-/);
+    const copies = readdirSync(dir).filter((f) => f.startsWith("a2a-agents.json.broken-"));
+    expect(copies).toHaveLength(1);
+    expect(readFileSync(join(dir, copies[0]!), "utf8")).toBe('{"agents": [ {"id": "a2a-x-0001", oops');
+    // The next write replaces the broken file; the copy stays.
+    s.add(cfgX("a2a-y-0002"));
+    expect(new A2aAgentStore(file).all().map((a) => a.id)).toEqual(["a2a-y-0002"]);
+    expect(readFileSync(join(dir, copies[0]!), "utf8")).toContain("oops");
+
+    // An entry that does not parse (here a reserved key header) is kept in a copy too.
+    const file2 = join(dir, "two.json");
+    writeFileSync(file2, JSON.stringify({ version: 1, agents: [cfgX("a2a-y-0002"), { ...cfgX("a2a-z-0003"), auth: { kind: "apiKey", header: "Content-Type" } }], contexts: {} }));
+    const s2 = new A2aAgentStore(file2);
+    expect(s2.all().map((a) => a.id)).toEqual(["a2a-y-0002"]);
+    expect(s2.loadError).toMatch(/1 remote agent\(s\) .* could not be read.*two\.json\.broken-/);
+    expect(readdirSync(dir).filter((f) => f.startsWith("two.json.broken-"))).toHaveLength(1);
+  });
+
+  it("the card's host and the endpoint's host compare equal for IPv6 addresses", async () => {
+    const at = "http://[::1]:9999";
+    const fetchCard = (async () => new Response(JSON.stringify(fakeCard(at)), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+    const t = await fetchAgentCard(at, { fetch: fetchCard });
+    expect(t).toMatchObject({ ok: true, where: "this-pc", host: "[::1]:9999" });
+    expect(t.warnings.filter((w) => /answers at/.test(w))).toEqual([]);
+    // A different host is still named.
+    const other = (async () => new Response(JSON.stringify(fakeCard("http://[::2]:9999")), { status: 200 })) as typeof fetch;
+    expect((await fetchAgentCard(at, { fetch: other })).warnings.some((w) => /answers at \[::2\]:9999/.test(w))).toBe(true);
   });
 
   it("chat context: last user and assistant texts, without the message being sent", () => {
