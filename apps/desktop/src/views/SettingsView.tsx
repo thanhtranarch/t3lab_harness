@@ -1,4 +1,4 @@
-import type { ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import type { ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo, UserTool } from "@t3lab/protocol";
 import { isLocalWhere } from "@t3lab/protocol";
 import { whereLabel } from "../i18n/labels";
 import { useEffect, useState } from "react";
@@ -38,6 +38,7 @@ export function SettingsView() {
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
   const [aps, setAps] = useState<ApsStatus>();
+  const [userTools, setUserTools] = useState<UserTool[]>([]);
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
   const [page, setPage] = useState<"general" | "permissions" | "devices">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
@@ -50,6 +51,7 @@ export function SettingsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => {});
     core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
     core.call("aps.status", {}).then(setAps).catch(() => {});
+    core.call("userTools.list", {}).then((r) => setUserTools(r.tools)).catch(() => {});
   }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
@@ -57,6 +59,7 @@ export function SettingsView() {
   const local = accounts.filter((a) => !isCloud(a));
   const custom = accounts.filter((a) => a.custom);
   const mcp = servers.filter((s) => s.kind === "mcp-stdio");
+  const httpTools = userTools.flatMap((x) => (x.def.kind === "http" && x.def.enabled ? [x.def] : []));
 
   return (
     <main className="main-span t3-tile scroll-view">
@@ -123,6 +126,12 @@ export function SettingsView() {
             <td className="t3-muted">{t("settings.mcpTo")}</td>
             <td className="t3-muted">{t("settings.mcpWhen")}</td>
             <td>{mcp.length ? mcp.map((s) => s.label).join(", ") : <span className="t3-faint">{t("common.none")}</span>}</td>
+          </tr>
+          <tr>
+            <td>{t("settings.userTools")}</td>
+            <td className="t3-muted">{t("settings.userToolsTo")}</td>
+            <td className="t3-muted">{t("settings.userToolsWhen")}</td>
+            <td>{httpTools.length ? <ul className="net-list">{httpTools.map((d) => <li key={d.id}>{d.title} <span className="t3-data t3-faint">{hostOf(d.url)}</span></li>)}</ul> : <span className="t3-faint">{t("common.none")}</span>}</td>
           </tr>
           <tr>
             <td>{t("settings.updates")}</td>

@@ -8,6 +8,10 @@
 //! the name the Core gives each server (`keyRefFor` in apps/core/src/providers/servers.ts). They
 //! are never written to accounts.json; at start the Shell reads the server ids from that file
 //! and hands each key that exists to the Core as an environment variable.
+//!
+//! Keys of Builder tools are stored as `T3_TOOL_KEY_<TOOL>__<NAME>` (`userToolKeyRef` in
+//! packages/protocol/src/userTools.ts). They are never written to user-tools.json; at start the
+//! Shell reads the tool ids and key names from that file and hands each key that exists to the Core.
 
 use std::path::Path;
 
@@ -38,11 +42,46 @@ pub fn is_server_key(name: &str) -> bool {
     })
 }
 
-/// A name the keychain may hold: a fixed one, or a custom server's key.
+/// Prefix of a Builder tool's key: `T3_TOOL_KEY_<TOOL>__<NAME>`.
+pub const TOOL_KEY_PREFIX: &str = "T3_TOOL_KEY_";
+
+fn is_tool_part(s: &str, max: usize) -> bool {
+    (1..=max).contains(&s.len())
+        && s.bytes().next().is_some_and(|b| b.is_ascii_uppercase())
+        && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A name of the form `T3_TOOL_KEY_<TOOL>__<NAME>` (tool id upper-cased, both at most 40).
+pub fn is_tool_key(name: &str) -> bool {
+    name.strip_prefix(TOOL_KEY_PREFIX)
+        .and_then(|rest| rest.split_once("__"))
+        .is_some_and(|(tool, key)| is_tool_part(tool, 40) && is_tool_part(key, 40))
+}
+
+/// The key names of the tools in user-tools.json (`{"tools":[{"def":{"id":..,"secrets":[..]}}]}`). A broken file gives none.
+pub fn tool_key_names(user_tools_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(user_tools_json) else { return vec![] };
+    let Some(list) = v.get("tools").and_then(|s| s.as_array()) else { return vec![] };
+    let mut out = vec![];
+    for t in list {
+        let Some(def) = t.get("def") else { continue };
+        let Some(id) = def.get("id").and_then(|x| x.as_str()) else { continue };
+        let Some(secrets) = def.get("secrets").and_then(|x| x.as_array()) else { continue };
+        for name in secrets.iter().filter_map(|x| x.as_str()) {
+            let full = format!("{TOOL_KEY_PREFIX}{}__{name}", id.to_ascii_uppercase());
+            if is_tool_key(&full) {
+                out.push(full);
+            }
+        }
+    }
+    out
+}
+
+/// A name the keychain may hold: a fixed one, a custom server's key or a Builder tool's key.
 pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
-        || is_cloud_key(name) || is_server_key(name)
+        || is_cloud_key(name) || is_server_key(name) || is_tool_key(name)
 }
 
 fn valid_cloud_ref(value: &str) -> bool {
@@ -223,6 +262,24 @@ mod tests {
         assert_eq!(server_key_names(json), vec!["T3_SERVER_KEY_OFFICE_GPU_1A2B", "T3_SERVER_KEY_LM_STUDIO_00FF"]);
         assert!(server_key_names("not json").is_empty());
         assert!(server_key_names("{\"servers\":3}").is_empty());
+    }
+
+    #[test]
+    fn allows_tool_keys_by_pattern_only() {
+        assert!(is_allowed("T3_TOOL_KEY_WEATHER__API_KEY"));
+        assert!(is_allowed("T3_TOOL_KEY_MY_TOOL_2__TOKEN"));
+        assert!(!is_allowed("T3_TOOL_KEY_WEATHER"));
+        assert!(!is_allowed("T3_TOOL_KEY___API_KEY"));
+        assert!(!is_allowed("T3_TOOL_KEY_weather__API_KEY"));
+        assert!(!is_allowed("T3_TOOL_KEY_WEATHER__api"));
+        assert!(!is_allowed(&format!("T3_TOOL_KEY_{}__KEY", "A".repeat(41))));
+    }
+
+    #[test]
+    fn computes_tool_key_names_like_the_core() {
+        let json = r#"{"tools":[{"def":{"id":"weather","secrets":["API_KEY","TOKEN"]}},{"def":{"id":"calc","secrets":[]}},{"def":{"id":"bad id","secrets":["X"]}},{"nope":1}]}"#;
+        assert_eq!(tool_key_names(json), vec!["T3_TOOL_KEY_WEATHER__API_KEY", "T3_TOOL_KEY_WEATHER__TOKEN"]);
+        assert!(tool_key_names("not json").is_empty());
     }
 
     #[test]

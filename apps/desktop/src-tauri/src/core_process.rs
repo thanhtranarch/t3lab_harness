@@ -198,6 +198,14 @@ impl CoreProcess {
                     }
                 }
             }
+            // Keys of Builder tools: the tool ids and key names come from user-tools.json, the keys from the keychain.
+            if let Ok(json) = std::fs::read_to_string(dir.join("user-tools.json")) {
+                for name in crate::secrets::tool_key_names(&json) {
+                    if let Some(v) = crate::secrets::get(&name) {
+                        cmd.env(&name, v);
+                    }
+                }
+            }
             cmd.env("T3_DATA_DIR", dir);
         }
         // stderr is piped into core.log: a GUI program has no console to inherit.
