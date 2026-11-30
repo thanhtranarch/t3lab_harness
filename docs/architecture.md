@@ -2504,10 +2504,16 @@ reason in `tool.call` (`permission`), and the approval event carries the reason.
 `%ProgramData%\T3Lab\policy.json` (`T3_POLICY_FILE` for tests) wins over the older per-user
 `policy.json` in the data folder. The same file can turn off remote clients, the LAN listener,
 external agents (or allow a list), CLI access, extensions, the MCP catalogue (or a list), cloud
-providers (or a list), cloud fallback and in-app updates, and carries a `contact` text. Schema:
+providers (or a list), cloud fallback and in-app updates, sets the proxy and root certificate
+(10.4), and carries a `contact` text. Schema:
 `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict). A broken file fails closed: everything
 it can turn off is off and the mode is Read-only (the v1 rule "a broken file counts as Read-only",
-widened).
+widened). The Core reads the files again when they change (`PolicyWatcher`: fs.watch on the folder
+with a debounce, plus a content compare every 10 s for shares where fs.watch misses changes) and
+applies the new policy live: every field is re-evaluated, what is now off is stopped (device sockets
+and the LAN listener, sessions of blocked agents, `core.json` and CLI sockets, mcp.json / Extensions
+and catalogue servers, blocked cloud accounts, cloud fallback) and what is allowed again comes back
+without a restart; the desktop UI gets a `{ type: "policy" }` push and the change is logged.
 Rules and modes are UI-token RPCs only (`permissions.*`, `USER_ONLY_METHODS`); the CLI token and device
 tokens cannot read or edit them.
 
@@ -2567,6 +2573,8 @@ written as a promise we can test:
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
   Harness cannot switch that off; the notice in 4.3 says so.
+- All of this traffic goes through the proxy and trusts the root certificate of Settings → Network
+  or the IT policy (10.4); setting a proxy never adds traffic.
 - Settings has a page "Network calls" with this list, and a project can be set to "local only"
   (no cloud provider, no cloud fallback, 4.5).
 - A CI test starts the Core with the mock provider behind a blocked network and fails if the
@@ -2745,9 +2753,19 @@ Security effects to tell the user and IT:
   the publisher name and the folders to allow (**built:** docs/it-deployment.md), (c) an MSI for
   IT-managed machine-wide install (**built**, 10.1), and the IT policy file (9.3).
 - **Proxy and TLS inspection:** support system proxy, manual proxy, and a custom root
-  certificate for downloads and API calls. Not built yet; docs/it-deployment.md section 7 lists
-  the environment variables to try (`NODE_EXTRA_CA_CERTS`, uv's `SSL_CERT_FILE` / `UV_NATIVE_TLS`),
-  marked [VERIFY].
+  certificate for downloads and API calls. **Built (v2):** Settings → Network, or the IT policy's
+  `proxy` field (managed). System proxy = `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` of the Core's
+  start environment, else the static Windows Internet settings (no PAC / WPAD); manual = one
+  http(s) proxy with a no-proxy list (curl rules, this PC always direct); a PEM root file and/or
+  the PC's certificate store. Applied live to the Core's `fetch` (an undici dispatcher via
+  `setGlobalDispatcher`; the Anthropic SDK and the plain-fetch adapters use it), the AWS SDK
+  (tunnel agents), child programs (`HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`,
+  `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` with one CA bundle) and the
+  Shell's updater (manual proxy, no-proxy and root file added; it already uses the system proxy
+  and the OS store). The proxy password is kept in the keychain (`T3_PROXY_PASSWORD`) and masked.
+  Code: `apps/core/src/net/`, `apps/desktop/src-tauri/src/netcfg.rs`. Not supported: NTLM /
+  Kerberos proxy sign-in, PAC scripts. Details and what is still [VERIFY]: docs/it-deployment.md
+  section 7.
 - **Antivirus:** unpacking many small files (Python packages) is slow and sometimes flagged.
   Prefer few large files, signed binaries, and stable paths.
 
@@ -2912,7 +2930,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Secret masking, idempotency, draft journal (review P2–P4) | **P2:** `SecretMasker` per Core learns every secret it reads (provider and cloud keys through the wrapped `SecretSource`, custom server keys, the UI, CLI and Hub tokens; values under 8 characters are skipped) and the bus masks event payloads before they are stored or sent, so exports, replay and phones never see them. **P3:** optional `clientRequestId` on `chat.send`, `changeset.apply` / `undo`, `pipeline.run`, `parallel.run` and `batch.start`; the Core keeps results 10 minutes per caller across connections, shares a request in flight, refuses the same key with other parameters and forgets failures; the desktop and phone client add a key and resend once with it when the socket drops before the answer. **P4:** `draft.get` / `draft.save` (UI token only, `draft` table, migration 11) keep the composer draft (text, chips, images up to 6 MB) half a second after each change and give it back at the next start. **Not done:** masking of a secret split across two streamed deltas (the stored message is masked), drafts per chat and on phones. |
 | Generative BIM UI blocks (review P5) | `packages/protocol/src/uiBlocks.ts`: a fenced `t3ui` block with one JSON object — `elements` (Revit ids with Select in Revit through the read tool `revit.select`), `sheets` (Open sheet in the viewer), `table`, `steps` — validated with zod; `splitAnswer` keeps invalid blocks as text. The native agent gets one instruction line about the format only when Revit or drawing tools are present. **Not done:** diagrams as blocks (Mermaid stays an export), blocks from external agents are drawn but they are not told the format. |
 | Extensions: MCP servers for Revit, AutoCAD and others, added in the app | `packages/protocol/src/extensions.ts`: `parseMcpSnippet` reads Claude Desktop / Cursor (`mcpServers`), VS Code (`servers`, also under `mcp`), this app's `mcp.json`, one server object or a command line (quoted Windows paths kept); trailing commas tolerated; `url` entries (with `headers`) become URL extensions, entries without a command or URL are reported; `guessHost` (Revit / AutoCAD / other) and `toExtensionId`. `apps/core/src/tools/extensions.ts`: `ExtensionStore` in `extensions.json` (mode 600), `extensions.test` starts the server once under a throw-away id with a 30 s limit and lists tools with their risk, `extensions.save` adds and starts it at once (ids used by `mcp.json` or the catalogue are refused), `restart`, `remove`; external agents get extensions in ACP session/new. All `extensions.*` RPCs are UI token only and in `DEVICE_NEVER_METHODS`. `McpStdioServer.stop()` now also closes a transport whose handshake never finished. UI: Connections → Extensions (host, paste or command form with templates, test, tick tools that run without asking, add anyway for servers that need Revit open; list with status, restart, edit, remove). URL extensions (added later): MCP over Streamable HTTP with an SSE fallback, with headers; header and env values go to the secret masker; external agents get stdio extensions only. **Not done:** a curated list of community Revit / AutoCAD servers with pinned versions (they can be added as signed catalogue files, 6.2). |
-| v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta) and `contact`. Read once at start from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, proxy settings, a policy field for the in-app add-in install, and reading the policy again without a restart. The policy is a guard for normal use, not a lock against a local administrator |
+| v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta), `proxy` (system or manual, no-proxy list, root certificate file, PC certificate store) and `contact`. Read at start, and again whenever a file changes (`PolicyWatcher`, fs.watch plus a 10 s content compare; every field applied live, on → off and off → on, tested per field in `apps/core/test/policyReload.test.ts`; UI push `{ type: "policy" }`), from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, a policy field for the in-app add-in install, NTLM / Kerberos proxy sign-in and PAC scripts, and a check of the proxy and certificate store on a real domain PC. **Proxy (10.4):** Settings → Network (system / manual proxy, no-proxy, root certificate), applied live to the Core's fetch (undici dispatcher), Bedrock, child programs and the updater; tested with a local proxy in `apps/core/test/proxy.test.ts`. The policy is a guard for normal use, not a lock against a local administrator |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -3019,7 +3037,8 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.
 - Stronger sandbox for script tools, optional team sync. IT deployment (MSI, policy file that can
-  cap permission modes and turn off remote clients, external agents and CLI access) is DONE, see
+  cap permission modes, turn off remote clients, external agents and CLI access, set the proxy, and
+  is applied live when it changes) and proxy / TLS-inspection settings are DONE, see
   the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).
 - macOS/Linux builds (without Autodesk desktop bridges).
 

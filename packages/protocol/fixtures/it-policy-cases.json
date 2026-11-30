@@ -17,5 +17,16 @@
   { "name": "allow-list with a number", "text": "{\"externalAgents\":[1]}", "locked": true, "updates": "off" },
   { "name": "allow-list with an empty id", "text": "{\"mcpCatalog\":[\"  \"]}", "locked": true, "updates": "off" },
   { "name": "version 2", "text": "{\"version\":2}", "locked": true, "updates": "off" },
-  { "name": "contact too long", "text": "{\"contact\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}", "locked": true, "updates": "off" }
+  { "name": "contact too long", "text": "{\"contact\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}", "locked": true, "updates": "off" },
+  {"name": "proxy manual with a no-proxy list", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://proxy.example.com:8080\",\"noProxy\":[\"*.corp.example\",\"10.1.2.3\",\".office.lan:8443\"]}}", "locked": false, "updates": "on"},
+  {"name": "proxy system with a root certificate", "text": "{\"updates\":\"stable\",\"proxy\":{\"mode\":\"system\",\"caFile\":\"C:\\\\ProgramData\\\\T3Lab\\\\corp-root.pem\",\"systemCa\":true}}", "locked": false, "updates": "stable"},
+  {"name": "proxy https with user and password", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"https://user:p%40ss@proxy.example.com:3129\"}}", "locked": false, "updates": "on"},
+  {"name": "proxy manual without an address", "text": "{\"proxy\":{\"mode\":\"manual\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy with a socks address", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"socks5://proxy.example.com:1080\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy address with a path", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://proxy.example.com:8080/pac\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy unknown field", "text": "{\"proxy\":{\"mode\":\"system\",\"pac\":\"http://wpad/wpad.dat\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy bad mode", "text": "{\"proxy\":{\"mode\":\"auto\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy no-proxy entry with a space", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://p:1\",\"noProxy\":[\"a b\"]}}", "locked": true, "updates": "off"},
+  {"name": "proxy systemCa not a boolean", "text": "{\"proxy\":{\"mode\":\"system\",\"systemCa\":\"yes\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy as a string", "text": "{\"proxy\":\"http://proxy:8080\"}", "locked": true, "updates": "off"}
 ]

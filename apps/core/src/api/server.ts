@@ -11,7 +11,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type ProxySettings, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
@@ -58,6 +58,7 @@ import type { FallbackStore } from "../providers/fallback.js";
 import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
+import { NetworkError, type NetworkService } from "../net/service.js";
 
 export interface ServerDeps {
   host: string;
@@ -145,6 +146,8 @@ export interface ServerDeps {
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
+  network?: NetworkService;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -183,6 +186,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
+  "network.get", "network.set", "network.test",
 ]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
@@ -219,6 +224,11 @@ export interface RunningServer {
   /** The LAN listener, when on. */
   lan(): { host: string; port: number } | undefined;
   remote?: RemoteService;
+  /**
+   * After an IT policy change: cuts what is now off (device sockets, the LAN listener, CLI
+   * connections), restores the LAN listener when it is allowed again, and tells the desktop UI.
+   */
+  applyPolicy(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -285,6 +295,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
   const deviceSockets = new Map<string, Set<WebSocket>>();
+  /** The desktop UI's sockets (policy changes are pushed to them) and the CLI's (cut when cliAccess turns off). */
+  const uiSockets = new Set<WebSocket>();
+  const cliSockets = new Set<WebSocket>();
   let remote: RemoteService | undefined;
   if (d.devices) {
     d.devices.onCut = (id) => {
@@ -406,6 +419,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (!set) deviceSockets.set(device.id, (set = new Set()));
       set.add(ws);
     }
+    if (scope === "ui") uiSockets.add(ws);
+    if (scope === "cli") cliSockets.add(ws);
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
@@ -568,7 +583,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       switch (method) {
         case "policy.get":
-          return policy.state;
+          return policy.uiState;
+        case "network.get":
+        case "network.set":
+        case "network.test": {
+          if (!d.network) throw new RpcFailure("internal", "Network settings are not available");
+          try {
+            if (method === "network.get") return d.network.state();
+            if (method === "network.set") return await d.network.set((p as unknown as { settings: ProxySettings }).settings);
+            return await d.network.test((p as unknown as { url: string }).url);
+          } catch (err) {
+            if (err instanceof NetworkError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "core.info":
           return {
             version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
@@ -1479,6 +1507,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
 
     ws.on("close", () => {
       if (device) deviceSockets.get(device.id)?.delete(ws);
+      uiSockets.delete(ws);
+      cliSockets.delete(ws);
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
@@ -1553,10 +1583,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (policy.lan()) await remote.restore();
   }
 
+  const applyPolicy = async () => {
+    if (!policy.remote()) {
+      // Phones and other devices: cut every open socket; their tokens are refused from now on.
+      for (const set of deviceSockets.values()) for (const ws of set) ws.close(DEVICE_CLOSED_CODE, POLICY_OFF_MESSAGE);
+    }
+    if (!policy.lan()) await lanControl.stop();
+    // Allowed again: the LAN listener comes back when the user had it on (as at start).
+    else if (remote && !lanControl.running()) await remote.restore();
+    if (!policy.cli()) for (const ws of cliSockets) ws.close(1008, POLICY_OFF_MESSAGE);
+    const m: ServerMessage = { type: "policy", state: policy.uiState };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  };
+
   return {
     port: loopback.port,
     lan: lanControl.running,
     ...(remote ? { remote } : {}),
+    applyPolicy,
     close: async () => {
       for (const c of wss.clients) c.terminate();
       wss.close();

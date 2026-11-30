@@ -1092,3 +1092,9 @@ body:has(.remote-pair) { overflow: auto; }
 .policy-note-text { margin: 0; }
 .policy-lines { margin: 0 0 var(--t3-sp-3); padding-left: var(--t3-sp-6); }
 .policy-lines li { margin: var(--t3-sp-1) 0; }
+
+/* Settings → Network: proxy and certificates. */
+.net-settings { max-width: 100ch; }
+.net-form { display: grid; gap: var(--t3-sp-4); margin: var(--t3-sp-4) 0; }
+.net-row { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: end; }
+.net-row .t3-field, .net-row > .t3-input { flex: 1; min-width: 18ch; }

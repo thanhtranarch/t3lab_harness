@@ -61,7 +61,7 @@ import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from 
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
 import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
 import { ApsData } from "./aps/dm.js";
-import { shellSecretSink } from "./aps/secretSink.js";
+import { memorySink, shellSecretSink } from "./aps/secretSink.js";
 import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
@@ -69,6 +69,9 @@ import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
+import { PolicyWatcher } from "./policy/watch.js";
+import { NetworkService, networkFile } from "./net/service.js";
+import type { SecretSink } from "./aps/secretSink.js";
 import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
@@ -95,8 +98,12 @@ export interface Core {
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
   fallback: FallbackStore;
-  /** The IT policy in force (docs/it-deployment.md). */
+  /** The IT policy in force (docs/it-deployment.md). policy.update() applies a new one live. */
   policy: OrgPolicy;
+  /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). */
+  network: NetworkService;
+  /** Reads the policy files again when they change (undefined for an in-memory Core or a policy given by a test). */
+  policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
   close(): Promise<void>;
@@ -138,6 +145,10 @@ export interface CoreOptions {
   skillsDir?: string | null;
   /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
   policy?: ItPolicy | ItPolicyState;
+  /** Watching the policy files (tests: shorter times, or false for none). Default: on when the policy is read from files. */
+  policyWatch?: { debounceMs?: number; pollMs?: number } | false;
+  /** Settings → Network (tests): network.json (null: memory), the keychain, the Windows proxy reader, and whether to set the process-wide dispatcher. */
+  network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -148,7 +159,8 @@ export function toAcpMcp(servers: McpServerConfig[]) {
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
 export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promise<Core> {
   // The IT policy first: it decides what the rest may start (docs/it-deployment.md).
-  const policy = new OrgPolicy(opts.policy ?? (opts.db || cfg.dataDir === ":memory:" ? undefined : loadItPolicy({ machine: cfg.policyFile, user: userPolicyPath(cfg.dataDir) })));
+  const policyFiles = opts.policy || opts.db || cfg.dataDir === ":memory:" ? undefined : { machine: cfg.policyFile ?? null, user: userPolicyPath(cfg.dataDir) };
+  const policy = new OrgPolicy(opts.policy ?? (policyFiles ? loadItPolicy(policyFiles) : undefined));
   const db = openDatabase(opts.db ?? cfg.dataDir);
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
@@ -157,6 +169,22 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   masker.add(cfg.token);
   masker.add(cfg.cliToken);
   const bus = new EventBus(store, masker);
+  // Proxy and TLS (Settings → Network, or the policy's proxy) before anything can send a request.
+  const memoryOnlyNet = !!opts.db || cfg.dataDir === ":memory:";
+  const network = new NetworkService({
+    file: opts.network?.file !== undefined ? opts.network.file : memoryOnlyNet ? null : networkFile(cfg.dataDir),
+    bundleFile: memoryOnlyNet ? null : join(cfg.dataDir, "network", "ca-bundle.pem"),
+    secrets: opts.network?.secrets ?? (memoryOnlyNet ? memorySink() : shellSecretSink()),
+    masker,
+    policy: () => policy.proxy(),
+    systemEnv: cfg.systemProxy ?? {},
+    ...(opts.network?.readWindowsProxy ? { readWindowsProxy: opts.network.readWindowsProxy } : {}),
+    ...(opts.network?.platform ? { platform: opts.network.platform } : {}),
+    ...(opts.network?.global !== undefined ? { global: opts.network.global } : {}),
+  });
+  network.load();
+  if (network.loadError) console.error(`[core] ${network.loadError}`);
+  await network.apply();
   const secrets = masker.wrap(opts.secrets ?? envSecrets());
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
@@ -195,6 +223,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let revitServer: RevitServer | undefined;
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
+  /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
+  let extensionsLoaded = false;
   tools ??= new ToolHost();
   // The Hub tools for the native agent (5.4); external agents get them over MCP.
   let hub: Hub | undefined;
@@ -268,7 +298,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
     catalog.addSaved();
-    if (policy.extensions()) extensions.load();
+    if (policy.extensions()) {
+      extensions.load();
+      extensionsLoaded = true;
+    }
     if (extensions.loadError) console.error(`[core] Extensions not loaded: ${extensions.loadError}`);
     await tools.startAll();
   }
@@ -308,7 +341,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
           ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
         }
       : {};
-  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers(), ...extensions.agentServers()]);
+  // extensions "off" may come later (a policy change): mcp.json and Extensions servers are then not handed on either.
+  const agentMcp = () => toAcpMcp([...(policy.extensions() ? mcpForAgents : []), ...catalog.agentServers(), ...(policy.extensions() ? extensions.agentServers() : [])]);
   const agentGuide = () => (cfg.cliDir && policy.cli() ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
@@ -407,7 +441,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
-    policy,
+    policy, network,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -415,16 +449,64 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // readable by this user only and removed on exit. Agents the harness starts get
   // T3_CORE_PORT / T3_CORE_TOKEN in their environment instead and need no file.
   let discoveryFile: string | undefined;
-  const cliOn = cfg.cliAccess && policy.cli();
-  if (cfg.cliAccess && !cliOn) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
-  if (cliOn && !opts.db) {
-    mkdirSync(cfg.dataDir, { recursive: true });
-    discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
-    writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
-    chmodSync(discoveryFile, 0o600);
-  }
-  cli.enabled = cliOn;
-  if (discoveryFile) cli.discoveryFile = discoveryFile;
+  // Also after a policy change: cliAccess "off" removes core.json, "on" again writes it (when T3_CLI_ACCESS asks for it).
+  const applyCli = () => {
+    const cliOn = cfg.cliAccess && policy.cli();
+    if (cliOn && !opts.db && !discoveryFile) {
+      mkdirSync(cfg.dataDir, { recursive: true });
+      discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
+      writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
+      chmodSync(discoveryFile, 0o600);
+    } else if (!cliOn && discoveryFile) {
+      rmSync(discoveryFile, { force: true });
+      discoveryFile = undefined;
+    }
+    cli.enabled = cliOn;
+    if (discoveryFile) cli.discoveryFile = discoveryFile;
+    else delete cli.discoveryFile;
+  };
+  if (cfg.cliAccess && !policy.cli()) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
+  applyCli();
+
+  // A policy file that changes while the app runs (docs/it-deployment.md section 5): what it turns
+  // off stops now, what it allows again comes back (extensions, catalogue servers, cloud accounts,
+  // the LAN listener, core.json), and the desktop UI is told so its notes update.
+  policy.onChange(async () => {
+    permissions.setPolicy(policy.permissionPolicy());
+    const accounts = providers.setPolicy((a) => policy.account(a));
+    if (accounts.dropped.length || accounts.restored.length) console.error(`[core] Policy: cloud accounts dropped ${accounts.dropped.join(", ") || "none"}, back ${accounts.restored.join(", ") || "none"}`);
+    fallback.cloudAllowed = policy.cloudFallback();
+    // External agents it does not allow: their sessions end now (running turns are cancelled); they show as managed.
+    for (const a of agents.list()) if (agents.blocked(a.id)) await runner.closeSessions(a.id);
+    if (builtTools) {
+      if (!policy.extensions()) {
+        // mcp.json and Extensions servers stop; their settings stay for when the policy allows them again.
+        for (const id of [...mcpForAgents.map((m) => m.id), ...extensions.list().map((e) => e.id)]) await tools.remove(id);
+        mcpConfig.error = `mcp.json: ${POLICY_OFF_MESSAGE}`;
+      } else if (mcpConfig.error === `mcp.json: ${POLICY_OFF_MESSAGE}` || !extensionsLoaded) {
+        const mcp = loadMcpConfig(cfg.mcpConfigPath);
+        mcpForAgents = mcp.servers;
+        if (mcp.error) mcpConfig.error = mcp.error;
+        else delete mcpConfig.error;
+        const fresh: McpStdioServer[] = [];
+        for (const s of mcp.servers) if (!tools.has(s.id)) fresh.push(new McpStdioServer(s));
+        for (const s of fresh) tools.add(s);
+        const before = new Set(tools.serverInfo().map((s) => s.id));
+        extensions.load();
+        const added = extensions.list().map((e) => e.id).filter((id) => !before.has(id) && tools.has(id));
+        await Promise.all([...fresh, ...added.map((id) => tools.get(id)!)].map((s) => s.start()));
+        extensionsLoaded = true;
+      }
+    }
+    const cat = await catalog.applyPolicy();
+    if (cat.stopped.length || cat.started.length) console.error(`[core] Policy: catalogue servers stopped ${cat.stopped.join(", ") || "none"}, started ${cat.started.join(", ") || "none"}`);
+    applyCli();
+    await network.apply();
+    await server.applyPolicy();
+  });
+  const policyWatcher = policyFiles && opts.policyWatch !== false
+    ? new PolicyWatcher({ files: policyFiles, onChange: async (s) => void (await policy.update(s)), ...(opts.policyWatch ?? {}) }).start()
+    : undefined;
 
   return {
     port: server.port,
@@ -444,7 +526,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     fallback,
     scanTables,
     policy,
+    network,
+    ...(policyWatcher ? { policyWatcher } : {}),
     close: async () => {
+      policyWatcher?.close();
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();
       await server.close();
@@ -454,6 +539,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       await bridge?.stop();
       await knowledge.stop();
       await kb.close();
+      network.close();
       db.close();
     },
   };

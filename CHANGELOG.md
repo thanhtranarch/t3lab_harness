@@ -6,6 +6,9 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Proxy and TLS inspection.** Settings → Network: the system proxy (default; `HTTPS_PROXY` or the Windows proxy settings) or a manual proxy with a no-proxy list, and a root certificate file or the Windows certificate store for company TLS inspection. Applies at once to model providers, Autodesk, downloads, extensions and agents the app starts, and updates. A proxy password is kept in Windows Credential Manager. IT can set it for every user with the policy's new `proxy` field. *Test a connection* checks it.
+- **The IT policy applies without a restart.** A changed, broken or removed `policy.json` takes effect within seconds: what it turns off stops at once (phones, the Wi-Fi listener, agents, CLI access, extensions, catalogue servers, cloud accounts) and what it allows again comes back. Settings and Connections update by themselves.
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

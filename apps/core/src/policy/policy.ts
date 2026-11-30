@@ -13,10 +13,12 @@ import {
   policyManages,
   POLICY_OFF_MESSAGE,
   isLocalWhere,
+  maskProxyUrl,
   type ItPolicy,
   type ItPolicyState,
   type PermissionPolicy,
   type ProviderAccount,
+  type ProxySettings,
 } from "@t3lab/protocol";
 
 /** A call the IT policy does not allow. The server sends it as `forbidden`. */
@@ -60,13 +62,71 @@ export function loadItPolicy(files: { machine?: string | null; user?: string | n
   return u ?? { policy: {}, source: "none", managed: false };
 }
 
-/** The policy in force, read once at start, with the checks each feature asks. */
+/** A policy given as a state or as a bare policy object (tests). */
+export function toPolicyState(state?: ItPolicyState | ItPolicy): ItPolicyState {
+  return !state ? { policy: {}, source: "none", managed: false } : "source" in state ? state : { policy: state, source: "machine", managed: policyManages(state) };
+}
+
+/** The fields whose value differs between two policies (for the log). */
+export function changedPolicyFields(a: ItPolicyState, b: ItPolicyState): string[] {
+  const keys = new Set([...Object.keys(a.policy), ...Object.keys(b.policy)]) as Set<keyof ItPolicy>;
+  const out: string[] = [...keys].filter((k) => JSON.stringify(a.policy[k]) !== JSON.stringify(b.policy[k]));
+  if (a.source !== b.source || a.file !== b.file) out.push("(source)");
+  if (a.error !== b.error) out.push("(error)");
+  return out;
+}
+
+/**
+ * The policy in force, with the checks each feature asks. Read at start and again whenever a policy
+ * file changes (PolicyWatcher): every check reads the current state, and listeners stop what the new
+ * policy turns off.
+ */
 export class OrgPolicy {
-  readonly state: ItPolicyState;
+  private current: ItPolicyState;
+  private readonly listeners = new Set<(next: ItPolicyState, prev: ItPolicyState) => void | Promise<void>>();
 
   constructor(state?: ItPolicyState | ItPolicy) {
-    this.state = !state ? { policy: {}, source: "none", managed: false } : "source" in state ? state : { policy: state, source: "machine", managed: policyManages(state) };
-    if (this.state.error) console.error(`[core] The IT policy ${this.state.file ?? ""} is broken, so everything it can turn off is off: ${this.state.error}`);
+    this.current = toPolicyState(state);
+    if (this.current.error) console.error(`[core] The IT policy ${this.current.file ?? ""} is broken, so everything it can turn off is off: ${this.current.error}`);
+  }
+
+  get state(): ItPolicyState {
+    return this.current;
+  }
+
+  /** The state for the UI (`policy.get` and the push): a password in the policy's proxy address shows as ••••. */
+  get uiState(): ItPolicyState {
+    const proxy = this.current.policy.proxy;
+    if (!proxy?.url) return this.current;
+    return { ...this.current, policy: { ...this.current.policy, proxy: { ...proxy, url: maskProxyUrl(proxy.url) } } };
+  }
+
+  /** Called after each change, in the order added; awaited one after the other. */
+  onChange(listener: (next: ItPolicyState, prev: ItPolicyState) => void | Promise<void>): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * Puts a new policy in force and runs the listeners. Returns the changed fields (empty: nothing
+   * changed, nothing run). A listener that fails is logged; the others still run.
+   */
+  async update(next: ItPolicyState | ItPolicy): Promise<string[]> {
+    const state = toPolicyState(next);
+    const prev = this.current;
+    const changed = changedPolicyFields(prev, state);
+    if (!changed.length) return [];
+    this.current = state;
+    console.error(`[core] The IT policy changed (${state.file ?? state.source}): ${changed.join(", ")}`);
+    if (state.error) console.error(`[core] The IT policy ${state.file ?? ""} is broken, so everything it can turn off is off: ${state.error}`);
+    for (const l of [...this.listeners]) {
+      try {
+        await l(state, prev);
+      } catch (err) {
+        console.error(`[core] Applying the IT policy change failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return changed;
   }
 
   get policy(): ItPolicy {
@@ -103,6 +163,10 @@ export class OrgPolicy {
   }
   cloudFallback(): boolean {
     return policyAllowsCloudFallback(this.policy);
+  }
+  /** The proxy the policy sets (Settings → Network is managed), or undefined. */
+  proxy(): ProxySettings | undefined {
+    return this.policy.proxy;
   }
 
   /** Throws PolicyError when `allowed` is false. */
