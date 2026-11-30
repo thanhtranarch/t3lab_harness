@@ -2997,7 +2997,7 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Builder: pipeline editor and workflow duplication (built). HTTP and script tools and the agent wizard are still open.
 - Group chat orchestration, router agent (DONE as the agent router, see the status table), cost budgets (DONE: model prices and `budgetCost`).
 - A2A for remote agents; share an agent on the LAN.
-- Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
+- Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor (DONE for text and OCR'd sheets: `readTitleBlockFields` reads project, project no, client, scale, date, drawn / checked / approved by, status and paper size with English and Vietnamese labels; the read tool `drawings.register` gives the drawing register of one or every set as a table or CSV; vision reading of title blocks is still open), Revit model export to knowledge.
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.

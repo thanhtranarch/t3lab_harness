@@ -60,7 +60,22 @@ export function isSheetNumber(s: string): boolean {
 const NUMBER_LABELS = ["SHEET NO", "SHEET NUMBER", "SHEET NR", "DRAWING NO", "DRAWING NUMBER", "DWG NO", "DWG NUMBER", "DRAWING", "SHEET", "SỐ BẢN VẼ", "SỐ HIỆU BẢN VẼ", "KÝ HIỆU BẢN VẼ"];
 const NAME_LABELS = ["SHEET TITLE", "SHEET NAME", "DRAWING TITLE", "DRAWING NAME", "TITLE", "TÊN BẢN VẼ"];
 const REV_LABELS = ["REVISION", "REV", "REV NO", "LẦN SỬA", "PHIÊN BẢN"];
-const ALL_LABELS = [...NUMBER_LABELS, ...NAME_LABELS, ...REV_LABELS, "SCALE", "DATE", "DRAWN BY", "CHECKED BY", "APPROVED BY", "PROJECT", "PROJECT NO", "CLIENT", "STATUS", "SIZE"];
+/** The other title block fields (drawing register), English and Vietnamese labels. */
+export const TITLE_BLOCK_FIELDS = ["project", "projectNo", "client", "scale", "date", "drawnBy", "checkedBy", "approvedBy", "status", "size"] as const;
+export type TitleBlockField = (typeof TITLE_BLOCK_FIELDS)[number];
+const FIELD_LABELS: Record<TitleBlockField, string[]> = {
+  project: ["PROJECT", "PROJECT NAME", "DỰ ÁN", "CÔNG TRÌNH", "TÊN CÔNG TRÌNH"],
+  projectNo: ["PROJECT NO", "PROJECT NUMBER", "JOB NO", "MÃ DỰ ÁN", "SỐ DỰ ÁN"],
+  client: ["CLIENT", "OWNER", "CHỦ ĐẦU TƯ"],
+  scale: ["SCALE", "TỶ LỆ", "TỈ LỆ"],
+  date: ["DATE", "ISSUE DATE", "NGÀY", "NGÀY PHÁT HÀNH"],
+  drawnBy: ["DRAWN BY", "DRAWN", "NGƯỜI VẼ", "VẼ"],
+  checkedBy: ["CHECKED BY", "CHECKED", "KIỂM TRA", "NGƯỜI KIỂM TRA"],
+  approvedBy: ["APPROVED BY", "APPROVED", "PHÊ DUYỆT", "CHỦ TRÌ", "DUYỆT"],
+  status: ["STATUS", "TRẠNG THÁI", "GIAI ĐOẠN"],
+  size: ["SIZE", "SHEET SIZE", "PAPER SIZE", "KHỔ GIẤY", "KHỔ"],
+};
+const ALL_LABELS = [...new Set([...NUMBER_LABELS, ...NAME_LABELS, ...REV_LABELS, ...Object.values(FIELD_LABELS).flat()])];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LABEL_RE = new Map(ALL_LABELS.map((l) => [l, new RegExp(`^\\s*${l.split(" ").map(escapeRe).join("[\\s.:#]*")}[\\s.:#-]*`, "iu")]));
@@ -166,6 +181,44 @@ export function readTitleBlock(page: PageText): TitleBlockFields {
     const cands = items.filter((i) => !used.has(i) && !isLabel(i) && hasWords(i.str) && !looksLikeMeta(i.str) && !i.str.split(/\s+/).some((t) => t.toUpperCase() === out.number));
     cands.sort((a, b) => b.h - a.h || b.str.length - a.str.length);
     if (cands[0]) out.name = withFollowingLines(cands[0], items);
+  }
+  return out;
+}
+
+/** What a field's value may look like, so a neighbouring label or a sheet number is not taken. */
+const FIELD_ACCEPT: Record<TitleBlockField, (s: string) => boolean> = {
+  project: (s) => hasWords(s) && s.length <= 120,
+  projectNo: (s) => /\d/.test(s) && s.length <= 40,
+  client: (s) => hasWords(s) && s.length <= 120,
+  scale: (s) => /^(1\s*:\s*\d+|as shown|nts|n\.t\.s\.?|như hình|không tỷ lệ)/i.test(s.trim()),
+  date: (s) => /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}\s+\p{L}{3,}\s+\d{4}/u.test(s),
+  drawnBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  checkedBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  approvedBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  status: (s) => s.length <= 40 && /\p{L}/u.test(s),
+  size: (s) => /^(A[0-4]|B[0-4]|ANSI\s*[A-E]|ARCH\s*[A-E])$/i.test(s.trim()),
+};
+
+/**
+ * Every title block field found on one page: number, name and revision (as readTitleBlock) plus
+ * project, client, scale, date, drawn / checked / approved by, status and paper size. A field
+ * whose label is not on the sheet is left out; nothing is guessed from position alone.
+ */
+export function readTitleBlockFields(page: PageText): TitleBlockFields & Partial<Record<TitleBlockField, string>> {
+  const out: TitleBlockFields & Partial<Record<TitleBlockField, string>> = { ...readTitleBlock(page) };
+  const items = titleBlockItems(page).filter((i) => i.str.trim());
+  for (const field of TITLE_BLOCK_FIELDS) {
+    const labels = FIELD_LABELS[field];
+    const accept = FIELD_ACCEPT[field];
+    for (const i of items) {
+      const l = labelOf(i, labels);
+      if (!l) continue;
+      const v = l.rest && accept(l.rest) ? l.rest : valueFor(i, items, (x) => accept(x.str.trim()))?.str.trim();
+      if (v) {
+        out[field] = v;
+        break;
+      }
+    }
   }
   return out;
 }
