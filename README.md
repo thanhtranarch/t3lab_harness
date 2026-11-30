@@ -60,7 +60,7 @@ To try tools without a key: open the project settings (gear icon), set a project
 - **Settings → Language:** English, Tiếng Việt or Follow the system. It applies at once, without a reload. The Core keeps it for you in `ui.json` in the data folder (and the browser remembers it for the first paint). A paired phone picks its own language in its **Device** tab; that choice stays in the phone's browser.
 - **Agent answers in:** Same as my message (default), Vietnamese or English. This is separate from the UI language: Vietnamese or English adds one line to the Assistant's harness instructions; the UI language never changes what the agent answers in. External agents are not changed.
 - Terms that BIM teams use in English (Revit, model, agent, change set, pipeline, token, MCP, BCF, IFC, ACC…) stay in English; actions are in Vietnamese (Áp dụng, Bỏ, Duyệt, Hủy, Dừng). The word list is `apps/desktop/src/i18n/GLOSSARY.md`; the strings are `apps/desktop/src/i18n/en.ts` (source) and `vi.ts`.
-- Not translated yet: error texts the Core sends (shown as they come) and text that goes to the model.
+- Core error texts: the common ones are shown in Vietnamese (`apps/desktop/src/i18n/coreErrors.ts`); others, permission reasons and text that goes to the model stay English.
 
 ## Agent CLI (optional, saves tokens)
 

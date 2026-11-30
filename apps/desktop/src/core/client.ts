@@ -1,5 +1,6 @@
 import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
-import { t } from "../i18n";
+import { getLang, t } from "../i18n";
+import { translateCoreError } from "../i18n/coreErrors";
 
 /** The socket closed before the Core answered. */
 export class ConnectionClosedError extends Error {}
@@ -268,7 +269,7 @@ export class CoreClient {
     const p = this.pending.get(m.id);
     if (!p) return;
     this.pending.delete(m.id);
-    if ("error" in m) p.reject(new Error(m.error.message));
+    if ("error" in m) p.reject(new Error(translateCoreError(m.error.message, getLang())));
     else p.resolve(m.result);
   }
 }
