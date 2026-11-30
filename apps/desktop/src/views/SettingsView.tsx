@@ -1,4 +1,4 @@
-import type { ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo, UserTool } from "@t3lab/protocol";
 import { isLocalWhere } from "@t3lab/protocol";
 import { whereLabel } from "../i18n/labels";
 import { useEffect, useState } from "react";
@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
+import { TeamSettings } from "./TeamSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -14,6 +15,7 @@ import { updates, type UpdatesState } from "../core/updates";
 import { LanguageSettings } from "./LanguageSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
+import { NetworkSettings } from "./NetworkSettings";
 import { usePolicy } from "../core/policy";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
@@ -38,8 +40,10 @@ export function SettingsView() {
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
   const [aps, setAps] = useState<ApsStatus>();
+  const [remotes, setRemotes] = useState<AgentDescriptor[]>([]);
+  const [userTools, setUserTools] = useState<UserTool[]>([]);
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
-  const [page, setPage] = useState<"general" | "permissions" | "devices">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : "general"));
+  const [page, setPage] = useState<"general" | "permissions" | "devices" | "network" | "team">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : location.hash === "#network" ? "network" : location.hash === "#team" ? "team" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
@@ -50,6 +54,8 @@ export function SettingsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => {});
     core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
     core.call("aps.status", {}).then(setAps).catch(() => {});
+    core.call("agents.list", {}).then((xs) => setRemotes(xs.filter((a) => a.remote))).catch(() => {});
+    core.call("userTools.list", {}).then((r) => setUserTools(r.tools)).catch(() => {});
   }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
@@ -57,6 +63,7 @@ export function SettingsView() {
   const local = accounts.filter((a) => !isCloud(a));
   const custom = accounts.filter((a) => a.custom);
   const mcp = servers.filter((s) => s.kind === "mcp-stdio");
+  const httpTools = userTools.flatMap((x) => (x.def.kind === "http" && x.def.enabled ? [x.def] : []));
 
   return (
     <main className="main-span t3-tile scroll-view">
@@ -65,8 +72,10 @@ export function SettingsView() {
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "general"} onClick={() => setPage("general")}>{t("settings.general")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "permissions"} onClick={() => setPage("permissions")}>{t("settings.permissions")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>{t("settings.devices")}</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "network"} onClick={() => setPage("network")}>{t("settings.network")}</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "team"} onClick={() => setPage("team")}>{t("settings.team")}</button>
       </div>
-      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : <>
+      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : page === "network" ? <NetworkSettings /> : page === "team" ? <TeamSettings /> : <>
 
       <PolicySummary state={policy} />
 
@@ -123,6 +132,31 @@ export function SettingsView() {
             <td className="t3-muted">{t("settings.mcpTo")}</td>
             <td className="t3-muted">{t("settings.mcpWhen")}</td>
             <td>{mcp.length ? mcp.map((s) => s.label).join(", ") : <span className="t3-faint">{t("common.none")}</span>}</td>
+          </tr>
+          <tr>
+            <td>{t("settings.remoteAgents")}</td>
+            <td className="t3-muted">{t("settings.remoteAgentsTo")}</td>
+            <td className="t3-muted">{t("settings.remoteAgentsWhen")}</td>
+            <td>
+              {remotes.length ? (
+                <ul className="net-list">
+                  {remotes.map((a) => (
+                    <li key={a.id}>
+                      {a.name} <span className="t3-data t3-faint">{a.remote!.host}</span> <span className="t3-tag">{isLocalWhere(a.remote!.where) ? t("common.local") : t("common.cloud")}</span>{" "}
+                      <span className="t3-muted">{a.status === "ready" ? t("conn.ready") : a.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="t3-faint">{t("common.none")}</span>
+              )}
+            </td>
+          </tr>
+          <tr>
+            <td>{t("settings.userTools")}</td>
+            <td className="t3-muted">{t("settings.userToolsTo")}</td>
+            <td className="t3-muted">{t("settings.userToolsWhen")}</td>
+            <td>{httpTools.length ? <ul className="net-list">{httpTools.map((d) => <li key={d.id}>{d.title} <span className="t3-data t3-faint">{hostOf(d.url)}</span></li>)}</ul> : <span className="t3-faint">{t("common.none")}</span>}</td>
           </tr>
           <tr>
             <td>{t("settings.updates")}</td>
@@ -189,6 +223,12 @@ export function SettingsView() {
                 <span className="t3-faint">{aps?.state === "signed-in" ? t("settings.apsNoCall") : t("settings.apsNotSignedIn")}</span>
               )}
             </td>
+          </tr>
+          <tr>
+            <td>{t("settings.teamSync")}</td>
+            <td className="t3-muted">{t("settings.teamSyncTo")}</td>
+            <td className="t3-muted">{t("settings.teamSyncWhen")}</td>
+            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("team")}>{t("settings.team")}</button></td>
           </tr>
           <tr>
             <td>{t("settings.external")}</td>

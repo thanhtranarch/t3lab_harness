@@ -8,6 +8,8 @@ import type { DrawingSheet, SheetBox, SheetSource } from "@t3lab/protocol";
 /** One run of text on a page. Box in points, origin top left, rotation applied. */
 export interface TextItem extends SheetBox {
   str: string;
+  /** Read by the page reader model: the box is only the line's place in reading order, not on the sheet. */
+  vision?: true;
 }
 
 export interface PageText {
@@ -16,12 +18,14 @@ export interface PageText {
   items: TextItem[];
   /** True when the items include text read with OCR. */
   ocr?: boolean;
+  /** True when the scanned text is the page reader model's (it replaces the OCR text of the page). */
+  vision?: boolean;
 }
 
 /** A page with fewer text runs than this is treated as a scan (a stamp or two is not a text layer). */
 export const MIN_TEXT_ITEMS = 3;
 
-export const pageTextSource = (p: PageText): "layer" | "ocr" | "none" => (p.ocr ? "ocr" : p.items.length >= MIN_TEXT_ITEMS ? "layer" : "none");
+export const pageTextSource = (p: PageText): "layer" | "ocr" | "vision" | "none" => (p.vision ? "vision" : p.ocr ? "ocr" : p.items.length >= MIN_TEXT_ITEMS ? "layer" : "none");
 
 /**
  * For matching only: lower case, no diacritics, đ as d. OCR often loses Vietnamese
@@ -233,8 +237,20 @@ export function parseSheetTitle(title: string): { number?: string; name?: string
   return { name: t };
 }
 
-/** Builds the sheet list. `labels` are PDF page labels (null when the file has none). */
-export function indexSheets(pages: PageText[], labels: string[] | null, outline: OutlineEntry[]): DrawingSheet[] {
+/** Title block fields the page reader model read for a page (drawings/vision.ts), and the model. */
+export interface VisionSheetFields {
+  number?: string;
+  name?: string;
+  revision?: string;
+  model: string;
+}
+
+/**
+ * Builds the sheet list. `labels` are PDF page labels (null when the file has none). `vision`
+ * (per page index) fills what labels, bookmarks and the title block text did not give, with
+ * source "vision".
+ */
+export function indexSheets(pages: PageText[], labels: string[] | null, outline: OutlineEntry[], vision: (VisionSheetFields | undefined)[] = []): DrawingSheet[] {
   // Labels "1", "2", "3"... say nothing about sheets.
   const plain = !labels || labels.every((l, i) => l.trim() === String(i + 1) || !l.trim());
   const byPage = new Map<number, OutlineEntry>();
@@ -245,21 +261,26 @@ export function indexSheets(pages: PageText[], labels: string[] | null, outline:
     const mark = byPage.get(idx);
     const fromMark = mark ? parseSheetTitle(mark.title) : {};
     const block = readTitleBlock(p);
+    const v = vision[idx];
 
     let number: string | undefined;
     let source: SheetSource = "none";
     if (fromLabel.number) [number, source] = [fromLabel.number, "page-label"];
     else if (fromMark.number) [number, source] = [fromMark.number, "bookmark"];
     else if (block.number) [number, source] = [block.number, "title-block"];
+    else if (v?.number) [number, source] = [v.number.trim().toUpperCase(), "vision"];
 
-    const name = fromLabel.name ?? fromMark.name ?? block.name;
+    const name = fromLabel.name ?? fromMark.name ?? block.name ?? v?.name;
+    const revision = block.revision ?? v?.revision;
+    const usedVision = !!v && (source === "vision" || (!!v.name && name === v.name) || (!!v.revision && revision === v.revision) || !!p.vision);
     return {
       page: idx + 1,
       ...(number ? { number } : {}),
       ...(name ? { name } : {}),
-      ...(block.revision ? { revision: block.revision } : {}),
+      ...(revision ? { revision } : {}),
       source,
       text: pageTextSource(p),
+      ...(usedVision ? { visionModel: v.model } : {}),
       width: Math.round(p.width),
       height: Math.round(p.height),
     };
@@ -295,6 +316,8 @@ export interface TextHit {
   page: number;
   text: string;
   box: SheetBox;
+  /** The line was read by the page reader model: its box is only its place in reading order. */
+  vision?: true;
 }
 
 /** Case-insensitive search; each hit is one line, boxed around the items that hold the match. */
@@ -318,7 +341,8 @@ export function findText(pages: PageText[], needle: string, max = 50): TextHit[]
       }
       const r = (n: number) => Math.round(n * 10) / 10;
       const b = union(under.length ? under : line.items);
-      hits.push({ page: idx + 1, text: line.text, box: { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h) } });
+      const vision = line.items.some((i) => i.vision);
+      hits.push({ page: idx + 1, text: line.text, box: { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h) }, ...(vision ? { vision: true as const } : {}) });
     }
   });
   return hits;

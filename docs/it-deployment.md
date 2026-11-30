@@ -84,7 +84,7 @@ add-in install.
 
 ## 5. The policy file
 
-One JSON file, read by the Core at start (restart the app after a change):
+One JSON file, read by the Core at start and **again whenever it changes** (no restart needed):
 
 | Where | Who wins |
 |---|---|
@@ -98,8 +98,38 @@ development.
 **A broken file fails closed.** Invalid JSON, an unknown field (a typo such as `remoteClient`) or
 a wrong value turns **everything the policy can turn off off** and sets the mode to Read-only,
 until the file is fixed. The app shows "The policy file has an error" and the reason in Settings.
-The `contact` text is kept when it is valid. Check a file before you deploy it: start the app on
+The `contact` text and a valid `proxy` are kept. Check a file before you deploy it: start the app on
 one PC and open Settings → General → *Managed by your organization*.
+
+### Changing the file while the app runs
+
+The Core watches both files (the folder, with a 0.5 s pause so a half-written file is not read)
+and also compares them every 10 seconds, because change notices are not reliable on some network
+shares. A new, changed, removed or broken file is applied at once, logged in `core.log`
+("The IT policy changed (…): the changed fields") and pushed to the open app, so Settings and
+Connections update without a restart. What happens per field:
+
+| Field | Turned off (or narrowed) while running | Allowed again while running |
+|---|---|---|
+| `maxMode` | The new cap applies to the next tool call; a chat's own looser mode is capped | The cap goes away |
+| `remoteClients` | Open phone connections are cut, the Wi-Fi/LAN listener stops, tokens are refused | Pairing works again; the Wi-Fi/LAN listener comes back if the user had it on |
+| `lanListener` | The Wi-Fi/LAN listener stops | The listener comes back if the user had it on |
+| `externalAgents` | Sessions of agents no longer allowed end (a running turn is cancelled); they show as managed | They can be used again |
+| `cliAccess` | `core.json` is removed and open CLI connections are cut | `core.json` is written again (when CLI access was asked for) |
+| `extensions` | mcp.json and Extensions servers stop (their settings stay) | mcp.json and `extensions.json` are read again and their servers start |
+| `userTools` | Builder tools are no longer offered to agents and cannot be saved or tested (they stay saved) | They are offered again |
+| `mcpCatalog` | Saved catalogue connections not allowed stop (they stay saved) | They start again |
+| `cloudProviders` | Accounts not allowed are dropped from the list | They come back |
+| `cloudFallback` | Cloud targets are skipped from the next request | Allowed again |
+| `updates` | Read by the app at every update check | Same |
+| `a2aPublish` | Running tasks of A2A callers stop; the Agent Card and every call get HTTP 403 | Published agents answer again if the user's switch is on |
+| `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
+| `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
+| `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
+
+A request to a model that is already streaming finishes. Programs that are already running
+(extension servers, external agents, the knowledge worker) keep the proxy settings they started
+with until they restart.
 
 A missing field means "the user decides". `"on"` is the same as a missing field.
 
@@ -112,13 +142,18 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `maxMode` | `"read-only"`, `"ask"`, `"auto-writes"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve writes*; `"read-only"` denies every tool that writes, runs or uses the network. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
+| `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |
+| `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
+| `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
+| `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
 
 Example (a design office with local models only):
 
@@ -131,15 +166,18 @@ Example (a design office with local models only):
   "externalAgents": ["codex"],
   "cliAccess": "off",
   "extensions": "off",
+  "userTools": "off",
   "mcpCatalog": ["t3lab-revit-mcp", "t3lab-autocad"],
   "cloudProviders": "off",
   "updates": "off"
 }
 ```
 
-Where it is enforced: the Core (`apps/core/src/policy/policy.ts`, RPC dispatch in
-`apps/core/src/api/server.ts`, the agent registry, provider registry, fallback, MCP catalogue,
-extensions and the phone routes) and the Shell for `updates` (`apps/desktop/src-tauri/src/policy.rs`).
+Where it is enforced: the Core (`apps/core/src/policy/policy.ts`, the file watcher in
+`apps/core/src/policy/watch.ts`, RPC dispatch in `apps/core/src/api/server.ts`, the agent
+registry, provider registry, fallback, MCP catalogue, extensions, the phone routes, the network
+settings in `apps/core/src/net/` and team sync in `apps/core/src/team/sync.ts`) and the Shell for
+`updates` and the updater's proxy (`apps/desktop/src-tauri/src/policy.rs`, `netcfg.rs`).
 The UI only shows it (`policy.get`, UI token only). Refusals read "Turned off by your
 organization's policy."
 
@@ -177,19 +215,53 @@ Rules to allow:
   Settings → Network calls. There is no telemetry.
 - The policy turns off the calls IT does not want: `cloudProviders`, `cloudFallback`,
   `updates`, `mcpCatalog`, `remoteClients`.
-- **Proxy:** a system or manual proxy setting in the app is **not built yet**
-  (docs/architecture.md 10.4). The bundled Node 22 does not use `HTTPS_PROXY` for `fetch` by
-  default **[VERIFY]**; allow the model providers' hosts directly, or use local models.
-- **TLS inspection:** set `NODE_EXTRA_CA_CERTS` (a PEM file with your root certificate) for the
-  user or the machine so the Core trusts it **[VERIFY]**. `uv` reads `SSL_CERT_FILE`, or
-  `UV_NATIVE_TLS=1` to use the Windows store **[VERIFY]**.
 - Hosts the app may call when the user acts: the model providers you allow, the update host
   (unless updates are off), the catalogue's pinned download URLs, and Autodesk APS
   (`developer.api.autodesk.com`).
 
+### Proxy
+
+**Settings → Network** (per user), or the policy's `proxy` field (for every user; the page is then
+managed and shows the values):
+
+| Setting | What it does |
+|---|---|
+| System proxy (default) | `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` of the user's environment when set, else the static proxy of the Windows Internet settings (`ProxyEnable`, `ProxyServer`, `ProxyOverride` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`). |
+| Manual proxy | One `http://` or `https://` proxy for every request, with a **no-proxy** list: `example.com` (also its subdomains), `.example.com`, `*.example.com`, `host:port`, or `*`. No address ranges (`10.0.0.0/8`): list the hosts. |
+| Root certificate file | A PEM file with your TLS-inspection root (and intermediates). Trusted next to the built-in roots. |
+| Trust this PC's certificates | Also trusts the Windows certificate store (where Group Policy puts your root). |
+
+`localhost`, `127.0.0.1` and `::1` always go direct, so local model servers keep working. A
+password in the proxy address is kept in the Windows Credential Manager (never in
+`network.json`) and masked in logs and events; a password in the policy file is masked too, but
+anyone who can read the file can read it. Only Basic proxy sign-in works: **a proxy that needs
+Windows sign-in (NTLM or Kerberos) is not supported**, nor is a PAC script or WPAD (the app says
+so when the Windows settings use one); give the app a proxy address that allows Basic or no
+sign-in for the hosts in this section.
+
+Where the settings apply (applied at once, without a restart):
+
+| Part | How |
+|---|---|
+| The Core's own requests (model providers through the Anthropic SDK and plain `fetch` for OpenAI, Gemini, Vertex, Azure; APS; web pages for knowledge; the local embedding model download) | An undici dispatcher for all of Node's `fetch` (`setGlobalDispatcher`). Plain `http://` goes to the proxy as a normal request, `https://` through `CONNECT`. Checked with a local proxy in `apps/core/test/proxy.test.ts`. Node 22.23 does **not** read `HTTPS_PROXY` for `fetch` by itself (checked), which is why the Core does it. |
+| Amazon Bedrock (AWS SDK, not `fetch`) | Its own HTTP agents that tunnel through the proxy and trust the same certificates. |
+| Programs the Core starts (uv, npm/npx for catalogue installs, Python for OCR and embeddings, MCP servers, external agents) | Environment variables: `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (and lower-case names off Windows), `NODE_USE_ENV_PROXY=1` (Node 22.21 and later use the proxy for `fetch`), and with a root certificate `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE`, all pointing to one bundle (built-in roots + this PC's store when asked + your file) in `data\network\ca-bundle.pem`. Programs already running get them after they restart. |
+| The app's updater (Shell) | Uses the system proxy and the Windows certificate store by itself (reqwest with rustls-platform-verifier). A manual proxy, its no-proxy list and the root certificate file of Settings → Network or the policy are added to it. |
+
+uv (0.13.8, the bundled version; checked in its binary and `--help`): it reads `HTTPS_PROXY`,
+`HTTP_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` / `SSL_CERT_DIR`; `UV_SYSTEM_CERTS=1` uses the system
+store (`UV_NATIVE_TLS` is the deprecated name). The app sets `SSL_CERT_FILE` to its bundle.
+
+**Not checked on a company PC yet [VERIFY]:** reading the Windows proxy settings and the Windows
+certificate store on a real domain PC (tested with a captured `reg query` text and on Linux only),
+the updater behind a real proxy, Python packages that keep their own certificate list (they get
+`SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE`), and whether each external agent (Codex, Claude Code, …)
+honours `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` (see the agent's own documentation).
+
 ## 8. Checklist
 
-1. Write `policy.json`, test it on one PC (Settings shows *Managed by your organization*).
+1. Write `policy.json` (with `proxy` if the PCs need one), test it on one PC (Settings shows
+   *Managed by your organization*; Settings → Network → *Test a connection* checks the proxy).
 2. Deploy the MSI with `msiexec /i … /qn` and the policy file to `%ProgramData%\T3Lab\`.
 3. Deploy the add-ins per machine, or let users install them in the app (not both).
 4. Add AppLocker / WDAC rules (section 6).

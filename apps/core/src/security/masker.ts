@@ -27,6 +27,11 @@ export class SecretMasker {
     return this.values.size;
   }
 
+  /** True when the text holds a secret the Core has read (team sync refuses to write such an item). */
+  holds(text: string): boolean {
+    return !!text && this.sorted.some((s) => text.includes(s));
+  }
+
   mask(text: string): string {
     if (!this.sorted.length || !text) return text;
     let out = text;

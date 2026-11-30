@@ -22,6 +22,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | clash | As in Navisworks Clash Detective |
 | issue | As in BCF and ACC Issues |
 | Tailscale, Wi-Fi, LAN, keychain, plug-in, add-in | As in Windows and the vendors |
+| proxy, no-proxy, PAC, TLS, PEM | As in the Windows Internet settings and IT documents |
 
 ## Translated
 
@@ -53,6 +54,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Handoff, hand off | Chuyển giao |
 | Delegate, delegated | Giao việc, được giao |
 | Parallel + judge | Song song + giám khảo |
+| Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |
 | Context, Context Inspector | Ngữ cảnh, Trình xem ngữ cảnh |
@@ -65,6 +67,11 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Provider | Nhà cung cấp |
 | Server | Máy chủ |
 | PC (the user's computer) | Máy tính, máy này |
+| Team sync, team folder | Đồng bộ nhóm, thư mục nhóm |
+| Follow / Publish (team sync roles) | Theo dõi / Xuất bản |
+| Conflict copy | Bản sao xung đột |
+| Root certificate, certificate store | Chứng chỉ gốc, kho chứng chỉ |
+| Network (Settings page) | Mạng |
 
 ## Not translated in this step
 

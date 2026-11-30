@@ -97,10 +97,14 @@ export class KnowledgeServer implements ToolServer {
     if (!a.query?.trim()) return { text: "query is required", isError: true };
     const projectId = this.store.getConversation(ctx.conversationId)?.projectId;
     if (!projectId) return { text: "This chat has no project, so there is no knowledge base to search.", isError: true };
-    const bases = this.kb.list(projectId);
-    if (!bases.length) return { text: "This project has no knowledge base yet. Ask the user to add documents in the Knowledge view.", isError: false };
+    const all = this.kb.list(projectId);
+    if (!all.length) return { text: "This project has no knowledge base yet. Ask the user to add documents in the Knowledge view.", isError: false };
+    // An agent preset searches only the bases it was given (Builder → Agents).
+    const allowed = ctx.knowledgeBases;
+    const bases = allowed ? all.filter((b) => allowed.includes(b.id)) : all;
+    if (!bases.length) return { text: "You may not search any knowledge base of this project (your agent settings in Builder → Agents name other bases). Tell the user.", isError: false };
     const max = Math.min(Math.max(1, Math.floor(a.max ?? 6)), 20);
-    const res = await this.kb.retrieve(projectId, a.query, { limit: max, ...(a.document ? { path: a.document } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+    const res = await this.kb.retrieve(projectId, a.query, { limit: max, ...(allowed ? { kbIds: bases.map((b) => b.id) } : {}), ...(a.document ? { path: a.document } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
     const hits = res.hits;
     const ready = new Set(["indexed", "embedding", "embedded"]);
     const docs = bases.reduce((n, b) => n + b.documents.filter((d) => ready.has(d.status)).length, 0);
