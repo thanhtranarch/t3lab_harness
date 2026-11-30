@@ -2,7 +2,7 @@
  * The Hub (docs/architecture.md 5.4): how agents reach each other.
  *
  * - Tools: agents_list, agent_delegate, knowledge_search, ask_user (step 18), and pipeline_run,
- *   parallel_judge, handoff, memory_search, memory_save (Hub 2). External agents get them as
+ *   parallel_judge, group_chat, handoff, memory_search, memory_save (Hub 2). External agents get them as
  *   an MCP server (`t3lab hub`, stdio, relayed to the Hub listener with a token of their
  *   session); the native agent gets them from the tool host (knowledge_search is the
  *   knowledge__search it already has: the same tool).
@@ -17,7 +17,9 @@
  *   asked in the parent chat ("via <agent>"): the Runner does that through RunInfo.home.
  * - Pipelines and parallel runs (5.6) are child runs with the same guards. A parallel child
  *   stages its writes in its own chat (RunInfo.isolated), so siblings never race; the judge's
- *   choice keeps one child's change sets open and discards the others with a note.
+ *   choice keeps one child's change sets open and discards the others with a note. A group
+ *   chat runs one speaker at a time (a child run per turn) on a shared, budgeted transcript;
+ *   the moderator (round-robin, or an agent's child run) picks each speaker or ends it.
  * - Agents with a Google consumer sign-in are never offered or accepted (4.3 rule 9).
  */
 import { randomBytes } from "node:crypto";
@@ -26,13 +28,20 @@ import {
   budgetShare,
   delegateSummary,
   delegateSummaryLine,
+  groupSpeakerPrompt,
+  groupTranscript,
   HUB_DEFAULTS,
   HUB2_DEFAULTS,
   HUB_SERVER_NAME,
+  isGuardStop,
   judgePrompt,
   MAX_MEMORY_CHARS,
   MEMORY_KINDS,
+  moderatorPrompt,
   parseJudgeAnswer,
+  parseModeratorAnswer,
+  roundRobin,
+  ROUND_ROBIN,
   PipelineStepSchema,
   pipelineStepPrompt,
   summarizeRun,
@@ -43,6 +52,14 @@ import {
   type AgentReturnedPayload,
   type BusEvent,
   type DelegateSummary,
+  type GroupEndReason,
+  type GroupFinishedPayload,
+  type GroupModeratedPayload,
+  type GroupPick,
+  type GroupSaidPayload,
+  type GroupStartedPayload,
+  type GroupTurnPayload,
+  type GroupTurnText,
   type HubAgentInfo,
   type HubToolName,
   type MemoryKind,
@@ -82,6 +99,7 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   knowledge_search: "knowledge__search",
   pipeline_run: "hub__pipeline_run",
   parallel_judge: "hub__parallel_judge",
+  group_chat: "hub__group_chat",
   handoff: "hub__handoff",
   memory_search: "hub__memory_search",
   memory_save: "hub__memory_save",
@@ -164,6 +182,8 @@ export class Hub implements HubLink {
   private readonly questions = new Map<string, Question>();
   /** One child chat per parent chat and delegate agent, so a delegate keeps its context. */
   private readonly childChats = new Map<string, string>();
+  /** Running group chats by the chat they run in: what the user wrote (group.say) waits here for the next turn. */
+  private readonly groupInbox = new Map<string, { orchestrationId: string; run: RunInfo; pending: string[] }>();
   private readonly delegatableMem = new Map<string, boolean>();
   /** memory_save proposals per chat run (its delegates included). */
   private readonly proposals = new Map<string, number>();
@@ -275,6 +295,8 @@ export class Hub implements HubLink {
         return this.pipelineTool(run, args, call, signal);
       case "parallel_judge":
         return this.parallelTool(run, args, call, signal);
+      case "group_chat":
+        return this.groupTool(run, args, call, signal);
       case "handoff":
         return this.handoffTool(run, args, call);
       case "memory_search":
@@ -295,7 +317,7 @@ export class Hub implements HubLink {
       caps: { tools: d.caps.tools, images: d.caps.images, reasoning: d.caps.reasoning, choosesModel: d.caps.choosesModel },
       status: "ready",
     }));
-    const note = run.depth >= this.maxDepth ? " You are at the delegation depth limit: agent_delegate, pipeline_run and parallel_judge will refuse." : "";
+    const note = run.depth >= this.maxDepth ? " You are at the delegation depth limit: agent_delegate, pipeline_run, parallel_judge and group_chat will refuse." : "";
     const pipelines = this.o.pipelines?.list() ?? [];
     const saved = pipelines.length ? `\nSaved pipelines (pipeline_run with pipelineId):\n${JSON.stringify(pipelines.map((p) => ({ id: p.id, name: p.name, steps: p.steps.map((s) => s.agentId) })), null, 1)}` : "";
     return ok(`${list.length ? `${list.length} agent${list.length === 1 ? "" : "s"} can take a task with agent_delegate.` : "No other agent can take a task now."}${note}\n${JSON.stringify(list, null, 1)}${saved}`);
@@ -367,6 +389,8 @@ export class Hub implements HubLink {
       return { ok: false, conversationId: o.chat, text: "", summary: delegateSummary(undefined), error: err instanceof Error ? err.message : String(err) };
     }
     o.onStart?.(child.runId);
+    // Kept to read the child's cost when it ends (the run info is gone by then).
+    const childGuard = this.o.runner.run(child.runId)?.guard;
     // Stopping the tool call (an MCP cancel) stops the child too; stopping the run does already.
     const stop = () => this.o.runner.cancel(child.runId);
     if (o.signal.aborted) stop();
@@ -380,8 +404,9 @@ export class Hub implements HubLink {
     const summary = delegateSummary(summarizeRun(evs, { runId: child.runId }));
     const answer = evs.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).filter(Boolean).at(-1) ?? "";
     const text = answer.length > HUB_DEFAULTS.answerChars ? `${answer.slice(0, HUB_DEFAULTS.answerChars)}\n… cut at ${HUB_DEFAULTS.answerChars} of ${answer.length} characters` : answer;
-    // The child's tokens count for the parent's budget too.
+    // The child's tokens and cost count for the parent's budget too.
     parent.guard.spend(summary.tokensIn + summary.tokensOut);
+    if (childGuard) parent.guard.spendCost(childGuard.cost);
     return { ok: summary.status === "finished", runId: child.runId, conversationId: o.chat, text, summary };
   }
 
@@ -670,6 +695,205 @@ export class Hub implements HubLink {
     }
   }
 
+  /* ── Group chat (5.6, v2) ── */
+
+  private async groupTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { agentIds?: unknown; moderator?: unknown; task?: unknown; maxTurns?: unknown };
+    if (!Array.isArray(a.agentIds) || a.agentIds.some((x) => typeof x !== "string")) return fail(`agentIds is required: ${HUB2_DEFAULTS.groupMin} to ${HUB2_DEFAULTS.groupMax} agent ids from agents_list.`);
+    if (typeof a.task !== "string" || !a.task.trim()) return fail("task is required.");
+    if (a.maxTurns !== undefined && typeof a.maxTurns !== "number") return fail(`maxTurns is a number from 1 to ${HUB2_DEFAULTS.groupTurnsMax}.`);
+    const moderator = typeof a.moderator === "string" && a.moderator.trim() ? a.moderator.trim() : ROUND_ROBIN;
+    const r = await this.group(run, { agentIds: a.agentIds as string[], moderator, task: a.task.trim(), ...(typeof a.maxTurns === "number" ? { maxTurns: a.maxTurns } : {}) }, { by: "agent", ...call }, signal);
+    return r.status === "finished" ? ok(r.text) : fail(r.text);
+  }
+
+  /**
+   * A group chat: 2–5 agents share one conversation on a task. Each turn the moderator picks the
+   * next speaker: round-robin needs no model; an agent moderator gets the participants and the
+   * transcript and answers "NEXT: <id>" or "NEXT: DONE" (a bad answer falls back to round-robin
+   * for that turn). The speaker is a child run that gets the budgeted transcript; its answer is
+   * added to the chat (group.turn). It ends on DONE, at maxTurns, when a guard stops it, when a
+   * turn does not finish, or on Stop. Same guards as agent_delegate; every child's tokens and cost
+   * count for the run's budget.
+   */
+  async group(run: RunInfo, q: { agentIds: string[]; moderator: string; task: string; maxTurns?: number; models?: Record<string, ModelChoice> }, by: { by: "user" | "agent"; callId?: string; callEventId?: string }, signal: AbortSignal): Promise<PatternResult> {
+    const n = q.agentIds.length;
+    if (n < HUB2_DEFAULTS.groupMin || n > HUB2_DEFAULTS.groupMax) return { status: "failed", text: `Not started: a group chat takes ${HUB2_DEFAULTS.groupMin} to ${HUB2_DEFAULTS.groupMax} agents, not ${n}.` };
+    if (new Set(q.agentIds).size !== n) return { status: "failed", text: "Not started: each agent takes part once; the agent ids must be different." };
+    const maxTurns = q.maxTurns ?? HUB2_DEFAULTS.groupTurns;
+    if (!Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > HUB2_DEFAULTS.groupTurnsMax) return { status: "failed", text: `Not started: maxTurns is a whole number from 1 to ${HUB2_DEFAULTS.groupTurnsMax}.` };
+    const refused = this.canStartChildren(run, "started");
+    if (refused) return { status: "failed", text: refused };
+    const targets: Target[] = [];
+    for (const id of q.agentIds) {
+      const t = this.target(run, id, q.models?.[id]);
+      if (typeof t === "string") return { status: "failed", text: `Not started: ${t}` };
+      targets.push(t);
+    }
+    let mod: Target | undefined;
+    if (q.moderator !== ROUND_ROBIN) {
+      const m = this.target(run, q.moderator, q.models?.[q.moderator]);
+      if (typeof m === "string") return { status: "failed", text: `Not started: the moderator: ${m}` };
+      mod = m;
+    }
+
+    const orchestrationId = `orc_${ulid()}`;
+    const base = { conversationId: run.conversationId, runId: run.runId };
+    const people = targets.map((t) => ({ agentId: t.d.id, label: t.d.name }));
+    const ids = people.map((p) => p.agentId);
+    // Each moderator call and each turn gets a fresh child chat: the child reads only its prompt
+    // (the budgeted transcript), never its earlier prompts, so groupTranscriptTokens caps what it
+    // reads. The session is closed when the child ends (the chat is used once).
+    const fresh = (d: AgentDescriptor, mark: string) => this.childChat(run, d, q.task, mark);
+    const done = (chat: string, d: AgentDescriptor) => void this.o.runner.closeSession(chat, d.id).catch(() => {});
+    // The transcript: speaker turns and what the user wrote while the chat ran (group.say).
+    const turns: GroupTurnText[] = [];
+    const spoken = () => turns.filter((x) => !x.user);
+    const inbox = { orchestrationId, run, pending: [] as string[] };
+    const mine = !this.groupInbox.has(run.conversationId);
+    if (mine) this.groupInbox.set(run.conversationId, inbox);
+    /** Moves what the user wrote into the transcript, before turn `i`. */
+    const listen = (i: number) => {
+      for (const text of inbox.pending.splice(0)) turns.push({ index: i, agentId: "user", label: "The user", text, user: true });
+    };
+    let status: OrchestrationStatus = "finished";
+    let reason: GroupEndReason = "max_turns";
+    let message: string | undefined;
+    const stopped = () => signal.aborted || run.signal.aborted;
+    run.delegating = true;
+    try {
+      this.o.bus.publish<GroupStartedPayload>({
+        ...base, type: "group.started", from: run.actor, ...(by.callEventId ? { causedBy: by.callEventId } : {}),
+        payload: { orchestrationId, task: q.task, agents: people, moderator: mod ? { agentId: mod.d.id, label: mod.d.name } : { label: ROUND_ROBIN }, maxTurns, by: by.by, ...(by.callId ? { callId: by.callId } : {}) },
+      });
+      for (let i = 0; i < maxTurns; i++) {
+        if (stopped()) {
+          status = "cancelled";
+          reason = "cancelled";
+          break;
+        }
+        const empty = run.guard.exhausted();
+        if (empty) {
+          status = "failed";
+          reason = "guard";
+          message = `Stopped before turn ${i + 1}: ${empty}.`;
+          break;
+        }
+        listen(i);
+        // Who speaks: round-robin, or the moderator's pick.
+        let speaker = roundRobin(i, n);
+        let pick: GroupPick = { by: "round-robin" };
+        if (mod) {
+          const chat = fresh(mod.d, `◆ ${i + 1}`);
+          const prompt = moderatorPrompt({ task: q.task, participants: people, transcript: groupTranscript(turns).text, turn: i, maxTurns });
+          const m = await this.runChild(run, mod, prompt, { chat, signal, orchestration: { id: orchestrationId, kind: "moderator", index: i } });
+          done(chat, mod.d);
+          const cancelled = stopped() || m.summary.status === "cancelled";
+          pick = { by: "fallback", moderatorConversationId: chat, ...(m.runId ? { moderatorRunId: m.runId } : {}) };
+          let said: GroupModeratedPayload["pick"] = { by: "fallback" };
+          let end = false;
+          if (cancelled) said = { by: "fallback", note: "stopped" };
+          else if (!m.ok) said = { by: "fallback", note: (pick.note = `the moderator did not finish${m.summary.endMessage ? `: ${m.summary.endMessage}` : m.error ? `: ${m.error}` : ""}`) };
+          else {
+            const a = parseModeratorAnswer(m.text, people);
+            if ("done" in a) {
+              if (spoken().length) {
+                end = true;
+                said = { by: "done" };
+              } else said = { by: "fallback", note: (pick.note = "the moderator said DONE before anyone spoke") };
+            } else if ("next" in a) {
+              pick = { ...pick, by: "moderator" };
+              speaker = ids.indexOf(a.next);
+              said = { by: "moderator", agentId: a.next };
+            } else said = { by: "fallback", note: (pick.note = a.error) };
+          }
+          // Every moderator run is recorded with its own status (the run summary's moderator lane).
+          if (m.runId) {
+            this.o.bus.publish<GroupModeratedPayload>({
+              ...base, type: "group.moderated", from: run.actor, to: { kind: "agent", id: mod.d.id, label: mod.d.name },
+              payload: { orchestrationId, index: i, childConversationId: chat, childRunId: m.runId, status: cancelled ? "cancelled" : m.ok ? "finished" : "failed", pick: said, summary: m.summary },
+            });
+          }
+          if (cancelled) {
+            status = "cancelled";
+            reason = "cancelled";
+            break;
+          }
+          if (end) {
+            reason = "done";
+            break;
+          }
+          const left = run.guard.exhausted();
+          if (left) {
+            status = "failed";
+            reason = "guard";
+            message = `Stopped before turn ${i + 1}: ${left}.`;
+            break;
+          }
+          // What the user wrote while the moderator picked: the speaker sees it.
+          listen(i);
+        }
+        const t = targets[speaker]!;
+        const chat = fresh(t.d, `◇ ${i + 1}`);
+        const prompt = groupSpeakerPrompt({ task: q.task, me: { agentId: t.d.id, label: t.d.name }, participants: people, transcript: groupTranscript(turns).text, turn: i, maxTurns });
+        const turn = (childRunId: string, st: OrchestrationStatus, extra: Partial<GroupTurnPayload> = {}) =>
+          this.o.bus.publish<GroupTurnPayload>({ ...base, type: "group.turn", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.d.name }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.d.name, childConversationId: chat, childRunId, status: st, pick, ...extra } });
+        const r = await this.runChild(run, t, prompt, { chat, signal, orchestration: { id: orchestrationId, kind: "group", index: i }, onStart: (id) => turn(id, "running") });
+        done(chat, t.d);
+        if (!r.runId) {
+          status = "failed";
+          reason = "failed";
+          message = `Turn ${i + 1} (${t.d.name}) could not start: ${r.error}`;
+          break;
+        }
+        const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
+        turn(r.runId, st, { text: r.text, summary: r.summary });
+        if (!r.ok) {
+          status = st === "cancelled" ? "cancelled" : "failed";
+          reason = st === "cancelled" ? "cancelled" : isGuardStop(r.summary.endCode) ? "guard" : "failed";
+          message = `Turn ${i + 1} (${t.d.name}) did not finish${r.summary.endMessage ? `: ${r.summary.endMessage}` : ""}.`;
+          break;
+        }
+        turns.push({ index: i, agentId: t.d.id, label: t.d.name, text: r.text });
+      }
+      if (status === "cancelled" && !message) message = "The group chat was stopped.";
+      // What the user wrote last, after the final turn, stays in the conversation the chat gets.
+      if (mine) this.groupInbox.delete(run.conversationId);
+      listen(spoken().length);
+      const last = spoken().at(-1);
+      this.o.bus.publish<GroupFinishedPayload>({ ...base, type: "group.finished", from: run.actor, payload: { orchestrationId, status, reason, turns: spoken().length, text: last?.text ?? "", ...(message ? { message } : {}) } });
+    } finally {
+      if (mine) this.groupInbox.delete(run.conversationId);
+      run.delegating = false;
+    }
+    // What the chat (or the calling agent) gets: the conversation, cut like a delegate's answer.
+    const transcript = turns.length ? `\n\n${groupTranscript(turns, Math.floor(HUB_DEFAULTS.answerChars / 4)).text}` : "";
+    const k = spoken().length;
+    if (status === "finished") return { status, text: `Group chat finished after ${k} turn${k === 1 ? "" : "s"} (${reason === "done" ? "the moderator said DONE" : `the limit of ${maxTurns} turns`}).${transcript}` };
+    return { status, text: `Group chat ${status === "cancelled" ? "was stopped" : "did not finish"} after ${k} turn${k === 1 ? "" : "s"}. ${message ?? ""}`.trim() + transcript, ...(message ? { message } : {}) };
+  }
+
+  /**
+   * The user writes to the group chat running in this chat (group.say): the message is shown at
+   * once (group.said) and goes into the shared transcript before the next turn, so the moderator
+   * and the next speaker see it. Refused when no group chat runs in the chat.
+   */
+  groupSay(q: { conversationId: string; text: string }): { messageId: string } {
+    if (!this.o.store.getConversation(q.conversationId)) throw new SendError("not_found", `Unknown conversation: ${q.conversationId}`);
+    const g = this.groupInbox.get(q.conversationId);
+    if (!g || g.run.signal.aborted) throw new SendError("bad_request", "No group chat is running in this chat.");
+    const text = q.text.trim();
+    if (!text) throw new SendError("bad_request", "Write a message first.");
+    if (g.pending.length >= HUB2_DEFAULTS.groupSayPending) throw new SendError("bad_request", "Several of your messages are already waiting for the next turn. Wait for it.");
+    g.pending.push(text);
+    const messageId = `msg_${ulid()}`;
+    this.o.bus.publish<GroupSaidPayload>({
+      conversationId: g.run.conversationId, runId: g.run.runId, type: "group.said", from: { kind: "user", id: "user", label: "You" }, to: g.run.actor,
+      payload: { orchestrationId: g.orchestrationId, messageId, text },
+    });
+    return { messageId };
+  }
+
   /* ── Started by the user: a coordinator run in the chat ── */
 
   /** Checks an agent the user picked, before a run starts (no chain yet). */
@@ -714,6 +938,22 @@ export class Hub implements HubLink {
       work: async (run) => {
         const out = await this.parallel(run, { agentIds: q.agentIds, judgeId: q.judgeId, task: q.task, ...(q.rubric ? { rubric: q.rubric } : {}), ...(q.models ? { models: q.models } : {}) }, { by: "user" }, run.signal);
         return out.status === "finished" ? { text: out.text } : { text: "", ...(out.status === "failed" ? { failed: { code: "parallel", message: out.text, retryable: true } } : {}) };
+      },
+    });
+    return { runId: r.runId, messageId: r.messageId };
+  }
+
+  startGroup(q: { conversationId: string; agentIds: string[]; moderator: string; task: string; maxTurns?: number; accountId?: string; model?: string; models?: Record<string, ModelChoice> }): { runId: string; messageId: string } {
+    this.chatIdle(q.conversationId);
+    for (const id of q.agentIds) this.checkPicked(id, "group chat");
+    const mod = q.moderator === ROUND_ROBIN ? undefined : this.checkPicked(q.moderator, "moderator");
+    if (new Set(q.agentIds).size !== q.agentIds.length) throw new SendError("bad_request", "Each agent takes part once: pick different agents.");
+    const r = this.o.runner.coordinate({
+      conversationId: q.conversationId, kind: "group", label: "Group chat", text: `Group chat of ${q.agentIds.length} agents, moderated by ${mod?.name ?? "round-robin"}: ${q.task}`,
+      ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
+      work: async (run) => {
+        const out = await this.group(run, { agentIds: q.agentIds, moderator: q.moderator, task: q.task, ...(q.maxTurns ? { maxTurns: q.maxTurns } : {}), ...(q.models ? { models: q.models } : {}) }, { by: "user" }, run.signal);
+        return out.status === "finished" ? { text: out.text } : { text: out.status === "cancelled" ? "" : out.text, ...(out.status === "failed" ? { failed: { code: "group", message: out.message ?? out.text, retryable: true } } : {}) };
       },
     });
     return { runId: r.runId, messageId: r.messageId };
