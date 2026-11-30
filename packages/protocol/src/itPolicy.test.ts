@@ -53,6 +53,19 @@ describe("IT policy schema", () => {
     expect(r.policy.remoteClients).toBe("off");
   });
 
+  it("keeps a valid proxy of a broken file, so the PC still reaches what IT allows", () => {
+    const proxy = { mode: "manual", url: "http://proxy.example.com:8080", noProxy: [".corp.example"] };
+    const r = parseItPolicy(JSON.stringify({ proxy, cliAcess: "off" }));
+    expect(r.error).toMatch(/cliAcess/);
+    expect(r.policy.proxy).toEqual(proxy);
+    expect(r.policy.cliAccess).toBe("off");
+    expect(parseItPolicy(JSON.stringify({ proxy: { mode: "manual" } })).policy.proxy).toBeUndefined();
+  });
+
+  it("a proxy alone manages the PC", () => {
+    expect(policyManages({ proxy: { mode: "system" } })).toBe(true);
+  });
+
   it("allow-lists: absent or on allow all, off none, a list its ids, case-insensitive", () => {
     expect(allowListAllows(undefined, "x")).toBe(true);
     expect(allowListAllows("on", "x")).toBe(true);
@@ -95,7 +108,7 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
-  it("knows the fourteen documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "teamSync", "teamFolder"]);
+  it("knows the seventeen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
   });
 });

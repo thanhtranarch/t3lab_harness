@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { setPriority } from "node:os";
 import { createInterface } from "node:readline";
 import type { KnowledgeProgress, OcrStatus, WorkerExtra, WorkerExtraId } from "@t3lab/protocol";
+import { withNetworkEnv } from "../net/proxy.js";
 
 export interface KnowledgeWorkerOptions {
   /** The worker project: pyproject.toml, uv.lock and src/. */
@@ -167,7 +168,7 @@ export class KnowledgeWorker {
       };
       const code = await new Promise<number>((resolve) => {
         const args = ["sync", "--frozen", "--no-dev", "--no-editable", ...want.flatMap((e) => ["--extra", e]), "--project", this.opts.projectDir!];
-        const p = spawn(this.opts.uv!, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        const p = spawn(this.opts.uv!, args, { env: withNetworkEnv(env), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         const log = (line: string) => {
           const l = line.trim();
           if (l) this.installLog.push(l);
@@ -212,7 +213,7 @@ export class KnowledgeWorker {
       return Promise.reject(new Error(s.state === "not-installed" ? "The knowledge worker (OCR, the built-in embedding model, CAD/IFC formats) is not installed. Ask the user to install it in Connections, Knowledge worker." : s.detail ?? "OCR is not available"));
     }
     const cmd = this.opts.command ?? { program: this.python, args: ["-m", "t3lab_knowledge"] };
-    const spawnOpts: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" } };
+    const spawnOpts: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: withNetworkEnv({ ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" }) };
     const p = spawn(cmd.program, cmd.args, spawnOpts);
     this.proc = p;
     this.stderrTail = [];

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 14] = [
+pub const FIELDS: [&str; 17] = [
     "version",
     "contact",
     "maxMode",
@@ -18,10 +18,13 @@ pub const FIELDS: [&str; 14] = [
     "externalAgents",
     "cliAccess",
     "extensions",
+    "userTools",
     "mcpCatalog",
     "cloudProviders",
     "cloudFallback",
     "updates",
+    "a2aPublish",
+    "proxy",
     "teamSync",
     "teamFolder",
 ];
@@ -62,13 +65,63 @@ pub fn valid(v: &Value) -> bool {
         "version" => v.as_u64() == Some(1) && v.is_u64(),
         "contact" => v.as_str().is_some_and(|s| s.trim().chars().count() <= 500),
         "maxMode" => matches!(v.as_str(), Some("ask" | "read-only" | "auto-writes")),
-        "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "cloudFallback" => on_off(v),
+        "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "cloudFallback" | "a2aPublish" => on_off(v),
         "externalAgents" | "mcpCatalog" | "cloudProviders" => allow_list(v),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),
+        "proxy" => valid_proxy(v),
         "teamSync" => matches!(v.as_str(), Some("on" | "off" | "follow")),
         "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
         _ => false,
     })
+}
+
+/// True for an http:// or https:// proxy address with a host and no path, query or fragment
+/// (isProxyUrl in packages/protocol/src/network.ts).
+pub fn is_proxy_url(s: &str) -> bool {
+    let Ok(u) = tauri::Url::parse(s) else { return false };
+    matches!(u.scheme(), "http" | "https")
+        && u.host_str().is_some_and(|h| !h.is_empty())
+        && (u.path().is_empty() || u.path() == "/")
+        && u.query().is_none()
+        && u.fragment().is_none()
+}
+
+/// The same rules as ProxySettingsSchema (strict object; a manual proxy needs an address).
+pub fn valid_proxy(v: &Value) -> bool {
+    let Some(obj) = v.as_object() else { return false };
+    let entry_ok = |x: &Value| {
+        x.as_str().map(str::trim).is_some_and(|s| {
+            (1..=253).contains(&s.chars().count()) && !s.chars().any(|c| c.is_whitespace() || c == ',' || c == ';')
+        })
+    };
+    let fields_ok = obj.iter().all(|(k, v)| match k.as_str() {
+        "mode" => matches!(v.as_str(), Some("system" | "manual")),
+        "url" => v.as_str().map(str::trim).is_some_and(|s| s.chars().count() <= 2000 && is_proxy_url(s)),
+        "noProxy" => v.as_array().is_some_and(|a| a.len() <= 200 && a.iter().all(entry_ok)),
+        "caFile" => v.as_str().map(str::trim).is_some_and(|s| (1..=1000).contains(&s.chars().count())),
+        "systemCa" => v.is_boolean(),
+        _ => false,
+    });
+    let mode = obj.get("mode").and_then(Value::as_str);
+    fields_ok && mode.is_some() && (mode != Some("manual") || obj.contains_key("url"))
+}
+
+/// The policy's `proxy` object, when the file sets a valid one. A broken file keeps a valid proxy
+/// (parseItPolicy does the same), so the PC still reaches what IT allows.
+pub fn proxy_from_text(text: &str) -> Option<Value> {
+    let v = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()?;
+    let p = v.get("proxy")?;
+    valid_proxy(p).then(|| p.clone())
+}
+
+/// The `proxy` of the policy in force: the machine file when it exists, else the per-user file.
+pub fn proxy(machine: &Path, user: Option<&Path>) -> Option<Value> {
+    for file in std::iter::once(machine).chain(user) {
+        if file.exists() {
+            return std::fs::read(file).ok().and_then(|b| proxy_from_text(&String::from_utf8_lossy(&b)));
+        }
+    }
+    None
 }
 
 /// The updates rule of a policy file's text. A broken file turns updates off.

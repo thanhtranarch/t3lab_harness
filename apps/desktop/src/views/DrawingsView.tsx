@@ -1,4 +1,4 @@
-import type { DrawingFile, DrawingSet, DrawingSheet, Project, SheetBox } from "@t3lab/protocol";
+import type { DrawingFile, DrawingSet, DrawingSheet, Project, SheetBox, VisionMode } from "@t3lab/protocol";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
@@ -7,6 +7,7 @@ import type { MessageKey } from "../i18n";
 import { closeDrawing, loadDrawing } from "../drawings/pdf";
 import { renderRegion } from "../drawings/render";
 import { OcrEngine, useOcrStatus } from "./OcrEngine";
+import { PageReaderPanel } from "./PageReaderPanel";
 import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
 import { useT, t } from "../i18n";
@@ -15,10 +16,15 @@ const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
   "page-label": "dwg.srcPageLabel",
   bookmark: "dwg.srcBookmark",
   "title-block": "dwg.srcTitleBlock",
+  vision: "dwg.srcVision",
   none: "dwg.srcNone",
 };
 
-const TEXT: Record<DrawingSheet["text"], MessageKey> = { layer: "dwg.textLayer", ocr: "dwg.ocr", none: "dwg.textNone" };
+const TEXT: Record<Exclude<DrawingSheet["text"], "vision">, MessageKey> = { layer: "dwg.textLayer", ocr: "dwg.ocr", none: "dwg.textNone" };
+/** Where a sheet's text comes from; text read by the page reader model names the model. */
+export const sheetTextLabel = (s: DrawingSheet) => (s.text === "vision" ? t("dwg.textVision", { model: s.visionModel ?? "" }) : t(TEXT[s.text]));
+/** The tag in the sheet list: OCR, AI (page reader) or Scan; none for a text layer. */
+export const sheetTag = (s: DrawingSheet) => (s.text === "layer" ? undefined : s.text === "ocr" ? "OCR" : s.text === "vision" ? t("dwg.aiTag") : t("dwg.scan"));
 
 const mm = (pt: number) => Math.round((pt * 25.4) / 72);
 const fileName = (p: string) => p.split("/").pop() ?? p;
@@ -44,6 +50,12 @@ export function DrawingsView() {
   const [ocrRun, setOcrRun] = useState<{ done: number; total: number; error?: string }>();
   const stopOcr = useRef(false);
   const [tablesOpen, setTablesOpen] = useState(false);
+  /** The "Read with AI" dock: whole pages (one, or all scans without text) or title blocks. */
+  const [vision, setVision] = useState<{ mode: VisionMode; pages?: number[] }>();
+  const openVision = (v: { mode: VisionMode; pages?: number[] }) => {
+    setTablesOpen(false);
+    setVision(v);
+  };
 
   useEffect(() => {
     core.call("project.list", {}).then(setProjects).catch(() => {});
@@ -79,6 +91,9 @@ export function DrawingsView() {
     };
   }, [core, projectId, path, reload]);
 
+  // The "Read with AI" dock belongs to one set.
+  useEffect(() => setVision(undefined), [path]);
+
   const sheet = set?.sheets[pageNo - 1];
   const goto = useCallback((page: number) => path && openDrawing({ path, page }), [path, openDrawing]);
 
@@ -101,6 +116,7 @@ export function DrawingsView() {
   };
 
   const scans = set?.sheets.filter((s) => s.text === "none").map((s) => s.page) ?? [];
+  const untitled = set?.sheets.filter((s) => !s.number || !s.name).length ?? 0;
 
   /** Reads pages one at a time, so the sheet list fills in as it goes and Stop works between pages. */
   const runOcr = async (pages: number[]) => {
@@ -177,10 +193,20 @@ export function DrawingsView() {
               <>
                 <span className="t3-muted hint">{t("dwg.scans", { count: scans.length })}</span>
                 <button className="t3-btn t3-btn--sm" onClick={() => void runOcr(scans)}>{t("dwg.readOcr")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => openVision({ mode: "page" })}>{t("dwg.readAllAi")}</button>
               </>
             ) : (
-              <OcrEngine compact ocr={ocr} />
+              <>
+                <OcrEngine compact ocr={ocr} />
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => openVision({ mode: "page" })}>{t("dwg.readAllAi")}</button>
+              </>
             )}
+          </div>
+        )}
+        {set && untitled > 0 && !ocrRun && (
+          <div className="ocr-bar">
+            <span className="t3-muted hint">{t("dwg.noTitleBlock", { count: untitled })}</span>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => openVision({ mode: "title-block" })}>{t("dwg.readTitleAi")}</button>
           </div>
         )}
         <div className="side-body">
@@ -193,7 +219,7 @@ export function DrawingsView() {
             <button key={s.page} className="item sheet-row" aria-current={s.page === pageNo} onClick={() => goto(s.page)}>
               <span className="t3-data sheet-no">{s.number ?? `p ${s.page}`}</span>
               <span className="item-title">{s.name ?? (s.number ? "" : s.text === "none" ? t("dwg.scanNoText") : t("dwg.noNumber"))}</span>
-              {s.text !== "layer" && <span className="t3-tag sheet-tag">{s.text === "ocr" ? "OCR" : t("dwg.scan")}</span>}
+              {sheetTag(s) && <span className="t3-tag sheet-tag" title={sheetTextLabel(s)}>{sheetTag(s)}</span>}
             </button>
           ))}
         </div>
@@ -242,7 +268,7 @@ export function DrawingsView() {
                   <dt className="t3-label">{t("dwg.page")}</dt><dd className="t3-data">{t("dwg.nOf", { n: pageNo, total: pages })}</dd>
                   {sheet && <><dt className="t3-label">{t("dwg.paper")}</dt><dd className="t3-data">{mm(sheet.width)} x {mm(sheet.height)} mm</dd></>}
                   <dt className="t3-label">{t("dwg.foundIn")}</dt><dd className="t3-data">{sheet ? t(SOURCE[sheet.source]) : set ? "-" : t("composer.reading")}</dd>
-                  <dt className="t3-label">{t("dwg.text")}</dt><dd className="t3-data">{sheet ? t(TEXT[sheet.text]) : "-"}</dd>
+                  <dt className="t3-label">{t("dwg.text")}</dt><dd className="t3-data">{sheet ? sheetTextLabel(sheet) : "-"}</dd>
                   <dt className="t3-label">{t("dwg.file")}</dt><dd className="t3-data props-file" title={path}>{path}</dd>
                 </dl>
                 {sheet?.text === "none" && ocrReady && !ocrRun && <button className="t3-btn t3-btn--sm" onClick={() => void runOcr([pageNo])}>{t("dwg.readThisOcr")}</button>}
@@ -250,9 +276,19 @@ export function DrawingsView() {
                   <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" title={t("dwg.pastedScan")} onClick={() => void runOcr([pageNo])}>{t("dwg.readScanned")}</button>
                 )}
                 {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">{t("dwg.installOcr")}</p>}
+                {sheet && sheet.text !== "layer" && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={vision?.mode === "page" && vision.pages?.[0] === pageNo} onClick={() => openVision({ mode: "page", pages: [pageNo] })}>
+                    {t("dwg.readAi")}
+                  </button>
+                )}
+                {sheet && (!sheet.number || !sheet.name) && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={vision?.mode === "title-block" && vision.pages?.[0] === pageNo} onClick={() => openVision({ mode: "title-block", pages: [pageNo] })}>
+                    {t("dwg.readTitleAi")}
+                  </button>
+                )}
                 <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>{t("dwg.sendSheet")}</button>
-                {set?.sheets.some((s) => s.text === "ocr") && (
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={tablesOpen} onClick={() => setTablesOpen(!tablesOpen)}>
+                {set?.sheets.some((s) => s.text === "ocr" || s.text === "vision") && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={tablesOpen} onClick={() => { setVision(undefined); setTablesOpen(!tablesOpen); }}>
                     <i className="codicon codicon-table" aria-hidden="true" /> {t("dwg.scannedTables")}
                   </button>
                 )}
@@ -268,6 +304,18 @@ export function DrawingsView() {
               {...(doc ? { doc } : {})}
               onOpen={(t, n) => openDrawing({ path, page: t.page, box: t.box, label: `${fileName(path)}, p. ${t.page}, table ${n}` })}
               onClose={() => setTablesOpen(false)}
+            />
+          </div>
+        )}
+        {path && projectId && vision && (
+          <div className="t3-float scan-dock">
+            <PageReaderPanel
+              projectId={projectId}
+              path={path}
+              mode={vision.mode}
+              {...(vision.pages ? { pages: vision.pages } : {})}
+              onDone={(next) => setSet((cur) => (cur?.path === next.path ? next : cur))}
+              onClose={() => setVision(undefined)}
             />
           </div>
         )}
