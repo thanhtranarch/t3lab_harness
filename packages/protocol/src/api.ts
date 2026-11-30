@@ -40,6 +40,7 @@ import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy,
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
+import type { ItPolicyState } from "./itPolicy.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({
@@ -119,6 +120,8 @@ export const RequestSchemas = {
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
   /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
   "permissions.get": z.object({}),
+  /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */
+  "policy.get": z.object({}),
   "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
@@ -620,6 +623,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
   "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "policy.get": ItPolicyState;
   "permissions.addRule": PermissionRule;
   "permissions.updateRule": PermissionRule;
   "permissions.deleteRule": { ok: boolean };

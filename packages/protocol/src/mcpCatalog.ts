@@ -57,6 +57,8 @@ export interface McpCatalogItem {
   /** Bridge entries: the installer command from the server's README. The app shows it; it never runs it. */
   installCommand: string;
   installNote?: string;
+  /** Not allowed by the IT policy (mcpCatalog): it cannot be installed or connected. */
+  managed?: boolean;
   /** Package entries: what Install runs, exactly, one command per line. Shown before the user clicks. */
   installCommands?: string[];
   /** Package entries: the pinned package. */

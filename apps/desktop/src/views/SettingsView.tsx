@@ -13,6 +13,8 @@ import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
 import { LanguageSettings } from "./LanguageSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
+import { PolicySummary } from "./PolicyNote";
+import { usePolicy } from "../core/policy";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
 /**
@@ -39,6 +41,7 @@ export function SettingsView() {
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
   const [page, setPage] = useState<"general" | "permissions" | "devices">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
+  const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
 
   useEffect(() => {
@@ -64,6 +67,8 @@ export function SettingsView() {
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>{t("settings.devices")}</button>
       </div>
       {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : <>
+
+      <PolicySummary state={policy} />
 
       <h2 className="t3-title section" id="language">{t("language.title")}</h2>
       <LanguageSettings />

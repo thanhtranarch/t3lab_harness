@@ -4,6 +4,8 @@ import {
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { usePolicy } from "../core/policy";
+import { PolicyNote } from "./PolicyNote";
 import type { MessageKey } from "../i18n";
 import { effectLabel, modeHint, modeLabel, riskLabel, ruleScopeLabel } from "../i18n/labels";
 import { useT } from "../i18n";
@@ -241,6 +243,7 @@ export function PermissionsSettings() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [error, setError] = useState<string>();
+  const policy = usePolicy();
   const load = useCallback(async () => {
     try {
       const s = await core.call("permissions.get", {});
@@ -262,6 +265,8 @@ export function PermissionsSettings() {
   };
   if (!data) return <p className="t3-faint hint">{error ?? t("common.loading")}</p>;
   return (
+    <>
+    <PolicyNote state={policy} show={!!data.policy.maxMode}>{data.policy.maxMode ? t("policy.lineMaxMode", { mode: modeLabel(data.policy.maxMode) }) : null}</PolicyNote>
     <PermissionsSettingsView
       {...data} tools={tools} projects={projects} projectId={projectId} {...(error ? { error } : {})}
       onProject={setProjectId}
@@ -269,5 +274,6 @@ export function PermissionsSettings() {
       onSave={(rule, id) => act(() => (id ? core.call("permissions.updateRule", { id, rule }) : core.call("permissions.addRule", { rule })))}
       onDelete={(id) => act(() => core.call("permissions.deleteRule", { id }))}
     />
+    </>
   );
 }

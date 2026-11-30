@@ -57,6 +57,10 @@ pub struct UpdateInfo {
     pub settings: UpdateSettings,
     /// A daily check is on and the last one is a day old or more.
     pub due: bool,
+    /// The IT policy decides: updates are off, or `channel` is the only one allowed.
+    pub managed: bool,
+    /// The IT policy allows only this channel; the switch is locked.
+    pub channel_locked: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -186,10 +190,33 @@ fn endpoint(app: &AppHandle) -> Result<String, String> {
     updater_endpoint(app.config().plugins.0.get("updater"))
 }
 
+/// The IT policy's `updates` field: the machine file, else policy.json in the data folder.
+fn org_updates(app: &AppHandle) -> crate::policy::Updates {
+    let user = crate::core_process::data_dir(app).map(|d| d.join("policy.json"));
+    crate::policy::updates(&crate::policy::machine_path(), user.as_deref())
+}
+
+/// Err when the IT policy turned updates off.
+fn require_updates(app: &AppHandle) -> Result<(), String> {
+    if org_updates(app) == crate::policy::Updates::Off {
+        return Err(crate::policy::POLICY_OFF.into());
+    }
+    Ok(())
+}
+
+/// The channel to use: the policy's only channel, else the user's.
+pub fn effective_channel(settings: &UpdateSettings, org: crate::policy::Updates) -> &'static str {
+    match org {
+        crate::policy::Updates::Only(c) => c,
+        _ => channel_of(settings),
+    }
+}
+
 fn info(app: &AppHandle) -> Result<UpdateInfo, String> {
     let settings = load_settings(&settings_file(app)?);
-    let channel = channel_of(&settings);
-    let ep = endpoint(app).and_then(|e| channel_endpoint(&e, channel));
+    let org = org_updates(app);
+    let channel = effective_channel(&settings, org);
+    let ep = if org == crate::policy::Updates::Off { Err(crate::policy::POLICY_OFF.to_string()) } else { endpoint(app).and_then(|e| channel_endpoint(&e, channel)) };
     let enabled = ep.is_ok();
     let version = app.package_info().version.to_string();
     Ok(UpdateInfo {
@@ -202,6 +229,8 @@ fn info(app: &AppHandle) -> Result<UpdateInfo, String> {
         portable: crate::core_process::is_portable(),
         due: check_due(&settings, enabled, now_ms()),
         settings,
+        managed: org != crate::policy::Updates::Any,
+        channel_locked: matches!(org, crate::policy::Updates::Only(_)),
     })
 }
 
@@ -221,6 +250,9 @@ pub fn update_info(app: AppHandle) -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool) -> Result<UpdateInfo, String> {
+    if on {
+        require_updates(&app)?;
+    }
     record(&app, &state, |s| s.check_daily = on)?;
     info(&app)
 }
@@ -230,6 +262,11 @@ pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool)
 pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel: String) -> Result<UpdateInfo, String> {
     if !CHANNELS.contains(&channel.as_str()) {
         return Err(format!("Unknown channel {channel}"));
+    }
+    match org_updates(&app) {
+        crate::policy::Updates::Off => return Err(crate::policy::POLICY_OFF.into()),
+        crate::policy::Updates::Only(c) if c != channel => return Err(crate::policy::POLICY_OFF.into()),
+        _ => {}
     }
     record(&app, &state, |s| {
         s.channel = Some(channel.clone());
@@ -245,8 +282,9 @@ pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel
 /// One request to the update address. Only called after a user action or with the daily switch on.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<CheckResult, String> {
+    require_updates(&app)?;
     let settings = load_settings(&settings_file(&app)?);
-    let url = channel_endpoint(&endpoint(&app)?, channel_of(&settings))?;
+    let url = channel_endpoint(&endpoint(&app)?, effective_channel(&settings, org_updates(&app)))?;
     let handle = app.clone();
     let updater = app
         .updater_builder()
@@ -317,6 +355,7 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
 /// `update-progress`. Nothing is installed yet: the UI checks again that no run is in progress.
 #[tauri::command]
 pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. Download the new portable zip instead; it does not update itself.".into());
     }
@@ -348,6 +387,7 @@ pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>) -> R
 /// Only after a click, and the UI made sure no agent run is in progress.
 #[tauri::command]
 pub fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. It does not update itself.".into());
     }
@@ -394,6 +434,8 @@ pub fn update_offline_install(app: AppHandle, path: String) -> Result<crate::off
     if !info.newer {
         return Ok(info);
     }
+    // The knowledge files are copied either way; the installer only when the IT policy allows updates.
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. Use the portable zip of the new version instead; the knowledge files were copied.".into());
     }
@@ -533,6 +575,9 @@ mod tests {
         assert_eq!(channel_endpoint(stable, "beta").unwrap(), "https://dl.example.test/harness/beta/latest.json");
         assert_eq!(channel_endpoint("https://dl.example.test/latest.json", "beta").unwrap(), "https://dl.example.test/beta/latest.json");
         assert_eq!(channel_of(&UpdateSettings::default()), "stable");
+        let beta = UpdateSettings { channel: Some("beta".into()), ..Default::default() };
+        assert_eq!(effective_channel(&beta, crate::policy::Updates::Any), "beta");
+        assert_eq!(effective_channel(&beta, crate::policy::Updates::Only("stable")), "stable");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("beta".into()), ..Default::default() }), "beta");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("nightly".into()), ..Default::default() }), "stable");
     }

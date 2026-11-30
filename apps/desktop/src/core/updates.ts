@@ -32,6 +32,10 @@ export interface UpdateInfo {
   portable: boolean;
   settings: UpdateSettings;
   due: boolean;
+  /** The IT policy decides (docs/it-deployment.md): updates are off, or only `channel` is allowed. Shell only. */
+  managed?: boolean;
+  /** The IT policy allows only `channel`. */
+  channelLocked?: boolean;
 }
 
 export interface CheckResult {
