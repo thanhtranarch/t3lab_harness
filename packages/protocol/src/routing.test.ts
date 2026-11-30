@@ -37,6 +37,11 @@ describe("proposeRoutes", () => {
     expect(t.routes.naming).toBeUndefined();
     expect(routeKey(t.fallback!)).toBe(routeKey(cloud));
   });
+  it("ranks priced targets by money before targets with tokens only", () => {
+    const cheap = { ...cloud, model: "cheap" };
+    const t = proposeRoutes([score(cloud, "files", 1, { tokensPerCase: 100, costPerCase: 0.05 }), score(cheap, "files", 1, { tokensPerCase: 900, costPerCase: 0.01 }), score(claude, "files", 1, { tokensPerCase: 50 })]);
+    expect(t.routes.files).toEqual(cheap);
+  });
   it("gives no fallback when no target is good enough overall", () => {
     expect(proposeRoutes([score(local, "files", 0.3), score(local, "knowledge", 0.9)]).fallback).toBeUndefined();
   });

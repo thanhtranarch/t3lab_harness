@@ -37,6 +37,7 @@ import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
 import { RouterService, routingFile } from "./routing/service.js";
 import { ExtensionStore } from "./tools/extensions.js";
+import { PriceStore } from "./pricing/store.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
 import { KNOWN_AGENTS } from "./agents/known.js";
@@ -268,8 +269,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
+  // The user's model prices (cost per run, cost budget, router): prices.json; memory only in tests.
+  const prices = new PriceStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json"));
+  prices.load();
+  if (prices.loadError) console.error(`[core] Prices not loaded: ${prices.loadError}`);
   // Agent router (P1): routing.json; memory only in tests.
-  const router = new RouterService({ providers, agents, nativeProfile: improve.nativeSettings, file: opts.db || cfg.dataDir === ":memory:" ? null : routingFile(cfg.dataDir) });
+  const router = new RouterService({ providers, agents, nativeProfile: improve.nativeSettings, prices: prices.get, file: opts.db || cfg.dataDir === ":memory:" ? null : routingFile(cfg.dataDir) });
   router.load();
   const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
   const loadedAgents: ReturnType<typeof loadAgentsConfig> = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
@@ -340,7 +345,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
   const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents } });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
@@ -381,7 +386,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 

@@ -23,6 +23,8 @@ export const GuardSettingsSchema = z.object({
   revitToolTimeoutMs: ms,
   /** Tokens (in + out) of one run. null turns it off. */
   budgetTokens: z.number().int().min(1).nullable(),
+  /** Estimated cost of one run in the price table's currency (models with a price only). null turns it off. */
+  budgetCost: z.number().positive().nullable().default(null),
   /** Longest run, not counting time spent waiting for your approval or in a server queue. 0 turns it off. */
   runTimeoutMs: ms,
   /**
@@ -45,6 +47,7 @@ export const DEFAULT_GUARDS: GuardSettings = {
   toolTimeoutMs: 2 * 60_000,
   revitToolTimeoutMs: 10 * 60_000,
   budgetTokens: null,
+  budgetCost: null,
   runTimeoutMs: 30 * 60_000,
   disabledAccounts: [],
 };

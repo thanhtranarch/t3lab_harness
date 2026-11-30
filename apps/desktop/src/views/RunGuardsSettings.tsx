@@ -89,6 +89,15 @@ export function RunGuardsSettings() {
         </span>
       ),
     },
+    {
+      name: t("guards.budgetCost"),
+      rule: t("guards.budgetCostRule"),
+      control: (
+        <span className="guard-num">
+          <input className="t3-input t3-data" type="number" min={0} step="any" aria-label={t("guards.budgetCost")} placeholder={t("common.off")} value={draft.budgetCost ?? ""} onChange={(e) => set({ budgetCost: Number(e.target.value) > 0 ? Number(e.target.value) : null })} />
+        </span>
+      ),
+    },
     { name: t("guards.runTime"), rule: t("guards.runTimeRule"), control: <MsField label={t("guards.runTime")} unit="min" value={draft.runTimeoutMs} onChange={(v) => set({ runTimeoutMs: v })} /> },
   ];
 

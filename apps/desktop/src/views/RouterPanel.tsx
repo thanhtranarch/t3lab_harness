@@ -1,4 +1,4 @@
-import { ROUTE_TAGS, routeKey, routeLabel, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
+import { ROUTE_TAGS, formatCost, routeKey, routeLabel, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
@@ -20,8 +20,10 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
   const [model, setModel] = useState("");
   const [agentId, setAgentId] = useState("");
   const [error, setError] = useState<string>();
+  const [currency, setCurrency] = useState("USD");
 
   const load = useCallback(async () => {
+    void core.call("prices.get", {}).then((p) => setCurrency(p.currency)).catch(() => {});
     const r = await core.call("routing.get", {});
     setTable(r.table);
     if (r.latest) setEv(r.latest);
@@ -99,7 +101,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
       <p className="t3-faint hint improve-gap">{t("route.costHint", { n: evalCases })}</p>
       {error && <p className="hint err" role="alert">{error}</p>}
       {ev?.status === "running" && <p className="t3-muted">{t("route.running", { done: ev.done, total: ev.total })}</p>}
-      {ev && ev.scores.length > 0 && <ScoreTable scores={ev.scores} label={label} />}
+      {ev && ev.scores.length > 0 && <ScoreTable scores={ev.scores} label={label} currency={currency} />}
       {ev?.error && <p className="hint err">{ev.error}</p>}
 
       {ev?.proposal && (
@@ -143,14 +145,14 @@ function RouteList({ table, label }: { table: RoutingTable; label: (x: RouteTarg
   );
 }
 
-function ScoreTable({ scores, label }: { scores: RouteScore[]; label: (x: RouteTarget) => string }) {
+function ScoreTable({ scores, label, currency }: { scores: RouteScore[]; label: (x: RouteTarget) => string; currency: string }) {
   const t = useT();
   const rows = [...scores].sort((a, b) => ROUTE_TAGS.indexOf(a.tag as RouteTag) - ROUTE_TAGS.indexOf(b.tag as RouteTag) || b.accuracy - a.accuracy);
   return (
     <>
       <table className="t3-table">
         <thead>
-          <tr><th>{t("route.tag")}</th><th>{t("route.target")}</th><th className="n">{t("route.accuracy")}</th><th className="n">{t("route.time")}</th><th className="n">{t("route.tokens")}</th><th className="n">{t("route.errors")}</th></tr>
+          <tr><th>{t("route.tag")}</th><th>{t("route.target")}</th><th className="n">{t("route.accuracy")}</th><th className="n">{t("route.time")}</th><th className="n">{t("route.tokens")}</th><th className="n">{t("route.cost")}</th><th className="n">{t("route.errors")}</th></tr>
         </thead>
         <tbody>
           {rows.map((s) => (
@@ -160,6 +162,7 @@ function ScoreTable({ scores, label }: { scores: RouteScore[]; label: (x: RouteT
               <td className="n">{pct(s.accuracy)}</td>
               <td className="n">{secs(s.avgMs)}</td>
               <td className="n">{s.tokensPerCase || "—"}</td>
+              <td className="n">{s.costPerCase !== undefined ? formatCost(s.costPerCase, currency) : s.target.kind === "native" && s.target.local ? "0" : "—"}</td>
               <td className="n">{s.errors || ""}</td>
             </tr>
           ))}

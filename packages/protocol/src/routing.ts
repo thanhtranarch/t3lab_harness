@@ -27,6 +27,8 @@ export interface RouteScore {
   avgMs: number;
   /** Input + output tokens per case; 0 when the target does not report them. */
   tokensPerCase: number;
+  /** Cost per case in the price table's currency, when the target has a price (P1 + prices). */
+  costPerCase?: number;
   errors: number;
 }
 
@@ -90,11 +92,20 @@ export interface ProposeOptions {
 
 export const ROUTING_DEFAULTS = { minAccuracy: 0.8, tolerance: 0.05 } as const;
 
-/** Cost rank: local models are free, then measured tokens; targets that report no tokens come last. */
-function costRank(s: RouteScore): number {
-  if (s.target.kind === "native" && s.target.local) return 0;
-  return s.tokensPerCase > 0 ? s.tokensPerCase : Number.MAX_SAFE_INTEGER;
+/**
+ * Cost rank: local models are free; then targets with a price, by money; then targets with
+ * measured tokens but no price, by tokens; targets that report nothing come last.
+ */
+function costRank(s: RouteScore): [number, number] {
+  if (s.target.kind === "native" && s.target.local) return [0, 0];
+  if (s.costPerCase !== undefined) return [1, s.costPerCase];
+  return s.tokensPerCase > 0 ? [2, s.tokensPerCase] : [3, 0];
 }
+const byCost = (a: RouteScore, b: RouteScore) => {
+  const [ta, va] = costRank(a);
+  const [tb, vb] = costRank(b);
+  return ta - tb || va - vb;
+};
 
 /**
  * Per tag: among targets with no errors whose accuracy is at least minAccuracy and within
@@ -110,7 +121,7 @@ export function proposeRoutes(scores: RouteScore[], opts: ProposeOptions = {}): 
     const rows = scores.filter((s) => s.tag === tag && s.cases > 0 && s.errors === 0);
     const best = Math.max(0, ...rows.map((s) => s.accuracy));
     const ok = rows.filter((s) => s.accuracy >= min && s.accuracy >= best - tol);
-    ok.sort((a, b) => costRank(a) - costRank(b) || a.avgMs - b.avgMs || b.accuracy - a.accuracy);
+    ok.sort((a, b) => byCost(a, b) || a.avgMs - b.avgMs || b.accuracy - a.accuracy);
     if (ok[0]) routes[tag as RouteTag] = ok[0].target;
   }
   const byTarget = new Map<string, { t: RouteTarget; sum: number; n: number }>();

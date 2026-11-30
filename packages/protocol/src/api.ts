@@ -8,6 +8,7 @@ import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSc
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
+import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
@@ -433,6 +434,9 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /** The user's model prices (per million tokens): run cost, the cost budget and the router. UI token only. */
+  "prices.get": z.object({}),
+  "prices.set": z.object({ table: PriceTableSchema }),
   /** Extensions: MCP servers for Revit, AutoCAD and other tools, added in the app. UI token only (they run programs). */
   "extensions.list": z.object({}),
   /** Reads a pasted Claude Desktop / Cursor / VS Code config or a command line. Runs nothing. */
@@ -710,6 +714,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "prices.get": PriceTable;
+  "prices.set": PriceTable;
   "extensions.list": Extension[];
   "extensions.parse": ParsedSnippet;
   "extensions.test": ExtensionTestResult;

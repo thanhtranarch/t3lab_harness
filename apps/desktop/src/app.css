@@ -1079,3 +1079,10 @@ body:has(.remote-pair) { overflow: auto; }
 .ext-cmd { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-actions { white-space: nowrap; text-align: right; }
 .ext .is-on { box-shadow: inset 0 -2px 0 var(--t3-data-1); }
+
+/* Settings → Model prices */
+.prices { display: grid; gap: var(--t3-sp-4); justify-items: start; }
+.prices > .t3-table { width: 100%; }
+.prices-cur .t3-input { width: 8ch; }
+.prices-num { width: 12ch; text-align: right; }
+.prices-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }

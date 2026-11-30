@@ -7,7 +7,7 @@
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  AUTO_AGENT_ID, ROUTE_TAGS, chooseRoute, isLocalWhere, proposeRoutes, routeKey,
+  AUTO_AGENT_ID, ROUTE_TAGS, chooseRoute, costOf, isLocalWhere, priceFor, proposeRoutes, routeKey, type PriceTable,
   type AgentProfile, type EvalCaseResult, type RouteDecision, type RouteScore, type RouteTarget, type RoutingEval, type RoutingTable,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
@@ -27,6 +27,8 @@ export interface RouterOptions {
   file?: string | null;
   /** Tests replace the eval runner. */
   runCase?: typeof runCase;
+  /** The user's model prices: native targets with a price get a cost per case. */
+  prices?: () => PriceTable;
 }
 
 const EMPTY: RoutingTable = { routes: {} };
@@ -124,10 +126,10 @@ export class RouterService {
           if (signal.aborted) break;
           list.push(await run(c, profile, { providers: this.o.providers, drawings, ...(this.o.agents ? { agents: this.o.agents } : {}) }, signal, target.kind === "agent" ? target.agentId : undefined));
           ev.done++;
-          ev.scores = scoreTags(ev.targets, results, cases);
+          ev.scores = scoreTags(ev.targets, results, cases, this.o.prices?.());
         }
       }
-      ev.scores = scoreTags(ev.targets, results, cases);
+      ev.scores = scoreTags(ev.targets, results, cases, this.o.prices?.());
       ev.proposal = proposeRoutes(ev.scores);
       ev.status = signal.aborted ? "cancelled" : "done";
     } catch (err) {
@@ -163,13 +165,14 @@ export class RouterService {
 }
 
 /** Per target and tag: mean score, time, tokens and errors over the cases with that tag. */
-export function scoreTags(targets: RouteTarget[], results: Map<string, EvalCaseResult[]>, cases: typeof EVAL_CASES): RouteScore[] {
+export function scoreTags(targets: RouteTarget[], results: Map<string, EvalCaseResult[]>, cases: typeof EVAL_CASES, prices?: PriceTable): RouteScore[] {
   const tagOf = new Map(cases.map((c) => [c.id, c.tags.filter((t) => (ROUTE_TAGS as readonly string[]).includes(t))]));
   // Cases without a router tag (e.g. "brief") count as "other".
   for (const [id, tags] of tagOf) if (!tags.length) tagOf.set(id, ["other"]);
   const out: RouteScore[] = [];
   for (const target of targets) {
     const rows = results.get(routeKey(target)) ?? [];
+    const price = prices && target.kind === "native" && !target.local ? priceFor(prices, target.accountId, target.model) : undefined;
     const byTag = new Map<string, EvalCaseResult[]>();
     for (const r of rows) for (const tag of tagOf.get(r.caseId) ?? []) byTag.set(tag, [...(byTag.get(tag) ?? []), r]);
     for (const [tag, rs] of byTag) {
@@ -180,6 +183,7 @@ export function scoreTags(targets: RouteTarget[], results: Map<string, EvalCaseR
         avgMs: Math.round(rs.reduce((s, r) => s + r.durationMs, 0) / n),
         tokensPerCase: Math.round(rs.reduce((s, r) => s + r.tokensIn + r.tokensOut, 0) / n),
         errors: rs.filter((r) => r.error).length,
+        ...(price ? { costPerCase: costOf(price, rs.reduce((s, r) => s + r.tokensIn, 0) / n, rs.reduce((s, r) => s + r.tokensOut, 0) / n) } : {}),
       });
     }
   }

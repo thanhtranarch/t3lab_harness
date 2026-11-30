@@ -1,6 +1,7 @@
 import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
+import type { PriceStore } from "../pricing/store.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -107,6 +108,8 @@ export interface ServerDeps {
   router?: RouterService;
   /** MCP servers added in the app. */
   extensions?: ExtensionStore;
+  /** The user's model prices. */
+  prices?: PriceStore;
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
   /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
@@ -165,6 +168,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  // Model prices change what runs may cost and what the router picks.
+  "prices.get", "prices.set",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -1244,6 +1249,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "prices.get":
+          if (!d.prices) throw new RpcFailure("internal", "Prices are not available");
+          return d.prices.get();
+        case "prices.set":
+          if (!d.prices) throw new RpcFailure("internal", "Prices are not available");
+          return d.prices.set(RequestSchemas["prices.set"].parse(raw).table);
         case "extensions.parse":
           return parseMcpSnippet(RequestSchemas["extensions.parse"].parse(raw).text);
         case "extensions.list":
