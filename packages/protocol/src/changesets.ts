@@ -1,7 +1,8 @@
 /**
  * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
- * applies or discards. A conversation has at most one open file set, and at most one
- * open Revit set per Revit document (see changeSetKey).
+ * applies or discards. A conversation has at most one open file set, at most one open
+ * legacy Revit set per Revit document, and one Revit set per previewed tool call of the
+ * external add-in (see changeSetKey and RevitPreview).
  */
 import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
@@ -74,15 +75,23 @@ export interface RevitChangeItem {
   status: "pending" | "applied" | "copied" | "conflict" | "failed" | "discarded";
   excluded: boolean;
   from: Actor;
-  op: RevitOperation;
+  /** The operation of a set staged by the earlier in-repo add-in; absent on rows of a preview (RevitPreview). */
+  op?: RevitOperation;
   elementId: number;
   category: string | null;
   elementName: string | null;
   /** Revit's UniqueId and the model's IfcGUID value, when the add-in sent them (BCF export). */
   uniqueId?: string;
   ifcGuid?: string;
-  /** Parameter name as Revit shows it, e.g. "Comments" or "Sheet Number". */
+  /**
+   * Parameter name as Revit shows it, e.g. "Comments" or "Sheet Number". For a preview row, the
+   * add-in's `field`: a parameter name, Name, Sheet Number, Text, Workset, location, exists or modified.
+   */
   parameter: string;
+  /** Preview rows: the element is created (exists false -> true), deleted (true -> false) or changed without a field list. */
+  change?: "created" | "deleted" | "modified";
+  /** Preview rows: the unit of the values (mm, m2, m3, deg), when they have one. */
+  unit?: string;
   /** Values as Revit shows them, with units. */
   before: string | null;
   after: string | null;
@@ -133,6 +142,47 @@ export interface AutocadChangeItem {
 
 export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem;
 
+/** A host warning the previewed (or applied) change raises: Revit dismisses it on apply. */
+export interface RevitPreviewWarning {
+  message: string;
+  elementIds: number[];
+}
+
+/** What would fail (preview) or failed (apply): one element and field, or the whole call (elementId null). */
+export interface RevitPreviewError {
+  elementId: number | null;
+  field: string | null;
+  message: string;
+}
+
+/**
+ * A Revit set made from one dry run of the external add-in (T3Lab Revit MCP >= 1.2.0 with the
+ * `dry_run` capability; its PROTOCOL.md section 11). The add-in ran the tool in a transaction it
+ * rolled back; Apply calls the same tool with the same arguments and `preview_token`, and the
+ * add-in runs it once, as one Undo step, only when the model has not changed since the preview.
+ * A token applies the whole call: rows cannot be left out one by one.
+ */
+export interface RevitPreview {
+  /** The add-in's tool, e.g. "set_parameter". */
+  tool: string;
+  /** The arguments exactly as the dry run sent them, without dry_run and preview_token. */
+  args: Record<string, unknown>;
+  /** The port of the Revit window that made the preview. */
+  port?: number;
+  /** "pv1:" and 64 hex; null when the change cannot be applied. */
+  token: string | null;
+  canApply: boolean;
+  /** Changes the add-in counted; the rows hold at most 5000 of them. */
+  changesTotal: number;
+  /** Element counts the host reported. */
+  effects?: { created: number; modified: number; deleted: number };
+  warnings: RevitPreviewWarning[];
+  errors: RevitPreviewError[];
+  previewedAt: string;
+  /** The last Apply was refused because the model or the arguments changed since (stale_preview): preview again. */
+  stale?: boolean;
+}
+
 /** The Revit document a "revit" change set is for. */
 export interface RevitDocumentRef {
   title: string;
@@ -155,9 +205,15 @@ export function revitDocumentKey(doc: Pick<RevitDocumentRef, "title" | "path" | 
   return `title:${doc.session ?? ""}:${doc.title}`;
 }
 
-/** Key of the one open set a chat may have per target and document: "files", "revit:<document key>" or "autocad:<drawing key>". */
-export function changeSetKey(cs: Pick<ChangeSet, "target" | "document">): string {
-  return cs.target === "files" ? "files" : `${cs.target}:${revitDocumentKey(cs.document ?? { title: "" })}`;
+/**
+ * Key of the one open set a chat may have per target and document: "files", "revit:<document key>" or
+ * "autocad:<drawing key>". A set made from a Revit preview has its own key ("revit:<document key>#<set id>"):
+ * each previewed call is applied on its own, so a document can have several open.
+ */
+export function changeSetKey(cs: Pick<ChangeSet, "target" | "document"> & Partial<Pick<ChangeSet, "id" | "preview">>): string {
+  if (cs.target === "files") return "files";
+  const key = `${cs.target}:${revitDocumentKey(cs.document ?? { title: "" })}`;
+  return cs.preview && cs.id ? `${key}#${cs.id}` : key;
 }
 
 /** The short name the change bar shows for a document: "B.rvt" from its path, else its title. */
@@ -174,6 +230,8 @@ export interface ChangeSet {
   items: ChangeItem[];
   /** Set for target "revit". */
   document?: RevitDocumentRef;
+  /** A Revit set made from one dry run of the external add-in: what Apply sends back. */
+  preview?: RevitPreview;
   /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
   undoName?: string;
   /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */

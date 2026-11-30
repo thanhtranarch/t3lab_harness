@@ -1,4 +1,5 @@
-import type { DrawingRef, JsonSchema, KnowledgeToolResult, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
   name: string;
@@ -6,7 +7,10 @@ export interface ToolDef {
   description: string;
   inputSchema: JsonSchema;
   risk: ToolRisk;
-  /** Writes go to the change set when the call context has one (5.8). */
+  /**
+   * Writes go to the change set when the call context has one (5.8). For a Revit add-in tool: it has
+   * review before apply (preview_token in its schema, and the running add-in lists "dry_run").
+   */
   staged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
   selfApproval?: boolean;
@@ -21,6 +25,11 @@ export interface ToolOutput {
   refs?: DrawingRef[];
   /** knowledge.search: queries and numbered passages, stored in the tool.result event. */
   knowledge?: KnowledgeToolResult;
+  /**
+   * A staged Revit call could not be previewed (the add-in lacks "dry_run", or answered
+   * dry_run_unsupported). Nothing ran: the runner asks the user and calls the tool directly.
+   */
+  previewUnavailable?: boolean;
 }
 
 export interface CallContext {
@@ -38,6 +47,13 @@ export interface CallContext {
   callId?: string;
   /** Knowledge bases knowledge search may read (an agent preset's list); undefined: every base of the project. */
   knowledgeBases?: string[];
+  /** The chat's Revit change sets: a Revit write tool with review before apply previews and stages through it instead of writing. */
+  hostPreview?: HostPreviewStaging;
+}
+
+/** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */
+export interface HostPreviewStaging {
+  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[]): ChangeSet;
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

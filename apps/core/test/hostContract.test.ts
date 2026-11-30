@@ -4,11 +4,13 @@
  * named after its tag), and every tool gets the read / write class the Harness expects. When a
  * newer release is pinned, this test shows what changed.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOST_ADDIN_IDS, HOST_ADDIN_LOCK, HOST_ADDINS, compareVersions, hostAddinSupported, hostAddinUrl } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { classifyHostTool } from "../src/hosts/tools.js";
+import { classifyHostTool, HostToolServer, type HostConnection } from "../src/hosts/tools.js";
+import { supportsPreview } from "../src/hosts/preview.js";
+import type { WireTool } from "../src/hosts/client.js";
 import { pinnedSnapshot } from "../src/hosts/snapshot.js";
 import { SAMPLE_TOOLS } from "../src/improve/sampleRevit.js";
 
@@ -78,5 +80,53 @@ describe("tool mapping against the pinned tools_snapshot.json", () => {
       expect(pinned.has(t.name), t.name).toBe(true);
       expect(classifyHostTool([], pinned.get(t.name)!)).toBe("read");
     }
+  });
+});
+
+/**
+ * T3Lab Revit MCP 1.2.0 (unreleased): review before apply (its PROTOCOL.md section 11). The snapshot is
+ * fixtures/addins/revit-v1.2.0.tools_snapshot.json, copied from the add-in repository's
+ * bridge/tools_snapshot.json (its `_source` names the commit). It is not pinned: addins.lock.json still
+ * installs v1.1.0, and the Harness uses the dry run only when the running add-in lists "dry_run".
+ */
+describe("the Revit 1.2.0 snapshot (review before apply, not pinned yet)", () => {
+  const file = fileURLToPath(new URL("./fixtures/addins/revit-v1.2.0.tools_snapshot.json", import.meta.url));
+  const snap = JSON.parse(readFileSync(file, "utf8")) as { _source: string; tools: WireTool[] };
+
+  it("is a copy of the add-in's own snapshot, and the lock does not pin it", () => {
+    expect(snap._source).toMatch(/thanhtranarch\/t3lab_mcp-revit bridge\/tools_snapshot\.json at commit [0-9a-f]{40}/);
+    expect(HOST_ADDIN_LOCK.revit.snapshotFixture).not.toBe("revit-v1.2.0.tools_snapshot.json");
+  });
+
+  it("the tools with preview_token are the ones PROTOCOL.md section 11 lists; the Harness stages exactly those", () => {
+    const previewable = snap.tools.filter(supportsPreview).map((t) => t.name).sort();
+    expect(previewable).toEqual([
+      "create_annotation", "create_floor", "create_grids", "create_levels", "create_rooms", "create_walls", "delete_elements", "edit_text_notes", "join_geometry",
+      "place_family_instance", "place_line_based", "rehost_to_level", "rename_elements", "set_element_workset", "set_parameter", "split_element", "tag_all_in_view", "transform_elements",
+    ]);
+    // Older dry runs that are not this capability (no token apply) stay direct writes.
+    for (const n of ["purge_unused", "schedule_roundtrip", "send_code_to_revit"]) expect(previewable).not.toContain(n);
+    for (const t of snap.tools.filter(supportsPreview)) expect(t.annotations?.readOnlyHint, t.name).not.toBe(true);
+
+    const connection = { id: "revit", spec: HOST_ADDINS.revit, scan: async () => [], listTools: async () => [], callTool: async () => ({}) } as unknown as HostConnection;
+    const server = new HostToolServer(connection);
+    server.setTools(snap.tools);
+    // No running add-in with "dry_run": nothing is staged.
+    expect(server.listTools().filter((t) => t.staged)).toEqual([]);
+    (server as unknown as { instances: unknown[] }).instances = [{ port: 48910, version: "1.2.0", protocol: 1, supported: true, capabilities: ["dry_run"] }];
+    const staged = server.listTools().filter((t) => t.staged);
+    expect(staged.map((t) => t.name).sort()).toEqual(previewable);
+    for (const t of staged) {
+      const props = Object.keys((t.inputSchema as { properties: object }).properties);
+      expect(props, t.name).not.toContain("dry_run");
+      expect(props, t.name).not.toContain("preview_token");
+    }
+  });
+
+  it("still has every tool the Harness uses, with the same read class (set_selection and set_active_view are read in 1.2.0)", () => {
+    const names = new Set(snap.tools.map((t) => t.name));
+    expect(USED.revit!.filter((n) => !names.has(n))).toEqual([]);
+    const read = snap.tools.filter((t) => classifyHostTool(HOST_ADDINS.revit.executeTools, t) === "read").map((t) => t.name).sort();
+    expect(read).toEqual([...READ.revit!, "set_active_view", "set_selection"].sort());
   });
 });

@@ -50,7 +50,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
-    "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select",
+    "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "changeset.repreview",
     // Memory proposals of agents: accept (with or without edits) and reject. Checked per call: proposals only.
     "memory.update", "memory.delete",
     // Batch writes in review: leave a file out, apply, discard. Listing them is needed to review them.

@@ -319,7 +319,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 
 /** Device calls that are written to the audit trail. */
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
-  "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
+  "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "changeset.repreview", "conversation.create",
   "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
   "consent.respond",
 ]);
@@ -1369,6 +1369,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.exclude":
         case "changeset.undo":
         case "changeset.select":
+        case "changeset.repreview":
         case "changeset.settings":
         case "changeset.setSettings":
         case "changeset.applyToCopy": {
@@ -1390,6 +1391,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return await d.changes.undo(q.changeSetId, q.itemId);
               case "changeset.select":
                 return await d.changes.select(q.changeSetId, q.itemIds);
+              case "changeset.repreview":
+                return await d.changes.repreview(q.changeSetId);
               case "changeset.settings":
                 return d.changes.settings();
               case "changeset.applyToCopy":

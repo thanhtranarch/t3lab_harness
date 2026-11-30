@@ -94,6 +94,11 @@ export interface HostAddinInstance {
   authRequired?: boolean;
   /** It requires one and did not accept ours (`authorized: false`): calls will be refused. */
   authMissing?: boolean;
+  /**
+   * Optional features from `health` (only with the token): e.g. "dry_run", review before apply
+   * (T3Lab Revit MCP 1.2.0, its PROTOCOL.md section 11). Missing = none.
+   */
+  capabilities?: string[];
 }
 
 /** What a job (install, update, check, uninstall) is doing now. */

@@ -26,7 +26,8 @@ export interface WireCallResult {
   isError?: boolean;
 }
 
-export type HostErrorCode = "unauthorized" | "not_running" | "not_ours" | "timeout" | "closed" | "host_error" | "protocol" | "target" | "unsupported";
+/** no_capability: the call asked for a capability (e.g. "dry_run") the add-in does not list in health; nothing was sent. */
+export type HostErrorCode = "unauthorized" | "not_running" | "not_ours" | "timeout" | "closed" | "host_error" | "protocol" | "target" | "unsupported" | "no_capability";
 
 export class HostAddinError extends Error {
   constructor(readonly code: HostErrorCode, message: string) {
@@ -195,6 +196,8 @@ export class HostClient {
       protocol,
       // Protocol 1 answers `authorized`: false when our request had no token or a wrong one.
       ...(h.auth_required === true ? { authRequired: true, ...(h.authorized === false ? { authMissing: true } : {}) } : {}),
+      // Optional features (PROTOCOL.md 3, health with the token): "dry_run" = review before apply (section 11).
+      ...(Array.isArray(h.capabilities) ? { capabilities: h.capabilities.filter((c): c is string => typeof c === "string") } : {}),
       supported: hostAddinSupported(l, version) && protocol >= l.minProtocol && protocol <= l.maxProtocol,
     };
   }
@@ -227,12 +230,18 @@ export class HostClient {
     return Array.isArray(r?.tools) ? r.tools.filter((t) => t && typeof t.name === "string") : [];
   }
 
-  /** One tool call. An unsupported add-in version is refused before anything is sent. */
-  async callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string } = {}): Promise<WireCallResult & { instance: HostAddinInstance }> {
+  /**
+   * One tool call. An unsupported add-in version is refused before anything is sent. With `capability`,
+   * an add-in whose health does not list it is refused too (code no_capability, nothing sent).
+   */
+  async callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: HostAddinInstance }> {
     const instance = await this.pick(o.port);
     if (!instance.supported) {
       const l = HOST_ADDIN_LOCK[this.id];
       throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} up to (not including) ${l.maxVersionExclusive}, protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → Revit and AutoCAD add-ins → Update), or update T3Lab Harness if the add-in is newer. Nothing was run.`);
+    }
+    if (o.capability && instance.supported && !instance.capabilities?.includes(o.capability)) {
+      throw new HostAddinError("no_capability", `The T3Lab ${this.spec.app} add-in on port ${instance.port} (version ${instance.version || "unknown"}) does not offer "${o.capability}". Nothing was run.`);
     }
     if (instance.authMissing && !this.token()) throw new HostAddinError("unauthorized", `The T3Lab ${this.spec.app} add-in on port ${instance.port} requires its auth token, and its token file (%APPDATA%\\${this.id === "revit" ? "T3LabRevit" : "T3LabCAD"}\\auth_token) could not be read. Restart ${this.spec.app} so the add-in writes it, then try again. Nothing was run.`);
     const queueWait = Math.max(5, Math.floor((o.timeoutMs ?? this.callTimeoutMs) / 1000) - 5);
