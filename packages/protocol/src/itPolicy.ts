@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProxySettingsSchema } from "./network.js";
 import { PermissionModeSchema } from "./permissions.js";
 
 /**
@@ -32,6 +33,8 @@ export const ItPolicySchema = z
     cliAccess: OnOffSchema.optional(),
     /** "off": no MCP servers added in the app (Connections → Extensions) and no servers from mcp.json. */
     extensions: OnOffSchema.optional(),
+    /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
+    userTools: OnOffSchema.optional(),
     /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. */
     mcpCatalog: AllowListSchema.optional(),
     /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
@@ -40,6 +43,10 @@ export const ItPolicySchema = z
     cloudFallback: OnOffSchema.optional(),
     /** In-app updates: "off", or the only channel allowed ("stable" / "beta"). */
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
+    /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
+    a2aPublish: OnOffSchema.optional(),
+    /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
+    proxy: ProxySettingsSchema.optional(),
   })
   .strict();
 
@@ -57,10 +64,12 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   externalAgents: "off",
   cliAccess: "off",
   extensions: "off",
+  userTools: "off",
   mcpCatalog: "off",
   cloudProviders: "off",
   cloudFallback: "off",
   updates: "off",
+  a2aPublish: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -92,9 +101,10 @@ export function parseItPolicy(text: string): { policy: ItPolicy; error?: string 
   const r = ItPolicySchema.safeParse(raw);
   if (r.success) return { policy: r.data };
   const error = r.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
-  // Keep a valid contact so users still know whom to ask.
+  // Keep a valid contact so users still know whom to ask, and a valid proxy so the PC still reaches what IT allows.
   const contact = raw && typeof raw === "object" ? ItPolicySchema.shape.contact.safeParse((raw as { contact?: unknown }).contact) : undefined;
-  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}) }, error };
+  const proxy = raw && typeof raw === "object" ? ItPolicySchema.shape.proxy.safeParse((raw as { proxy?: unknown }).proxy) : undefined;
+  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}), ...(proxy?.success && proxy.data ? { proxy: proxy.data } : {}) }, error };
 }
 
 /** True when the policy limits anything (contact and version alone do not). */
@@ -114,8 +124,11 @@ export function allowListAllows(list: ItPolicyAllowList | undefined, ...ids: (st
 export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== "off";
 /** The LAN listener: needs remote clients too. */
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
+/** Publishing Harness agents over A2A (9.8). */
+export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
+export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
 export const policyAllowsCloudFallback = (p: ItPolicy): boolean => p.cloudFallback !== "off" && p.cloudProviders !== "off";
 export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agentId === "native" || allowListAllows(p.externalAgents, agentId);
 export const policyAllowsCatalogEntry = (p: ItPolicy, id: string): boolean => allowListAllows(p.mcpCatalog, id);

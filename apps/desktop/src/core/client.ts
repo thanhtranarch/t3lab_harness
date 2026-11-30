@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -70,6 +70,8 @@ export class CoreClient {
   private readonly approvalListeners = new Set<(e: BusEvent) => void>();
   private approvals = false;
   private readonly batchListeners = new Set<(b: BatchRun) => void>();
+  /** The IT policy changed on disk (pushed to the desktop UI without a subscribe). */
+  private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -232,6 +234,12 @@ export class CoreClient {
     return () => this.batchListeners.delete(cb);
   }
 
+  /** The IT policy in force after it changed (docs/it-deployment.md section 5). */
+  onPolicy(cb: (s: ItPolicyState) => void): () => void {
+    this.policyListeners.add(cb);
+    return () => this.policyListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -255,6 +263,10 @@ export class CoreClient {
       }
       if (m.type === "batch") {
         for (const cb of this.batchListeners) cb(m.batch);
+        return;
+      }
+      if (m.type === "policy") {
+        for (const cb of this.policyListeners) cb(m.state);
         return;
       }
       if (m.type !== "event") return;

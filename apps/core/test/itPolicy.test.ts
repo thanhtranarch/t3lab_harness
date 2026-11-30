@@ -264,6 +264,16 @@ describe("cliAccess", () => {
   });
 });
 
+describe("remote agents (A2A)", () => {
+  it("externalAgents off: no Agent Card is fetched and no remote agent is added", async () => {
+    const c = await boot({ externalAgents: "off" });
+    const s = await ui(c);
+    await expect(s.call("agents.testA2a", { url: "https://agent.example.com" })).rejects.toMatchObject(OFF);
+    await expect(s.call("agents.saveA2a", { url: "https://agent.example.com", auth: { kind: "none" } })).rejects.toMatchObject(OFF);
+    s.ws.close();
+  });
+});
+
 describe("extensions", () => {
   it("off: no test, save or restart; the list can still be read", async () => {
     const c = await boot({ extensions: "off" });
@@ -273,6 +283,20 @@ describe("extensions", () => {
     await expect(s.call("extensions.save", { extension: ext })).rejects.toMatchObject(OFF);
     await expect(s.call("extensions.restart", { id: "x" })).rejects.toMatchObject(OFF);
     await expect(s.call("extensions.list")).resolves.toEqual([]);
+    s.ws.close();
+  });
+});
+
+describe("userTools", () => {
+  it("off: Builder tools cannot be saved, tested, turned on or given a key; the list can still be read", async () => {
+    const c = await boot({ userTools: "off" });
+    const s = await ui(c);
+    const tool = { kind: "script", id: "calc", title: "Calc", description: "Runs a script", inputSchema: { type: "object" }, runtime: "node", script: "process.stdout.write('1')" };
+    await expect(s.call("userTools.save", { tool })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.test", { tool, input: {} })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.setEnabled", { id: "calc", enabled: true })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.setSecret", { id: "calc", name: "KEY", value: "v" })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.list")).resolves.toBeTruthy();
     s.ws.close();
   });
 });

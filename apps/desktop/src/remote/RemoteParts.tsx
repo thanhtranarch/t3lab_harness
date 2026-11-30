@@ -97,10 +97,10 @@ export function pickLabel(v: ModelPick | undefined, agents: AgentDescriptor[]): 
   return v.model || undefined;
 }
 
-/** The chat's "More" sheet: pipeline, parallel and handoff. */
-export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; onPick: (kind: "pipeline" | "parallel" | "handoff") => void }) {
+/** The chat's "More" sheet: pipeline, parallel, group chat and handoff. */
+export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; onPick: (kind: "pipeline" | "parallel" | "group" | "handoff") => void }) {
   const t = useT();
-  const row = (kind: "pipeline" | "parallel" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
+  const row = (kind: "pipeline" | "parallel" | "group" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
     <li>
       <button className="remote-row remote-action" disabled={disabled} onClick={() => onPick(kind)}>
         <span className="remote-row-title"><i className={`codicon ${icon}`} aria-hidden="true" /> {label}</span>
@@ -112,6 +112,7 @@ export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; o
     <ul className="remote-list">
       {row("pipeline", "codicon-list-ordered", t("hub.runPipeline"), t("phone.pipeSub"))}
       {row("parallel", "codicon-split-horizontal", t("phone.runParallel"), t("phone.parSub"))}
+      {row("group", "codicon-comment-discussion", t("run.group"), t("phone.groupSub"))}
       {row("handoff", "codicon-arrow-swap", t("chat.handOffTo"), canHandOff ? t("phone.handSub") : t("phone.sendFirst"), !canHandOff)}
     </ul>
   );

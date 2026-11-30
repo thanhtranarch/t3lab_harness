@@ -13,6 +13,8 @@ describe("Core error texts in the UI language", () => {
     expect(translateCoreError("It did not answer within 30 s. Check that the command …", "vi")).toMatch(/^Server không trả lời trong 30 giây/);
     expect(translateCoreError("Prices are not available", "vi")).toBe("Chức năng này không dùng được ở đây (Prices).");
     expect(translateCoreError("Turned off by your organization's policy.", "vi")).toBe("Chính sách của tổ chức đã tắt chức năng này.");
+    expect(translateCoreError("settings.url: A manual proxy needs an address", "vi")).toBe("Proxy thủ công cần có địa chỉ.");
+    expect(translateCoreError("settings.url: Use a proxy address such as http://proxy.example.com:8080", "vi")).toBe("Hãy nhập địa chỉ proxy, ví dụ http://proxy.example.com:8080.");
   });
   it("leaves unknown messages as the Core wrote them", () => {
     expect(translateCoreError("path: Required", "vi")).toBe("path: Required");

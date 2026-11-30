@@ -41,6 +41,8 @@ export interface CallContext {
   runId?: string;
   callEventId?: string;
   callId?: string;
+  /** Knowledge bases knowledge search may read (an agent preset's list); undefined: every base of the project. */
+  knowledgeBases?: string[];
 }
 
 /** The Revit change set as a Revit write tool sees it. */

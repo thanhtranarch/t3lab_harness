@@ -4,14 +4,14 @@ import type {
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
 import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
-import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
 import { PermissionCard } from "../views/PermissionCard";
 import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
 import { ComposerMenu, type MenuItem } from "../views/ComposerParts";
-import { HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
+import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
 import { ChatActionsView, ModelPickerView, RemoteSheet, pickLabel, type ModelPick } from "./RemoteParts";
 import { RevitReview } from "./RemoteRuns";
 import { useT, type MessageKey } from "../i18n";
@@ -32,16 +32,16 @@ const TOOL_STATE: Record<ThreadTool["status"], [string, MessageKey]> = {
 };
 
 /** The `/` commands a phone has (Stop is its own button): the rest (files from this device, the inspector, memory editing) are at the PC. */
-export const PHONE_COMMANDS: readonly SlashCommand[] = COMMANDS.filter((c) => ["search", "pipeline", "parallel", "handoff"].includes(c.name));
+export const PHONE_COMMANDS: readonly SlashCommand[] = COMMANDS.filter((c) => ["search", "pipeline", "parallel", "group", "handoff"].includes(c.name));
 
-type Sheet = { kind: "model" } | { kind: "more" } | { kind: "pipeline" | "parallel" | "handoff"; task?: string };
+type Sheet = { kind: "model" } | { kind: "more" } | { kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string };
 
 const noCites = new Map<number, KnowledgeCitation>();
 
 /**
  * One chat on a phone: messages with citation chips, tool rows, approval and memory proposal
  * cards, the change bars with their reviews (files and Revit), and a composer with the agent and
- * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel,
+ * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
 export function RemoteChat({ conversationId, scopes }: { conversationId: string; scopes: DeviceScope[] }) {
@@ -49,6 +49,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const core = useCore();
   const [, openChat] = useOpenChat();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
+  /** A group chat running in this chat: the composer writes to it (group.say). */
+  const groupRun = runningGroup(thread);
   const [conv, setConv] = useState<Conversation>();
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -96,7 +98,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   // The lists for the picker: read-only, never keys or server addresses.
   useEffect(() => {
     if (!canSend) return;
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind === "native" || x.status === "ready")), () => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id === "native" || x.status === "ready")), () => {});
     core.call("providers.list", {}).then(setAccounts, () => {});
   }, [core, canSend]);
 
@@ -183,6 +185,19 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
 
   const send = async () => {
     const body = text.trim();
+    // A group chat runs here: the message goes to it (group.say), before its next turn. Text only.
+    if (body && groupRun) {
+      if (atts.length) return setError(t("chat.groupTextOnly"));
+      setError(undefined);
+      setText("");
+      try {
+        await core.call("group.say", { conversationId, text: body });
+      } catch (e) {
+        setText(body);
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (!body || thread.activeRun) return;
     setError(undefined);
     const cmd = parseCommand(body, PHONE_COMMANDS);
@@ -198,7 +213,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
         }
         return;
       }
-      return openSheet({ kind: cmd.command.name as "pipeline" | "parallel" | "handoff", ...(cmd.arg ? { task: cmd.arg } : {}) });
+      return openSheet({ kind: cmd.command.name as "pipeline" | "parallel" | "group" | "handoff", ...(cmd.arg ? { task: cmd.arg } : {}) });
     }
     const sent = atts;
     setText("");
@@ -221,6 +236,10 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   };
   const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
     await core.call("parallel.run", { conversationId, ...q, ...chatModel() });
+    setSheet(undefined);
+  };
+  const runGroup = async (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => {
+    await core.call("group.run", { conversationId, ...q, ...chatModel() });
     setSheet(undefined);
   };
   const handOff = async (to: string, note: string) => {
@@ -384,7 +403,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             )}
             <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
             <textarea id="remote-prompt" rows={2} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              placeholder={t("phone.promptPh")} />
+              placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
             <div className="foot">
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
                 <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
@@ -394,7 +413,10 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
               </button>
               <span className="grow" />
               {thread.activeRun ? (
-                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                <>
+                  {groupRun && <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>}
+                  <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                </>
               ) : (
                 <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>
               )}
@@ -423,6 +445,11 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
       {sheet?.kind === "parallel" && (
         <RemoteSheet title={t("phone.runParallel")} onClose={() => setSheet(undefined)}>
           <ParallelDialog agents={agents} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runParallel} onCancel={() => setSheet(undefined)} />
+        </RemoteSheet>
+      )}
+      {sheet?.kind === "group" && (
+        <RemoteSheet title={t("run.group")} onClose={() => setSheet(undefined)}>
+          <GroupDialog agents={agents} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runGroup} onCancel={() => setSheet(undefined)} />
         </RemoteSheet>
       )}
       {sheet?.kind === "handoff" && (

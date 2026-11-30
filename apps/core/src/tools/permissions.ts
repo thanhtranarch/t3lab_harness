@@ -26,6 +26,8 @@ interface Pending {
   toolId: string;
   projectId?: string | null;
   risk: ToolRisk;
+  /** Answered once only (a remote caller's request): no rule is stored from the answer. */
+  once?: boolean;
   resolve: (d: PermissionDecision) => void;
 }
 
@@ -50,7 +52,7 @@ export interface PermissionEngineOptions {
 export class PermissionEngine {
   private data: PermissionSettings = structuredClone(DEFAULT_PERMISSION_SETTINGS);
   private readonly pending = new Map<string, Pending>();
-  readonly policy: PermissionPolicy;
+  policy: PermissionPolicy;
 
   constructor(private readonly o: PermissionEngineOptions = {}) {
     this.policy = o.policy ?? readPolicy(o.policyFile);
@@ -65,6 +67,11 @@ export class PermissionEngine {
 
   get file(): string | undefined {
     return this.o.file;
+  }
+
+  /** A new IT policy cap (the policy file changed). Chats keep their mode; the cap applies at each decision. */
+  setPolicy(policy: PermissionPolicy): void {
+    this.policy = policy;
   }
 
   settings(): PermissionSettings {
@@ -131,10 +138,10 @@ export class PermissionEngine {
   }
 
   /** Creates a request; the returned promise settles when the user answers or the run is cancelled. */
-  ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
+  ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk; once?: boolean } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
     const requestId = `perm_${ulid()}`;
     const decision = new Promise<PermissionDecision>((resolve) => {
-      this.pending.set(requestId, { conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", resolve });
+      this.pending.set(requestId, { conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", ...(info.once ? { once: true } : {}), resolve });
       signal?.addEventListener("abort", () => this.respond(requestId, "deny"), { once: true });
     });
     return { requestId, decision };
@@ -150,7 +157,7 @@ export class PermissionEngine {
     if (!p) return false;
     this.pending.delete(requestId);
     let d = decision;
-    if ((d === "allow_conversation" || d === "allow_project") && !offersRemember(p.risk)) d = "allow_once";
+    if ((d === "allow_conversation" || d === "allow_project") && (!offersRemember(p.risk) || p.once)) d = "allow_once";
     if (d === "allow_project" && (from === "device" || !p.projectId)) d = "allow_once";
     if (d === "allow_conversation") this.addRule({ effect: "allow", scope: "chat", conversationId: p.conversationId, tool: p.toolId }, "prompt");
     if (d === "allow_project") this.addRule({ effect: "allow", scope: "project", projectId: p.projectId!, tool: p.toolId }, "prompt");
