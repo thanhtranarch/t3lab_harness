@@ -1,6 +1,7 @@
 import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
+import { UserToolError, type UserToolStore } from "../tools/userTools.js";
 import type { PriceStore } from "../pricing/store.js";
 import type { HostBridge } from "../bridge/hostBridge.js";
 import { exportRevitModel, revitExportPath, writeRevitExport } from "../knowledge/revitExport.js";
@@ -12,7 +13,7 @@ import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
@@ -58,8 +59,12 @@ import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
 import { PresetAgent, type AgentPresetStore } from "../agents/presets.js";
+import { A2aAgent, fetchAgentCard, newA2aConfig, type A2aAgentOptions } from "../agents/a2a.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
+import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
+import type { SecretMasker } from "../security/masker.js";
+import { handleA2aRoute } from "./a2aRoutes.js";
 
 export interface ServerDeps {
   host: string;
@@ -113,6 +118,8 @@ export interface ServerDeps {
   router?: RouterService;
   /** MCP servers added in the app. */
   extensions?: ExtensionStore;
+  /** HTTP and script tools made in Builder. UI token only. */
+  userTools?: UserToolStore;
   /** The user's model prices. */
   prices?: PriceStore;
   /** The Revit bridge, for exporting the open model to knowledge. */
@@ -143,12 +150,16 @@ export interface ServerDeps {
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
   /** Agent presets made in Builder → Agents (agent-presets.json). UI token only; a device may chat with them. */
   presets?: { store: AgentPresetStore; make: (p: AgentPreset) => PresetAgent; agents: AgentRegistry };
+  /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
+  a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
   checks?: ChecksStore;
   /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
+  a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -168,6 +179,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
   "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  // Remote A2A agents send chat text to another host: adding, testing, keys and removing are the person at the desktop.
+  "agents.testA2a", "agents.saveA2a", "agents.setA2aKey", "agents.removeA2a",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
@@ -179,6 +192,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
+  "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test",
   // Model prices change what runs may cost and what the router picks.
   "prices.get", "prices.set",
   // Writes a file into the project folder from the open model.
@@ -189,6 +204,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "policy.get",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
+  "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
 ]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
@@ -278,7 +295,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 /** Device calls that are written to the audit trail. */
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
-  "pipeline.run", "parallel.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+  "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
   "consent.respond",
 ]);
 
@@ -315,6 +332,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
     }
+    // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
+    if (d.a2aPublish && handleA2aRoute(req, res, caller, {
+      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish(),
+      address: (r) => addressOf(r, caller),
+      base: (c) => (c.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${c.host}`),
+      ...(d.a2aPublish.masker ? { masker: d.a2aPublish.masker } : {}),
+    })) return;
     if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
       if (req.method !== "POST") return json(res, 405, { error: "POST only" });
       if (!policy.remote()) return json(res, 403, { error: POLICY_OFF_MESSAGE });
@@ -444,6 +468,27 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const remoteSvc = () => {
       if (!remote) throw new RpcFailure("internal", "Remote access is not available");
       return remote;
+    };
+    const pub = () => {
+      if (!d.a2aPublish) throw new RpcFailure("internal", "Publishing agents is not available");
+      return d.a2aPublish;
+    };
+    /** What Connections → Agents → Publish shows: settings, keys and where callers reach the agents. */
+    const publishStatus = (): Results["a2aPublish.status"] => {
+      const p = pub();
+      const l = lanControl.running();
+      const ts = remote?.tailscaleHost();
+      return {
+        settings: p.store.settings(),
+        allowed: policy.a2aPublish(),
+        keys: p.store.keys(),
+        endpoints: [
+          { where: "this-pc", base: `http://127.0.0.1:${loopback.port}` },
+          ...(l ? [{ where: "lan" as const, base: `http://${l.host}:${l.port}` }] : []),
+          ...(ts ? [{ where: "tailscale" as const, base: `https://${ts}` }] : []),
+        ],
+        running: p.host.running(),
+      };
     };
 
     /**
@@ -703,6 +748,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: d.pipelines?.delete((p as unknown as { id: string }).id) ?? false };
         case "pipeline.run":
         case "parallel.run":
+        case "group.run":
         case "chat.handoff": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
           const q = RequestSchemas[method].parse(raw) as { accountId?: string; models?: Record<string, { accountId: string }> };
@@ -710,7 +756,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           try {
             if (method === "pipeline.run") return d.hub.startPipeline(RequestSchemas["pipeline.run"].parse(raw));
             if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
+            if (method === "group.run") return d.hub.startGroup(RequestSchemas["group.run"].parse(raw));
             return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "group.say": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          try {
+            return d.hub.groupSay(RequestSchemas["group.say"].parse(raw));
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -841,6 +897,64 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const cfg = d.processAgents?.store.get((p as unknown as { id: string }).id);
           if (!cfg) throw new RpcFailure("not_found", "Unknown process agent");
           return cfg;
+        }
+        case "agents.testA2a": {
+          // The user pressed Test: fetch the card only (no key, no message).
+          // IT policy: with external agents off, no remote agent is contacted or added.
+          policy.require(policy.someExternalAgent());
+          return fetchAgentCard(RequestSchemas["agents.testA2a"].parse(raw).url, d.a2a?.opts.fetch ? { fetch: d.a2a.opts.fetch } : {});
+        }
+        case "agents.saveA2a": {
+          const ra = d.a2a;
+          if (!ra) throw new RpcFailure("internal", "Remote agents are not available");
+          policy.require(policy.someExternalAgent());
+          const q = RequestSchemas["agents.saveA2a"].parse(raw);
+          const key = q.apiKey?.trim() || undefined;
+          if (key && q.auth.kind === "none") throw new RpcFailure("bad_request", "Choose how the key is sent (bearer token or API key header), or leave the key empty");
+          const test = await fetchAgentCard(q.url, ra.opts.fetch ? { fetch: ra.opts.fetch } : {});
+          if (!test.ok || !test.endpoint) throw new RpcFailure("bad_request", test.error ?? "The agent card could not be read");
+          if (q.auth.kind !== "none" && test.where === "cloud" && test.endpoint.url.startsWith("http:"))
+            throw new RpcFailure("bad_request", "The agent's address uses http:// on the internet: a key sent there can be read on the way. Use an https:// address");
+          let cfg;
+          try {
+            cfg = newA2aConfig(test, { name: q.name, auth: q.auth, timeoutMs: q.timeoutMs }, (id) => !!ra.agents.get(id) || !!ra.opts.store.get(id));
+            ra.opts.store.add(cfg);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+          if (key) {
+            ra.onSecret(key);
+            ra.opts.sessionKeys.set(cfg.id, key);
+          }
+          const agent = new A2aAgent(cfg, ra.opts);
+          ra.agents.add(agent);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.setA2aKey": {
+          const ra = d.a2a;
+          const q = RequestSchemas["agents.setA2aKey"].parse(raw);
+          const agent = ra?.agents.get(q.id);
+          if (!ra || !(agent instanceof A2aAgent)) throw new RpcFailure("not_found", "Unknown remote agent");
+          const key = q.apiKey.trim();
+          if (key) {
+            if (agent.cfg.auth.kind === "none") throw new RpcFailure("bad_request", `${agent.cfg.name} was added without a key; remove it and add it again with one`);
+            ra.onSecret(key);
+          }
+          // A cleared or replaced key also drops the one read from the keychain at start (keySet/keyFrom follow).
+          agent.setKey(key || undefined);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.removeA2a": {
+          const ra = d.a2a;
+          const id = RequestSchemas["agents.removeA2a"].parse(raw).id;
+          if (!ra || !ra.opts.store.get(id)) throw new RpcFailure("not_found", "Unknown remote agent");
+          await d.runner.closeSessions(id);
+          ra.opts.store.remove(id);
+          const gone = ra.agents.get(id);
+          if (gone instanceof A2aAgent) gone.setKey(undefined);
+          ra.agents.remove(id);
+          ra.opts.sessionKeys.delete(id);
+          return { ok: true };
         }
         case "agents.setEnabled":
         case "agents.check": {
@@ -1390,6 +1504,41 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "userTools.list":
+        case "userTools.save":
+        case "userTools.remove":
+        case "userTools.setEnabled":
+        case "userTools.setSecret":
+        case "userTools.test": {
+          if (!d.userTools) throw new RpcFailure("internal", "Builder tools are not available");
+          // IT policy: "userTools": "off" turns Builder tools off (listing and removing still work).
+          if (method !== "userTools.list" && method !== "userTools.remove") policy.require(policy.userTools());
+          try {
+            if (method === "userTools.list") return d.userTools.list();
+            if (method === "userTools.save") {
+              const q = RequestSchemas["userTools.save"].parse(raw);
+              return d.userTools.save(q.tool, { create: q.create === true });
+            }
+            if (method === "userTools.setEnabled") {
+              const q = RequestSchemas["userTools.setEnabled"].parse(raw);
+              return d.userTools.setEnabled(q.id, q.enabled);
+            }
+            if (method === "userTools.setSecret") {
+              const q = RequestSchemas["userTools.setSecret"].parse(raw);
+              d.userTools.setSecret(q.id, q.name, q.value);
+              return { ok: true };
+            }
+            if (method === "userTools.test") {
+              const q = RequestSchemas["userTools.test"].parse(raw);
+              return await d.userTools.test(q.tool, q.input);
+            }
+            d.userTools.remove(RequestSchemas["userTools.remove"].parse(raw).id);
+            return { ok: true };
+          } catch (err) {
+            if (err instanceof UserToolError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "routing.get":
         case "routing.evaluate":
         case "routing.eval":
@@ -1512,6 +1661,48 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (q.enabled) policy.require(policy.lan());
           return remoteSvc().setLan(q.enabled, q.host);
         }
+        case "a2aPublish.status":
+          return publishStatus();
+        case "a2aPublish.setEnabled": {
+          const q = RequestSchemas["a2aPublish.setEnabled"].parse(raw);
+          if (q.enabled) policy.require(policy.a2aPublish());
+          pub().store.setEnabled(q.enabled);
+          if (!q.enabled) pub().host.stopWhere(() => true);
+          return publishStatus();
+        }
+        case "a2aPublish.saveAgent": {
+          const a = RequestSchemas["a2aPublish.saveAgent"].parse(raw).agent;
+          if (!d.providers.get(a.accountId)) throw new RpcFailure("bad_request", `Unknown model account: ${a.accountId}`);
+          if (a.projectId && !d.store.getProject(a.projectId)) throw new RpcFailure("bad_request", "Unknown project");
+          try {
+            pub().store.saveAgent(a);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+          if (!a.enabled) pub().host.stopWhere((t) => t.agentId === a.id);
+          return publishStatus();
+        }
+        case "a2aPublish.removeAgent": {
+          const id = RequestSchemas["a2aPublish.removeAgent"].parse(raw).id;
+          pub().host.stopWhere((t) => t.agentId === id);
+          pub().store.removeAgent(id);
+          return publishStatus();
+        }
+        case "a2aPublish.createKey": {
+          const q = RequestSchemas["a2aPublish.createKey"].parse(raw);
+          const r = pub().store.createKey(q);
+          // The key is shown once; the masker learns it so it never lands in an event.
+          d.a2aPublish?.masker?.add(r.key);
+          return r;
+        }
+        case "a2aPublish.revokeKey": {
+          const id = RequestSchemas["a2aPublish.revokeKey"].parse(raw).id;
+          const ok = pub().store.revokeKey(id);
+          pub().host.stopWhere((t) => t.keyId === id);
+          return { ok };
+        }
+        case "a2aPublish.audit":
+          return pub().store.auditTrail(RequestSchemas["a2aPublish.audit"].parse(raw).limit);
         case "remote.tailscaleServe":
           return remoteSvc().tailscaleServe();
         case "remote.tailscaleStop":
@@ -1647,9 +1838,12 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("projectId") };
     case "pipeline.run":
     case "parallel.run":
-      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
+    case "group.run":
+      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "moderator", "maxTurns", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
     case "chat.handoff":
       return { method, ...pick("conversationId", "agentId") };
+    case "group.say":
+      return { method, ...pick("conversationId"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "batch.start":
       return { method, ...pick("id"), ...(Array.isArray(p.files) ? { files: p.files.length } : {}) };
     case "batch.apply":

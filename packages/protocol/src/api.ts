@@ -33,9 +33,12 @@ import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
+import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
+import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
+import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
@@ -86,7 +89,7 @@ const RoutingTableSchema = z.object({
  */
 export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
 /** Methods that take `clientRequestId`. */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "batch.start"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -176,6 +179,32 @@ export const RequestSchemas = {
     model: z.string().min(1).optional(),
     /** Per-agent model for native children (the judge too, by its agent id). */
     models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * A group chat: 2 to 5 agents share one conversation on a task; the moderator ("round-robin",
+   * or an agent id) decides who speaks next, up to maxTurns turns. UI, and devices with send.
+   */
+  "group.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.groupMin).max(HUB2_DEFAULTS.groupMax),
+    moderator: z.string().min(1).max(100),
+    task: z.string().trim().min(1).max(20_000),
+    maxTurns: z.number().int().min(1).max(HUB2_DEFAULTS.groupTurnsMax).optional(),
+    accountId: z.string().optional(),
+    model: z.string().min(1).optional(),
+    /** Per-agent model for native participants (the moderator too, by its agent id). */
+    models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * The user writes to the group chat running in this chat (group.said): the message goes into
+   * the shared transcript before the next turn. Refused when no group chat runs there. Same
+   * callers as group.run (UI, and devices with send).
+   */
+  "group.say": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    text: z.string().trim().min(1).max(HUB2_DEFAULTS.groupSayChars),
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
@@ -515,6 +544,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
+  ...UserToolRequestSchemas,
   /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
   ...ScanTableRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
@@ -546,6 +577,16 @@ export const RequestSchemas = {
    * waits for the answer. Only its read tools are offered (no Hub), so a test never writes. UI only.
    */
   "agentPresets.test": z.object({ id: z.string().min(1).max(60), text: z.string().trim().min(1).max(4000), projectId: z.string().optional() }),
+  /** Fetches a remote agent's A2A Agent Card (the user pressed Test). Sends no key and no message. UI only. */
+  "agents.testA2a": z.object({ url: z.string().min(1).max(2000) }),
+  /** Adds a remote A2A agent: fetches its card again and saves it off (a2a-agents.json). The key stays in memory; the desktop app also puts it in the keychain. UI only. */
+  "agents.saveA2a": z.object({ url: z.string().min(1).max(2000), name: z.string().trim().max(80).optional(), auth: A2aAuthSchema.default({ kind: "none" }), apiKey: z.string().max(8000).optional(), timeoutMs: z.number().int().min(5_000).max(3_600_000).optional() }),
+  /** Sets (or, with an empty value, clears) a remote agent's key for this run of the Core. UI only. */
+  "agents.setA2aKey": z.object({ id: z.string().regex(A2A_ID_RE), apiKey: z.string().max(8000) }),
+  /** Removes a remote agent and what it remembered per chat. UI only. */
+  "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
+  /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
+  ...A2aPublishRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -595,7 +636,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, UserToolResults, A2aPublishResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -609,6 +650,10 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "agentPresets.save": { preset: AgentPreset; agent: AgentDescriptor };
   "agentPresets.remove": { ok: boolean };
   "agentPresets.test": AgentPresetTestResult;
+  "agents.testA2a": A2aCardTest;
+  "agents.saveA2a": AgentDescriptor;
+  "agents.setA2aKey": AgentDescriptor;
+  "agents.removeA2a": { ok: boolean };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "conversation.search": ConversationSearchHit[];
@@ -643,6 +688,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "pipeline.delete": { ok: boolean };
   "pipeline.run": { runId: string; messageId: string };
   "parallel.run": { runId: string; messageId: string };
+  "group.run": { runId: string; messageId: string };
+  "group.say": { messageId: string };
   "chat.handoff": { runId: string; handoffId: string };
   "hub.settings": { settings: HubSettings; defaults: HubSettings };
   "hub.setSettings": HubSettings;

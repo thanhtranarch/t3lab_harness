@@ -4,10 +4,11 @@ import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { AgentPresetsPanel } from "./AgentPresetsPanel";
 import { PipelinesPanel } from "./PipelinesPanel";
+import { UserToolsPanel } from "./UserToolsPanel";
 
-type Tab = "agents" | "pipelines";
+type Tab = "agents" | "tools" | "pipelines";
 
-/** Builder (11 screen 15): the agent wizard and the pipeline editor. */
+/** Builder (11 screen 15): the agent wizard, tools the user makes (HTTP and script) and the pipeline editor. */
 export function BuilderView() {
   const core = useCore();
   const t = useT();
@@ -29,9 +30,11 @@ export function BuilderView() {
       <h1 className="t3-display">{t("app.railAgents")}</h1>
       <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railAgents")}>
         <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>{t("apreset.tabAgents")}</button>
+        <button role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{t("utool.tabTools")}</button>
         <button role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>{t("apreset.tabPipelines")}</button>
       </div>
       {tab === "agents" && <AgentPresetsPanel />}
+      {tab === "tools" && <UserToolsPanel />}
       {tab === "pipelines" && (
         <>
           {error && <p className="run-error notice" role="alert">{error}</p>}
