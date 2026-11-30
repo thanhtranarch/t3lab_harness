@@ -24,6 +24,7 @@ const VI: Rule[] = [
   [/^This device may not call (\S+)\./, (m) => `Thiết bị này không được phép làm việc này (${m[1]}). Hãy đổi quyền trong Settings → Devices trên máy tính.`],
   [/^This device was revoked/, () => "Thiết bị này đã bị thu hồi quyền. Hãy ghép nối lại từ máy tính."],
   [/^The CLI token cannot call (.+)$/, (m) => `Token CLI không gọi được ${m[1]}.`],
+  [/^Turned off by your organization's policy\.$/, () => "Chính sách của tổ chức đã tắt chức năng này."],
   [/^No model is set up\./, () => "Chưa chọn model. Hãy chọn model trong một chat trên máy tính trước."],
   [/^clientRequestId (\S+) was already used for a different (\S+) request$/, (m) => `Mã yêu cầu ${m[1]} đã được dùng cho một yêu cầu ${m[2]} khác.`],
   [/^"(.+)" is already used by another tool server\. Choose another id\.$/, (m) => `"${m[1]}" đã được dùng cho một tool server khác. Hãy chọn id khác.`],

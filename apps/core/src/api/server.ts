@@ -1,4 +1,4 @@
-import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import type { PriceStore } from "../pricing/store.js";
@@ -57,6 +57,7 @@ import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
 import type { AgentRegistry } from "../agents/runtime.js";
+import { OrgPolicy, PolicyError } from "../policy/policy.js";
 
 export interface ServerDeps {
   host: string;
@@ -142,6 +143,8 @@ export interface ServerDeps {
   checks?: ChecksStore;
   /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
   reports?: ReportService;
+  /** The IT policy (docs/it-deployment.md). Default: no policy. */
+  policy?: OrgPolicy;
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -178,7 +181,12 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "knowledge.importRevit",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
+  // The IT policy in force: read-only, for the Settings notes.
+  "policy.get",
 ]);
+
+/** Methods that only work while the IT policy allows remote clients (9.7). */
+const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart", "remote.tailscaleServe"]);
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
@@ -272,6 +280,7 @@ const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
   /** clientRequestId results, shared by every connection (P3). */
   const idempotency = new IdempotencyCache();
+  const policy = d.policy ?? new OrgPolicy();
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
@@ -296,6 +305,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     }
     if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
       if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+      if (!policy.remote()) return json(res, 403, { error: POLICY_OFF_MESSAGE });
       if (!originAllowed(req, caller)) return json(res, 403, { error: "Cross-site request refused" });
       void deviceRoute(path, req, res, caller).catch(() => {
         if (!res.headersSent) json(res, 400, { error: "Bad request" });
@@ -308,6 +318,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       void serveDrawingFile(req, res, {
         authorized: (r) => {
           if (!caller.remote && sameToken(tokenFrom(r), d.token)) return true;
+          if (!policy.remote()) return false;
           const auth = r.headers.authorization;
           const dev = auth?.startsWith("Bearer ") && d.devices ? d.devices.authenticate(auth.slice(7), caller.route) : undefined;
           return !!dev && deviceMayCall(dev.scopes, "drawings.open");
@@ -375,12 +386,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     let scope: Scope | undefined;
     let device: Device | undefined;
     if (ticket && d.devices) {
+      if (!policy.remote()) return refuse(socket, "403 Forbidden");
       device = d.devices.redeemTicket(ticket);
       if (device) scope = "device";
     } else if (!caller.remote) {
       // The UI and CLI tokens work on loopback only: never on the LAN listener or through a tunnel.
       const given = tokenFrom(req);
       scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+      // cliAccess "off": the CLI token opens nothing.
+      if (scope === "cli" && !policy.cli()) return refuse(socket, "403 Forbidden");
     }
     if (url.pathname !== "/ws" || !scope) return refuse(socket, "401 Unauthorized");
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope, device));
@@ -513,6 +527,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const me = scope === "device" ? deviceNow() : undefined;
       if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
       if (USER_ONLY_METHODS.has(method) && scope !== "ui") throw new RpcFailure("forbidden", `Only the desktop app can call ${method}`);
+      if (REMOTE_METHODS.has(method) && !policy.remote()) throw new RpcFailure("forbidden", POLICY_OFF_MESSAGE);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
@@ -526,6 +541,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       try {
         result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
       } catch (err) {
+        if (err instanceof PolicyError) throw new RpcFailure("forbidden", err.message);
         if (err instanceof IdempotencyConflict) throw new RpcFailure("bad_request", err.message);
         throw err;
       }
@@ -551,6 +567,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
       }
       switch (method) {
+        case "policy.get":
+          return policy.state;
         case "core.info":
           return {
             version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
@@ -736,6 +754,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!pa) throw new RpcFailure("internal", "Process agents are not available");
           const q = RequestSchemas["agents.saveProcess"].parse(raw);
           const cfg = q.config;
+          policy.require(policy.agent(cfg.id));
           const have = pa.agents.get(cfg.id);
           if (have && !(have instanceof ProcessJsonAgent && pa.store.get(cfg.id))) throw new RpcFailure("bad_request", `The id "${cfg.id}" is already used by another agent`);
           if (have) await d.runner.closeSessions(cfg.id);
@@ -770,6 +789,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return a.check();
           }
           if (!a.setEnabled) throw new RpcFailure("bad_request", "This agent cannot be turned off");
+          if (q.enabled) policy.require(policy.agent(q.id));
           try {
             const set = a.setEnabled(q.enabled, q.acceptNotice ?? false);
             const desc = d.hub?.describe(set) ?? set;
@@ -886,6 +906,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return d.catalog.sources();
           }
           const q = p as unknown as { id: string; bridgePath?: string; projectId?: string };
+          if (method === "mcpCatalog.install" || method === "mcpCatalog.connect") policy.require(policy.catalogEntry(q.id));
           try {
             if (method === "mcpCatalog.install") return await d.catalog.install(q.id);
             if (method === "mcpCatalog.uninstall") return await d.catalog.uninstall(q.id);
@@ -1293,6 +1314,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "extensions.remove":
         case "extensions.restart": {
           if (!d.extensions) throw new RpcFailure("internal", "Extensions are not available");
+          if (method === "extensions.test" || method === "extensions.save" || method === "extensions.restart") policy.require(policy.extensions());
           try {
             if (method === "extensions.list") return d.extensions.list();
             if (method === "extensions.test") return await d.extensions.test(RequestSchemas["extensions.test"].parse(raw).extension);
@@ -1365,6 +1387,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "provider.saveCloudSettings": {
           if (!d.cloudProviders) throw new RpcFailure("internal", "Cloud providers are not available");
           const { settings, credentialRef } = RequestSchemas["provider.saveCloudSettings"].parse(raw);
+          policy.require(policy.account({ id: settings.kind, kind: settings.kind, where: "cloud" }));
           d.cloudProviders.save(settings, credentialRef);
           return { ok: true };
         }
@@ -1376,7 +1399,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           const q = RequestSchemas["provider.addServer"].parse(raw);
           try {
-            return d.servers.add(q);
+            const added = d.servers.add(q);
+            // A server on the internet is a cloud provider: the policy may not allow it.
+            if (!policy.account(added)) {
+              d.servers.remove(added.id);
+              throw new PolicyError();
+            }
+            return added;
           } catch (err) {
             if (err instanceof ServerInputError) throw new RpcFailure("bad_request", err.message);
             throw err;
@@ -1417,6 +1446,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return remoteSvc().status();
         case "remote.setLan": {
           const q = p as unknown as { enabled: boolean; host?: string };
+          if (q.enabled) policy.require(policy.lan());
           return remoteSvc().setLan(q.enabled, q.host);
         }
         case "remote.tailscaleServe":
@@ -1519,7 +1549,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       settings: d.remote.settings, devices: d.devices, loopbackPort: () => loopback.port, lan: lanControl,
       ...(d.remote.exec ? { exec: d.remote.exec } : {}), ...(d.remote.env ? { env: d.remote.env } : {}), ...(d.remote.platform ? { platform: d.remote.platform } : {}),
     });
-    await remote.restore();
+    // The policy may have turned the LAN listener off since the user turned it on: it stays off.
+    if (policy.lan()) await remote.restore();
   }
 
   return {

@@ -61,7 +61,8 @@ function envOf(text: string): Record<string, string> {
  * mcp.json. Paste the config from the server's README (Claude Desktop, Cursor or VS Code) or a
  * command, test it, tick the tools that may run without asking, and add it. It starts at once.
  */
-export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
+/** `locked`: the IT policy turned extensions off; servers can be removed, not added or restarted. */
+export function ExtensionsPanel({ onChange, locked = false }: { onChange: () => void; locked?: boolean }) {
   const t = useT();
   const core = useCore();
   const [items, setItems] = useState<Extension[]>([]);
@@ -162,8 +163,8 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
                 <td><span className={`t3-status ${STATUS[x.status][0]}`}>{x.detail ?? t(STATUS[x.status][1])}</span></td>
                 <td className="n">{x.toolCount}</td>
                 <td className="ext-actions">
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); refresh(); onChange(); })}>{t("common.remove")}</button>
                 </td>
               </tr>
@@ -172,7 +173,7 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
         </table>
       )}
 
-      {!open && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
+      {!open && !locked && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
 
       {open && (
         <section className="t3-card ext-card">

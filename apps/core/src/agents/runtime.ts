@@ -5,7 +5,7 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { FallbackReason, FallbackSide } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
 import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
@@ -139,6 +139,30 @@ export interface AgentRuntime {
 /** The agents the Core knows, by id. */
 export class AgentRegistry {
   private readonly agents = new Map<string, AgentRuntime>();
+  /** The IT policy's externalAgents check; undefined allows every agent. */
+  private allowed?: (id: string) => boolean;
+
+  /** Sets the IT policy check. The built-in agent is always allowed. */
+  setPolicy(allowed: (id: string) => boolean): void {
+    this.allowed = allowed;
+  }
+
+  /** Why the IT policy does not allow this agent, or undefined when it may run. */
+  blocked(id: string): string | undefined {
+    return id !== NATIVE_AGENT_ID && this.allowed && !this.allowed(id) ? POLICY_OFF_MESSAGE : undefined;
+  }
+
+  /** The agent's descriptor with the policy applied, or undefined when there is no such agent. */
+  descriptor(id: string): AgentDescriptor | undefined {
+    const a = this.agents.get(id);
+    return a ? this.describe(a.descriptor) : undefined;
+  }
+
+  /** A descriptor with the policy applied: a blocked agent is unavailable, off and managed. */
+  describe(d: AgentDescriptor): AgentDescriptor {
+    const why = this.blocked(d.id);
+    return why ? { ...d, status: "unavailable", detail: why, enabled: false, managed: true } : d;
+  }
 
   add(agent: AgentRuntime): this {
     this.agents.set(agent.descriptor.id, agent);
@@ -155,7 +179,7 @@ export class AgentRegistry {
 
   /** The built-in agent first, then the others in the order they were added. */
   list(): AgentDescriptor[] {
-    const all = [...this.agents.values()].map((a) => a.descriptor);
+    const all = [...this.agents.values()].map((a) => this.describe(a.descriptor));
     return [...all.filter((a) => a.kind === "native"), ...all.filter((a) => a.kind !== "native")];
   }
 }
