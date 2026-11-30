@@ -37,6 +37,7 @@ import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
 import { RouterService, routingFile } from "./routing/service.js";
 import { ExtensionStore } from "./tools/extensions.js";
+import { UserToolStore } from "./tools/userTools.js";
 import { PriceStore } from "./pricing/store.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -84,6 +85,8 @@ export interface Core {
   router: RouterService;
   /** MCP servers added in the app (Connections → Extensions). */
   extensions: ExtensionStore;
+  /** HTTP and script tools made in Builder. */
+  userTools: UserToolStore;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -130,6 +133,8 @@ export interface CoreOptions {
   autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs };
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
+  /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
+  userTools?: boolean;
   /** User skills folder (tests); default <data>/skills. */
   skillsDir?: string | null;
 }
@@ -234,6 +239,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
     onSecret: (v) => masker.add(v),
   });
+  // Builder tools (HTTP and script): user-tools.json; keys from the keychain (via the Shell) or memory, never the file.
+  const userTools = new UserToolStore({
+    file: memoryOnly ? null : join(cfg.dataDir, "user-tools.json"),
+    secrets,
+    onSecret: (v) => masker.add(v),
+    mask: (v) => masker.maskDeep(v),
+    // A tool may not call the Core's own listeners (API, Hub, LAN), known once they listen.
+    blockedPorts: () => [corePort, hubListener?.port ?? 0, server?.lan()?.port ?? 0].filter((p) => p > 0),
+    uv: cfg.uvPath,
+    runtimesDir: memoryOnly ? undefined : join(cfg.dataDir, "runtimes"),
+    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+  });
+  userTools.load();
+  if (userTools.loadError) console.error(`[core] Builder tools: ${userTools.loadError}`);
+  if (builtTools || opts.userTools) userTools.attach(tools);
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
@@ -382,11 +402,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
-  const server: RunningServer = await startServer({
+  let server: RunningServer | undefined;
+  server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -412,6 +433,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     masker,
     router,
     extensions,
+    userTools,
     store,
     providers,
     tools,
