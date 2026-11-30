@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Build the Windows installer without GitHub Actions.** `scripts/build-windows.ps1` checks the tools and runs the CI build steps on your own PC (unsigned, no updates), with optional Revit / AutoCAD add-ins, portable zip and MSI. The workflows can run on a self-hosted runner through the `WINDOWS_RUNNER` / `LINUX_RUNNER` repository variables; the install checks refuse to replace an existing install or machine policy on such a PC. See [docs/release.md](docs/release.md).
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

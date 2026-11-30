@@ -1,6 +1,7 @@
 name: Windows build
 description: >
-  Builds the per-user NSIS installer and the portable zip of T3Lab Harness on windows-latest, with
+  Builds the per-user NSIS installer and the portable zip of T3Lab Harness on windows-latest (or a self-hosted
+  Windows runner, docs/release.md "Self-hosted runner"), with
   the Revit add-in inside (installed per user by the NSIS hook), optionally Authenticode-signed;
   then installs it silently for the current user, smoke-tests the installed Core and checks that the
   add-in was installed and is removed again by the uninstaller. Shared by ci.yml and release.yml.
@@ -232,8 +233,15 @@ runs:
       run: |
         # The runner has no Revit: an empty per-user add-ins folder for 2026 stands in for it.
         $addins = Join-Path $env:APPDATA "Autodesk\Revit\Addins"
+        $selfHosted = $env:RUNNER_ENVIRONMENT -eq "self-hosted"
+        # A self-hosted runner is not a fresh machine: this step installs the app for the runner's user and
+        # uninstalls it again, so it refuses to replace an existing install (docs/release.md "Self-hosted runner").
+        $existing = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
+        if ($existing) { throw "T3Lab Harness is already installed for this user ($($existing[0].FullName)); this step would replace and then uninstall it. Run the runner as a separate Windows user." }
+        $otherAddin = "$addins\2026\Other.addin"
+        $madeOther = -not (Test-Path $otherAddin)
         New-Item -ItemType Directory -Force "$addins\2026" | Out-Null
-        Set-Content "$addins\2026\Other.addin" "<RevitAddIns/>"
+        if ($madeOther) { Set-Content $otherAddin "<RevitAddIns/>" }
         $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
         Start-Process $setup.FullName -ArgumentList "/S" -Wait
         $roots = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
@@ -248,7 +256,8 @@ runs:
           if (-not (Test-Path $manifest)) { throw "The installer hook did not install the add-in into $addins\2026" }
           $asm = ([xml](Get-Content $manifest)).RevitAddIns.AddIn.Assembly
           if (-not (Test-Path "$addins\2026\$asm")) { throw "The manifest points to $asm, which is missing" }
-          if (Test-Path "$addins\2025") { throw "The hook created a folder for Revit 2025, which is not installed" }
+          # On a self-hosted PC Revit 2025 may really be installed, so the hook may rightly add that year.
+          if (-not $selfHosted -and (Test-Path "$addins\2025")) { throw "The hook created a folder for Revit 2025, which is not installed" }
           Write-Host "Add-in installed: $asm"
           $uninstaller = Join-Path $app "uninstall.exe"
           Start-Process $uninstaller -ArgumentList "/S", "_?=$app" -Wait
@@ -259,6 +268,7 @@ runs:
         } else {
           Write-Host "::warning::This build has no Revit 2026 add-in; the installer hook was not checked."
         }
+        if ($madeOther) { Remove-Item $otherAddin }
     # ── Per-machine MSI for IT (docs/it-deployment.md), only when asked. Last, so the portable zip and
     # the NSIS install test above keep the NSIS build's exe. The MSI overlay empties the update address:
     # an MSI install never runs the per-user NSIS updater; IT deploys each new MSI. ──
@@ -296,6 +306,7 @@ runs:
       env:
         MSI: ${{ steps.msi.outputs.path }}
       run: |
+        if (Test-Path (Join-Path $env:ProgramFiles "T3Lab Harness")) { throw "T3Lab Harness is already installed for all users in Program Files; this step would replace and then uninstall it. Use a machine without the MSI install." }
         $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
         $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$env:MSI`"", "/qn", "/norestart", "/l*v", "`"$log`"" -Wait -PassThru
         if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw "msiexec /i failed with $($p.ExitCode)" }
@@ -308,6 +319,8 @@ runs:
         if ($LASTEXITCODE -ne 0) { throw "The Core smoke test failed" }
         # The machine-wide IT policy: the installed Core must read it from %ProgramData%\T3Lab.
         $dir = Join-Path $env:ProgramData "T3Lab"
+        # Never delete a real machine policy (a self-hosted runner is not a fresh machine).
+        if (Test-Path $dir) { throw "$dir already exists on this machine; this check would overwrite and then delete it. Use a machine without a T3Lab machine policy." }
         New-Item -ItemType Directory -Force $dir | Out-Null
         Set-Content -Path "$dir\policy.json" -Value '{ "remoteClients": "off", "contact": "CI" }' -Encoding utf8
         try { node scripts/smoke-policy.mjs $node.FullName "$res/core/main.mjs" "$dir\policy.json"; $code = $LASTEXITCODE }
