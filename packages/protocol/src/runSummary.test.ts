@@ -150,6 +150,18 @@ describe("summarizeRun", () => {
     expect(s.checks).toEqual([{ kind: "revit_warnings", before: 1, after: 1 }]);
   });
 
+  it("uses changed item IDs for a delayed first snapshot and ignores items staged by another run", () => {
+    const { out, add } = recorder();
+    const other = item("other", 80);
+    const a = item("a", 90);
+    const b = item("b", 100);
+    add(100, "changeset.updated", { changeSet: set([other, a]), changedItemIds: [a.id] });
+    add(100, "changeset.updated", { changeSet: set([other, a, b]), changedItemIds: [b.id] });
+
+    const latest = set([other, a, b].map((i) => ({ ...i, status: "copied" })), "applied-to-copy");
+    expect(summarizeRun(out, { latest })?.changes).toMatchObject({ files: 2, copied: 2, applied: 0 });
+  });
+
   it("gives one entry per Revit document, with its element count", () => {
     const { out, add } = recorder();
     const row = (id: string, elementId: number, t = 120) => ({

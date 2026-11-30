@@ -4,8 +4,8 @@ import { useCore } from "../core/useCore";
 import { setLanguagePref, useLanguagePref, useT } from "../i18n";
 
 /**
- * Settings → Language (screen 18, "Language (EN / VI)"). The UI language applies at once, without
- * a reload. What the agent answers in is a separate setting: the UI language never changes it.
+ * Settings → Language (screen 18, "Language (EN / VI)"). The UI language applies without a reload
+ * once its catalogue is ready. The agent's answer language is a separate setting.
  */
 export function LanguageSettings() {
   const t = useT();
@@ -18,10 +18,14 @@ export function LanguageSettings() {
     core.call("ui.settings", {}).then(setUi, (e: Error) => setError(e.message));
   }, [core]);
 
-  const save = (patch: Partial<UiSettings>) => {
+  const save = async (patch: Partial<UiSettings>) => {
     setError(undefined);
-    if (patch.language) setLanguagePref(patch.language);
-    core.call("ui.setSettings", { settings: patch }).then(setUi, (e: Error) => setError(e.message));
+    try {
+      if (patch.language && !(await setLanguagePref(patch.language))) return;
+      setUi(await core.call("ui.setSettings", { settings: patch }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const languages: { id: UiLanguage; label: string }[] = [
@@ -42,7 +46,7 @@ export function LanguageSettings() {
         <div className="lang-options" role="radiogroup" aria-label={t("language.uiLabel")}>
           {languages.map((l) => (
             <label key={l.id} className="lang-option">
-              <input type="radio" name="ui-language" checked={(ui?.language ?? pref) === l.id} onChange={() => save({ language: l.id })} />
+              <input type="radio" name="ui-language" checked={pref === l.id} onChange={() => void save({ language: l.id })} />
               <span lang={l.id === "vi" ? "vi" : l.id === "en" ? "en" : undefined}>{l.label}</span>
             </label>
           ))}

@@ -4,6 +4,7 @@
  * The Core also pushes { type: "event", event } for subscribed conversations.
  */
 import { z } from "zod";
+import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
@@ -35,10 +36,7 @@ import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
-
-/** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
-export const MAX_IMAGE_BASE64 = 5_000_000;
-export const MAX_IMAGES = 4;
+import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({
@@ -71,6 +69,7 @@ export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
   "conversation.list": z.object({ projectId: z.string().optional() }),
+  "conversation.search": z.object({ projectId: z.string().min(1).max(100), query: z.string().trim().min(1).max(200) }),
   "project.list": z.object({}),
   "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional() }),
   "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional() }),
@@ -198,7 +197,7 @@ export const RequestSchemas = {
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /** Creates or replaces a user or project skill file. User only. */
-  "skills.save": z.object({ skill: SkillInputSchema }),
+  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional() }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
@@ -417,6 +416,9 @@ export const RequestSchemas = {
   "queue.set": QueueSetSchema,
   "provider.models": z.object({ accountId: z.string() }),
   "provider.health": z.object({ accountId: z.string() }),
+  "provider.cloudSettings": z.object({}),
+  "provider.saveCloudSettings": z.object({ settings: CloudProviderSettingsSchema, credentialRef: CloudCredentialRefSchema }),
+  "provider.removeCloudSettings": z.object({ kind: z.enum(CLOUD_PROVIDER_KINDS) }),
   /** Adds an OpenAI-compatible server by base URL (4.5). Makes no network call. */
   "provider.addServer": z.object({
     label: z.string().trim().min(1).max(80),
@@ -495,6 +497,13 @@ export interface Conversation {
   updatedAt: string;
 }
 
+export interface ConversationSearchHit {
+  conversationId: string;
+  title: string;
+  messageId: string;
+  snippet: string;
+}
+
 export interface ProviderAccount {
   id: string;
   kind: ProviderKind;
@@ -526,6 +535,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "agents.processConfig": ProcessAgentConfig;
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
+  "conversation.search": ConversationSearchHit[];
   "project.list": Project[];
   "project.create": Project;
   "project.update": Project;
@@ -658,6 +668,9 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "queue.set": QueueInfo;
   "provider.models": ModelInfo[];
   "provider.health": HealthResult;
+  "provider.cloudSettings": CloudProviderConnection[];
+  "provider.saveCloudSettings": { ok: true };
+  "provider.removeCloudSettings": { ok: true };
   "provider.addServer": ProviderAccount;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;

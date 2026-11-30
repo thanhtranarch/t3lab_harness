@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type UserConfig } from "vite";
 import { collect, noticesJson } from "../../scripts/third-party.mjs";
 
 const NOTICES = "third-party-licenses.json";
@@ -22,10 +22,13 @@ function thirdPartyLicenses(): Plugin {
 }
 
 // Tauri expects a fixed dev port and serves the built files from ../dist.
-export default defineConfig({
+const config = {
   plugins: [react(), thirdPartyLicenses()],
   clearScreen: false,
   server: { port: 5173, strictPort: true, host: "127.0.0.1" },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  build: { target: "es2022", outDir: "dist", sourcemap: true },
-});
+  build: { target: "es2022", outDir: "dist", sourcemap: true, manifest: true },
+  test: { setupFiles: ["./src/i18n/testSetup.ts"] },
+} satisfies UserConfig & { test: { setupFiles: string[] } };
+
+export default defineConfig(config);

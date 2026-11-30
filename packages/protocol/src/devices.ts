@@ -77,6 +77,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
 
 /** Methods no device may call whatever its scopes: the never-list of 9.7, checked by the tests. */
 export const DEVICE_NEVER_METHODS: readonly Method[] = [
+  "conversation.search",
   "core.info", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
   "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "changeset.settings", "changeset.setSettings",

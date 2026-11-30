@@ -1,7 +1,7 @@
 import type { BusEvent, PermissionDecision, PermissionRequestedPayload, PermissionResolvedPayload } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore, useOpenChat } from "../core/useCore";
-import { PermissionCard } from "./ChatView";
+import { PermissionCard } from "./PermissionCard";
 import { useT } from "../i18n";
 
 /**

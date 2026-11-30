@@ -2,7 +2,7 @@ import { revitDocumentName, type BatchRun, type BusEvent, type ChangeSet, type C
 import { useCallback, useEffect, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
-import { PermissionCard } from "../views/ChatView";
+import { PermissionCard } from "../views/PermissionCard";
 import { ConsentCard } from "../views/LiveView";
 import { QuestionCard } from "../views/HubParts";
 import { ProposalCard } from "../views/Hub2Parts";

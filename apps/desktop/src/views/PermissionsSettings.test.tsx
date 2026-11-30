@@ -5,7 +5,7 @@ import { summaryRows } from "../core/runView";
 import { CheckResults, ExportButtonsView, SET_STATE } from "./IssueExport";
 import { inputOf, PermissionsSettingsView, type PermissionsViewProps } from "./PermissionsSettings";
 import { checkOf, ProjectChecksView } from "./ProjectChecks";
-import { PermissionCard } from "./ChatView";
+import { PermissionCard } from "./PermissionCard";
 import { t } from "../i18n";
 
 const noop = () => {};

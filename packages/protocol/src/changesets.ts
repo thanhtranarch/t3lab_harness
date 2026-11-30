@@ -189,6 +189,8 @@ export interface ChangeSet {
 /** Payload of changeset.updated, changeset.applied and changeset.discarded: the whole set, without file text. */
 export interface ChangeSetEventPayload {
   changeSet: ChangeSet;
+  /** Items changed by this staging or write action, for attribution to its run. Absent on older events. */
+  changedItemIds?: string[];
 }
 
 /** Both sides of one change, for the review panel's diff. null means "did not exist" (files) or "no value" (Revit). */

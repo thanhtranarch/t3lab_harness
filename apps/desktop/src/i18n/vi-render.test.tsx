@@ -2,7 +2,7 @@ import type { ChangeSet, RunSummary } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChangeBars } from "../views/ChangeBars";
-import { PermissionCard } from "../views/ChatView";
+import { PermissionCard } from "../views/PermissionCard";
 import { ComposerHelp } from "../views/ComposerParts";
 import { RunSummaryCard } from "../views/RunSummaryCard";
 import { ChatActionsView } from "../remote/RemoteParts";

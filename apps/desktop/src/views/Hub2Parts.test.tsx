@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ThreadOrchestration } from "../core/thread";
 import { RemoteApprovalsView } from "../remote/RemoteApprovals";
-import { PermissionCard } from "./ChatView";
+import { PermissionCard } from "./PermissionCard";
 import { HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, usableAgents } from "./Hub2Parts";
 
 const noop = () => {};

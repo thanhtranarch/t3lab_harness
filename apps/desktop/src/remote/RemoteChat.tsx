@@ -7,7 +7,7 @@ import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, menti
 import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
-import { PermissionCard } from "../views/ChatView";
+import { PermissionCard } from "../views/PermissionCard";
 import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
 import { ComposerMenu, type MenuItem } from "../views/ComposerParts";

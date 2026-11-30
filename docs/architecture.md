@@ -106,6 +106,11 @@ Reasons:
    able to reach the Core when the main window is closed (tray mode). A crash in an agent or
    MCP server must not close the UI.
 
+The frontend loads the desktop or paired-device entry and the preferred catalogue in parallel.
+Desktop Chat is ready first. Other desktop screens, the Chat graph and sequence, and the PDF
+renderer load on demand. The Core benchmark keeps a 120 KB gzip budget for the main UI chunk
+and a 175 KiB gzip budget for the full desktop startup path including the larger of EN and VI.
+
 Honest cost:
 
 - We bundle Node for the Core, so the installer is **not** tiny. Estimate: 90–140 MB
@@ -401,7 +406,9 @@ flowchart TB
     remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
-    logs\
+    shell.json         Shell settings (Allow DevTools)
+  logs\                shell.log (Shell start, Core start, page loads, UI errors, panics) and
+                       core.log (the Core's stderr); each cut to <name>.1 at 2 MB
   runtimes\            managed, downloaded on demand
     python\            Python builds managed by uv
     venvs\<server-id>\ one environment per MCP server / worker
@@ -410,7 +417,12 @@ flowchart TB
   cache\               safe to delete
 ```
 
-Portable mode: if a file `portable.flag` is next to the exe, `data\` and `runtimes\` are created
+The Shell passes `data\` to the Core as `T3_DATA_DIR`; it is the same folder the Core and the `t3lab`
+CLI use by default. (Builds before 2026-11-28 used `%LOCALAPPDATA%\vn.t3lab.harness\data`, so the CLI
+did not find the app's Core; the Shell moves that folder once, if the new one does not exist yet.
+WebView2's own profile stays in `%LOCALAPPDATA%\vn.t3lab.harness\EBWebView`.)
+
+Portable mode: if a file `portable.flag` is next to the exe, `data\`, `logs\` and `runtimes\` are created
 next to the exe instead (USB stick or network folder). Secrets still go to the Credential
 Manager of the current Windows user.
 
@@ -446,7 +458,7 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
 | Works offline | Yes, with local models | No |
 | Policy risk | Low | Medium to high, different per vendor (4.3) |
-| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, mock) | Designed, steps 4–6 in 12.2 |
+| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, Bedrock, Vertex AI, Azure OpenAI, mock) | Designed, steps 4–6 in 12.2 |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
 consumer service itself and never sends a plan token to a model API.
@@ -517,7 +529,7 @@ export type StreamEvent =
   | { type: "error"; code: string; message: string; retryable: boolean };
 
 export interface ProviderAdapter {
-  readonly kind: "anthropic" | "openai" | "gemini" | "openai-compatible" | "ollama";
+  readonly kind: ProviderKind; // includes the Bedrock, Vertex and Azure kinds
   listModels(): Promise<ModelInfo[]>;
   chat(req: ChatRequest): AsyncIterable<StreamEvent>;
   countTokens?(req: ChatRequest): Promise<number>;       // optional; else estimate
@@ -563,13 +575,33 @@ Design rules:
 |---|---|---|---|
 | **Anthropic** | Messages API (`api.anthropic.com`) | API key from the Anthropic Console | Streaming, tools, images, PDF input, prompt caching. |
 | **OpenAI** | Responses API (preferred); Chat Completions kept for compatibility | API key from the OpenAI platform | Streaming, tools, images. |
-| **Google Gemini** | Gemini API (Google AI Studio key). Vertex AI as a later option for companies. | API key | Streaming, tools, images. |
+| **Google Gemini** | Gemini API (Google AI Studio key). Vertex AI is available as a separate company connection. | API key | Streaming, tools, images. |
 | **Ollama** | `http://localhost:11434` (native API or its OpenAI-compatible `/v1`) | none | Auto-detect on start. Tool support depends on the model. |
 | **LM Studio** | `http://localhost:1234/v1` (OpenAI-compatible) | none | Auto-detect on start. |
 | **Other OpenAI-compatible** | User gives base URL (+ optional key) | optional key | llama.cpp server, vLLM, company gateways, OpenRouter, etc. |
 
-Companies may also use Claude through Amazon Bedrock or Google Vertex AI, and OpenAI through
-Azure. These are extra adapters for v2; the interface above already fits them.
+Connections → Providers also supports one connection each for Claude on Amazon Bedrock,
+Claude on Google Vertex AI, and Azure OpenAI in public Azure. The app saves connection settings
+in a separate `cloud-providers.<kind>.json` file for each provider. Windows Credential Manager
+holds each set of credentials under a fresh reference. An edit writes its complete set before
+publishing the reference. Separate installs and overlapping edits use independent sets.
+The Core still reads the earlier shared settings file and slot-based credentials until a
+connection is edited. Re-save legacy connections to assign independent references.
+Changing a cloud account's destination or saved credential reference invalidates earlier
+local-to-cloud fallback consent.
+Restart the Core to apply changes. In browser development, set the corresponding variables
+from `.env.example` and restart the Core.
+
+| Provider | Discovery and inference | Credentials and access |
+|---|---|---|
+| Amazon Bedrock | Lists streaming Anthropic foundation models and active inference profiles in the configured region. Uses ConverseStream with the returned model or profile ID. | AWS IAM access key ID and secret access key, plus a session token for temporary credentials. The identity needs `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles` for profile discovery, and `bedrock:InvokeModelWithResponseStream` on the resources invoked. |
+| Google Vertex AI | Lists the Anthropic publisher catalog. Calls `streamRawPredict` with the returned model name in the configured project and location. Catalog entries may require model access to be enabled or may be unavailable in the selected location. | The service account email and private key obtain a short-lived Google Cloud access token. Enable the Vertex AI API and grant the service account access to use it and to invoke the selected publisher models. |
+| Azure OpenAI | Lists chat-capable OpenAI deployments through Azure Resource Manager. If deployment capabilities are missing, it checks the resource's model catalog for that exact model version. Sends chat completions to the resource's OpenAI v1 API using the deployment name. | The Microsoft Entra service principal acquires separate tokens for deployment discovery and inference. Grant resource-level Reader and Cognitive Services OpenAI User, or equivalent permissions. |
+
+All three stream chat, tool calls and usage through the existing provider interface. Azure
+and Bedrock use input capabilities where their discovery responses report them. Vertex's
+publisher listing does not report usable input capability limits, so the UI offers text by
+default. The catalog checks do not send prompts. The new adapters do not supply embeddings.
 
 #### B. Subscription connections (be careful)
 
@@ -687,6 +719,9 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 
 - **[DECISION]** A small **offline BIM eval set** in the repo (`evals/bim/`), run with a
   command against any account. It needs no internet when the account is local.
+  **Built (2026-11-28):** `evals/bim/README.md`, `pnpm eval:bim`, scoring in `apps/core/src/evals/bim.ts`;
+  each item is one request with the data in the message (or the real tool schemas), so it measures the
+  model, not the agent loop (that is the job of the Improve view's eval set).
 
   | Task group | Example question | How it is scored |
   |---|---|---|
@@ -948,7 +983,8 @@ key**, or a native agent on the Gemini API.
   step's output. A step that does not finish stops the pipeline. Writes go to the parent chat's
   change sets, as for agent_delegate. Events `pipeline.started`, `pipeline.step` (running /
   ended), `pipeline.finished`. Pipelines are data: `pipelines.json` in the data folder, edited
-  in Connections → Agents → Pipelines (at most 8 steps).
+  in Builder or Connections → Agents → Pipelines (at most 8 steps).
+  A saved pipeline can be duplicated into a new draft with the same ordered steps.
 - **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
   **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
   external agent's file write go to the change set of the child's own chat, so siblings never
@@ -1340,6 +1376,8 @@ Rules:
   the user saves first) and an existing target; a detached model is saved as a new
   central from a temporary copy. The set ends as `applied-to-copy` with `copy.path`; rows as `copied`.
   Workshared "detach and save as new central" of the *open* local model stays out of scope.
+  The run summary uses item IDs recorded by staging and write events to attribute copied rows to
+  their runs. Events saved before this field was added still use timestamp-based attribution.
 - **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
   change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
   `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
@@ -2809,6 +2847,9 @@ JSON Schema, which the C# and Python sides use for checks.
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Chat history and skill drafts | Chat searches saved message text in the selected project using local SQLite FTS5 and opens the matching message. The index includes existing messages and excludes attachments, reasoning and tool results. Search is desktop-only. A completed assistant reply can open an editable draft in Skills. Saving requires a user action, checks for shortcut collisions and uses the existing `$` skill flow. **Not done** — agent-initiated skill updates and automatic recall across conversations. |
+| Desktop startup | Separate desktop and paired-device entry points, one catalogue per startup, and lazy loading for secondary screens, diagrams and the PDF renderer. The benchmark checks all JavaScript needed to reach desktop Chat. **Not done** — cold-start measurements from installed Windows and macOS releases. |
+| v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
@@ -2926,7 +2967,7 @@ tools; they are not a goal of their own.
 - Handoff across runtimes inside a thread (budgeted summary, 5.6).
 - **Remote clients**: phone web UI over a private tunnel, pairing, scopes, device list (9.7).
 - **Fallback server** for model accounts, with the consent rule for local → cloud (4.5). One PR.
-- **Offline BIM eval set** (`evals/bim/`, runner command, results table) — one PR; then eval
+- **Offline BIM eval set** (`evals/bim/`, runner command, results table) — one PR (DONE, see 4.6); then eval
   badges in Providers and the measured CPU-only / GPU hardware guide (4.6) — one PR.
 - More ACP agents as pre-filled entries; the limited "non-interactive JSON" fallback (5.5).
 - Live agent graph and sequence diagram with Mermaid export, replay.
@@ -2940,17 +2981,22 @@ tools; they are not a goal of their own.
 - Auto-update, beta channel, offline pack.
 - Vietnamese UI (DONE, see above).
 
-v1 is complete except for one bullet: the **offline BIM eval set as `evals/bim/` with a runner command and a
-results table, eval badges in Providers and the measured hardware guide (4.6)** are not in the repo (the 10-case eval
-set of Improve exists).
+v1 is complete except for the second half of one bullet: the **offline BIM eval set** is in the repo
+(`evals/bim/`: 78 items in the 8 task groups of 4.6, rule-checked, every item with a reference reply that the
+tests run through the scorer; `pnpm eval:bim` runs it against any account or a server URL and writes
+`evals/bim/results/*.json` and the table in `evals/bim/RESULTS.md`). Connections → Providers displays
+task score badges from complete, error-free runs bundled with the build for the current set version.
+The **measured hardware guide** still needs measured CPU-only and GPU runs.
 
 #### v2 — "builder and beyond one machine"
 
-- Tool Builder (HTTP and script tools) and agent wizard, pipeline editor.
+- Builder: pipeline editor and workflow duplication (built). HTTP and script tools and the agent wizard are still open.
 - Group chat orchestration, router agent, cost budgets.
 - A2A for remote agents; share an agent on the LAN.
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor, Revit model export to knowledge.
-- Bedrock / Vertex / Azure adapters.
+- Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
+  Live Windows validation remains: save each connection, restart the Core, use **Check connection**
+  to load the catalog, then send a chat with a model or deployment from that list.
 - Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
   modes and turn off remote clients, external agents and CLI access), optional team sync.
 - macOS/Linux builds (without Autodesk desktop bridges).

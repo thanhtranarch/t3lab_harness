@@ -1,0 +1,81 @@
+# Offline BIM eval set
+
+Which local model is good enough for which BIM task, and can it run on a PC without a GPU?
+This set answers that with measurements (docs/architecture.md 4.6). It runs against any provider
+account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio) it needs no internet.
+
+## What is in it
+
+78 items in 8 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
+
+| File | Group | Items | What the model gets | How it is scored |
+|---|---|---|---|---|
+| `spec-lookup.json` | Spec and code lookup | 10 | A question and 3 numbered spec passages | Exact value, cites the right passage `[n]`, no value from another passage |
+| `naming.json` | Sheet and document naming | 10 | An ISO 19650-style naming rule and a title block, or a list of 20 numbers | Exact string; exact list of the wrong numbers |
+| `schedules.json` | Schedules | 10 | A door schedule or a room schedule as a table | Exact number (area ± 0.1 m²) or exact list of marks / room numbers |
+| `model-data.json` | Model data | 10 | Element rows: id, category, family, type, level, Fire Rating, Mark, IFC GUID | Exact set of GUIDs or ids, exact number |
+| `clashes.json` | Clash results | 10 | A clash report of 15 rows: element ids, disciplines, grid, distance, status | Exact groups, worst 3, counts |
+| `rfi.json` | RFI drafts | 8 | A drawing note that conflicts with a spec clause | Checklist: names the sheet, the clause, both values, asks a question |
+| `tool-use.json` | Tool use | 10 | A request and 3 of the Harness's real tool schemas (Revit, drawings) | The first tool call: right tool, right arguments. Nothing runs |
+| `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
+
+`set.json` holds the version and the system prompt every item is sent with. The prompt asks the
+model to end with a line `ANSWER: ...`; checks read the text after the last `ANSWER:` (or the whole
+reply when there is none, or when a check says `"in": "all"`). No model is used as a judge.
+
+Check kinds: `contains`, `not_contains`, `any_of`, `regex`, `not_regex`, `number` (decimal comma or
+point, optional `tolerance`), `exact` (case matters), `set` (which of `among` the answer names as
+whole tokens must be exactly `expected`), `tool_call` (arguments by subset; arrays as sets; text
+without case; `{"$contains": "x"}`), `no_tool_call`. Scoring code: `apps/core/src/evals/bim.ts`.
+
+Each item has a `reference`: a correct reply. `pnpm eval:bim --check` and the Core's tests check
+that every reference passes its own checks, that an empty reply fails, that every candidate list
+contains the expected answers and that every tool named exists with that name in the Harness.
+
+## Run it
+
+```bash
+pnpm install && pnpm --filter @t3lab/protocol build
+pnpm eval:bim --list
+```
+
+`--list` shows the accounts and the models each one reports. Then run the set on one model:
+
+```bash
+pnpm eval:bim --account ollama --model <model id from --list> --note "RTX 4070 12 GB"
+```
+
+A server by its address (llama.cpp `llama-server`, vLLM, LM Studio, an office GPU server):
+
+```bash
+pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <model id>
+```
+
+- **Accounts:** the Core's own. Cloud keys come from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`;
+  Ollama from `T3_OLLAMA_URL` (default `http://127.0.0.1:11434/v1`); custom servers from `accounts.json`
+  in the data folder with their `T3_SERVER_KEY_*` variables (the installed app keeps those keys in
+  Windows Credential Manager, so set the variable for the run). `--base-url` takes a key from `T3_EVAL_API_KEY`.
+- **Model ids** are never built in: take one from `--list`.
+- **Options:** `--group spec-lookup,naming`, `--item spec-01`, `--limit 5`, `--timeout 300` (seconds
+  per item), `--verbose` (every check), `--no-save`, `--out <folder>`.
+- Requests go through the account's inference queue at background priority, one at a time; a chat
+  in the app goes first. Ctrl+C stops after the current item.
+
+Each run writes `results/<date>-<account>-<model>.json` (every reply, check, time to first token
+and tokens per second, plus the CPU, threads and RAM of the PC) and rebuilds [RESULTS.md](RESULTS.md).
+Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table by itself.
+Connections → Providers shows task score badges for complete, error-free runs of the current set
+version present in `results/` when the desktop app is built.
+
+## Change the set
+
+- Keep it synthetic, or use T3Lab's own non-confidential questions (architecture.md, open question 19).
+- Add an item with a `reference`, then run `pnpm eval:bim --check`.
+- Changing what an item asks or how it is scored makes old results incomparable: raise `version` in `set.json`.
+- Scan-to-BIM and drawing-image tasks are not in this set yet: they need vision models and image data.
+
+## Not done yet
+
+- A "Run the eval set" button in Connections → Providers.
+- The measured CPU-only / GPU hardware guide for onboarding: it needs rows in RESULTS.md first.
+- Memory use of the model (no common server API reports it).

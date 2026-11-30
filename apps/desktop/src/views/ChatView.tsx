@@ -1,14 +1,16 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, modelKeyOf, offersRemember, type ToolRisk, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
-import { changeSetById, continueRequest, emptyThread, guardStop, handoffTarget, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
+import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
+import { PermissionCard } from "./PermissionCard";
 import { ProjectChecks } from "./ProjectChecks";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard } from "./RunSummaryCard";
@@ -19,10 +21,12 @@ import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
-import { ChatTabs, ConsentCard, ReplayBar, RunViews, fallbackState, type ChatTab } from "./LiveView";
+import { ChatTabs, ConsentCard, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT } from "../i18n";
 import { riskLabel } from "../i18n/labels";
+
+const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
@@ -108,49 +112,6 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
   );
 }
 
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
-  const t = useT();
-  const handoff = handoffTarget(tool);
-  if (handoff) {
-    // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
-    return (
-      <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
-        <div className="perm-head">
-          <span className="t3-label">{t("chat.handoffTitle")}</span>
-          <span className="t3-tag">{t("chat.handoffTag")}</span>
-        </div>
-        <p id="perm-title" className="perm-title">{t.rich("chat.handoffText", { who: where ?? t("common.theAssistant"), agent: <b>{handoff.label}</b> })}</p>
-        {handoff.note && <p className="t3-muted">{t("chat.note", { note: handoff.note })}</p>}
-        <div className="perm-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.handOff")}</button>
-          <span className="grow" />
-          <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("chat.keepHere")}</button>
-        </div>
-      </section>
-    );
-  }
-  return (
-    <section className="perm t3-card" role="alertdialog" aria-labelledby="perm-title">
-      <div className="perm-head">
-        <span className="t3-label">{t("chat.approvalNeeded")}</span>
-        <span className="t3-tag">{tool.risk && tool.risk !== "write" ? riskLabel(tool.risk) : t("chat.changesData")}</span>
-        {tool.via && <span className="t3-tag tag-via">{t("chat.via", { name: typeof tool.via === "string" ? tool.via : tool.via.label })}</span>}
-      </div>
-      <p id="perm-title" className="perm-title">{t.rich("chat.wantsToRun", { who: where ?? t("common.theAssistant"), tool: <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span> })}</p>
-      {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
-      <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
-      <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.allowOnce")}</button>
-        {/* Destructive and execute tools ask every time (9.3): nothing to remember. */}
-        {offersRemember(tool.risk ?? "write") && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
-        {offersRemember(tool.risk ?? "write") && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
-        <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("common.deny")}</button>
-      </div>
-    </section>
-  );
-}
-
 function ProjectSettings({ project, onSave, onClose }: { project: Project; onSave: (p: { name: string; instructions: string; rootFolder: string | null }) => Promise<void>; onClose: () => void }) {
   const t = useT();
   const [name, setName] = useState(project.name);
@@ -194,14 +155,25 @@ export function ChatView() {
   const app = useAppState();
   const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [editing, setEditing] = useState(false);
+  const [showStartSidebar, setShowStartSidebar] = useState(false);
+  const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
+  const [historyTarget, setHistoryTarget] = useState<{ conversationId: string; messageId: string }>();
+  const historyMessage = useRef<HTMLDivElement>(null);
+  const focusedHistoryTarget = useRef<typeof historyTarget>(undefined);
   const [liveThread, setThread] = useState<ThreadState>(emptyThread);
   /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
   const [tab, setTab] = useState<ChatTab>("chat");
-  /** Replay of a finished run: read-only, it only picks how many events are shown. */
+  /** Replay of a finished run is a read-only selection of events. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
+  const openHistory = (conversationId: string, messageId?: string) => {
+    setHistoryTarget(messageId ? { conversationId, messageId } : undefined);
+    setReplay(null);
+    setTab("chat");
+    setCurrent(conversationId);
+  };
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
@@ -530,8 +502,17 @@ export function ChatView() {
   }, [core, current, refreshConvs]);
 
   useEffect(() => {
+    if (historyTarget?.conversationId === current && tab === "chat" && !replay) {
+      const match = historyMessage.current;
+      if (match && focusedHistoryTarget.current !== historyTarget) {
+        focusedHistoryTarget.current = historyTarget;
+        match.scrollIntoView({ block: "center" });
+        match.focus({ preventScroll: true });
+      }
+      return;
+    }
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [thread.messages, thread.tools]);
+  }, [thread.messages, thread.tools, current, historyTarget, tab, replay]);
 
   // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
   // followed live, so the graph and the sequence show their agents working (5.7). Read only.
@@ -625,6 +606,7 @@ export function ChatView() {
   }, [core]);
 
   const send = async () => {
+    setHistoryTarget(undefined);
     const images = draft.images;
     const atts = draft.attachments;
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
@@ -757,10 +739,18 @@ export function ChatView() {
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
+  const hasReview = !!(reviewed || inspecting || source);
+  const start = live && tab === "chat" && !hasReview && !thread.parent &&
+    !thread.activeRun && !thread.lastError && thread.messages.length === 0;
+  const startTasks = [
+    { icon: "layers", label: t("chat.startDrawings"), prompt: t("chat.startDrawingsPrompt") },
+    { icon: "symbol-structure", label: t("chat.startModel"), prompt: t("chat.startModelPrompt") },
+    { icon: "edit", label: t("chat.startRfi"), prompt: t("chat.startRfiPrompt") },
+  ];
 
   return (
     <>
-      <aside className="side t3-tile" aria-label={t("chat.projectAndChats")}>
+      <aside id="chat-sidebar" className={`side t3-tile${start ? showStartSidebar ? " side--start-open" : " side--start-closed" : ""}`} aria-label={t("chat.projectAndChats")}>
         <div className="proj">
           <div className="side-head">
             <span className="t3-label">{t("chat.project")}</span>
@@ -771,6 +761,11 @@ export function ChatView() {
               <button className="t3-icon-btn" title={t("chat.newProject")} onClick={() => void newProject()}>
                 <i className="codicon codicon-new-folder" aria-hidden="true" />
               </button>
+              {start && showStartSidebar && (
+                <button className="t3-icon-btn" aria-label={t("common.close")} onClick={() => { setShowStartSidebar(false); startSidebarToggle.current?.focus(); }}>
+                  <i className="codicon codicon-close" aria-hidden="true" />
+                </button>
+              )}
             </span>
           </div>
           <div className="proj-body">
@@ -793,17 +788,10 @@ export function ChatView() {
             <i className="codicon codicon-add" aria-hidden="true" />
           </button>
         </div>
-        <div className="side-body">
-          {convs.length === 0 && <p className="t3-muted side-empty">{t("chat.noChats")}</p>}
-          {convs.map((c) => (
-            <button key={c.id} className="item" aria-current={c.id === current} onClick={() => setCurrent(c.id)}>
-              <span className="item-title">{c.title}</span>
-            </button>
-          ))}
-        </div>
+        <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
-      <main className={`chat t3-tile${reviewed || inspecting || source ? " chat--review" : ""}`} aria-label={t("app.railChat")}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}`} aria-label={t("app.railChat")}>
         <div className="chat-top">
         <div className="chat-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
@@ -819,7 +807,9 @@ export function ChatView() {
         </div>
         {tab !== "chat" && current && (
           <div className="msgs msgs--views">
-            <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
+            <Suspense fallback={<p className="t3-muted hint" role="status">{t("common.loading")}</p>}>
+              <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
+            </Suspense>
           </div>
         )}
         <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
@@ -833,8 +823,8 @@ export function ChatView() {
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
-                <h1 className="t3-display">{t("chat.emptyTitle")}</h1>
-                <p className="t3-muted">{t("chat.emptyText")}</p>
+                <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
+                {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
             </div>
           )}
@@ -859,7 +849,8 @@ export function ChatView() {
           ) : (
             <Fragment key={m.id}>
             {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
-            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}>
+            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}
+              {...(historyTarget?.conversationId === current && historyTarget?.messageId === m.id ? { ref: historyMessage, tabIndex: -1 } : {})}>
               {m.role === "assistant" && (
                 <div className="who">
                   <b>{m.who ?? t("common.assistant")}</b>
@@ -909,6 +900,12 @@ export function ChatView() {
                     <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
                       <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
                     </button>
+                  )}
+                  {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
+                      app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
+                      app.setView("skills");
+                    }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
                   )}
                 </div>
               )}
@@ -1091,6 +1088,35 @@ export function ChatView() {
               )}
             </div>
           </div>
+          {start && (
+            <div className="chat-start-actions">
+              <div className="chat-start-tools">
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" ref={startSidebarToggle} aria-controls="chat-sidebar"
+                  aria-label={t("chat.projectAndChats")} aria-expanded={showStartSidebar} onClick={() => setShowStartSidebar((show) => !show)}>
+                  <i className="codicon codicon-folder" aria-hidden="true" />
+                  {project?.name ?? t("chat.projectAndChats")}
+                </button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => fileInput.current?.click()}>
+                  <i className="codicon codicon-file-add" aria-hidden="true" />
+                  {t("chat.startAttach")}
+                </button>
+              </div>
+              <div className="chat-start-tasks" role="group" aria-label={t("chat.startTasks")}>
+                {startTasks.map((task) => (
+                  <button key={task.icon} type="button" className="t3-card chat-start-task" onClick={() => {
+                    const next = [text.trimEnd(), task.prompt].filter(Boolean).join("\n\n");
+                    setText(next);
+                    setDismissed(undefined);
+                    focusAt(next.length);
+                  }}>
+                    <i className={`codicon codicon-${task.icon}`} aria-hidden="true" />
+                    <span>{task.label}</span>
+                    <i className="codicon codicon-arrow-right" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
         {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}

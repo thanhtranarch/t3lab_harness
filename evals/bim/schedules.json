@@ -1,0 +1,269 @@
+{
+  "group": "schedules",
+  "title": "Schedules",
+  "description": "Questions on a door schedule and a room schedule given as tables. Scored: the exact number, or the exact list of marks or room numbers.",
+  "items": [
+    {
+      "id": "schedule-01",
+      "prompt": "How many doors on Level 2 are fire rated (any Fire Rating)?",
+      "context": "Door schedule:\n| Mark | Level | Type | Width (mm) | Height (mm) | Fire Rating | Finish |\n|---|---|---|---|---|---|---|\n| D-101 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 | EI60 | Laminate |\n| D-102 | Level 1 | Single Flush 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-103 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-104 | Level 1 | Double Flush 1800x2100 | 1800 | 2100 | EI60 | Paint |\n| D-105 | Level 1 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-106 | Level 1 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-107 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-108 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Paint |\n| D-201 | Level 2 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Veneer |\n| D-202 | Level 2 | Single Flush 900x2100 | 900 | 2100 | EI30 | Laminate |\n| D-203 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-204 | Level 2 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-205 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Paint |\n| D-206 | Level 2 | Single Flush 900x2100 | 900 | 2100 |  | Laminate |\n| D-207 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Laminate |\n| D-208 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Veneer |\n| D-301 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Veneer |\n| D-302 | Level 3 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-303 | Level 3 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-304 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Laminate |\n| D-305 | Level 3 | Single Flush 900x2100 | 900 | 2100 | EI60 | Veneer |\n| D-306 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Paint |\n| D-307 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-308 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 4
+        }
+      ],
+      "reference": "ANSWER: 4",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-02",
+      "prompt": "List the marks of the doors on Level 1 with fire rating EI60.",
+      "context": "Door schedule:\n| Mark | Level | Type | Width (mm) | Height (mm) | Fire Rating | Finish |\n|---|---|---|---|---|---|---|\n| D-101 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 | EI60 | Laminate |\n| D-102 | Level 1 | Single Flush 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-103 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-104 | Level 1 | Double Flush 1800x2100 | 1800 | 2100 | EI60 | Paint |\n| D-105 | Level 1 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-106 | Level 1 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-107 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-108 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Paint |\n| D-201 | Level 2 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Veneer |\n| D-202 | Level 2 | Single Flush 900x2100 | 900 | 2100 | EI30 | Laminate |\n| D-203 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-204 | Level 2 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-205 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Paint |\n| D-206 | Level 2 | Single Flush 900x2100 | 900 | 2100 |  | Laminate |\n| D-207 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Laminate |\n| D-208 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Veneer |\n| D-301 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Veneer |\n| D-302 | Level 3 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-303 | Level 3 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-304 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Laminate |\n| D-305 | Level 3 | Single Flush 900x2100 | 900 | 2100 | EI60 | Veneer |\n| D-306 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Paint |\n| D-307 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-308 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "D-101",
+            "D-102",
+            "D-103",
+            "D-104",
+            "D-105",
+            "D-106",
+            "D-107",
+            "D-108",
+            "D-201",
+            "D-202",
+            "D-203",
+            "D-204",
+            "D-205",
+            "D-206",
+            "D-207",
+            "D-208",
+            "D-301",
+            "D-302",
+            "D-303",
+            "D-304",
+            "D-305",
+            "D-306",
+            "D-307",
+            "D-308"
+          ],
+          "expected": [
+            "D-101",
+            "D-102",
+            "D-104",
+            "D-107"
+          ]
+        }
+      ],
+      "reference": "ANSWER: D-101, D-102, D-104, D-107",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-03",
+      "prompt": "Which rooms have no floor finish? Give the room numbers.",
+      "context": "Room schedule:\n| Number | Name | Level | Area (m²) | Floor Finish | Ceiling Finish |\n|---|---|---|---|---|---|\n| 101 | Office | Level 1 | 18.8 | Vinyl | Exposed |\n| 102 | Office | Level 1 | 47.7 | Vinyl | Gypsum board |\n| 103 | Office | Level 1 | 44.5 | Vinyl | Gypsum board |\n| 104 | Meeting | Level 1 | 14.9 | Vinyl | Mineral fibre tile |\n| 105 | Store | Level 1 | 34.6 | Carpet | Mineral fibre tile |\n| 106 | WC | Level 1 | 28.5 | Carpet | Gypsum board |\n| 201 | Office | Level 2 | 23.1 |  | Gypsum board |\n| 202 | Office | Level 2 | 27.9 | Vinyl | Gypsum board |\n| 203 | Meeting | Level 2 | 22.8 |  | Gypsum board |\n| 204 | Store | Level 2 | 47.0 | Vinyl | Gypsum board |\n| 205 | WC | Level 2 | 35.8 | Carpet | Exposed |\n| 206 | Corridor | Level 2 | 13.0 | Vinyl | Gypsum board |\n| 301 | Office | Level 3 | 10.1 | Vinyl | Mineral fibre tile |\n| 302 | Meeting | Level 3 | 31.6 | Vinyl | Gypsum board |\n| 303 | Store | Level 3 | 34.0 | Vinyl | Exposed |\n| 304 | WC | Level 3 | 25.0 | Vinyl | Exposed |\n| 305 | Corridor | Level 3 | 32.9 |  | Gypsum board |\n| 306 | Kitchen | Level 3 | 47.3 | Ceramic tile | Exposed |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106",
+            "201",
+            "202",
+            "203",
+            "204",
+            "205",
+            "206",
+            "301",
+            "302",
+            "303",
+            "304",
+            "305",
+            "306"
+          ],
+          "expected": [
+            "201",
+            "203",
+            "305"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 201, 203, 305",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-04",
+      "prompt": "What is the total area of the rooms named Office on Level 2, in m²?",
+      "context": "Room schedule:\n| Number | Name | Level | Area (m²) | Floor Finish | Ceiling Finish |\n|---|---|---|---|---|---|\n| 101 | Office | Level 1 | 18.8 | Vinyl | Exposed |\n| 102 | Office | Level 1 | 47.7 | Vinyl | Gypsum board |\n| 103 | Office | Level 1 | 44.5 | Vinyl | Gypsum board |\n| 104 | Meeting | Level 1 | 14.9 | Vinyl | Mineral fibre tile |\n| 105 | Store | Level 1 | 34.6 | Carpet | Mineral fibre tile |\n| 106 | WC | Level 1 | 28.5 | Carpet | Gypsum board |\n| 201 | Office | Level 2 | 23.1 |  | Gypsum board |\n| 202 | Office | Level 2 | 27.9 | Vinyl | Gypsum board |\n| 203 | Meeting | Level 2 | 22.8 |  | Gypsum board |\n| 204 | Store | Level 2 | 47.0 | Vinyl | Gypsum board |\n| 205 | WC | Level 2 | 35.8 | Carpet | Exposed |\n| 206 | Corridor | Level 2 | 13.0 | Vinyl | Gypsum board |\n| 301 | Office | Level 3 | 10.1 | Vinyl | Mineral fibre tile |\n| 302 | Meeting | Level 3 | 31.6 | Vinyl | Gypsum board |\n| 303 | Store | Level 3 | 34.0 | Vinyl | Exposed |\n| 304 | WC | Level 3 | 25.0 | Vinyl | Exposed |\n| 305 | Corridor | Level 3 | 32.9 |  | Gypsum board |\n| 306 | Kitchen | Level 3 | 47.3 | Ceramic tile | Exposed |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 51.0,
+          "tolerance": 0.1
+        }
+      ],
+      "reference": "ANSWER: 51.0 m²",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-05",
+      "prompt": "How many doors are wider than 900 mm?",
+      "context": "Door schedule:\n| Mark | Level | Type | Width (mm) | Height (mm) | Fire Rating | Finish |\n|---|---|---|---|---|---|---|\n| D-101 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 | EI60 | Laminate |\n| D-102 | Level 1 | Single Flush 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-103 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-104 | Level 1 | Double Flush 1800x2100 | 1800 | 2100 | EI60 | Paint |\n| D-105 | Level 1 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-106 | Level 1 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-107 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-108 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Paint |\n| D-201 | Level 2 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Veneer |\n| D-202 | Level 2 | Single Flush 900x2100 | 900 | 2100 | EI30 | Laminate |\n| D-203 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-204 | Level 2 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-205 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Paint |\n| D-206 | Level 2 | Single Flush 900x2100 | 900 | 2100 |  | Laminate |\n| D-207 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Laminate |\n| D-208 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Veneer |\n| D-301 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Veneer |\n| D-302 | Level 3 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-303 | Level 3 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-304 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Laminate |\n| D-305 | Level 3 | Single Flush 900x2100 | 900 | 2100 | EI60 | Veneer |\n| D-306 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Paint |\n| D-307 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-308 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 10
+        }
+      ],
+      "reference": "ANSWER: 10",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-06",
+      "prompt": "Which door type is used most often? Give the type name.",
+      "context": "Door schedule:\n| Mark | Level | Type | Width (mm) | Height (mm) | Fire Rating | Finish |\n|---|---|---|---|---|---|---|\n| D-101 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 | EI60 | Laminate |\n| D-102 | Level 1 | Single Flush 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-103 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-104 | Level 1 | Double Flush 1800x2100 | 1800 | 2100 | EI60 | Paint |\n| D-105 | Level 1 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-106 | Level 1 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-107 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-108 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Paint |\n| D-201 | Level 2 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Veneer |\n| D-202 | Level 2 | Single Flush 900x2100 | 900 | 2100 | EI30 | Laminate |\n| D-203 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-204 | Level 2 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-205 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Paint |\n| D-206 | Level 2 | Single Flush 900x2100 | 900 | 2100 |  | Laminate |\n| D-207 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Laminate |\n| D-208 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Veneer |\n| D-301 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Veneer |\n| D-302 | Level 3 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-303 | Level 3 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-304 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Laminate |\n| D-305 | Level 3 | Single Flush 900x2100 | 900 | 2100 | EI60 | Veneer |\n| D-306 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Paint |\n| D-307 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-308 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "Single Glazed 900x2100"
+        }
+      ],
+      "reference": "ANSWER: Single Glazed 900x2100",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-07",
+      "prompt": "Which rooms on Level 1 are larger than 30 m²? Give the room numbers.",
+      "context": "Room schedule:\n| Number | Name | Level | Area (m²) | Floor Finish | Ceiling Finish |\n|---|---|---|---|---|---|\n| 101 | Office | Level 1 | 18.8 | Vinyl | Exposed |\n| 102 | Office | Level 1 | 47.7 | Vinyl | Gypsum board |\n| 103 | Office | Level 1 | 44.5 | Vinyl | Gypsum board |\n| 104 | Meeting | Level 1 | 14.9 | Vinyl | Mineral fibre tile |\n| 105 | Store | Level 1 | 34.6 | Carpet | Mineral fibre tile |\n| 106 | WC | Level 1 | 28.5 | Carpet | Gypsum board |\n| 201 | Office | Level 2 | 23.1 |  | Gypsum board |\n| 202 | Office | Level 2 | 27.9 | Vinyl | Gypsum board |\n| 203 | Meeting | Level 2 | 22.8 |  | Gypsum board |\n| 204 | Store | Level 2 | 47.0 | Vinyl | Gypsum board |\n| 205 | WC | Level 2 | 35.8 | Carpet | Exposed |\n| 206 | Corridor | Level 2 | 13.0 | Vinyl | Gypsum board |\n| 301 | Office | Level 3 | 10.1 | Vinyl | Mineral fibre tile |\n| 302 | Meeting | Level 3 | 31.6 | Vinyl | Gypsum board |\n| 303 | Store | Level 3 | 34.0 | Vinyl | Exposed |\n| 304 | WC | Level 3 | 25.0 | Vinyl | Exposed |\n| 305 | Corridor | Level 3 | 32.9 |  | Gypsum board |\n| 306 | Kitchen | Level 3 | 47.3 | Ceramic tile | Exposed |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106",
+            "201",
+            "202",
+            "203",
+            "204",
+            "205",
+            "206",
+            "301",
+            "302",
+            "303",
+            "304",
+            "305",
+            "306"
+          ],
+          "expected": [
+            "102",
+            "103",
+            "105"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 102, 103, 105",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-08",
+      "prompt": "List the marks of the doors on Level 3 with a Paint finish and no fire rating.",
+      "context": "Door schedule:\n| Mark | Level | Type | Width (mm) | Height (mm) | Fire Rating | Finish |\n|---|---|---|---|---|---|---|\n| D-101 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 | EI60 | Laminate |\n| D-102 | Level 1 | Single Flush 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-103 | Level 1 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-104 | Level 1 | Double Flush 1800x2100 | 1800 | 2100 | EI60 | Paint |\n| D-105 | Level 1 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-106 | Level 1 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-107 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-108 | Level 1 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Paint |\n| D-201 | Level 2 | Single Glazed 900x2100 | 900 | 2100 | EI30 | Veneer |\n| D-202 | Level 2 | Single Flush 900x2100 | 900 | 2100 | EI30 | Laminate |\n| D-203 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |\n| D-204 | Level 2 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-205 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Paint |\n| D-206 | Level 2 | Single Flush 900x2100 | 900 | 2100 |  | Laminate |\n| D-207 | Level 2 | Single Flush 1000x2100 | 1000 | 2100 |  | Laminate |\n| D-208 | Level 2 | Double Flush 1800x2100 | 1800 | 2100 | EI30 | Veneer |\n| D-301 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Veneer |\n| D-302 | Level 3 | Single Glazed 900x2100 | 900 | 2100 | EI60 | Paint |\n| D-303 | Level 3 | Single Flush 900x2100 | 900 | 2100 |  | Paint |\n| D-304 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Laminate |\n| D-305 | Level 3 | Single Flush 900x2100 | 900 | 2100 | EI60 | Veneer |\n| D-306 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 | EI30 | Paint |\n| D-307 | Level 3 | Single Glazed 900x2100 | 900 | 2100 |  | Paint |\n| D-308 | Level 3 | Single Flush 1000x2100 | 1000 | 2100 |  | Paint |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "D-101",
+            "D-102",
+            "D-103",
+            "D-104",
+            "D-105",
+            "D-106",
+            "D-107",
+            "D-108",
+            "D-201",
+            "D-202",
+            "D-203",
+            "D-204",
+            "D-205",
+            "D-206",
+            "D-207",
+            "D-208",
+            "D-301",
+            "D-302",
+            "D-303",
+            "D-304",
+            "D-305",
+            "D-306",
+            "D-307",
+            "D-308"
+          ],
+          "expected": [
+            "D-303",
+            "D-307",
+            "D-308"
+          ]
+        }
+      ],
+      "reference": "ANSWER: D-303, D-307, D-308",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-09",
+      "prompt": "Which room on Level 3 is the largest? Give its number.",
+      "context": "Room schedule:\n| Number | Name | Level | Area (m²) | Floor Finish | Ceiling Finish |\n|---|---|---|---|---|---|\n| 101 | Office | Level 1 | 18.8 | Vinyl | Exposed |\n| 102 | Office | Level 1 | 47.7 | Vinyl | Gypsum board |\n| 103 | Office | Level 1 | 44.5 | Vinyl | Gypsum board |\n| 104 | Meeting | Level 1 | 14.9 | Vinyl | Mineral fibre tile |\n| 105 | Store | Level 1 | 34.6 | Carpet | Mineral fibre tile |\n| 106 | WC | Level 1 | 28.5 | Carpet | Gypsum board |\n| 201 | Office | Level 2 | 23.1 |  | Gypsum board |\n| 202 | Office | Level 2 | 27.9 | Vinyl | Gypsum board |\n| 203 | Meeting | Level 2 | 22.8 |  | Gypsum board |\n| 204 | Store | Level 2 | 47.0 | Vinyl | Gypsum board |\n| 205 | WC | Level 2 | 35.8 | Carpet | Exposed |\n| 206 | Corridor | Level 2 | 13.0 | Vinyl | Gypsum board |\n| 301 | Office | Level 3 | 10.1 | Vinyl | Mineral fibre tile |\n| 302 | Meeting | Level 3 | 31.6 | Vinyl | Gypsum board |\n| 303 | Store | Level 3 | 34.0 | Vinyl | Exposed |\n| 304 | WC | Level 3 | 25.0 | Vinyl | Exposed |\n| 305 | Corridor | Level 3 | 32.9 |  | Gypsum board |\n| 306 | Kitchen | Level 3 | 47.3 | Ceramic tile | Exposed |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106",
+            "201",
+            "202",
+            "203",
+            "204",
+            "205",
+            "206",
+            "301",
+            "302",
+            "303",
+            "304",
+            "305",
+            "306"
+          ],
+          "expected": [
+            "306"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 306",
+      "lang": "en"
+    },
+    {
+      "id": "schedule-10",
+      "prompt": "How many rooms have a Gypsum board ceiling?",
+      "context": "Room schedule:\n| Number | Name | Level | Area (m²) | Floor Finish | Ceiling Finish |\n|---|---|---|---|---|---|\n| 101 | Office | Level 1 | 18.8 | Vinyl | Exposed |\n| 102 | Office | Level 1 | 47.7 | Vinyl | Gypsum board |\n| 103 | Office | Level 1 | 44.5 | Vinyl | Gypsum board |\n| 104 | Meeting | Level 1 | 14.9 | Vinyl | Mineral fibre tile |\n| 105 | Store | Level 1 | 34.6 | Carpet | Mineral fibre tile |\n| 106 | WC | Level 1 | 28.5 | Carpet | Gypsum board |\n| 201 | Office | Level 2 | 23.1 |  | Gypsum board |\n| 202 | Office | Level 2 | 27.9 | Vinyl | Gypsum board |\n| 203 | Meeting | Level 2 | 22.8 |  | Gypsum board |\n| 204 | Store | Level 2 | 47.0 | Vinyl | Gypsum board |\n| 205 | WC | Level 2 | 35.8 | Carpet | Exposed |\n| 206 | Corridor | Level 2 | 13.0 | Vinyl | Gypsum board |\n| 301 | Office | Level 3 | 10.1 | Vinyl | Mineral fibre tile |\n| 302 | Meeting | Level 3 | 31.6 | Vinyl | Gypsum board |\n| 303 | Store | Level 3 | 34.0 | Vinyl | Exposed |\n| 304 | WC | Level 3 | 25.0 | Vinyl | Exposed |\n| 305 | Corridor | Level 3 | 32.9 |  | Gypsum board |\n| 306 | Kitchen | Level 3 | 47.3 | Ceramic tile | Exposed |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 10
+        }
+      ],
+      "reference": "ANSWER: 10",
+      "lang": "en"
+    }
+  ]
+}

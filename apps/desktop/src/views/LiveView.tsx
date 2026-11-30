@@ -3,14 +3,11 @@
  * beside the chat, the replay bar, and the event detail. Everything here is read from events;
  * replay only chooses how many of them are shown and never runs anything again.
  */
-import { buildGraph, buildSequence, type BusEvent, type ConsentDecision, type ConsentRequestedPayload, type ModelFallbackPayload } from "@t3lab/protocol";
-import { useEffect, useMemo, useState, type Dispatch } from "react";
+import { type BusEvent, type ConsentDecision, type ConsentRequestedPayload, type ModelFallbackPayload } from "@t3lab/protocol";
+import { useEffect, type Dispatch } from "react";
 import { REPLAY_SPEEDS, replayClock, replayDelay, type ReplayAction, type ReplayState } from "../core/replay";
-import { GraphSvg, GraphTable } from "./RunGraph";
 import { fallbackNoteText } from "../i18n/labels";
-import { localSequence } from "../i18n/flow";
-import { formatTime, useT, t } from "../i18n";
-import { MermaidExport, SequenceSvg } from "./SequenceView";
+import { useT } from "../i18n";
 
 export type ChatTab = "chat" | "graph" | "sequence";
 
@@ -65,77 +62,6 @@ export function ReplayBar({ s, dispatch, onExit, label }: { s: ReplayState; disp
       <span className="grow" />
       <span className="t3-faint hint">{t("live.readOnly")}</span>
       <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onExit}>{t("live.backToLive")}</button>
-    </div>
-  );
-}
-
-/** One event, as stored. */
-export function EventDetail({ event, onClose }: { event: BusEvent | undefined; onClose: () => void }) {
-  const t = useT();
-  if (!event) return null;
-  return (
-    <section className="t3-card event-detail" aria-label={t("live.event")}>
-      <div className="perm-head">
-        <span className="t3-label">{t("live.event")}</span>
-        <span className="t3-data">{event.type}</span>
-        <span className="grow" />
-        <button className="t3-icon-btn" title={t("common.close")} aria-label={t("live.closeEvent")} onClick={onClose}><i className="codicon codicon-close" aria-hidden="true" /></button>
-      </div>
-      <p className="t3-faint t3-data">{t("live.eventMeta", { time: formatTime(event.ts), seq: event.seq, from: event.from.label ?? event.from.id })}{event.to ? ` ${t("live.eventTo", { to: event.to.label ?? event.to.id })}` : ""}</p>
-      <pre className="t3-data event-json">{JSON.stringify(event.payload, null, 2)}</pre>
-    </section>
-  );
-}
-
-/** Root runs of the chat, for the scope picker. */
-function chatRuns(events: readonly BusEvent[], conversationId: string) {
-  return events.filter((e) => e.type === "run.started" && e.conversationId === conversationId && !(e.payload as { parent?: unknown }).parent).map((e, i) => ({ runId: e.runId!, label: t("run.replayLabel", { n: i + 1, agent: e.to?.label ?? t("run.agentWord") }) }));
-}
-
-/** The Live graph and Sequence tabs. `events` are the chat's and its child chats' events (the replay's when replaying). */
-export function RunViews({ tab, events, conversationId, title, live }: { tab: "graph" | "sequence"; events: BusEvent[]; conversationId: string; title: string; live: boolean }) {
-  const t = useT();
-  const [scope, setScope] = useState<string>("chat");
-  const [selected, setSelected] = useState<string>();
-  const [hideModel, setHideModel] = useState(true);
-  const [hideTools, setHideTools] = useState(false);
-  const runs = useMemo(() => chatRuns(events, conversationId), [events, conversationId]);
-  const runIds = scope === "chat" || !runs.some((r) => r.runId === scope) ? undefined : [scope];
-  const graph = useMemo(() => buildGraph(events, runIds ? { runIds } : {}), [events, scope]); // eslint-disable-line react-hooks/exhaustive-deps
-  const seq = useMemo(() => localSequence(buildSequence(events, { ...(runIds ? { runIds } : {}), hideModel, hideTools })), [events, scope, hideModel, hideTools, t.lang]); // eslint-disable-line react-hooks/exhaustive-deps
-  const event = selected ? events.find((e) => e.id === selected) : undefined;
-  const running = events.some((e) => e.type === "run.started") && !events.filter((e) => e.type === "run.started").every((s) => events.some((x) => x.runId === s.runId && (x.type === "run.finished" || x.type === "run.failed" || x.type === "run.cancelled")));
-  return (
-    <div className="run-views">
-      <div className="run-views-head">
-        <h2 className="t3-heading">{tab === "graph" ? t("live.agentsLive") : t("live.seqDiagram")}</h2>
-        {live && running && <span className="t3-live">{t("live.live")}</span>}
-        <select aria-label={t("live.show")} value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="chat">{t("live.wholeChat")}</option>
-          {runs.map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
-        </select>
-        {tab === "sequence" && (
-          <>
-            <label className="seq-filter"><input type="checkbox" checked={hideModel} onChange={(e) => setHideModel(e.target.checked)} /> {t("live.hideModel")}</label>
-            <label className="seq-filter"><input type="checkbox" checked={hideTools} onChange={(e) => setHideTools(e.target.checked)} /> {t("live.hideTools")}</label>
-          </>
-        )}
-        <span className="grow" />
-        <span className="t3-faint t3-data">{tab === "graph" ? t("live.graphCounts", { actors: graph.nodes.length, links: graph.edges.length, events: graph.eventCount }) : t("live.seqCounts", { parts: seq.participants.length, msgs: seq.count })}</span>
-      </div>
-      {tab === "sequence" && <MermaidExport model={seq} name={title} />}
-      <div className="run-views-canvas">
-        {tab === "graph"
-          ? graph.nodes.length ? <GraphSvg graph={graph} onSelect={setSelected} {...(selected ? { selected } : {})} /> : <p className="t3-muted empty-note">{t("live.noRuns")}</p>
-          : seq.participants.length ? <SequenceSvg model={seq} onSelect={setSelected} {...(selected ? { selected } : {})} /> : <p className="t3-muted empty-note">{t("hub.noMessages")}</p>}
-      </div>
-      <EventDetail event={event} onClose={() => setSelected(undefined)} />
-      {tab === "graph" && (
-        <details className="graph-table-wrap" open>
-          <summary className="t3-label">{t("live.linksTable")}</summary>
-          <GraphTable graph={graph} onSelect={setSelected} />
-        </details>
-      )}
     </div>
   );
 }

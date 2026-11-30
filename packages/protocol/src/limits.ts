@@ -21,6 +21,10 @@
  */
 import type { ModelInfo, ProviderKind } from "./provider.js";
 
+/** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
+export const MAX_IMAGE_BASE64 = 5_000_000;
+export const MAX_IMAGES = 4;
+
 /** Tokens per character in the Core's estimate (about 4 characters per token). */
 export const LIMIT_CHARS_PER_TOKEN = 4;
 
@@ -35,6 +39,9 @@ export const UNKNOWN_WINDOW: Record<ProviderKind, number> = {
   "openai-compatible": 8_192,
   ollama: 8_192,
   mock: 32_000,
+  bedrock: 32_768,
+  vertex: 32_768,
+  azure: 32_768,
 };
 
 /** Images per request, from the provider docs above. Our own composer sends at most MAX_IMAGES per message. */

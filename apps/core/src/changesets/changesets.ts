@@ -212,7 +212,7 @@ export class ChangeSets {
     this.put(set, item.id, "after", text);
     saved.secrets[item.id]!.afterHash = sha(text);
     Object.assign(item, { afterSize: Buffer.byteLength(text), added: stats.added, removed: stats.removed, excluded: false, from, updatedAt: now() });
-    this.changed(saved, "changeset.updated", from, runId);
+    this.changed(saved, "changeset.updated", from, runId, [item.id]);
     return { ...item };
   }
 
@@ -240,7 +240,7 @@ export class ChangeSets {
       ...(snap.exists && !snap.copied ? { message: "The old file was too large to keep a copy, so this write cannot be undone." } : {}),
     };
     set.items.push(item);
-    this.changed(saved, "changeset.updated", from, runId);
+    this.changed(saved, "changeset.updated", from, runId, [item.id]);
     return { ...item };
   }
 
@@ -263,7 +263,7 @@ export class ChangeSets {
       }
       out.push({ ...item });
     }
-    this.changed(saved, "changeset.updated", from, runId);
+    this.changed(saved, "changeset.updated", from, runId, out.map((item) => item.id));
     return out;
   }
 
@@ -285,7 +285,7 @@ export class ChangeSets {
       }
       out.push({ ...item });
     }
-    this.changed(saved, "changeset.updated", from, runId);
+    this.changed(saved, "changeset.updated", from, runId, out.map((item) => item.id));
     return out;
   }
 
@@ -784,10 +784,10 @@ export class ChangeSets {
     return { snap };
   }
 
-  private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string): void {
+  private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string, changedItemIds?: string[]): void {
     saved.set.updatedAt = now();
     this.save(saved);
-    this.o.bus.publish<ChangeSetEventPayload>({ conversationId: saved.set.conversationId, ...(runId ? { runId } : {}), type, from, payload: { changeSet: structuredClone(saved.set) } });
+    this.o.bus.publish<ChangeSetEventPayload>({ conversationId: saved.set.conversationId, ...(runId ? { runId } : {}), type, from, payload: { changeSet: structuredClone(saved.set), ...(changedItemIds ? { changedItemIds } : {}) } });
   }
 
   /* Storage: set.json plus one file per side of each item. */

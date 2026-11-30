@@ -1,0 +1,259 @@
+{
+  "group": "clashes",
+  "title": "Clash results",
+  "description": "A clash report of 15 rows (element ids, disciplines, grid, distance). Group and rank the clashes. Scored: the exact groups, ids and counts.",
+  "items": [
+    {
+      "id": "clash-01",
+      "prompt": "Name the 3 worst hard clashes (the deepest overlaps). Give the clash ids.",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "C-001",
+            "C-002",
+            "C-003",
+            "C-004",
+            "C-005",
+            "C-006",
+            "C-007",
+            "C-008",
+            "C-009",
+            "C-010",
+            "C-011",
+            "C-012",
+            "C-013",
+            "C-014",
+            "C-015"
+          ],
+          "expected": [
+            "C-015",
+            "C-010",
+            "C-002"
+          ]
+        }
+      ],
+      "reference": "ANSWER: C-015, C-010, C-002",
+      "lang": "en"
+    },
+    {
+      "id": "clash-02",
+      "prompt": "How many clashes are at grid B/2?",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 5
+        }
+      ],
+      "reference": "ANSWER: 5",
+      "lang": "en"
+    },
+    {
+      "id": "clash-03",
+      "prompt": "Group the clashes by discipline pair. Which pair has the most clashes, and how many?",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "Mechanical"
+        },
+        {
+          "kind": "contains",
+          "text": "Structural"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\\b8\\b"
+        }
+      ],
+      "reference": "ANSWER: Mechanical / Structural: 8",
+      "lang": "en"
+    },
+    {
+      "id": "clash-04",
+      "prompt": "Group the clashes by grid. Which grid location has the most clashes?",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "B/2"
+        }
+      ],
+      "reference": "ANSWER: B/2",
+      "lang": "en"
+    },
+    {
+      "id": "clash-05",
+      "prompt": "List the hard clashes deeper than 50 mm between Plumbing and Structural. Give the clash ids.",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "C-001",
+            "C-002",
+            "C-003",
+            "C-004",
+            "C-005",
+            "C-006",
+            "C-007",
+            "C-008",
+            "C-009",
+            "C-010",
+            "C-011",
+            "C-012",
+            "C-013",
+            "C-014",
+            "C-015"
+          ],
+          "expected": [
+            "C-002"
+          ]
+        }
+      ],
+      "reference": "ANSWER: C-002",
+      "lang": "en"
+    },
+    {
+      "id": "clash-06",
+      "prompt": "Which element ids appear in more than one clash?",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "417319",
+            "432031",
+            "434097",
+            "436260",
+            "439792",
+            "441453",
+            "442406",
+            "444202",
+            "446442",
+            "452560",
+            "453372",
+            "469801",
+            "471109",
+            "472613",
+            "473739",
+            "477812",
+            "477934",
+            "481396",
+            "481493",
+            "484117",
+            "487148",
+            "490781",
+            "495072",
+            "495587",
+            "497004",
+            "498671"
+          ],
+          "expected": [
+            "434097",
+            "484117",
+            "441453"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 434097, 484117, 441453",
+      "lang": "en"
+    },
+    {
+      "id": "clash-07",
+      "prompt": "How many clashes have the status New?",
+      "context": "Clash report 1. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| C-001 | 490781 | Mechanical | 471109 | Structural | B/3 | 18 | Reviewed |\n| C-002 | 446442 | Plumbing | 481396 | Structural | D/4 | -89 | Reviewed |\n| C-003 | 434097 | Electrical | 436260 | Mechanical | D/4 | -45 | Reviewed |\n| C-004 | 495072 | Mechanical | 477812 | Structural | C/3 | 40 | New |\n| C-005 | 481493 | Electrical | 441453 | Mechanical | B/2 | -50 | New |\n| C-006 | 442406 | Mechanical | 473739 | Structural | C/3 | -11 | Active |\n| C-007 | 432031 | Mechanical | 469801 | Structural | B/2 | 24 | New |\n| C-008 | 498671 | Mechanical | 472613 | Structural | B/2 | -76 | New |\n| C-009 | 434097 | Mechanical | 477934 | Structural | C/3 | -44 | Reviewed |\n| C-010 | 439792 | Electrical | 484117 | Mechanical | C/4 | -125 | Active |\n| C-011 | 484117 | Electrical | 453372 | Mechanical | B/2 | -33 | Reviewed |\n| C-012 | 495587 | Electrical | 484117 | Mechanical | B/2 | -37 | Active |\n| C-013 | 444202 | Plumbing | 487148 | Structural | C/4 | 21 | New |\n| C-014 | 497004 | Mechanical | 452560 | Structural | C/4 | -68 | New |\n| C-015 | 441453 | Mechanical | 417319 | Structural | C/4 | -129 | New |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 7
+        }
+      ],
+      "reference": "ANSWER: 7",
+      "lang": "en"
+    },
+    {
+      "id": "clash-08",
+      "prompt": "Name the 3 worst hard clashes (the deepest overlaps). Give the clash ids.",
+      "context": "Clash report 2. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| K-001 | 405816 | Plumbing | 488989 | Architectural | B/3 | 17 | New |\n| K-002 | 405816 | Electrical | 456855 | Mechanical | B/3 | -93 | New |\n| K-003 | 484381 | Plumbing | 481621 | Architectural | C/4 | -60 | New |\n| K-004 | 481621 | Electrical | 428860 | Mechanical | D/4 | -83 | Active |\n| K-005 | 481621 | Electrical | 455762 | Mechanical | B/2 | 7 | New |\n| K-006 | 428860 | Electrical | 434047 | Mechanical | C/3 | 39 | New |\n| K-007 | 458197 | Plumbing | 466968 | Architectural | C/4 | -58 | New |\n| K-008 | 401894 | Plumbing | 416074 | Architectural | B/3 | -116 | Reviewed |\n| K-009 | 478340 | Electrical | 472825 | Mechanical | C/3 | -5 | Active |\n| K-010 | 452637 | Plumbing | 435870 | Architectural | B/3 | -6 | New |\n| K-011 | 478033 | Plumbing | 493245 | Architectural | C/3 | 30 | Active |\n| K-012 | 419180 | Electrical | 484773 | Mechanical | C/3 | -125 | Active |\n| K-013 | 435870 | Mechanical | 466968 | Structural | C/4 | -38 | New |\n| K-014 | 428033 | Mechanical | 401894 | Structural | B/3 | 6 | Active |\n| K-015 | 484773 | Electrical | 481689 | Mechanical | B/3 | -92 | Active |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "K-001",
+            "K-002",
+            "K-003",
+            "K-004",
+            "K-005",
+            "K-006",
+            "K-007",
+            "K-008",
+            "K-009",
+            "K-010",
+            "K-011",
+            "K-012",
+            "K-013",
+            "K-014",
+            "K-015"
+          ],
+          "expected": [
+            "K-012",
+            "K-008",
+            "K-002"
+          ]
+        }
+      ],
+      "reference": "ANSWER: K-012, K-008, K-002",
+      "lang": "en"
+    },
+    {
+      "id": "clash-09",
+      "prompt": "List the clashes between Electrical and Mechanical at grid C/3. Give the clash ids.",
+      "context": "Clash report 2. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| K-001 | 405816 | Plumbing | 488989 | Architectural | B/3 | 17 | New |\n| K-002 | 405816 | Electrical | 456855 | Mechanical | B/3 | -93 | New |\n| K-003 | 484381 | Plumbing | 481621 | Architectural | C/4 | -60 | New |\n| K-004 | 481621 | Electrical | 428860 | Mechanical | D/4 | -83 | Active |\n| K-005 | 481621 | Electrical | 455762 | Mechanical | B/2 | 7 | New |\n| K-006 | 428860 | Electrical | 434047 | Mechanical | C/3 | 39 | New |\n| K-007 | 458197 | Plumbing | 466968 | Architectural | C/4 | -58 | New |\n| K-008 | 401894 | Plumbing | 416074 | Architectural | B/3 | -116 | Reviewed |\n| K-009 | 478340 | Electrical | 472825 | Mechanical | C/3 | -5 | Active |\n| K-010 | 452637 | Plumbing | 435870 | Architectural | B/3 | -6 | New |\n| K-011 | 478033 | Plumbing | 493245 | Architectural | C/3 | 30 | Active |\n| K-012 | 419180 | Electrical | 484773 | Mechanical | C/3 | -125 | Active |\n| K-013 | 435870 | Mechanical | 466968 | Structural | C/4 | -38 | New |\n| K-014 | 428033 | Mechanical | 401894 | Structural | B/3 | 6 | Active |\n| K-015 | 484773 | Electrical | 481689 | Mechanical | B/3 | -92 | Active |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "K-001",
+            "K-002",
+            "K-003",
+            "K-004",
+            "K-005",
+            "K-006",
+            "K-007",
+            "K-008",
+            "K-009",
+            "K-010",
+            "K-011",
+            "K-012",
+            "K-013",
+            "K-014",
+            "K-015"
+          ],
+          "expected": [
+            "K-006",
+            "K-009",
+            "K-012"
+          ]
+        }
+      ],
+      "reference": "ANSWER: K-006, K-009, K-012",
+      "lang": "en"
+    },
+    {
+      "id": "clash-10",
+      "prompt": "How many soft clashes (positive distance) are in the report?",
+      "context": "Clash report 2. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small by that much (soft clash).\n| Clash | Element A | Discipline A | Element B | Discipline B | Grid | Distance (mm) | Status |\n|---|---|---|---|---|---|---|---|\n| K-001 | 405816 | Plumbing | 488989 | Architectural | B/3 | 17 | New |\n| K-002 | 405816 | Electrical | 456855 | Mechanical | B/3 | -93 | New |\n| K-003 | 484381 | Plumbing | 481621 | Architectural | C/4 | -60 | New |\n| K-004 | 481621 | Electrical | 428860 | Mechanical | D/4 | -83 | Active |\n| K-005 | 481621 | Electrical | 455762 | Mechanical | B/2 | 7 | New |\n| K-006 | 428860 | Electrical | 434047 | Mechanical | C/3 | 39 | New |\n| K-007 | 458197 | Plumbing | 466968 | Architectural | C/4 | -58 | New |\n| K-008 | 401894 | Plumbing | 416074 | Architectural | B/3 | -116 | Reviewed |\n| K-009 | 478340 | Electrical | 472825 | Mechanical | C/3 | -5 | Active |\n| K-010 | 452637 | Plumbing | 435870 | Architectural | B/3 | -6 | New |\n| K-011 | 478033 | Plumbing | 493245 | Architectural | C/3 | 30 | Active |\n| K-012 | 419180 | Electrical | 484773 | Mechanical | C/3 | -125 | Active |\n| K-013 | 435870 | Mechanical | 466968 | Structural | C/4 | -38 | New |\n| K-014 | 428033 | Mechanical | 401894 | Structural | B/3 | 6 | Active |\n| K-015 | 484773 | Electrical | 481689 | Mechanical | B/3 | -92 | Active |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 5
+        }
+      ],
+      "reference": "ANSWER: 5",
+      "lang": "en"
+    }
+  ]
+}

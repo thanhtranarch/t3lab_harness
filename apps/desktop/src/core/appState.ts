@@ -12,6 +12,12 @@ export interface Draft {
   attachments: DraftAttachment[];
 }
 
+export interface SkillDraft {
+  projectId: string;
+  body: string;
+  truncated: boolean;
+}
+
 /**
  * State shared by views that the user moves between: the project, the open chat,
  * the composer draft and the open drawing. Views are unmounted when hidden, so it
@@ -26,6 +32,8 @@ export interface AppState {
   setConversationId(id: string | undefined): void;
   draft: Draft;
   setDraft(update: (d: Draft) => Draft): void;
+  skillDraft: SkillDraft | undefined;
+  setSkillDraft(draft: SkillDraft | undefined): void;
   /** The drawing on screen, or to open: set it and switch to the Drawings view. */
   drawing: DrawingRef | undefined;
   openDrawing(ref: DrawingRef): void;
