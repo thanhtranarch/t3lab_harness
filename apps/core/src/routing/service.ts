@@ -38,6 +38,8 @@ export class RouterService {
   private readonly evals = new Map<string, RoutingEval>();
   private readonly jobs = new Map<string, AbortController>();
   private latestId: string | undefined;
+  /** The scores of the last finished comparison (Auto model reads them), kept in routing-scores.json. */
+  private lastScores: RouteScore[] = [];
 
   constructor(private readonly o: RouterOptions) {}
 
@@ -49,6 +51,27 @@ export class RouterService {
     } catch {
       /* no file yet, or unreadable: start empty */
     }
+    try {
+      const raw = JSON.parse(readFileSync(scoresFile(this.o.file), "utf8")) as { scores?: RouteScore[] };
+      if (Array.isArray(raw.scores)) this.lastScores = raw.scores;
+    } catch {
+      /* none yet */
+    }
+  }
+
+  /** Per tag and target, what the last finished comparison measured. */
+  scores(): RouteScore[] {
+    return this.lastScores;
+  }
+
+  /** Tests and the eval runner: keep these as the last measured scores. */
+  setScores(scores: RouteScore[]): void {
+    this.lastScores = scores;
+    if (!this.o.file) return;
+    const file = scoresFile(this.o.file);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ scores, at: new Date().toISOString() }, null, 1));
+    renameSync(`${file}.tmp`, file);
   }
 
   get(): { table: RoutingTable; latest?: RoutingEval } {
@@ -131,6 +154,7 @@ export class RouterService {
       }
       ev.scores = scoreTags(ev.targets, results, cases, this.o.prices?.());
       ev.proposal = proposeRoutes(ev.scores);
+      if (!signal.aborted && ev.scores.length) this.setScores(ev.scores);
       ev.status = signal.aborted ? "cancelled" : "done";
     } catch (err) {
       ev.status = "failed";
@@ -191,3 +215,4 @@ export function scoreTags(targets: RouteTarget[], results: Map<string, EvalCaseR
 }
 
 export const routingFile = (dataDir: string) => join(dataDir, "routing.json");
+const scoresFile = (file: string) => file.replace(/\.json$/, "") + "-scores.json";

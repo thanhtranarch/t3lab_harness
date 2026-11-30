@@ -9,6 +9,7 @@
  * (the Runner offers and runs only allowed tools; knowledge search reads only the chosen bases).
  */
 import { z } from "zod";
+import { ModelPoolSchema, MODEL_MODES } from "./autoModel.js";
 
 /** Agent ids of presets start with this, so they never clash with external or process agents. */
 export const PRESET_ID_PREFIX = "preset-";
@@ -32,14 +33,22 @@ export const AgentPresetKnowledgeSchema = z.object({
 });
 export type AgentPresetKnowledge = z.infer<typeof AgentPresetKnowledgeSchema>;
 
-export const AgentPresetSchema = z.object({
+export const AgentPresetBaseSchema = z.object({
   /** Made by the Core on the first save ("preset-<slug>"); kept after that. */
   id: z.string().regex(/^preset-[a-z0-9][a-z0-9_-]{0,47}$/, "preset- and lower-case letters, digits, - and _").optional(),
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().max(300).default(""),
-  /** Provider account and a model id from that provider's live list (never a list in the code). */
-  accountId: z.string().min(1),
-  model: z.string().min(1).max(300),
+  /**
+   * Auto (the default for new presets): the Core picks a model of `pool` per message and moves up
+   * to a stronger one when the cheap one struggles. Fixed: always `accountId` + `model`. Presets
+   * saved before Auto existed have no mode and stay Fixed.
+   */
+  modelMode: z.enum(MODEL_MODES).optional(),
+  /** Fixed: provider account and a model id from that provider's live list (never a list in the code). */
+  accountId: z.string().min(1).optional(),
+  model: z.string().min(1).max(300).optional(),
+  /** Auto: the models it may use, the capabilities they need and the quality floor. */
+  pool: ModelPoolSchema.optional(),
   reasoning: z.enum(["off", "low", "medium", "high"]).default("off"),
   /** Harness instructions: they replace the Assistant's profile instructions for this agent. */
   instructions: z.string().max(20_000).default(""),
@@ -47,6 +56,17 @@ export const AgentPresetSchema = z.object({
   knowledge: AgentPresetKnowledgeSchema.default({}),
   /** Run guard override: model turns per run. Unset: the Assistant's profile value. */
   maxSteps: z.number().int().min(1).max(64).optional(),
+});
+
+/** A preset's model mode: Fixed for presets saved before Auto existed. */
+export const presetModelMode = (p: { modelMode?: "auto" | "fixed" | undefined }): "auto" | "fixed" => p.modelMode ?? "fixed";
+
+export const AgentPresetSchema = AgentPresetBaseSchema.superRefine((p, ctx) => {
+  if (presetModelMode(p) === "fixed") {
+    if (!p.accountId || !p.model) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "A Fixed preset needs a provider account and a model" });
+  } else if (!p.pool?.models.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["pool"], message: "An Auto preset needs at least one model in its pool" });
+  }
 });
 export type AgentPresetInput = z.input<typeof AgentPresetSchema>;
 /** A saved preset always has its id. */

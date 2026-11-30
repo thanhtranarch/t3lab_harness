@@ -54,6 +54,7 @@ export const EVENT_TYPES = [
   "changeset.applied",
   "changeset.discarded",
   "model.fallback",
+  "model.switched",
   "consent.requested",
   "consent.resolved",
 ] as const;
@@ -123,6 +124,8 @@ export interface RunStartedPayload {
   handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
   /** Set for a run of a pipeline step, a parallel child or a judge (Hub 2). */
   orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge"; index: number };
+  /** Auto model: the Core picks the model per message (model.switched says which). */
+  autoModel?: boolean;
   /** Set for a coordinator run: a pipeline or parallel run the user started in this chat. */
   coordinator?: "pipeline" | "parallel";
 }

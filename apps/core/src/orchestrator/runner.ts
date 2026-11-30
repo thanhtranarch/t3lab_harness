@@ -41,7 +41,8 @@ import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js"
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
-import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
+import type { AutoPlanner } from "../agents/autoModel.js";
+import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
 
 export interface SendInput {
   conversationId: string;
@@ -73,6 +74,8 @@ export interface SendInput {
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
   /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
   readOnly?: boolean;
+  /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
+  autoModel?: boolean;
 }
 
 /** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
@@ -124,6 +127,8 @@ export interface RunnerOptions {
   fallback?: { store: FallbackStore; consents: ConsentBroker };
   /** The user's model prices: cost per turn and the cost budget. */
   prices?: () => PriceTable;
+  /** Auto model: the planner and the built-in Assistant's pool. */
+  autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -269,6 +274,7 @@ export class Runner {
   private readonly context: ContextEngine | undefined;
   private hub: HubLink | undefined;
   private readonly fallback: RunnerOptions["fallback"];
+  private readonly autoModel: RunnerOptions["autoModel"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -294,8 +300,9 @@ export class Runner {
     this.context = opts.context;
     this.hub = opts.hub;
     this.fallback = opts.fallback;
+    this.autoModel = opts.autoModel;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -331,7 +338,17 @@ export class Runner {
     const d: AgentDescriptor = this.agents.describe(agent.descriptor);
     if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
-    if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    // Auto model: an Auto preset always; the Assistant when the chat says "Auto".
+    let autoPool = agent.autoPool;
+    if (input.autoModel && agentId === NATIVE_AGENT_ID) {
+      if (!this.autoModel) throw new SendError("bad_request", "Auto model is not available. Pick a model.");
+      autoPool = this.autoModel.assistantPool();
+      if (!autoPool.models.length) throw new SendError("bad_request", "Auto has no models yet. Pick the models Auto may use in Improve → Agent router, or pick one model.");
+      input = { ...input };
+      delete input.accountId;
+      delete input.model;
+    }
+    if (d.caps.choosesModel && !autoPool && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
     // An agent preset runs with its own account and model; they are recorded like a chosen one.
     if (agent.fixedModel) input = { ...input, accountId: agent.fixedModel.accountId, model: agent.fixedModel.model };
     if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
@@ -345,7 +362,7 @@ export class Runner {
     const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
-    const target: Actor = d.caps.choosesModel ? { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! } : { kind: "agent", id: agentId, label: d.name };
+    const target: Actor = d.caps.choosesModel ? (autoPool ? { kind: "model", id: "auto", label: "Auto" } : { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! }) : { kind: "agent", id: agentId, label: d.name };
     const asker: Actor = parent ? { kind: "agent", id: parent.agentId, label: parent.label } : USER;
 
     // The first message names the conversation, like Claude.ai does.
@@ -357,6 +374,7 @@ export class Runner {
       payload: {
         ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
+        ...(autoPool ? { autoModel: true } : {}),
         ...(input.startedExtra ?? {}),
       },
     });
@@ -414,7 +432,7 @@ export class Runner {
         const s = await session;
         this.hub?.bindRun(input.conversationId, agentId, runId);
         outcome = await s.prompt(
-          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
+          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
             runId,
             conversationId: input.conversationId,

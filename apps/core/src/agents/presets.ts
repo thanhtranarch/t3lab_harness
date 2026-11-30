@@ -11,7 +11,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { AgentPresetSchema, presetAllowsTool, presetKnowledgeBases, type AgentDescriptor, type AgentPreset, type ToolSpec } from "@t3lab/protocol";
+import { AgentPresetSchema, presetAllowsTool, presetKnowledgeBases, presetModelMode, type AgentDescriptor, type AgentPreset, type ModelPool, type ToolSpec } from "@t3lab/protocol";
+import type { AutoPlanner } from "./autoModel.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { NativeAgent, type NativeSettings } from "./native.js";
@@ -29,21 +30,29 @@ export interface PresetAgentDeps {
   base?: () => NativeSettings | undefined;
   fallback?: FallbackStore;
   answerLanguage?: () => string | undefined;
+  /** Auto model: picks an Auto preset's model per message. */
+  planner?: AutoPlanner;
 }
 
 export class PresetAgent implements AgentRuntime {
   readonly scope: AgentScope;
-  readonly fixedModel: { accountId: string; model: string };
+  /** Fixed presets: the account and model every turn uses. */
+  readonly fixedModel?: { accountId: string; model: string };
+  /** Auto presets: the pool the model is picked from per message. */
+  readonly autoPool?: ModelPool;
   private readonly inner: NativeAgent;
 
   constructor(readonly preset: AgentPreset, private readonly deps: PresetAgentDeps) {
     const tools = preset.tools;
     const kb = presetKnowledgeBases(preset.knowledge);
     this.scope = { allowsTool: (t) => presetAllowsTool(tools, t), ...(kb ? { knowledgeBases: kb } : {}) };
-    this.fixedModel = { accountId: preset.accountId, model: preset.model };
+    if (presetModelMode(preset) === "auto") this.autoPool = preset.pool;
+    else this.fixedModel = { accountId: preset.accountId!, model: preset.model! };
     this.inner = new NativeAgent(deps.providers, deps.tools, {
       settings: () => this.settings(),
-      fixedModel: this.fixedModel,
+      ...(this.fixedModel ? { fixedModel: this.fixedModel } : {}),
+      ...(this.autoPool ? { autoPool: this.autoPool } : {}),
+      ...(deps.planner ? { planner: deps.planner } : {}),
       ...(deps.fallback ? { fallback: deps.fallback } : {}),
       ...(deps.answerLanguage ? { answerLanguage: deps.answerLanguage } : {}),
     });
@@ -62,22 +71,33 @@ export class PresetAgent implements AgentRuntime {
 
   get descriptor(): AgentDescriptor {
     const p = this.preset;
-    const account = this.deps.providers.account(p.accountId);
-    const missing = !account || !this.deps.providers.get(p.accountId);
+    const base = { id: p.id, name: p.name, kind: "native" as const, caps: { choosesModel: false, tools: true, images: true, reasoning: p.reasoning !== "off" }, source: "preset" as const };
+    if (this.autoPool) {
+      // Auto: ready while at least one pool model's account is connected.
+      const ready = this.autoPool.models.some((m) => !!this.deps.providers.get(m.accountId));
+      return {
+        ...base,
+        description: p.description || `Auto · ${this.autoPool.models.length} model${this.autoPool.models.length === 1 ? "" : "s"}`,
+        status: ready ? "ready" : "unavailable",
+        ...(ready ? {} : { detail: "No account of this agent's Auto pool is connected. Pick other models in Builder → Agents." }),
+      };
+    }
+    const accountId = p.accountId ?? "";
+    const account = this.deps.providers.account(accountId);
+    const missing = !account || !this.deps.providers.get(accountId);
     return {
-      id: p.id,
-      name: p.name,
-      kind: "native",
+      ...base,
       description: p.description || `${p.model}${account ? ` · ${account.label}` : ""}`,
-      caps: { choosesModel: false, tools: true, images: true, reasoning: p.reasoning !== "off" },
       status: missing ? "unavailable" : "ready",
-      ...(missing ? { detail: `The provider account "${p.accountId}" is not connected. Pick another in Builder → Agents.` } : {}),
-      source: "preset",
+      ...(missing ? { detail: `The provider account "${accountId}" is not connected. Pick another in Builder → Agents.` } : {}),
     };
   }
 
-  start(): Promise<AgentSession> {
-    return this.inner.start();
+  async start(): Promise<AgentSession> {
+    const s = await this.inner.start();
+    if (!this.autoPool) return s;
+    // An Auto preset keeps its own reasoning level, like a Fixed one.
+    return { ...s, prompt: (input, ctx) => s.prompt({ ...input, reasoning: undefined }, ctx) };
   }
 }
 
