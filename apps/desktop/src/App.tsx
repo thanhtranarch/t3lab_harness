@@ -1,6 +1,6 @@
 import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type Draft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type Draft, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
@@ -45,6 +45,7 @@ export function App() {
   const [projectId, setProjectId] = useState("");
   const [conversationId, setConversationId] = useState<string>();
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
+  const [skillDraft, setSkillDraft] = useState<SkillDraft>();
   const [drawing, setDrawing] = useState<DrawingRef>();
   // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
   useEffect(() => {
@@ -82,8 +83,8 @@ export function App() {
     [projectId],
   );
   const appState = useMemo<AppState>(
-    () => ({ view, setView, projectId, setProjectId: switchProject, conversationId, setConversationId, draft, setDraft, drawing, openDrawing, attachToChat }),
-    [view, projectId, switchProject, conversationId, draft, setDraft, drawing, openDrawing, attachToChat],
+    () => ({ view, setView, projectId, setProjectId: switchProject, conversationId, setConversationId, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat }),
+    [view, projectId, switchProject, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
   );
 
   return (

@@ -1,4 +1,4 @@
-import type { BusEvent, Conversation, NewEvent, Project } from "@t3lab/protocol";
+import type { BusEvent, Conversation, ConversationSearchHit, NewEvent, Project } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
@@ -76,6 +76,20 @@ export class Store {
       ? this.db.prepare("SELECT * FROM conversation WHERE project_id = ? ORDER BY updated_at DESC").all(projectId)
       : this.db.prepare("SELECT * FROM conversation ORDER BY updated_at DESC").all()) as unknown as ConversationRow[];
     return rows.map(toConversation);
+  }
+
+  searchConversations(projectId: string, query: string): ConversationSearchHit[] {
+    // Each term is literal. FTS operators and punctuation in user input have no special meaning.
+    const terms = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu);
+    if (!terms?.length) return [];
+    const match = terms.slice(0, 12).map((term) => `"${term}"`).join(" AND ");
+    return this.db.prepare(`SELECT c.id AS conversationId, c.title,
+           json_extract(e.payload_json, '$.messageId') AS messageId,
+           substr(snippet(chat_search, 0, '', '', '…', 24), 1, 500) AS snippet
+         FROM chat_search JOIN event e ON e.rowid = chat_search.rowid
+         JOIN conversation c ON c.id = e.conversation_id
+         WHERE chat_search MATCH ? AND c.project_id = ? AND json_type(e.payload_json, '$.messageId') = 'text'
+         ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT 30`).all(match, projectId) as unknown as ConversationSearchHit[];
   }
 
   renameConversation(id: string, title: string): void {

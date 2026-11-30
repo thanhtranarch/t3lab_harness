@@ -151,6 +151,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  "conversation.search",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -530,6 +531,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "conversation.list":
           return d.store.listConversations((p as unknown as { projectId?: string }).projectId);
+        case "conversation.search": {
+          const q = RequestSchemas["conversation.search"].parse(p);
+          return d.store.searchConversations(q.projectId, q.query);
+        }
         case "project.list":
           return d.store.listProjects();
         case "project.create": {
@@ -867,10 +872,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "skills.save":
         case "skills.delete": {
           if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
-          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0] };
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean };
           try {
             if (method === "skills.list") return d.skills.list(q.projectId);
-            if (method === "skills.save") return d.skills.save(q.skill!);
+            if (method === "skills.save") return d.skills.save(q.skill!, q.createOnly);
             return d.skills.delete(q.id!, q.projectId);
           } catch (err) {
             if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);

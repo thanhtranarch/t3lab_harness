@@ -133,6 +133,23 @@ const MIGRATIONS: string[] = [
    ALTER TABLE kb_document ADD COLUMN fetched_at TEXT;
    ALTER TABLE kb_document ADD COLUMN web_json TEXT;
    ALTER TABLE kb_chunk ADD COLUMN cell_range TEXT;`,
+  `ALTER TABLE conversation ADD COLUMN orchestration_json TEXT;`,
+  // Local history search indexes saved message text. Tool results and streaming deltas stay out.
+  `CREATE VIRTUAL TABLE chat_search USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');
+   INSERT INTO chat_search (rowid, text)
+     SELECT rowid, json_extract(payload_json, '$.text') FROM event
+     WHERE type = 'message.created' AND json_type(payload_json, '$.text') = 'text'
+       AND length(trim(json_extract(payload_json, '$.text'))) > 0;
+   CREATE TRIGGER chat_search_insert AFTER INSERT ON event
+   WHEN NEW.type = 'message.created' AND json_type(NEW.payload_json, '$.text') = 'text'
+     AND length(trim(json_extract(NEW.payload_json, '$.text'))) > 0
+   BEGIN
+     INSERT INTO chat_search (rowid, text) VALUES (NEW.rowid, json_extract(NEW.payload_json, '$.text'));
+   END;
+   CREATE TRIGGER chat_search_delete AFTER DELETE ON event WHEN OLD.type = 'message.created'
+   BEGIN
+     DELETE FROM chat_search WHERE rowid = OLD.rowid;
+   END;`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
