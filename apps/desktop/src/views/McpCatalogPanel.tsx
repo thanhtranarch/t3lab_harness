@@ -91,7 +91,8 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
             const error = errors[s.id];
             const pkg = s.runtime !== "bridge";
             const project = projectFor[s.id] ?? s.projectId ?? projects[0]?.id ?? "";
-            const canConnect = (s.state === "ready" || (s.state === "error" && !s.fromMcpJson)) && (!s.projectScoped || !!project);
+            // Entries the IT policy does not allow (mcpCatalog) cannot be installed or connected.
+            const canConnect = !s.managed && (s.state === "ready" || (s.state === "error" && !s.fromMcpJson)) && (!s.projectScoped || !!project);
             const showInstall = !pkg && (s.state === "not-installed" || s.state === "unsupported");
             const isBusy = !!busy?.endsWith(`:${s.id}`);
             return (
@@ -105,6 +106,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                       {s.license && <span className="t3-chip">{s.license}</span>}
                       <span className="t3-chip">{s.trust}</span>
                       {s.source === "signed" && <span className="t3-chip">{t("mcp.signed")}</span>}
+                      {s.managed && <span className="t3-chip chip-warn" title={t("policy.agentManaged")}>{t("policy.managed")}</span>}
                     </div>
                   </td>
                   <td className="t3-muted">
@@ -122,7 +124,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                     {s.state === "connected" && !s.fromMcpJson && (
                       <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => void run(s.id, "disconnect")}>{t("mcp.disconnect")}</button>
                     )}
-                    {pkg && s.state === "not-installed" && s.installCommands?.length ? (
+                    {pkg && !s.managed && s.state === "not-installed" && s.installCommands?.length ? (
                       <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => setConfirmInstall(confirmInstall === s.id ? undefined : s.id)}>{t("mcp.installDots")}</button>
                     ) : null}
                     {pkg && s.projectScoped && s.installed && s.state !== "connected" && (

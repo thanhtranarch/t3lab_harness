@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
 import { defaultBridgePath } from "./bridge/hostBridge.js";
+import { machinePolicyPath } from "./policy/policy.js";
 
 export interface CoreConfig {
   host: "127.0.0.1";
@@ -53,6 +54,8 @@ export interface CoreConfig {
   apsBaseUrl?: string | undefined;
   /** Where the Viewer script comes from, for tests (T3_APS_VIEWER_BASE); default Autodesk's CDN. */
   apsViewerBase?: string | undefined;
+  /** The machine-wide IT policy file (T3_POLICY_FILE, else %ProgramData%\T3Lab\policy.json on Windows). */
+  policyFile?: string | undefined;
 }
 
 /**
@@ -151,5 +154,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     apsBaseUrl: env.T3_APS_BASE_URL || undefined,
     apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
     autocadAddinDir: findAutocadAddinDir(env),
+    policyFile: machinePolicyPath(env),
   };
 }

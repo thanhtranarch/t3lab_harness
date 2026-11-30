@@ -7,6 +7,7 @@ mod core_process;
 mod diagnostics;
 mod secrets;
 mod offline;
+mod policy;
 mod updates;
 
 use core_process::{CoreEndpoint, CoreProcess};

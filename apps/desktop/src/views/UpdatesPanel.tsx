@@ -1,4 +1,6 @@
-import type { ActiveRun } from "@t3lab/protocol";
+import type { ActiveRun, ItPolicyState } from "@t3lab/protocol";
+import { usePolicy } from "../core/policy";
+import { PolicyNote } from "./PolicyNote";
 import { useCallback, useEffect, useState } from "react";
 import { olderAddins, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
@@ -8,6 +10,8 @@ type OldAddin = { app: string; version: string; addinVersion: string };
 
 export interface UpdatesPanelViewProps {
   state: UpdatesState;
+  /** The IT policy from the Core, when there is one. */
+  policy?: ItPolicyState | undefined;
   /** The app version; the Core version in the browser build. */
   appVersion: string;
   /** Runs in progress that block the install, when the user asked to install. */
@@ -113,9 +117,17 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
   const result = s.result;
   const showRelease = !!result?.available && ["available", "downloading", "downloaded", "installing", "error"].includes(s.phase);
   const pct = s.progress?.total ? Math.min(100, Math.round((s.progress.downloaded / s.progress.total) * 100)) : undefined;
+  // The IT policy (docs/it-deployment.md): the Shell enforces it (info.managed); the Core's copy covers the browser build.
+  const orgUpdates = p.policy?.policy.updates;
+  const managed = !!info?.managed || (!!orgUpdates && orgUpdates !== "on");
+  const channelLocked = !!info?.channelLocked || orgUpdates === "stable" || orgUpdates === "beta" || orgUpdates === "off";
+  const updatesOff = orgUpdates === "off" || (!!info?.managed && !info.channelLocked);
 
   return (
     <div className="updates" data-phase={s.phase}>
+      {managed && p.policy && (
+        <PolicyNote state={p.policy}>{updatesOff ? t("policy.updatesOff") : t("policy.updatesChannel", { channel: (info?.channel ?? orgUpdates ?? "stable") === "beta" ? "Beta" : t("upd.stable") })}</PolicyNote>
+      )}
       <table className="t3-table">
         <tbody>
           <tr>
@@ -127,7 +139,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
             <td className="updates-tags">
               <span className="t3-seg" role="group" aria-label={t("upd.channelAria")}>
                 {(["stable", "beta"] as const).map((c) => (
-                  <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
+                  <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info || channelLocked} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
                     {c === "stable" ? t("upd.stable") : "Beta"}
                   </button>
                 ))}
@@ -175,7 +187,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
         </p>
       ) : null}
 
-      {!enabled && info ? (
+      {!enabled && info && !managed ? (
         <p className="t3-muted hint" role="note">
           {t("upd.off", { reason: info.disabledReason ?? t("upd.cannotCheck") })}
         </p>
@@ -296,6 +308,7 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   const [coreVersion, setCoreVersion] = useState("");
   const [hosts, setHosts] = useState<{ app: string; version: string; addinVersion?: string }[]>([]);
   const [blockingRuns, setBlockingRuns] = useState<ActiveRun[]>([]);
+  const policy = usePolicy();
 
   useEffect(() => controller.subscribe(setState), [controller]);
   useEffect(() => {
@@ -319,6 +332,7 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   return (
     <UpdatesPanelView
       state={state}
+      policy={policy}
       appVersion={appVersion}
       blockingRuns={blockingRuns}
       oldAddins={appVersion ? olderAddins(appVersion, hosts) : []}

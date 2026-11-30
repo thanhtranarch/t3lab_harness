@@ -12,6 +12,7 @@ describe("Core error texts in the UI language", () => {
     expect(translateCoreError("This device may not call batch.start. Change its access in Settings → Devices on the PC.", "vi")).toContain("(batch.start)");
     expect(translateCoreError("It did not answer within 30 s. Check that the command …", "vi")).toMatch(/^Server không trả lời trong 30 giây/);
     expect(translateCoreError("Prices are not available", "vi")).toBe("Chức năng này không dùng được ở đây (Prices).");
+    expect(translateCoreError("Turned off by your organization's policy.", "vi")).toBe("Chính sách của tổ chức đã tắt chức năng này.");
   });
   it("leaves unknown messages as the Core wrote them", () => {
     expect(translateCoreError("path: Required", "vi")).toBe("path: Required");
