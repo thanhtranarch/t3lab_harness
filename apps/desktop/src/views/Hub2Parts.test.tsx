@@ -96,6 +96,14 @@ describe("Hub 2 cards", () => {
     const running = renderToStaticMarkup(<OrchestrationCardView o={{ ...o, status: "running", parts: [], moderator: "round-robin" }} onOpenChat={noop} />);
     expect(running).toContain("Moderator: Round-robin (take turns)");
     expect(running).toContain("Picking who speaks next…");
+    expect(running).toContain("You can write to the group below");
+    // What the user wrote: shown after the turns that had started when it was sent.
+    const said = renderToStaticMarkup(<OrchestrationCardView o={{ ...o, said: [{ messageId: "m1", text: "Check the stairs too.", afterTurns: 1 }, { messageId: "m0", text: "Hello all.", afterTurns: 0 }] }} onOpenChat={noop} />);
+    expect(said).toContain("orch-part--user");
+    const order = ["Hello all.", "Walls are EI 60.", "Check the stairs too.", "Agreed."].map((x) => said.indexOf(x));
+    expect(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1]!))).toBe(true);
+    expect(said.match(/You wrote/g)).toHaveLength(2);
+    expect(said).not.toContain("You can write to the group below");
   });
 });
 

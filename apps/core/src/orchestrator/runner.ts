@@ -515,6 +515,19 @@ export class Runner {
     return { runId, messageId: userMessageId, done };
   }
 
+  /**
+   * Ends one agent's session in one chat, when nothing runs there: for a child chat used once
+   * (a group chat turn), so an external agent's process does not stay open until shutdown.
+   */
+  async closeSession(conversationId: string, agentId: string): Promise<void> {
+    const key = `${conversationId}|${agentId}`;
+    const s = this.sessions.get(key);
+    if (!s || [...this.runInfo.values()].some((r) => r.conversationId === conversationId && r.agentId === agentId)) return;
+    this.sessions.delete(key);
+    this.hub?.revokeSession(conversationId, agentId);
+    await s.then((x) => x.close()).catch(() => {});
+  }
+
   /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
   async closeSessions(agentId?: string): Promise<void> {
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));

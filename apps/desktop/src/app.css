@@ -673,6 +673,8 @@ body:has(.remote-pair) { overflow: auto; }
 .orch-steps .orch-part { border-left: 2px solid var(--t3-agent-external); }
 .orch-part--chosen { box-shadow: inset 0 0 0 1px var(--t3-focus); }
 .orch-part--discarded { opacity: .7; }
+.orch-steps .orch-part--user { border-left-color: var(--t3-line-strong); background: var(--t3-surface-3); }
+.orch-part--user .orch-text { white-space: pre-wrap; }
 .orch-part-head { display: flex; align-items: center; gap: 8px; }
 .orch-text { margin: 0; white-space: pre-wrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .orch-judge { padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); display: grid; gap: 4px; }

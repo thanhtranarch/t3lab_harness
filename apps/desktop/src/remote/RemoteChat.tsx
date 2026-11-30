@@ -4,7 +4,7 @@ import type {
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
 import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
-import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
 import { PermissionCard } from "../views/PermissionCard";
@@ -49,6 +49,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const core = useCore();
   const [, openChat] = useOpenChat();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
+  /** A group chat running in this chat: the composer writes to it (group.say). */
+  const groupRun = runningGroup(thread);
   const [conv, setConv] = useState<Conversation>();
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -183,6 +185,19 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
 
   const send = async () => {
     const body = text.trim();
+    // A group chat runs here: the message goes to it (group.say), before its next turn. Text only.
+    if (body && groupRun) {
+      if (atts.length) return setError(t("chat.groupTextOnly"));
+      setError(undefined);
+      setText("");
+      try {
+        await core.call("group.say", { conversationId, text: body });
+      } catch (e) {
+        setText(body);
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (!body || thread.activeRun) return;
     setError(undefined);
     const cmd = parseCommand(body, PHONE_COMMANDS);
@@ -388,7 +403,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             )}
             <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
             <textarea id="remote-prompt" rows={2} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              placeholder={t("phone.promptPh")} />
+              placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
             <div className="foot">
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
                 <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
@@ -398,7 +413,10 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
               </button>
               <span className="grow" />
               {thread.activeRun ? (
-                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                <>
+                  {groupRun && <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>}
+                  <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                </>
               ) : (
                 <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>
               )}

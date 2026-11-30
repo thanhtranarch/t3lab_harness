@@ -14,7 +14,7 @@
  */
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload } from "./events.js";
 import type { QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, GroupFinishedPayload, GroupStartedPayload, GroupTurnPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupFinishedPayload, GroupSaidPayload, GroupStartedPayload, GroupTurnPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload } from "./hub2.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { ModelRequestPayload, ModelResponsePayload } from "./queue.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -197,6 +197,11 @@ export function buildSequence(input: readonly BusEvent[], opts: SequenceOptions 
         const p = e.payload as GroupTurnPayload;
         if (p.status !== "running") return;
         note([run?.agentKey], `Turn ${p.index + 1}: ${p.agentLabel}${p.pick.by === "fallback" ? ` (round-robin: ${p.pick.note ?? "the moderator's answer was not usable"})` : p.pick.by === "moderator" ? " (picked by the moderator)" : ""}`);
+        return;
+      }
+      case "group.said": {
+        // The user writes to the running group chat: a message to the group's run.
+        msg("user", run?.agentKey, (e.payload as GroupSaidPayload).text, false);
         return;
       }
       case "group.finished": {

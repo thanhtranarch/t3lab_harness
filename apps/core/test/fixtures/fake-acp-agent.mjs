@@ -82,6 +82,8 @@ const app = acp
         await new Promise((r) => (cancelled = r));
         return { stopReason: "cancelled" };
       }
+      // "slow-<id>": takes a moment, so a test can write to the group chat during the turn.
+      if (text.includes(`slow-${me} `)) await new Promise((r) => setTimeout(r, 1500));
       await say(`[${me}] turn ${turn}, saw ${seen}`);
       return { stopReason: "end_turn" };
     }

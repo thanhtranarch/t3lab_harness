@@ -65,7 +65,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     // The agent, provider account and model of a chat: read-only lists, never keys or server addresses.
     "agents.list", "providers.list", "provider.models",
     // Hub: saved pipelines (run, not edit), parallel + judge, group chat, handoff.
-    "pipeline.list", "pipeline.run", "parallel.run", "group.run", "chat.handoff",
+    "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
     // Batch runs: start from a saved or recent configuration, follow, stop, read the report.
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel",
     // `/` commands and `@` mentions in the chat's project folder.

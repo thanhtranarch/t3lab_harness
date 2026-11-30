@@ -33,6 +33,10 @@ export const HUB2_DEFAULTS = {
   groupTurnsMax: 20,
   /** Size of the shared transcript a speaker or the moderator gets (tokens, about 4 characters each). */
   groupTranscriptTokens: 2000,
+  /** Characters of one message the user sends to a running group chat (group.say). */
+  groupSayChars: 4000,
+  /** Messages from the user that may wait for the next turn of one group chat. */
+  groupSayPending: 10,
 } as const;
 
 /** A provider account and model (from the provider's live list) for native-agent children. */
@@ -252,19 +256,26 @@ export const ROUND_ROBIN = "round-robin";
 /** The line a model moderator's prompt ends with; the offline mock and test agents look for it. */
 export const MODERATOR_FORMAT = "Reply with one line: NEXT: <participant id>, or NEXT: DONE when the task is done.";
 
-/** One finished turn of a group chat, as the transcript shows it. */
+/**
+ * One finished turn of a group chat, as the transcript shows it, or a message the user sent to
+ * the group while it ran (`user`; its index is the turn it comes before).
+ */
 export interface GroupTurnText {
-  /** Turn number, from 0. */
+  /** Turn number, from 0; for a user message, the turn it comes before. */
   index: number;
   agentId: string;
   label: string;
   text: string;
+  user?: boolean;
 }
+
+/** The head of one transcript entry. Speaker turns are numbered (the fake test agents count them). */
+const turnHead = (t: GroupTurnText): string => (t.user ? "The user (who started this group chat) wrote:\n" : `Turn ${t.index + 1}, ${t.label} (${t.agentId}):\n`);
 
 /**
  * The shared transcript a speaker or the moderator gets: the newest turns word for word while
  * they fit the budget (about 4 characters a token), older turns left out with a note. The
- * newest turn is cut when it alone is over the budget.
+ * newest turn is cut when it alone is over the budget. The user's messages are entries too.
  */
 export function groupTranscript(turns: readonly GroupTurnText[], budgetTokens: number = HUB2_DEFAULTS.groupTranscriptTokens): { text: string; tokens: number; omitted: number } {
   if (!turns.length) return { text: "(nobody has spoken yet)", tokens: 0, omitted: 0 };
@@ -273,7 +284,7 @@ export function groupTranscript(turns: readonly GroupTurnText[], budgetTokens: n
   let used = 0;
   for (let i = turns.length - 1; i >= 0; i--) {
     const t = turns[i]!;
-    const head = `Turn ${t.index + 1}, ${t.label} (${t.agentId}):\n`;
+    const head = turnHead(t);
     let body = t.text.trim() || "(no text)";
     const room = budget - used - head.length;
     if (body.length > room) {
@@ -290,6 +301,9 @@ export function groupTranscript(turns: readonly GroupTurnText[], budgetTokens: n
 
 const participantList = (ps: readonly { agentId: string; label: string }[]) => ps.map((p) => `- ${p.agentId}: ${p.label}`).join("\n");
 
+/** What both prompts say about the user's messages in the transcript. */
+const USER_NOTE = "The user who started this group chat can write to it while it runs; their messages are in the transcript as \"The user (who started this group chat) wrote\". Take them into account.";
+
 /** The moderator's prompt: the task, the participants, the transcript so far and the reply format. */
 export function moderatorPrompt(o: { task: string; participants: readonly { agentId: string; label: string }[]; transcript: string; turn: number; maxTurns: number }): string {
   return [
@@ -298,23 +312,42 @@ export function moderatorPrompt(o: { task: string; participants: readonly { agen
     `\nParticipants (id: name):\n${participantList(o.participants)}`,
     `\nTurns so far: ${o.turn} of at most ${o.maxTurns}.`,
     `\nTranscript:\n${o.transcript}`,
+    `\n${USER_NOTE} When the user asks something, pick the participant who can answer it best.`,
     `\n${MODERATOR_FORMAT} Use an id from the list exactly.`,
   ].join("\n");
 }
 
+/** Markdown and quoting a model may wrap its answer in: emphasis, code marks, a quote, quotes and brackets, trailing punctuation. */
+function unwrap(text: string): string {
+  let v = text.replace(/[*`]/g, "").trim();
+  for (let prev = ""; prev !== v; ) {
+    prev = v;
+    v = v.replace(/^[>#\s_~"'“”‘’<([{]+/, "").replace(/[\s_~"'“”‘’>)\]}.!?,;:]+$/, "");
+  }
+  return v;
+}
+
 /**
- * The moderator's reply, parsed strictly: the first line that is not empty must be
- * "NEXT: <id>" with one of the participant ids, or "NEXT: DONE". Anything else is an error,
- * and the group chat falls back to round-robin for that turn.
+ * The moderator's reply: the first line that is not empty must be "NEXT: <participant>" or
+ * "NEXT: DONE". Markdown around it (**bold**, `code`, a quote), quotes or brackets around the
+ * name and trailing punctuation are ignored; the participant is named by its id or its display
+ * name, in any case. Anything else (another first line, two names, someone who is not a
+ * participant, a name two participants share) is an error, and the group chat falls back to
+ * round-robin for that turn.
  */
-export function parseModeratorAnswer(text: string, ids: readonly string[]): { next: string } | { done: true } | { error: string } {
-  const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
-  const m = /^NEXT:\s*(\S+)$/i.exec(line);
-  if (!m) return { error: line ? `The moderator did not answer "NEXT: <id>" (it said "${line.length > 80 ? `${line.slice(0, 79)}…` : line}").` : "The moderator gave no answer." };
-  const v = m[1]!;
+export function parseModeratorAnswer(text: string, participants: readonly (string | { agentId: string; label: string })[]): { next: string } | { done: true } | { error: string } {
+  const raw = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  const m = /^NEXT\s*:\s*(.+)$/i.exec(unwrap(raw));
+  if (!m) return { error: raw ? `The moderator did not answer "NEXT: <id>" (it said "${raw.length > 80 ? `${raw.slice(0, 79)}…` : raw}").` : "The moderator gave no answer." };
+  const v = unwrap(m[1]!);
   if (v.toUpperCase() === "DONE") return { done: true };
-  const id = ids.find((x) => x === v) ?? ids.find((x) => x.toLowerCase() === v.toLowerCase());
-  return id ? { next: id } : { error: `The moderator named "${v}", who is not a participant.` };
+  const ps = participants.map((p) => (typeof p === "string" ? { agentId: p, label: p } : p));
+  const low = v.toLowerCase();
+  const byId = ps.find((p) => p.agentId === v) ?? ps.find((p) => p.agentId.toLowerCase() === low);
+  if (byId) return { next: byId.agentId };
+  const byName = ps.filter((p) => p.label.trim().toLowerCase() === low);
+  if (byName.length === 1) return { next: byName[0]!.agentId };
+  return { error: byName.length > 1 ? `The moderator named "${v}", the name of more than one participant: it must use the id.` : `The moderator named "${v}", who is not a participant.` };
 }
 
 /** The speaker's prompt: who it is, who else is there, the task and the transcript so far. */
@@ -324,7 +357,8 @@ export function groupSpeakerPrompt(o: { task: string; me: { agentId: string; lab
     `\nParticipants (id: name):\n${participantList(o.participants)}`,
     `\nTask:\n${o.task}`,
     `\nTranscript so far:\n${o.transcript}`,
-    "\nAdd your message to the conversation: build on what the others said, correct them where they are wrong, and do not repeat them. Answer with your message only; it goes to the other participants.",
+    `\n${USER_NOTE}`,
+    "\nAdd your message to the conversation: build on what the others said, correct them where they are wrong, answer the user if they asked something, and do not repeat them. Answer with your message only; it goes to the other participants.",
   ].join("\n");
 }
 
@@ -365,6 +399,32 @@ export interface GroupTurnPayload {
   text?: string;
   summary?: DelegateSummary;
   pick: GroupPick;
+}
+
+/**
+ * group.moderated: a moderator run ended (every one, also the one that said DONE or that a guard
+ * stop followed). `status` is the moderator child's own; `pick` says what came of its answer:
+ * moderator (a participant), done, or fallback (it failed or its answer was not usable).
+ */
+export interface GroupModeratedPayload {
+  orchestrationId: string;
+  /** The turn it picked for, from 0. */
+  index: number;
+  childConversationId: string;
+  childRunId: string;
+  status: OrchestrationStatus;
+  pick: { by: "moderator" | "done" | "fallback"; agentId?: string; note?: string };
+  summary?: DelegateSummary;
+}
+
+/**
+ * group.said: the user wrote to a running group chat (group.say). It goes into the shared
+ * transcript before the next turn, so the moderator and the next speaker see it.
+ */
+export interface GroupSaidPayload {
+  orchestrationId: string;
+  messageId: string;
+  text: string;
 }
 
 /** Why a group chat ended. */

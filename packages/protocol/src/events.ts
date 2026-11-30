@@ -44,6 +44,8 @@ export const EVENT_TYPES = [
   "parallel.judged",
   "group.started",
   "group.turn",
+  "group.moderated",
+  "group.said",
   "group.finished",
   "knowledge.query",
   "knowledge.result",

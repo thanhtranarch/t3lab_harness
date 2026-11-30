@@ -11,7 +11,7 @@
  */
 import type { Actor, BusEvent, MessageCreatedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, GroupStartedPayload, GroupTurnPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { ModelRequestPayload, ModelResponsePayload } from "./queue.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -151,6 +151,13 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
           add({ id: `grp:${p.orchestrationId}:mod`, kind: "moderator", label: "Moderator", parentId: `grp:${p.orchestrationId}`, order: i });
           childGroup.set(p.pick.moderatorRunId, `grp:${p.orchestrationId}:mod`);
         }
+        break;
+      }
+      case "group.moderated": {
+        // Every moderator run, the one that said DONE too, in the moderator's band.
+        const p = e.payload as GroupModeratedPayload;
+        add({ id: `grp:${p.orchestrationId}:mod`, kind: "moderator", label: "Moderator", parentId: `grp:${p.orchestrationId}`, order: i });
+        childGroup.set(p.childRunId, `grp:${p.orchestrationId}:mod`);
         break;
       }
       case "parallel.judged": {

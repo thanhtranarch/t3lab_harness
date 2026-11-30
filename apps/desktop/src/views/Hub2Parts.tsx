@@ -6,7 +6,7 @@ import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayl
 import { useEffect, useState } from "react";
 import { fmtTokens } from "../core/context";
 import { fmtDuration, groupEndText, moderatorName } from "../core/runView";
-import type { ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
+import type { ThreadGroupSaid, ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { MEMORY_KIND_KEY, MemoryForm } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
@@ -38,6 +38,16 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
   const pipeline = o.kind === "pipeline";
   const group = o.kind === "group";
   const chosen = o.judge?.choice ?? null;
+  /** Group chats: what the user wrote, after the turns that had started when it was sent. */
+  const saidAfter = (n: number): ThreadGroupSaid[] => (o.said ?? []).filter((x) => Math.min(x.afterTurns, o.parts.length) === n);
+  const said = (n: number) => saidAfter(n).map((x) => (
+    <li key={`said:${x.messageId}`} className="orch-part orch-part--user">
+      <div className="orch-part-head">
+        <span className="t3-label">{t("hub.groupYouWrote")}</span>
+      </div>
+      <p className="orch-text">{x.text}</p>
+    </li>
+  ));
   return (
     <section className={`orch t3-card orch--${o.kind}`} aria-label={pipeline ? t("hub.pipelineNamed", { name: o.name }) : group ? t("run.group") : t("hub.parallelRun")}>
       <div className="perm-head">
@@ -51,11 +61,12 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
       {o.rubric && <p className="t3-faint hint">{t("hub.rubricOf", { rubric: o.rubric })}</p>}
       {group && <p className="t3-faint hint">{t("hub.groupMeta", { moderator: moderatorName(o.moderator), max: o.maxTurns ?? 0 })}</p>}
       <ol className={pipeline || group ? "orch-steps" : "orch-lanes"}>
-        {o.parts.map((p) => {
+        {group && said(0)}
+        {o.parts.map((p, k) => {
           const [pc, plKey] = STATE[p.status];
           const pl = t(plKey);
           const win = !pipeline && !group && chosen === p.index;
-          return (
+          return [
             <li key={p.index} className={`orch-part${win ? " orch-part--chosen" : ""}${p.sets === "discarded" ? " orch-part--discarded" : ""}`}>
               <div className="orch-part-head">
                 <span className={`t3-status ${pc}`} aria-hidden="true" />
@@ -76,11 +87,13 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
                   <i className="codicon codicon-link-external" aria-hidden="true" /> {p.sets === "kept" ? t("hub.reviewInChat") : t("hub.openItsChat")}
                 </button>
               )}
-            </li>
-          );
+            </li>,
+            ...(group ? said(k + 1) : []),
+          ];
         })}
       </ol>
       {group && o.status === "running" && !o.parts.some((p) => p.status === "running") && <p className="t3-faint hint">{t("hub.groupPicking")}</p>}
+      {group && o.status === "running" && <p className="t3-faint hint">{t("hub.groupSayHint")}</p>}
       {group && o.reason && <p className={`hint${o.status === "finished" ? " t3-muted" : " err"}`}>{groupEndText(o.reason)}{o.message && o.status !== "finished" ? `: ${o.message}` : ""}</p>}
       {!pipeline && o.judge && (o.status !== "running" || o.judge.reason) && (
         <div className="orch-judge">
@@ -96,7 +109,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
 /** The card, with the children's stored events for the run summary's nested lanes once the run ended. */
 export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
   const core = useCore();
-  const chats = [...o.parts.map((p) => p.childConversationId), ...o.parts.map((p) => p.pick?.moderatorConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
+  const chats = [...o.parts.map((p) => p.childConversationId), ...o.parts.map((p) => p.pick?.moderatorConversationId), ...(o.moderators ?? []).map((m) => m.childConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
   const key = chats.join("|");
   useEffect(() => {
     if (o.status === "running") return;

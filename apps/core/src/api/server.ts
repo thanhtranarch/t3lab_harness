@@ -266,7 +266,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 /** Device calls that are written to the audit trail. */
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
-  "pipeline.run", "parallel.run", "group.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+  "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
   "consent.respond",
 ]);
 
@@ -701,6 +701,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
             if (method === "group.run") return d.hub.startGroup(RequestSchemas["group.run"].parse(raw));
             return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "group.say": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          try {
+            return d.hub.groupSay(RequestSchemas["group.say"].parse(raw));
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -1590,6 +1599,8 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "moderator", "maxTurns", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
     case "chat.handoff":
       return { method, ...pick("conversationId", "agentId") };
+    case "group.say":
+      return { method, ...pick("conversationId"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "batch.start":
       return { method, ...pick("id"), ...(Array.isArray(p.files) ? { files: p.files.length } : {}) };
     case "batch.apply":

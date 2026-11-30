@@ -9,7 +9,7 @@ import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -272,6 +272,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const partSpans = new Map<string, TimelineSpan>();
   /** Group chats: when the last turn ended (or the chat started), where the next moderator span starts. */
   const groupFrom = new Map<string, number>();
+  /** Group chats: the moderator agent's id. */
+  const groupMod = new Map<string, string>();
   const fallbacks: RunFallback[] = [];
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
@@ -487,6 +489,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const p = e.payload as GroupStartedPayload;
         orchestrations.set(p.orchestrationId, { id: p.orchestrationId, kind: "group", name: p.task.length > 60 ? `${p.task.slice(0, 59)}…` : p.task, status: "running", parts: [], moderator: p.moderator.label, maxTurns: p.maxTurns });
         groupFrom.set(p.orchestrationId, rel(e.ts));
+        if (p.moderator.agentId) groupMod.set(p.orchestrationId, p.moderator.agentId);
         break;
       }
       case "group.turn": {
@@ -498,12 +501,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const part = o?.parts.find((x) => x.index === p.index);
         if (part) Object.assign(part, { status: p.status, childRunId: p.childRunId, childConversationId: p.childConversationId });
         if (!partSpans.has(key)) {
-          // The moderator worked from the end of the last turn (or the start) until this turn began.
+          // Events stored before group.moderated existed: the moderator's run is only known from the turn it picked.
+          // It worked from the end of the last turn (or the start) until this turn began.
           const from = groupFrom.get(p.orchestrationId) ?? at;
-          if (p.pick.moderatorRunId) {
+          if (p.pick.moderatorRunId && !delegations.has(`${p.orchestrationId}:mod:${p.index}`)) {
             const m: TimelineSpan = { lane: "moderator", label: `Moderator: turn ${p.index + 1}`, startMs: Math.min(from, at), endMs: at, status: p.pick.by === "fallback" ? "error" : "ok" };
             timeline.push(m);
-            delegations.set(`${p.orchestrationId}:mod:${p.index}`, { kind: "moderator", index: p.index, delegationId: `${p.orchestrationId}:mod:${p.index}`, agentId: "", label: o?.moderator ?? "Moderator", task: o?.name ?? "", childConversationId: p.pick.moderatorConversationId ?? "", childRunId: p.pick.moderatorRunId, startMs: m.startMs, endMs: at, status: "finished", span: m });
+            delegations.set(`${p.orchestrationId}:mod:${p.index}`, { kind: "moderator", index: p.index, delegationId: `${p.orchestrationId}:mod:${p.index}`, agentId: groupMod.get(p.orchestrationId) ?? "", label: o?.moderator ?? "Moderator", task: o?.name ?? "", childConversationId: p.pick.moderatorConversationId ?? "", childRunId: p.pick.moderatorRunId, startMs: m.startMs, endMs: at, status: p.pick.note?.startsWith("the moderator did not finish") ? "failed" : "finished", span: m });
           }
           const s: TimelineSpan = { lane: "group", label: `Turn ${p.index + 1}: ${p.agentLabel}`, startMs: at, endMs: at, status: "open" };
           timeline.push(s);
@@ -518,6 +522,20 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
           if (d) Object.assign(d, { endMs: at, status: p.status });
           groupFrom.set(p.orchestrationId, at);
         }
+        break;
+      }
+      case "group.moderated": {
+        // Every moderator run, also the one that said DONE or that a guard stop followed, with its own status.
+        // It worked from the end of the last turn (or the start); an error span only when it failed or its answer was not usable.
+        const p = e.payload as GroupModeratedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        const at = rel(e.ts);
+        const from = groupFrom.get(p.orchestrationId) ?? at;
+        const status: TimelineSpan["status"] = p.status === "cancelled" ? "stopped" : p.status !== "finished" || p.pick.by === "fallback" ? "error" : "ok";
+        const m: TimelineSpan = { lane: "moderator", label: p.pick.by === "done" ? "Moderator: done" : `Moderator: turn ${p.index + 1}`, startMs: Math.min(from, at), endMs: at, status };
+        timeline.push(m);
+        const id = `${p.orchestrationId}:mod:${p.index}`;
+        delegations.set(id, { kind: "moderator", index: p.index, delegationId: id, agentId: groupMod.get(p.orchestrationId) ?? "", label: o?.moderator ?? "Moderator", task: o?.name ?? "", childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: m.startMs, endMs: at, status: p.status, span: m });
         break;
       }
       case "group.finished": {

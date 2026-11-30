@@ -122,6 +122,7 @@ describe("translate", () => {
     expect(localSpanLabel("Turn 1: Fake Agent (picked by the moderator)")).toBe("Lượt 1: Fake Agent (người điều phối chọn)");
     expect(localSpanLabel("Turn 2: Fake Agent (round-robin: x)")).toBe("Lượt 2: Fake Agent (lần lượt: x)");
     expect(localSpanLabel("Moderator: turn 2")).toBe("Người điều phối: lượt 2");
+    expect(localSpanLabel("Moderator: done")).toBe("Người điều phối: xong");
     expect(localSpanLabel("Fake Agent (moderator)")).toBe("Fake Agent (điều phối)");
     expect(localSpanLabel("Group chat")).toBe("Trò chuyện nhóm");
     expect(localSpanLabel("Group chat, 2 agents, moderator: round-robin, at most 8 turns")).toBe("Trò chuyện nhóm, 2 agent, người điều phối: Lần lượt (thay phiên nhau), tối đa 8 lượt");

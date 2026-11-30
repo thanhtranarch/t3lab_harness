@@ -139,6 +139,9 @@ describe("group chat helpers (v2)", () => {
     const one = groupTranscript([turn(0, "a", "y".repeat(5000))], 100);
     expect(one.text).toMatch(/^Turn 1, A \(a\):\ny+\n… cut to fit the transcript budget$/);
     expect(one.text.length).toBeLessThanOrEqual(800);
+    // What the user wrote is an entry of its own, not a numbered turn.
+    const user = groupTranscript([turn(0, "a", "hello"), { index: 1, agentId: "user", label: "The user", text: "Check the stairs.", user: true }, turn(1, "b", "ok")]);
+    expect(user.text).toBe("Turn 1, A (a):\nhello\n\nThe user (who started this group chat) wrote:\nCheck the stairs.\n\nTurn 2, B (b):\nok");
   });
 
   it("parses the moderator strictly: NEXT: <a participant id> or NEXT: DONE on the first line", () => {
@@ -151,6 +154,22 @@ describe("group chat helpers (v2)", () => {
     expect(parseModeratorAnswer("I think fake should speak.\nNEXT: fake", ids)).toMatchObject({ error: expect.stringMatching(/did not answer "NEXT: <id>"/) });
     expect(parseModeratorAnswer("NEXT: fake native", ids)).toMatchObject({ error: expect.any(String) });
     expect(parseModeratorAnswer("", ids)).toEqual({ error: "The moderator gave no answer." });
+    // Markdown, code marks, quotes and trailing punctuation around a usable answer are ignored.
+    for (const a of ["NEXT: fake.", "**NEXT: fake**", "`NEXT: fake`", "**NEXT:** fake", "> NEXT: \"fake\"!", "NEXT: <fake>", "__NEXT: fake__", "NEXT : FAKE;"]) expect(parseModeratorAnswer(a, ids), a).toEqual({ next: "fake" });
+    expect(parseModeratorAnswer("**NEXT: DONE.**", ids)).toEqual({ done: true });
+    // A participant's display name works too, in any case; ids win, a name two participants share does not.
+    const people = [{ agentId: "fake", label: "Fake Agent" }, { agentId: "native", label: "Assistant" }, { agentId: "a2", label: "Twin" }, { agentId: "a3", label: "Twin" }];
+    expect(parseModeratorAnswer("NEXT: Fake Agent", people)).toEqual({ next: "fake" });
+    expect(parseModeratorAnswer("next: **fake agent**.", people)).toEqual({ next: "fake" });
+    expect(parseModeratorAnswer("NEXT: assistant", people)).toEqual({ next: "native" });
+    expect(parseModeratorAnswer("NEXT: native", people)).toEqual({ next: "native" });
+    expect(parseModeratorAnswer("NEXT: Twin", people)).toEqual({ error: 'The moderator named "Twin", the name of more than one participant: it must use the id.' });
+    // Still strict otherwise: another first line, two names, prose after the name, someone else.
+    expect(parseModeratorAnswer("Fake Agent should speak.\nNEXT: fake", people)).toMatchObject({ error: expect.stringMatching(/did not answer "NEXT: <id>"/) });
+    expect(parseModeratorAnswer("NEXT: fake, native", people)).toMatchObject({ error: expect.stringMatching(/not a participant/) });
+    expect(parseModeratorAnswer("NEXT: fake because it knows walls", people)).toMatchObject({ error: expect.stringMatching(/not a participant/) });
+    expect(parseModeratorAnswer("NEXT: Agent", people)).toMatchObject({ error: expect.stringMatching(/not a participant/) });
+    expect(parseModeratorAnswer("**NEXT:**", people)).toMatchObject({ error: expect.stringMatching(/did not answer/) });
     expect([0, 1, 2, 3, 4].map((t) => roundRobin(t, 3))).toEqual([0, 1, 2, 0, 1]);
   });
 
@@ -163,6 +182,8 @@ describe("group chat helpers (v2)", () => {
     const s = groupSpeakerPrompt({ task: "walls", me: people[1]!, participants: people, transcript: "T", turn: 2, maxTurns: 8 });
     expect(s.startsWith("Turn 3 of at most 8 of a group chat in T3Lab Harness. You are Assistant (native).")).toBe(true);
     expect(s).toContain("Transcript so far:\nT");
+    // Both say how the user's messages look in the transcript.
+    for (const x of [m, s]) expect(x).toContain('their messages are in the transcript as "The user (who started this group chat) wrote"');
   });
 
   it("a group chat in the run summary, the graph and the sequence: one turn lane each, moderator spans, member bands", () => {
@@ -215,5 +236,66 @@ describe("group chat helpers (v2)", () => {
       "Turn 2: B1 (round-robin: bad)",
       "Group chat ended after 2 turns: the moderator said DONE",
     ]));
+  });
+
+  it("group.moderated: every moderator run in the summary with its own status, the DONE one and one a guard stop followed too; the user's message in the sequence", () => {
+    const G: Actor = { kind: "agent", id: "hub:group", label: "Group chat" };
+    const p = recorder("r1");
+    const mod = (at: number, index: number, status: string, pick: unknown) => p.add(at, "group.moderated", { orchestrationId: "o4", index, childConversationId: `c-m${index}`, childRunId: `rm${index}`, status, pick }, { from: G });
+    const turn = (at: number, index: number, status: string, pick: unknown) => p.add(at, "group.turn", { orchestrationId: "o4", index, agentId: "A1", agentLabel: "A1", childConversationId: `c-t${index}`, childRunId: `rt${index}`, status, pick, ...(status === "running" ? {} : { text: "x", summary: done }) }, { from: G });
+    p.add(0, "run.started", { agentId: "hub:group", coordinator: "group" }, { from: USER, to: G });
+    p.add(10, "group.started", { orchestrationId: "o4", task: "walls", agents: [{ agentId: "A1", label: "A1" }, { agentId: "B1", label: "B1" }], moderator: { agentId: "M1", label: "M1" }, maxTurns: 4, by: "user" }, { from: G });
+    // Turn 1: a usable pick. Turn 2: the moderator failed (round-robin). Turn 3: it answered, but not usably.
+    mod(100, 0, "finished", { by: "moderator", agentId: "A1" });
+    turn(110, 0, "running", { by: "moderator", moderatorRunId: "rm0", moderatorConversationId: "c-m0" });
+    turn(500, 0, "finished", { by: "moderator", moderatorRunId: "rm0", moderatorConversationId: "c-m0" });
+    p.add(550, "group.said", { orchestrationId: "o4", messageId: "m1", text: "Check the stairs." }, { from: USER, to: G });
+    mod(600, 1, "failed", { by: "fallback", note: "the moderator did not finish" });
+    turn(610, 1, "running", { by: "fallback", note: "the moderator did not finish", moderatorRunId: "rm1", moderatorConversationId: "c-m1" });
+    turn(900, 1, "finished", { by: "fallback", note: "the moderator did not finish", moderatorRunId: "rm1", moderatorConversationId: "c-m1" });
+    mod(1000, 2, "finished", { by: "fallback", note: "bad" });
+    turn(1010, 2, "running", { by: "fallback", note: "bad", moderatorRunId: "rm2", moderatorConversationId: "c-m2" });
+    turn(1400, 2, "finished", { by: "fallback", note: "bad", moderatorRunId: "rm2", moderatorConversationId: "c-m2" });
+    // The last moderator run said DONE: no group.turn follows it.
+    mod(1500, 3, "finished", { by: "done" });
+    p.add(1510, "group.finished", { orchestrationId: "o4", status: "finished", reason: "done", turns: 3, text: "x" }, { from: G });
+    p.add(1520, "run.finished", { finishReason: "stop" }, { from: G });
+    const s = summarizeRun(p.out, { runId: "r1" })!;
+    expect(s.timeline.filter((t) => t.lane === "moderator").map((t) => [t.label, t.startMs, t.endMs, t.status])).toEqual([
+      ["Moderator: turn 1", 10, 100, "ok"],
+      ["Moderator: turn 2", 500, 600, "error"],
+      ["Moderator: turn 3", 900, 1000, "error"],
+      ["Moderator: done", 1400, 1500, "ok"],
+    ]);
+    expect(s.delegations.filter((d) => d.kind === "moderator").map((d) => [d.index, d.childRunId, d.childConversationId, d.status, d.agentId, d.label])).toEqual([
+      [0, "rm0", "c-m0", "finished", "M1", "M1"],
+      [1, "rm1", "c-m1", "failed", "M1", "M1"],
+      [2, "rm2", "c-m2", "finished", "M1", "M1"],
+      [3, "rm3", "c-m3", "finished", "M1", "M1"],
+    ]);
+    expect(s.delegations.map((d) => d.kind)).toEqual(["moderator", "group", "moderator", "group", "moderator", "group", "moderator"]);
+
+    // A guard stop after the moderator: its run is recorded although no turn follows; a stopped one is drawn as stopped.
+    const q = recorder("r2");
+    q.add(0, "run.started", { agentId: "hub:group", coordinator: "group" }, { from: USER, to: G });
+    q.add(10, "group.started", { orchestrationId: "o5", task: "walls", agents: [{ agentId: "A1", label: "A1" }, { agentId: "B1", label: "B1" }], moderator: { agentId: "M1", label: "M1" }, maxTurns: 4, by: "user" }, { from: G });
+    q.add(300, "group.moderated", { orchestrationId: "o5", index: 0, childConversationId: "c-x", childRunId: "rx", status: "finished", pick: { by: "moderator", agentId: "A1" } }, { from: G });
+    q.add(310, "group.finished", { orchestrationId: "o5", status: "failed", reason: "guard", turns: 0, text: "", message: "Stopped before turn 1: the run's token budget is used up." }, { from: G });
+    q.add(320, "run.failed", { code: "budget", message: "x", retryable: true }, { from: G });
+    const t = summarizeRun(q.out, { runId: "r2" })!;
+    expect(t.delegations.map((d) => [d.kind, d.childRunId, d.status])).toEqual([["moderator", "rx", "finished"]]);
+    expect(t.timeline.filter((x) => x.lane === "moderator").map((x) => x.status)).toEqual(["ok"]);
+    const stopped = recorder("r3");
+    stopped.add(0, "run.started", { agentId: "hub:group", coordinator: "group" }, { from: USER, to: G });
+    stopped.add(10, "group.started", { orchestrationId: "o6", task: "walls", agents: [{ agentId: "A1", label: "A1" }, { agentId: "B1", label: "B1" }], moderator: { agentId: "M1", label: "M1" }, maxTurns: 4, by: "user" }, { from: G });
+    stopped.add(300, "group.moderated", { orchestrationId: "o6", index: 0, childConversationId: "c-y", childRunId: "ry", status: "cancelled", pick: { by: "fallback", note: "stopped" } }, { from: G });
+    expect(summarizeRun(stopped.out, { runId: "r3" })!.timeline.filter((x) => x.lane === "moderator").map((x) => x.status)).toEqual(["stopped"]);
+
+    // The graph puts every moderator run in the moderator's band; the sequence shows what the user wrote as a message.
+    const g = buildGraph([...p.out, ...child("rm3", "M1", 1410, 1490)]);
+    expect(g.groups.filter((x) => x.kind === "moderator").map((x) => x.id)).toEqual(["grp:o4:mod"]);
+    expect(g.nodes.filter((n) => n.label === "M1 (moderator)")).toHaveLength(1);
+    const said = buildSequence(p.out).items.filter((i) => i.kind === "message" && (i as { from: string }).from === "user").map((i) => (i as { full: string }).full);
+    expect(said).toContain("Check the stairs.");
   });
 });

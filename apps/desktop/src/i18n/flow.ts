@@ -25,6 +25,7 @@ const RULES: Rule[] = [
   [/^Turn (\d+): (.+) \(round-robin: ([\s\S]+)\)$/, (m) => t("flow.turnFallback", { n: m[1]!, agent: m[2]!, note: m[3]! })],
   [/^Turn (\d+): (.+)$/, (m) => t("flow.turnOf", { n: m[1]!, agent: m[2]! })],
   [/^Moderator: turn (\d+)$/, (m) => t("flow.moderatorTurn", { n: m[1]! })],
+  [/^Moderator: done$/, () => t("flow.moderatorDone")],
   [/^Moderator$/, () => t("run.laneModerator")],
   [/^(.+) \(moderator\)$/, (m) => t("flow.moderatorOf", { agent: m[1]! })],
   [/^Group chat$/, () => t("run.group")],

@@ -85,7 +85,7 @@ const RoutingTableSchema = z.object({
  */
 export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
 /** Methods that take `clientRequestId`. */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "batch.start"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -191,6 +191,16 @@ export const RequestSchemas = {
     model: z.string().min(1).optional(),
     /** Per-agent model for native participants (the moderator too, by its agent id). */
     models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * The user writes to the group chat running in this chat (group.said): the message goes into
+   * the shared transcript before the next turn. Refused when no group chat runs there. Same
+   * callers as group.run (UI, and devices with send).
+   */
+  "group.say": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    text: z.string().trim().min(1).max(HUB2_DEFAULTS.groupSayChars),
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
@@ -644,6 +654,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "pipeline.run": { runId: string; messageId: string };
   "parallel.run": { runId: string; messageId: string };
   "group.run": { runId: string; messageId: string };
+  "group.say": { messageId: string };
   "chat.handoff": { runId: string; handoffId: string };
   "hub.settings": { settings: HubSettings; defaults: HubSettings };
   "hub.setSettings": HubSettings;

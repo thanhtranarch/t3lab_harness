@@ -77,7 +77,9 @@ export class MockAdapter implements ProviderAdapter {
     }
     // A group chat's moderator (v2): the offline mock gives everyone one turn, in order, then says DONE.
     if (typed.includes(MODERATOR_FORMAT)) {
-      const ids = [...typed.matchAll(/^- ([^:\s]+): /gm)].map((m) => m[1]!);
+      // Only the "Participants (id: name):" block: the transcript can quote lines that look the same.
+      const block = /Participants \(id: name\):\n((?:- [^\n]*(?:\n|$))+)/.exec(typed)?.[1] ?? "";
+      const ids = [...block.matchAll(/^- ([^:\s]+): /gm)].map((m) => m[1]!);
       const done = Number(/Turns so far: (\d+)/.exec(typed)?.[1] ?? 0);
       yield* this.say(done >= ids.length || !ids.length ? "NEXT: DONE" : `NEXT: ${ids[done]}`, req);
       return;

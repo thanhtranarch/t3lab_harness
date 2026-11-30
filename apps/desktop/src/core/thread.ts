@@ -9,6 +9,8 @@ import type {
   OrchestrationStatus,
   GroupEndReason,
   GroupFinishedPayload,
+  GroupModeratedPayload,
+  GroupSaidPayload,
   GroupPick,
   GroupStartedPayload,
   GroupTurnPayload,
@@ -140,6 +142,18 @@ export interface ThreadOrchestration {
   budgetShare?: number;
   text?: string;
   message?: string;
+  /** Group chats: what the user wrote while it ran (group.said), after `afterTurns` turns had started. */
+  said?: ThreadGroupSaid[];
+  /** Group chats: every moderator run (group.moderated), the one that said DONE too. */
+  moderators?: { index: number; childConversationId: string; childRunId: string; status: OrchestrationStatus }[];
+}
+
+/** A message the user wrote to a running group chat, shown in its card where it was sent. */
+export interface ThreadGroupSaid {
+  messageId: string;
+  text: string;
+  /** Turns started when it was sent: it is shown after them (it reaches the next turn). */
+  afterTurns: number;
 }
 
 /** An agent's memory proposal (memory_save) and what the user did with it. */
@@ -250,6 +264,16 @@ export function handoffTarget(tool: { server?: string; name: string; args: unkno
 /** The question card to show: the first ask_user question still open. */
 export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined {
   return state.questions.find((q) => q.status === "open");
+}
+
+/**
+ * The group chat the user can write to now (group.say): one that runs in this chat, in the run
+ * that is active (started with /group, or by the agent answering here).
+ */
+export function runningGroup(state: ThreadState): ThreadOrchestration | undefined {
+  const run = state.activeRun?.runId;
+  if (!run) return undefined;
+  return Object.values(state.orchestrations).find((o) => o.kind === "group" && o.status === "running" && o.runId === run);
 }
 
 /** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
@@ -572,6 +596,14 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         const parts = o.parts.some((x) => x.index === p.index) ? o.parts.map((x) => (x.index === p.index ? part : x)) : [...o.parts, part].sort((a, b) => a.index - b.index);
         return { ...o, parts };
       });
+    }
+    case "group.moderated": {
+      const p = e.payload as GroupModeratedPayload;
+      return setOrch(state, p.orchestrationId, (o) => (o.moderators?.some((m) => m.childRunId === p.childRunId) ? o : { ...o, moderators: [...(o.moderators ?? []), { index: p.index, childConversationId: p.childConversationId, childRunId: p.childRunId, status: p.status }] }));
+    }
+    case "group.said": {
+      const p = e.payload as GroupSaidPayload;
+      return setOrch(state, p.orchestrationId, (o) => (o.said?.some((x) => x.messageId === p.messageId) ? o : { ...o, said: [...(o.said ?? []), { messageId: p.messageId, text: p.text, afterTurns: o.parts.length }] }));
     }
     case "group.finished": {
       const p = e.payload as GroupFinishedPayload;

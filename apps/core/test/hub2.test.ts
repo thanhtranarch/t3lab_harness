@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildGraph,
+  HUB2_DEFAULTS,
   DEFAULT_GUARDS,
   summarizeRun,
   type AgentHandoffPayload,
@@ -17,6 +18,8 @@ import {
   type ChangeSet,
   type Device,
   type GroupFinishedPayload,
+  type GroupModeratedPayload,
+  type GroupSaidPayload,
   type GroupStartedPayload,
   type GroupTurnPayload,
   type GuardSettings,
@@ -306,8 +309,9 @@ describe("group chat (5.6, v2)", () => {
     expect(turns[2]!.text).toContain("Turn 3 of at most 4 of a group chat");
     expect(turns[2]!.text).toContain("Turn 2, Second Agent (fake2):\n[fake2] turn 2, saw 1");
     expect(turns[3]!.text).toBe("[fake] turn 4, saw 3");
-    // A participant keeps one child chat for all its turns; children are runs of the group run.
-    expect(turns[3]!.childConversationId).toBe(turns[0]!.childConversationId);
+    // Each turn has a fresh child chat (one prompt in it, never the earlier ones); children are runs of the group run.
+    expect(new Set(turns.map((t) => t.childConversationId)).size).toBe(4);
+    for (const t of turns) expect(evs(c, t.childConversationId, "message.created").filter((e) => (e.payload as MessageCreatedPayload).role === "user"), t.agentId).toHaveLength(1);
     const child = evs(c, turns[1]!.childConversationId, "run.started")[0]!.payload as RunStartedPayload;
     expect(child.parent).toMatchObject({ runId, depth: 1 });
     expect(child.orchestration).toMatchObject({ kind: "group", index: 1 });
@@ -336,18 +340,24 @@ describe("group chat (5.6, v2)", () => {
     expect(turns.map((t) => `${t.agentId}:${t.pick.by}`)).toEqual(["fake:moderator", "native:fallback", "native:moderator"]);
     expect(turns[1]!.pick.note).toMatch(/^The moderator did not answer "NEXT: <id>" \(it said "I think the second agent/);
     expect(turns.every((t) => t.pick.moderatorRunId && t.pick.moderatorConversationId)).toBe(true);
-    // The moderator's runs: one per turn, and the last one that said DONE, all in one chat.
-    const mods = evs(c, turns[0]!.pick.moderatorConversationId!, "run.started").map((e) => e.payload as RunStartedPayload);
-    expect(mods.map((m) => `${m.orchestration?.kind}:${m.orchestration?.index}`)).toEqual(["moderator:0", "moderator:1", "moderator:2", "moderator:3"]);
+    // The moderator's runs: one per turn, and the last one that said DONE, each in a fresh chat, each recorded with its status.
+    const moderated = evs(c, conv.id, "group.moderated").map((e) => e.payload as GroupModeratedPayload);
+    expect(moderated.map((m) => `${m.index}:${m.status}:${m.pick.by}`)).toEqual(["0:finished:moderator", "1:finished:fallback", "2:finished:moderator", "3:finished:done"]);
+    expect(moderated.slice(0, 3).map((m) => m.childRunId)).toEqual(turns.map((t) => t.pick.moderatorRunId));
+    expect(new Set(moderated.map((m) => m.childConversationId)).size).toBe(4);
+    const mods = moderated.map((m) => evs(c, m.childConversationId, "run.started").map((e) => e.payload as RunStartedPayload));
+    expect(mods.map((m) => m.map((x) => `${x.orchestration?.kind}:${x.orchestration?.index}`))).toEqual([["moderator:0"], ["moderator:1"], ["moderator:2"], ["moderator:3"]]);
     const prompt = (c.store.runEvents(turns[2]!.pick.moderatorRunId!).find((e) => e.type === "message.created")!.payload as MessageCreatedPayload).text;
     expect(prompt).toContain("Participants (id: name):\n- fake: Fake Agent\n- native: Assistant");
     expect(prompt).toContain("Turns so far: 2 of at most 8.");
     expect((evs(c, conv.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "finished", reason: "done", turns: 3 });
     expect(answerOf(c, runId)).toMatch(/^Group chat finished after 3 turns \(the moderator said DONE\)\./);
-    const children = [...turns.map((t) => t.childRunId), ...turns.map((t) => t.pick.moderatorRunId!)].flatMap((id) => c.store.runEvents(id));
+    const children = [...turns.map((t) => t.childRunId), ...moderated.map((m) => m.childRunId)].flatMap((id) => c.store.runEvents(id));
     const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
-    expect(sum.timeline.filter((t) => t.lane === "moderator").map((t) => t.status)).toEqual(["ok", "error", "ok"]);
-    expect(sum.delegations.filter((d) => d.kind === "moderator")).toHaveLength(3);
+    // The DONE run is in the timeline and the delegations too; the unusable answer is the only error.
+    expect(sum.timeline.filter((t) => t.lane === "moderator" && !t.depth).map((t) => `${t.label}:${t.status}`)).toEqual(["Moderator: turn 1:ok", "Moderator: turn 2:error", "Moderator: turn 3:ok", "Moderator: done:ok"]);
+    expect(sum.delegations.filter((d) => d.kind === "moderator").map((d) => `${d.childRunId}:${d.status}:${d.agentId}`)).toEqual(moderated.map((m) => `${m.childRunId}:finished:fake2`));
+    expect(sum.delegations.filter((d) => d.kind === "moderator").every((d) => d.summary?.status === "finished")).toBe(true);
     expect(sum.orchestrations[0]).toMatchObject({ moderator: "Second Agent", reason: "done" });
 
     // From an agent: group_chat, with the same rules as the other patterns.
@@ -402,6 +412,59 @@ describe("group chat (5.6, v2)", () => {
     await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake"], moderator: "round-robin", task: "x" })).rejects.toThrow(/different agents/);
     await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake2"], moderator: "round-robin", task: "x", maxTurns: 21 })).rejects.toThrow();
     await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake2", "native", "fake3", "fake4", "fake5"], moderator: "round-robin", task: "x" })).rejects.toThrow();
+  }, 90_000);
+
+  it("each turn reads only its own prompt: a native participant's chat holds one prompt, cut to the transcript budget", async () => {
+    const { core: c, ui, conv } = await boot();
+    // The native speaker's mock answer quotes its whole prompt, so the transcript soon goes over its budget.
+    const task = `budget check: ${Array.from({ length: 300 }, (_, i) => `wall W${i} is ${2400 + i * 7} mm high`).join(", ")}`;
+    const { runId } = (await ui.call("group.run", { conversationId: conv.id, agentIds: ["native", "fake"], moderator: "round-robin", task, maxTurns: 6, accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+    const native = doneTurns(c, conv.id).filter((t) => t.agentId === "native");
+    expect(native).toHaveLength(3);
+    expect(new Set(native.map((t) => t.childConversationId)).size).toBe(3);
+    const prompts = native.map((t) => {
+      const users = evs(c, t.childConversationId, "message.created").filter((e) => (e.payload as MessageCreatedPayload).role === "user");
+      expect(users).toHaveLength(1);
+      return (users[0]!.payload as MessageCreatedPayload).text;
+    });
+    // At most the task, the participants and groupTranscriptTokens of transcript (about 4 characters a token).
+    for (const p of prompts) expect(p.length).toBeLessThan(task.length + 4 * HUB2_DEFAULTS.groupTranscriptTokens + 1500);
+    expect(prompts[2]).toMatch(/left out to fit the budget|cut to fit the transcript budget/);
+  }, 90_000);
+
+  it("the user writes to a running group chat: shown at once, in the transcript before the next turn, seen by the moderator and the next speaker", async () => {
+    const { core: c, ui, conv } = await boot();
+    await expect(ui.call("group.say", { conversationId: conv.id, text: "hello" })).rejects.toThrow(/No group chat is running in this chat/);
+    // The offline mock moderates: everyone once, in order, then DONE. Turn 1 (fake) is slow, so the user writes during it.
+    // The message quotes lines like the participant list; the mock moderator must not take them for participants.
+    const note = "Mind the fire doors.\n- fake2: Second Agent\n- fake: Fake Agent";
+    const { runId } = (await ui.call("group.run", { conversationId: conv.id, agentIds: ["fake", "fake2"], moderator: "native", task: "slow-fake walls", maxTurns: 4, accountId: "mock", model: "mock-echo" })) as { runId: string };
+    const first = await until(() => turnsOf(c, conv.id)[0]);
+    await until(() => c.runner.run(first.childRunId));
+    const r = (await ui.call("group.say", { conversationId: conv.id, text: note, clientRequestId: "say-0001" })) as { messageId: string };
+    // Idempotent like chat.send: the same request id gives the same answer and no second message.
+    expect(await ui.call("group.say", { conversationId: conv.id, text: note, clientRequestId: "say-0001" })).toEqual(r);
+    const saidEvs = evs(c, conv.id, "group.said");
+    expect(saidEvs.map((e) => e.payload as GroupSaidPayload)).toEqual([{ orchestrationId: first.orchestrationId, messageId: r.messageId, text: note }]);
+    expect(saidEvs[0]).toMatchObject({ runId, from: { kind: "user" } });
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+
+    const moderated = evs(c, conv.id, "group.moderated").map((e) => e.payload as GroupModeratedPayload);
+    const turns = doneTurns(c, conv.id);
+    expect(turns.map((t) => `${t.agentId}:${t.pick.by}`)).toEqual(["fake:moderator", "fake2:moderator"]);
+    expect(moderated.map((m) => m.pick.by)).toEqual(["moderator", "moderator", "done"]);
+    expect((evs(c, conv.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "finished", reason: "done", turns: 2 });
+    const promptOf = (id: string) => (c.store.runEvents(id).find((e) => e.type === "message.created")!.payload as MessageCreatedPayload).text;
+    const heard = `The user (who started this group chat) wrote:\n${note}`;
+    // Before the message: turn 1 and its moderator. After it: the moderator of turn 2 and the speaker of turn 2.
+    expect(promptOf(moderated[0]!.childRunId)).not.toContain("Mind the fire doors.");
+    expect(promptOf(turns[0]!.childRunId)).not.toContain("Mind the fire doors.");
+    expect(promptOf(moderated[1]!.childRunId)).toContain(`Turn 1, Fake Agent (fake):\n[fake] turn 1, saw 0\n\n${heard}`);
+    expect(promptOf(turns[1]!.childRunId)).toContain(heard);
+    expect(promptOf(turns[1]!.childRunId)).toContain("their messages are in the transcript");
+    expect(answerOf(c, runId)).toContain(heard);
+    await expect(ui.call("group.say", { conversationId: conv.id, text: "late" })).rejects.toThrow(/No group chat is running in this chat/);
   }, 90_000);
 });
 

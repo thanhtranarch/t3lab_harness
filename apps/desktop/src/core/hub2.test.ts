@@ -2,7 +2,7 @@ import type { BusEvent, Memory, RunSummary, TimelineSpan } from "@t3lab/protocol
 import { describe, expect, it } from "vitest";
 import { COMMANDS, parseCommand } from "./composer";
 import { orchestrationLine, spanRowLabel, summaryRows, timelineRows } from "./runView";
-import { continueRequest, emptyThread, handoffTarget, orchestrationOfCall, pendingProposals, reduceThread } from "./thread";
+import { continueRequest, emptyThread, handoffTarget, orchestrationOfCall, pendingProposals, reduceThread, runningGroup } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -59,6 +59,30 @@ describe("Hub 2 in the chat reducer", () => {
     a = reduceThread(a, ev("group.started", { orchestrationId: "o4", task: "t", agents: [], moderator: { agentId: "m", label: "Mod" }, maxTurns: 2, by: "agent", callId: "t9" }));
     expect(orchestrationOfCall(a, "t9")?.kind).toBe("group");
     expect(a.messages.some((m) => m.orchestrationId)).toBe(false);
+  });
+
+  it("a group chat: what the user wrote is placed after the turns that had started; every moderator run is kept; runningGroup says where the composer writes", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("run.started", { agentId: "hub:group", coordinator: "group", accountId: "mock", model: "m" }));
+    s = reduceThread(s, ev("group.started", { orchestrationId: "o5", task: "walls", agents: [{ agentId: "a", label: "A1" }, { agentId: "b", label: "B1" }], moderator: { agentId: "m", label: "Mod" }, maxTurns: 4, by: "user" }));
+    expect(runningGroup(s)?.id).toBe("o5");
+    const said = ev("group.said", { orchestrationId: "o5", messageId: "u0", text: "Hello all." }, { from: { kind: "user", id: "user" } });
+    s = reduceThread(s, said);
+    s = reduceThread(s, said);
+    s = reduceThread(s, ev("group.moderated", { orchestrationId: "o5", index: 0, childConversationId: "cm0", childRunId: "rm0", status: "finished", pick: { by: "moderator", agentId: "a" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o5", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running", pick: { by: "moderator", moderatorRunId: "rm0", moderatorConversationId: "cm0" } }));
+    s = reduceThread(s, ev("group.said", { orchestrationId: "o5", messageId: "u1", text: "Check the stairs." }));
+    s = reduceThread(s, ev("group.moderated", { orchestrationId: "o5", index: 1, childConversationId: "cm1", childRunId: "rm1", status: "finished", pick: { by: "done" } }));
+    expect(s.orchestrations.o5!.said).toEqual([{ messageId: "u0", text: "Hello all.", afterTurns: 0 }, { messageId: "u1", text: "Check the stairs.", afterTurns: 1 }]);
+    expect(s.orchestrations.o5!.moderators?.map((m) => [m.index, m.childConversationId, m.status])).toEqual([[0, "cm0", "finished"], [1, "cm1", "finished"]]);
+    s = reduceThread(s, ev("group.finished", { orchestrationId: "o5", status: "finished", reason: "done", turns: 1, text: "x" }));
+    expect(runningGroup(s)).toBeUndefined();
+    s = reduceThread(s, ev("run.finished", { finishReason: "stop" }));
+    expect(runningGroup(s)).toBeUndefined();
+    // A group chat in another run (not the active one) is not where the composer writes.
+    let other = reduceThread(emptyThread, ev("run.started", { agentId: "native" }, { runId: "r2" }));
+    other = reduceThread(other, ev("group.started", { orchestrationId: "o6", task: "t", agents: [], moderator: { label: "round-robin" }, maxTurns: 2, by: "user" }, { runId: "r1" }));
+    expect(runningGroup(other)).toBeUndefined();
   });
 
   it("a group chat in the run summary rows and the timeline", () => {
