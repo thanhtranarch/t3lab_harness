@@ -55,3 +55,23 @@ describe("Builder tool templates", () => {
     expect(userToolKeyRef("get_rate", "API_KEY")).toBe("T3_TOOL_KEY_GET_RATE__API_KEY");
   });
 });
+
+describe("Script tool sandbox settings", () => {
+  const base = { kind: "script", id: "calc", title: "Calc", description: "d", runtime: "python", script: "print(1)", inputSchema: { type: "object" } } as const;
+
+  it("defaults to 1024 MB, 60 s of CPU and no network", () => {
+    const d = UserToolInputSchema.parse(base);
+    expect(d.kind === "script" && d.sandbox).toEqual({ memoryMb: 1024, cpuSeconds: 60, network: "none" });
+    const partial = UserToolInputSchema.parse({ ...base, sandbox: { network: "allowed" } });
+    expect(partial.kind === "script" && partial.sandbox).toEqual({ memoryMb: 1024, cpuSeconds: 60, network: "allowed" });
+  });
+
+  it("refuses limits outside the range and unknown network values", () => {
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { memoryMb: 32 } }).success).toBe(false);
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { memoryMb: 20_000 } }).success).toBe(false);
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { cpuSeconds: 0 } }).success).toBe(false);
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { cpuSeconds: 1.5 } }).success).toBe(false);
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { network: "lan" } }).success).toBe(false);
+    expect(UserToolInputSchema.safeParse({ ...base, sandbox: { memoryMb: 64, cpuSeconds: 3600 } }).success).toBe(true);
+  });
+});

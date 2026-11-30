@@ -1358,7 +1358,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
             if (method === "userTools.test") {
               const q = RequestSchemas["userTools.test"].parse(raw);
-              return await d.userTools.test(q.tool, q.input, q.projectId);
+              return await d.userTools.test(q.tool, q.input);
             }
             d.userTools.remove(RequestSchemas["userTools.remove"].parse(raw).id);
             return { ok: true };

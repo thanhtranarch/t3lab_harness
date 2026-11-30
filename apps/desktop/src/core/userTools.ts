@@ -2,7 +2,7 @@
  * Pure helpers of Builder → Tools: the edit form as plain text fields, and back to a tool
  * definition the Core checks again (packages/protocol/src/userTools.ts).
  */
-import { USER_TOOL_LIMITS, type UserToolBodyType, type UserToolDef, type UserToolHttpMethod, type UserToolInput, type UserToolRuntime } from "@t3lab/protocol";
+import { USER_TOOL_LIMITS, USER_TOOL_SANDBOX, type UserToolBodyType, type UserToolDef, type UserToolHttpMethod, type UserToolInput, type UserToolNetwork, type UserToolRuntime } from "@t3lab/protocol";
 
 type Method = UserToolHttpMethod;
 
@@ -34,6 +34,10 @@ export interface ToolForm {
   script: string;
   /** `NAME=value` per line. */
   env: string;
+  /** Sandbox of a script (docs/architecture.md 9.4). */
+  memoryMb: string;
+  cpuS: string;
+  network: UserToolNetwork;
 }
 
 export const SCRIPT_STARTERS: Record<UserToolRuntime, string> = {
@@ -63,6 +67,7 @@ export function emptyForm(kind: "http" | "script"): ToolForm {
     timeoutS: String(USER_TOOL_LIMITS.timeoutMs.default / 1000), maxKb: String(USER_TOOL_LIMITS.maxBytes.default / KB),
     method: "GET", url: "https://", headers: "", bodyType: "json", body: "", pick: "",
     runtime: "python", script: SCRIPT_STARTERS.python, env: "",
+    memoryMb: String(USER_TOOL_SANDBOX.memoryMb.default), cpuS: String(USER_TOOL_SANDBOX.cpuSeconds.default), network: "none",
   };
 }
 
@@ -124,7 +129,12 @@ export function formToInput(f: ToolForm): { ok: true; tool: UserToolInput } | { 
   if (f.kind === "http") {
     return { ok: true, tool: { ...common, kind: "http", method: f.method, url: f.url.trim(), headers: linesToRecord(f.headers, ":"), bodyType: f.bodyType, body: f.method === "GET" ? "" : f.body, pick: f.pick.trim() } };
   }
-  return { ok: true, tool: { ...common, kind: "script", runtime: f.runtime, script: f.script, env: linesToRecord(f.env, "=") } };
+  const sandbox = {
+    memoryMb: Math.round(num(f.memoryMb, USER_TOOL_SANDBOX.memoryMb.default)),
+    cpuSeconds: Math.round(num(f.cpuS, USER_TOOL_SANDBOX.cpuSeconds.default)),
+    network: f.network,
+  };
+  return { ok: true, tool: { ...common, kind: "script", runtime: f.runtime, script: f.script, env: linesToRecord(f.env, "="), sandbox } };
 }
 
 export function defToForm(d: UserToolDef): ToolForm {
@@ -134,5 +144,5 @@ export function defToForm(d: UserToolDef): ToolForm {
     secrets: d.secrets.join(", "), timeoutS: String(d.timeoutMs / 1000), maxKb: String(d.maxBytes / KB),
   };
   if (d.kind === "http") return { ...common, method: d.method, url: d.url, headers: recordToLines(d.headers, ":"), bodyType: d.bodyType, body: d.body, pick: d.pick };
-  return { ...common, runtime: d.runtime, script: d.script, env: recordToLines(d.env, "=") };
+  return { ...common, runtime: d.runtime, script: d.script, env: recordToLines(d.env, "="), memoryMb: String(d.sandbox.memoryMb), cpuS: String(d.sandbox.cpuSeconds), network: d.sandbox.network };
 }

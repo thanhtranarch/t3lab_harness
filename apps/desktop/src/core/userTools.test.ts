@@ -52,4 +52,16 @@ describe("Builder tool form", () => {
     const max = formToInput({ ...form, maxKb: "5120" });
     expect(max.ok && UserToolInputSchema.safeParse(max.tool).success).toBe(true);
   });
+
+  it("a script's sandbox starts at the safe defaults (1024 MB, 60 s, no network) and survives a round trip", () => {
+    const f = emptyForm("script");
+    expect(f).toMatchObject({ memoryMb: "1024", cpuS: "60", network: "none" });
+    const r = formToInput({ ...f, title: "Count rooms", description: "d", memoryMb: "256", cpuS: "5", network: "allowed" });
+    expect(r.ok && r.tool.kind === "script" && r.tool.sandbox).toEqual({ memoryMb: 256, cpuSeconds: 5, network: "allowed" });
+    const def = UserToolInputSchema.parse(r.ok ? r.tool : {});
+    expect(defToForm(def)).toMatchObject({ memoryMb: "256", cpuS: "5", network: "allowed" });
+    // An empty or unreadable field falls back to the default instead of failing the save.
+    const blank = formToInput({ ...f, title: "T", description: "d", memoryMb: "", cpuS: "abc" });
+    expect(blank.ok && blank.tool.kind === "script" && blank.tool.sandbox).toEqual({ memoryMb: 1024, cpuSeconds: 60, network: "none" });
+  });
 });

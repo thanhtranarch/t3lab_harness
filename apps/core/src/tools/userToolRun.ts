@@ -1,20 +1,21 @@
 /**
  * Runs Builder tools (userTools.ts): one HTTP request, or one script with JSON on stdin.
  * Both have a time limit and an output limit, stop when the run is stopped, and never see a key
- * they did not name.
+ * they did not name. A script runs in a fresh folder inside the sandbox of scriptSandbox.ts.
  */
 import { spawn } from "node:child_process";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
-import { networkInterfaces, tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { pipeline, type Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import {
   TemplateError,
+  USER_TOOL_SANDBOX,
   jsonPointer,
   renderForm,
   renderHeader,
@@ -28,6 +29,7 @@ import {
   type UserToolTestResult,
 } from "@t3lab/protocol";
 import { killTree } from "../agents/process.js";
+import { findBwrap, findSandboxExec, limitHit, planSandbox, stripLimitLine } from "./scriptSandbox.js";
 
 /** Shown in the Builder: request and response bodies are cut to this. */
 const SHOW = 20_000;
@@ -257,14 +259,18 @@ export async function runHttpTool(tool: UserHttpTool, input: unknown, o: HttpRun
   }
 }
 
-/** Heap cap of a Node script (MB): a runaway script stops with "heap out of memory" instead of filling the PC's memory. */
-export const SCRIPT_NODE_HEAP_MB = 1024;
+export interface ScriptIsolation {
+  /** Windows: the Job Object runner, the Shell's exe (T3_SANDBOX_HELPER). */
+  helper?: string | undefined;
+  /** Linux: bubblewrap; null turns it off (tests), undefined finds it. */
+  bwrap?: string | null | undefined;
+  /** macOS: sandbox-exec; null turns it off, undefined finds it. */
+  sandboxExec?: string | null | undefined;
+}
 
 export interface ScriptRunOptions {
   secret: (name: string) => string | undefined;
   signal?: AbortSignal;
-  /** The project folder, or a temporary folder for a test without a project. */
-  cwd: string;
   /** The bundled uv (Python scripts). */
   uv?: string | undefined;
   /** The bundled Node (Node scripts). */
@@ -273,8 +279,7 @@ export interface ScriptRunOptions {
   runtimesDir?: string | undefined;
   /** The environment the clean one is taken from (tests). */
   env?: NodeJS.ProcessEnv;
-  /** Heap cap of Node scripts in MB (default SCRIPT_NODE_HEAP_MB). */
-  nodeHeapMb?: number;
+  isolation?: ScriptIsolation;
 }
 
 /**
@@ -283,10 +288,12 @@ export interface ScriptRunOptions {
  */
 const BASE_ENV = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "COMSPEC", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL"];
 
-export function cleanEnv(tool: UserScriptTool, o: Pick<ScriptRunOptions, "secret" | "runtimesDir" | "env">): Record<string, string> {
+/** The clean environment of a script. `tmp`: the run's own temporary folder (TEMP, TMP, TMPDIR). */
+export function cleanEnv(tool: UserScriptTool, o: Pick<ScriptRunOptions, "secret" | "runtimesDir" | "env">, tmp?: string): Record<string, string> {
   const from = o.env ?? process.env;
   const env: Record<string, string> = {};
   for (const k of BASE_ENV) if (from[k] !== undefined) env[k] = from[k]!;
+  if (tmp) for (const k of ["TEMP", "TMP", "TMPDIR"]) env[k] = tmp;
   env.PYTHONIOENCODING = "utf-8";
   env.PYTHONUTF8 = "1";
   if (tool.runtime === "python") {
@@ -305,19 +312,126 @@ export function cleanEnv(tool: UserScriptTool, o: Pick<ScriptRunOptions, "secret
   return env;
 }
 
+/** Where uv keeps Python and its cache: <data>/runtimes, else uv's own folders in the home folder. */
+function uvDirs(o: ScriptRunOptions, env: NodeJS.ProcessEnv): string[] {
+  if (o.runtimesDir) return [o.runtimesDir];
+  const home = env.HOME ?? homedir();
+  return [join(env.XDG_CACHE_HOME || join(home, ".cache"), "uv"), join(env.XDG_DATA_HOME || join(home, ".local", "share"), "uv")];
+}
+
+const realDir = (p: string) => {
+  try {
+    return dirname(realpathSync(p));
+  } catch {
+    return dirname(p);
+  }
+};
+
+/** Runs a short command (uv, outside the sandbox) and returns its exit code, stdout and stderr. */
+function runQuiet(program: string, args: string[], env: Record<string, string>, cwd: string, signal: AbortSignal): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(program, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    let stdout = "";
+    let stderr = "";
+    p.stdout!.on("data", (d: Buffer) => (stdout = (stdout + d.toString("utf8")).slice(-8000)));
+    p.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d.toString("utf8")).slice(-8000)));
+    const stop = () => killTree(p);
+    signal.addEventListener("abort", stop, { once: true });
+    p.on("error", (e) => resolve({ code: null, stdout, stderr: e.message }));
+    p.on("close", (code) => {
+      signal.removeEventListener("abort", stop);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+/**
+ * What uv (never the script) also gets from the Core's environment to download: a proxy, its CA
+ * and the package index settings, as on an office network.
+ */
+const UV_NETWORK_ENV = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX", "UV_EXTRA_INDEX_URL"];
+
+/** How long uv may take to fetch Python and the script's packages before an isolated run. */
+const PREPARE_MS = 300_000;
+
+/**
+ * Before a Python script runs without network or with its files limited: uv, outside the sandbox,
+ * installs Python and the packages of the script's `# /// script` block, and says which Python to
+ * start. The script then runs with that Python directly; uv does not run inside the sandbox.
+ */
+async function preparePython(uv: string, file: string, env: Record<string, string>, cwd: string, signal: AbortSignal): Promise<{ python: string } | { error: string }> {
+  const quiet = ["--quiet"];
+  const failed = (what: string, r: { stderr: string }) => ({ error: `${what}: ${r.stderr.trim().split("\n").slice(-5).join("\n")}` });
+  if (/^# \/\/\/ script\s*$/m.test(readFileSync(file, "utf8"))) {
+    const sync = await runQuiet(uv, ["sync", "--script", file, ...quiet], env, cwd, signal);
+    if (sync.code !== 0) return failed("Could not install the script's packages", sync);
+    const find = await runQuiet(uv, ["python", "find", "--script", file], env, cwd, signal);
+    if (find.code !== 0) return failed("Could not find the script's Python", find);
+    return { python: find.stdout.trim().split("\n").pop()!.trim() };
+  }
+  let find = await runQuiet(uv, ["python", "find"], env, cwd, signal);
+  if (find.code !== 0) {
+    const install = await runQuiet(uv, ["python", "install", ...quiet], env, cwd, signal);
+    if (install.code !== 0) return failed("Could not install Python", install);
+    find = await runQuiet(uv, ["python", "find"], env, cwd, signal);
+    if (find.code !== 0) return failed("Could not find Python", find);
+  }
+  return { python: find.stdout.trim().split("\n").pop()!.trim() };
+}
+
 export async function runScriptTool(tool: UserScriptTool, input: unknown, o: ScriptRunOptions): Promise<UserToolTestResult> {
   const t0 = Date.now();
   const missing = tool.secrets.filter((s) => o.secret(s) === undefined);
   if (missing.length) return fail(t0, `The key ${missing.join(", ")} is not set. Set it in Builder → Tools.`);
   if (tool.runtime === "python" && !o.uv) return fail(t0, "Python scripts need uv, which was not found. Reinstall the app or set T3_UV.");
+  const { memoryMb, cpuSeconds, network } = tool.sandbox;
+  // A fresh folder for each run: the working folder, the script file and TEMP. Removed after the run.
   const dir = mkdtempSync(join(tmpdir(), "t3-tool-"));
-  const file = join(dir, tool.runtime === "python" ? `${tool.id}.py` : `${tool.id}.mjs`);
+  const tmp = join(dir, "tmp");
+  mkdirSync(tmp);
+  const name = tool.runtime === "python" ? `${tool.id}.py` : `${tool.id}.mjs`;
+  const file = join(dir, name);
   writeFileSync(file, tool.script, "utf8");
-  const heap = `--max-old-space-size=${o.nodeHeapMb ?? SCRIPT_NODE_HEAP_MB}`;
-  const [program, args] = tool.runtime === "python" ? [o.uv!, ["run", "--no-project", "--quiet", file]] : [o.node, [heap, file]];
-  const command = `${tool.runtime === "python" ? "uv run --no-project" : `node ${heap}`} ${tool.id}${tool.runtime === "python" ? ".py" : ".mjs"}`;
+  const from = o.env ?? process.env;
+  const env = cleanEnv(tool, o, tmp);
+  const iso = o.isolation ?? {};
+  const platform = process.platform;
+  const bwrap = platform === "linux" ? (iso.bwrap === undefined ? findBwrap(from) : (iso.bwrap ?? undefined)) : undefined;
+  const sandboxExec = platform === "darwin" ? (iso.sandboxExec === undefined ? findSandboxExec() : (iso.sandboxExec ?? undefined)) : undefined;
+  // Python runs directly (prepared by uv outside) when the sandbox blocks the network or the files.
+  const direct = tool.runtime === "python" && (!!bwrap || (!!sandboxExec && network === "none"));
+  const timeout = AbortSignal.timeout(Math.max(tool.timeoutMs, PREPARE_MS));
+  const prepSignal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   try {
-    const p = spawn(program, args, { cwd: o.cwd, env: cleanEnv(tool, o), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    let program: string;
+    let args: string[];
+    let command: string;
+    const readable: string[] = [];
+    let writable: string[] = [];
+    if (tool.runtime === "node") {
+      const heap = `--max-old-space-size=${memoryMb}`;
+      [program, args, command] = [o.node, [heap, file], `node ${heap} ${name}`];
+      readable.push(realDir(o.node));
+    } else if (direct) {
+      const uvEnv = { ...env };
+      for (const k of UV_NETWORK_ENV) if (from[k] !== undefined) uvEnv[k] = from[k]!;
+      const prep = await preparePython(o.uv!, file, uvEnv, dir, prepSignal);
+      if (o.signal?.aborted) return fail(t0, "Stopped");
+      if ("error" in prep) return fail(t0, prep.error);
+      [program, args, command] = [prep.python, [file], `python ${name}`];
+      // uv's folders are readable (Python, the script's packages), not writable.
+      readable.push(...uvDirs(o, from), realDir(prep.python));
+    } else {
+      [program, args, command] = [o.uv!, ["run", "--no-project", "--quiet", file], `uv run --no-project ${name}`];
+      readable.push(realDir(o.uv!));
+      writable = uvDirs(o, from);
+    }
+    const plan = planSandbox({
+      platform, runtime: tool.runtime, program, args, workdir: dir, memoryMb, cpuSeconds, network,
+      wallMs: tool.timeoutMs + 5000, processes: USER_TOOL_SANDBOX.processes, writable, readable,
+      home: from.HOME, helper: iso.helper, bwrap, sandboxExec,
+    });
+    const p = spawn(plan.program, plan.args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: platform !== "win32" });
     let out: Buffer[] = [];
     let size = 0;
     let stderr = "";
@@ -347,23 +461,37 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
     };
     if (o.signal?.aborted) onAbort();
     else o.signal?.addEventListener("abort", onAbort, { once: true });
-    const exit = await new Promise<{ code: number | null; error?: string }>((resolve) => {
-      p.on("error", (e) => resolve({ code: null, error: e.message }));
-      p.on("close", (code) => resolve({ code }));
+    const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: string }>((resolve) => {
+      p.on("error", (e) => resolve({ code: null, signal: null, error: e.message }));
+      p.on("close", (code, signal) => resolve({ code, signal }));
     });
     clearTimeout(timer);
     o.signal?.removeEventListener("abort", onAbort);
+    // Whatever the script left running in its process group ends with it (Windows: the job does it).
+    if (platform !== "win32" && p.pid) {
+      try {
+        process.kill(-p.pid, "SIGKILL");
+      } catch {
+        // the group is gone
+      }
+    }
     const stdout = Buffer.concat(out).toString("utf8");
     out = [];
-    const script = { command, exitCode: exit.code, stdout: stdout.slice(0, SHOW), stderr: stderr.slice(-SHOW), timedOut: stop === "timeout" };
+    const hit = stop ? undefined : limitHit(exit, stderr);
+    const shownErr = stripLimitLine(stderr);
+    const sandbox = { ...plan.report, ...(hit ? { hit } : {}) };
+    const script = { command, exitCode: exit.code, stdout: stdout.slice(0, SHOW), stderr: shownErr.slice(-SHOW), timedOut: stop === "timeout", sandbox };
     const r = (ok: boolean, output: string, error?: string): UserToolTestResult => ({ ok, durationMs: Date.now() - t0, output, ...(error ? { error } : {}), script });
     if (exit.error) return r(false, exit.error, exit.error);
     if (stop === "timeout") return r(false, `Stopped: the script ran longer than ${tool.timeoutMs / 1000} s`, "timeout");
     if (stop === "cancel") return r(false, "Stopped", "stopped");
     if (stop === "size") return r(false, `Stopped: the script printed more than ${tool.maxBytes} bytes`, "size");
+    if (exit.code !== 0 && hit === "memory") return r(false, `Stopped: the script needed more than its memory limit of ${memoryMb} MB`, "memory");
+    if (exit.code !== 0 && hit === "cpu") return r(false, `Stopped: the script used more than its CPU time limit of ${cpuSeconds} s`, "cpu");
+    if (exit.code !== 0 && hit === "processes") return r(false, `The script started more than ${USER_TOOL_SANDBOX.processes} processes at once`, "processes");
     if (exit.code !== 0) {
-      const tail = stderr.trim().split("\n").slice(-5).join("\n");
-      return r(false, `The script ended with code ${exit.code}${tail ? `:\n${tail}` : ""}`, `exit ${exit.code}`);
+      const tail = shownErr.trim().split("\n").slice(-5).join("\n");
+      return r(false, `The script ended with ${exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`}${tail ? `:\n${tail}` : ""}`, exit.signal ? exit.signal : `exit ${exit.code}`);
     }
     return r(true, stdout.trim() || "(no output)");
   } finally {

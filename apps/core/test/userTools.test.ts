@@ -142,22 +142,25 @@ describe("Builder HTTP tools", () => {
 
 describe("Builder script tools", () => {
   const folder = mkdtempSync(join(tmpdir(), "t3-utool-proj-"));
-  const projects = { p1: folder };
 
-  it("runs a Node script in the project folder with JSON on stdin and only its own environment", async () => {
+  it("runs a Node script in a fresh temporary folder with JSON on stdin and only its own environment", async () => {
     process.env.T3_PARENT_ONLY = "parent-secret-value";
     try {
-      const s = store({ projectFolder: (id) => projects[id as "p1"] ?? null });
+      const s = store();
       s.setSecret("calc", "TOKEN", "tok-abcdefgh-123");
       const code = `
         const input = JSON.parse((await import("node:fs")).readFileSync(0, "utf8"));
-        console.log(JSON.stringify({ sum: input.a + input.b, cwd: process.cwd(), token: process.env.TOKEN, mode: process.env.MODE, leaked: process.env.T3_PARENT_ONLY ?? null }));
+        console.log(JSON.stringify({ sum: input.a + input.b, cwd: process.cwd(), tmp: process.env.TMPDIR ?? process.env.TEMP, token: process.env.TOKEN, mode: process.env.MODE, leaked: process.env.T3_PARENT_ONLY ?? null }));
       `;
-      const r = await s.test(script(code, { secrets: ["TOKEN"], env: { MODE: "fast" } }), { a: 2, b: 3 }, "p1");
+      const r = await s.test(script(code, { secrets: ["TOKEN"], env: { MODE: "fast" } }), { a: 2, b: 3 });
       expect(r.ok, `${r.output}\n${r.script?.stderr}`).toBe(true);
       const out = JSON.parse(r.output) as Record<string, unknown>;
       expect(out).toMatchObject({ sum: 5, mode: "fast", token: "tok-abcdefgh-123", leaked: null });
-      expect(String(out.cwd)).toBe(folder);
+      // Its own folder, not the project folder; TEMP is inside it, and all of it is gone after the run.
+      expect(String(out.cwd)).toMatch(/t3-tool-/);
+      expect(String(out.cwd)).not.toBe(folder);
+      expect(String(out.tmp)).toBe(join(String(out.cwd), "tmp"));
+      expect(existsSync(String(out.cwd))).toBe(false);
       expect(r.script).toMatchObject({ exitCode: 0, timedOut: false });
     } finally {
       delete process.env.T3_PARENT_ONLY;
@@ -185,7 +188,7 @@ describe("Builder script tools", () => {
     expect(existsSync(marker)).toBe(false);
   }, 15_000);
 
-  it("stops when the run is stopped, and needs a project folder when an agent calls it", async () => {
+  it("stops when the run is stopped, and runs without a project folder when an agent calls it", async () => {
     const s = store();
     s.save(script("setInterval(() => {}, 1000);"));
     const ac = new AbortController();
@@ -195,7 +198,8 @@ describe("Builder script tools", () => {
     await sleep(300);
     ac.abort();
     expect(await p).toMatchObject({ isError: true, text: "Stopped" });
-    expect(await host.call("user__calc", {}, { conversationId: "c", rootFolder: null })).toMatchObject({ isError: true, text: expect.stringMatching(/No project folder/) });
+    s.save(script("console.log('fine')"));
+    expect(await host.call("user__calc", {}, { conversationId: "c", rootFolder: null })).toMatchObject({ isError: false, text: "fine" });
   });
 
   it("Python scripts need uv and say so when it is missing", async () => {
@@ -506,9 +510,10 @@ describe("Builder tool keys and the store (review fixes)", () => {
   });
 
   it("a Node script has a heap cap, so a runaway allocation stops instead of filling the PC's memory", async () => {
-    const r = await store({ nodeHeapMb: 32 }).test(script("const keep = []; for (;;) keep.push(new Array(1e5).fill(Math.random()));", { timeoutMs: 60_000 }), {});
+    const r = await store().test(script("const keep = []; for (;;) keep.push(new Array(1e5).fill(Math.random()));", { timeoutMs: 60_000, sandbox: { memoryMb: 64 } }), {});
     expect(r.ok).toBe(false);
-    expect(r.script?.command).toContain("--max-old-space-size=32");
+    expect(r).toMatchObject({ error: "memory", script: { sandbox: { hit: "memory" } } });
+    expect(r.script?.command).toContain("--max-old-space-size=64");
     expect(r.script?.stderr).toMatch(/heap/i);
   }, 70_000);
 });

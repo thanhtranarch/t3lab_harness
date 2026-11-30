@@ -10,8 +10,7 @@
  * tools are `execute` and ask every time).
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import {
   USER_TOOL_LIMITS,
   USER_TOOL_SERVER,
@@ -28,7 +27,7 @@ import { z } from "zod";
 import type { SecretSource } from "../providers/registry.js";
 import type { ToolHost } from "./host.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
-import { runHttpTool, runScriptTool, type HostLookup } from "./userToolRun.js";
+import { runHttpTool, runScriptTool, type HostLookup, type ScriptIsolation } from "./userToolRun.js";
 
 export class UserToolError extends Error {
   constructor(readonly code: "not_found" | "bad_request", message: string) {
@@ -61,13 +60,11 @@ export interface UserToolStoreOptions {
   node?: string;
   /** <data>/runtimes, where uv keeps its Python. */
   runtimesDir?: string | undefined;
-  /** A project's folder, for a test run with a project picked. */
-  projectFolder?: (projectId: string) => string | null;
   /** Host name → addresses (tests); default the system resolver. */
   lookup?: HostLookup;
   env?: NodeJS.ProcessEnv;
-  /** Heap cap of Node scripts in MB (tests). */
-  nodeHeapMb?: number;
+  /** How scripts are isolated: the Windows Job Object runner, bubblewrap, sandbox-exec (9.4). */
+  isolation?: ScriptIsolation;
 }
 
 export class UserToolStore {
@@ -224,23 +221,21 @@ export class UserToolStore {
     this.sessionKeys.set(ref, value);
   }
 
-  /** Runs a tool once. `cwd` null: the project folder is missing (a script needs one). */
-  async run(def: UserToolDef, input: unknown, cwd: string | null, signal?: AbortSignal): Promise<UserToolTestResult> {
+  /** Runs a tool once. A script runs in a fresh temporary folder, never the project folder. */
+  async run(def: UserToolDef, input: unknown, signal?: AbortSignal): Promise<UserToolTestResult> {
     const secret = (name: string) => (def.secrets.includes(name) ? this.secret(def.id, name) : undefined);
     const bad = checkToolInput(def.inputSchema, input ?? {});
     if (bad) return { ok: false, durationMs: 0, output: bad, error: bad };
     if (def.kind === "http") {
       return runHttpTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), blockedPorts: this.o.blockedPorts, ...(this.o.lookup ? { lookup: this.o.lookup } : {}) });
     }
-    if (!cwd) return { ok: false, durationMs: 0, output: "No project folder is set. Script tools run in the project folder: set one in the project settings.", error: "no folder" };
-    return runScriptTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), cwd, uv: this.o.uv, node: this.o.node ?? process.execPath, runtimesDir: this.o.runtimesDir, ...(this.o.env ? { env: this.o.env } : {}), ...(this.o.nodeHeapMb ? { nodeHeapMb: this.o.nodeHeapMb } : {}) });
+    return runScriptTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), uv: this.o.uv, node: this.o.node ?? process.execPath, runtimesDir: this.o.runtimesDir, ...(this.o.env ? { env: this.o.env } : {}), ...(this.o.isolation ? { isolation: this.o.isolation } : {}) });
   }
 
   /** The Builder's Test button: runs the form's tool (saved or not) with sample input. Masked. */
-  async test(input: UserToolInput, sample: unknown, projectId?: string): Promise<UserToolTestResult> {
+  async test(input: UserToolInput, sample: unknown): Promise<UserToolTestResult> {
     const def = parseDef(input);
-    const folder = projectId ? (this.o.projectFolder?.(projectId) ?? null) : null;
-    const r = await this.run(def, sample, folder ? resolve(folder) : tmpdir());
+    const r = await this.run(def, sample);
     return this.o.mask ? this.o.mask(r) : r;
   }
 
@@ -284,7 +279,7 @@ export class UserToolServer implements ToolServer {
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
     const def = this.store.enabled().find((d) => d.id === name);
     if (!def) return { text: `Unknown tool: ${name}`, isError: true };
-    const r = await this.store.run(def, args, ctx.rootFolder, ctx.signal);
+    const r = await this.store.run(def, args, ctx.signal);
     return { text: r.output, isError: !r.ok };
   }
 }

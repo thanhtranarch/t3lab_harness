@@ -3,8 +3,9 @@
  * - HTTP tool: one HTTP request built from templates with `{{input.x}}` and `{{secret.NAME}}`.
  *   Risk class `network`: it asks before each call unless the user adds a rule (9.3).
  * - Script tool: a Python (bundled uv) or Node (bundled Node) script that reads JSON input on stdin
- *   and prints its answer on stdout, in the project folder with a clean environment (9.4). Risk
- *   class `execute`: it asks every time unless the user adds an explicit rule.
+ *   and prints its answer on stdout, in a fresh temporary folder with a clean environment and the
+ *   limits of its `sandbox` settings (9.4). Risk class `execute`: it asks every time unless the
+ *   user adds an explicit rule.
  * Definitions live in user-tools.json in the data folder. Keys never do: a tool names its keys and
  * the values go to the OS keychain (desktop) or the Core's memory (browser), like model server keys.
  * Making, testing and removing tools is for the person at the desktop only (UI token).
@@ -30,6 +31,48 @@ export const USER_TOOL_LIMITS = {
   /** At most this many tools. */
   count: 200,
 } as const;
+
+/**
+ * Limits of a script tool's sandbox (docs/architecture.md 9.4). What is enforced depends on the OS
+ * and is reported with each run (`UserToolSandboxReport`).
+ */
+export const USER_TOOL_SANDBOX = {
+  /** Memory: all processes of the script together on Windows (Job Object), each process on Linux. */
+  memoryMb: { min: 64, max: 16_384, default: 1_024 },
+  /** CPU time: all processes together on Windows (user time), each process on Linux and macOS. */
+  cpuSeconds: { min: 1, max: 3_600, default: 60 },
+  /** Processes running at once (Windows Job Object only). Not a setting. */
+  processes: 64,
+} as const;
+/** `none`: the script may not use the network (blocked where the OS lets the app do it, see 9.4). */
+export const USER_TOOL_NETWORK = ["none", "allowed"] as const;
+export type UserToolNetwork = (typeof USER_TOOL_NETWORK)[number];
+
+/**
+ * The guards a run can have. heap: Node's own heap cap; memory, cpu, processes: OS limits;
+ * network: no network; files: the system read-only, the home folder hidden, writes only in the
+ * run's folder; clipboard: no clipboard and no other programs' windows.
+ */
+export const USER_TOOL_SANDBOX_GUARDS = ["heap", "memory", "cpu", "processes", "network", "files", "clipboard"] as const;
+export type UserToolSandboxGuard = (typeof USER_TOOL_SANDBOX_GUARDS)[number];
+
+/** What isolated one script run, as the Core set it up on this OS. */
+export interface UserToolSandboxReport {
+  /** The mechanisms used, e.g. "Job Object", "rlimit", "bubblewrap", "sandbox-exec". */
+  via: string[];
+  enforced: UserToolSandboxGuard[];
+  /** Asked for (or always wanted) but not enforced on this OS or setup. */
+  notEnforced: UserToolSandboxGuard[];
+  /** The limit that stopped or failed the run, when one did. */
+  hit?: "memory" | "cpu" | "processes";
+}
+
+export const UserToolSandboxSchema = z.object({
+  memoryMb: z.number().int().min(USER_TOOL_SANDBOX.memoryMb.min).max(USER_TOOL_SANDBOX.memoryMb.max).default(USER_TOOL_SANDBOX.memoryMb.default),
+  cpuSeconds: z.number().int().min(USER_TOOL_SANDBOX.cpuSeconds.min).max(USER_TOOL_SANDBOX.cpuSeconds.max).default(USER_TOOL_SANDBOX.cpuSeconds.default),
+  network: z.enum(USER_TOOL_NETWORK).default("none"),
+});
+export type UserToolSandbox = z.output<typeof UserToolSandboxSchema>;
 
 /** `{{input.a.b}}` or `{{secret.NAME}}`. */
 const PLACEHOLDER = /\{\{\s*(input|secret)\.([A-Za-z0-9_.-]+)\s*\}\}/g;
@@ -104,6 +147,8 @@ export const UserScriptToolSchema = CommonSchema.extend({
   script: z.string().min(1).max(200_000),
   /** Extra environment variables (not keys: keys go in `secrets`). */
   env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,99}$/, "Not a valid variable name"), z.string().max(4000)).default({}),
+  /** Memory, CPU time and network (safe defaults: 1024 MB, 60 s, no network). */
+  sandbox: UserToolSandboxSchema.default({}),
 });
 
 export const UserToolInputSchema = z.discriminatedUnion("kind", [UserHttpToolSchema, UserScriptToolSchema]).superRefine((t, ctx) => {
@@ -148,7 +193,7 @@ export interface UserToolTestResult {
     /** The response body as read (cut for display). */
     body?: string;
   };
-  script?: { command: string; exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
+  script?: { command: string; exitCode: number | null; stdout: string; stderr: string; timedOut: boolean; sandbox?: UserToolSandboxReport };
 }
 
 /** Name of a tool key in the OS keychain (and the environment variable the Shell sets at start). */
@@ -169,7 +214,10 @@ export const UserToolRequestSchemas = {
   "userTools.setEnabled": z.object({ id: z.string().regex(USER_TOOL_ID), enabled: z.boolean() }),
   /** A key for this run of the Core (null forgets it). The desktop also saves it in the OS keychain. */
   "userTools.setSecret": z.object({ id: z.string().regex(USER_TOOL_ID), name: z.string().regex(USER_TOOL_SECRET), value: z.string().trim().min(1).max(8000).nullable() }),
-  /** Runs the tool once with sample input, without the agent. The user's own click; nothing is saved. */
+  /**
+   * Runs the tool once with sample input, without the agent. The user's own click; nothing is saved.
+   * `projectId` is accepted for older clients and ignored: a script always runs in a fresh folder.
+   */
   "userTools.test": z.object({ tool: UserToolInputSchema, input: z.unknown(), projectId: z.string().optional() }),
 } as const;
 
