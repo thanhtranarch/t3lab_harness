@@ -104,3 +104,16 @@ keep Python / recipe tools first, dotnet ALC later.
 4. P4 draft journal.
 5. P5 generative BIM blocks.
 6. P6 per the plugin roadmap.
+
+## 6. Status (2026-11-30)
+
+| Item | State | Where |
+|---|---|---|
+| P1 agent router | Done: per-tag comparison on the BIM evals (native profiles and external agents), proposal, accepted table, `agentId: "auto"` in chat. Open: money cost, Revit eval cases, measured Claude Code / Codex runs | `packages/protocol/src/routing.ts`, `apps/core/src/routing/`, Improve → Agent router |
+| P2 secret masking | Done for every stored and delivered event. Open: a secret split across two streamed deltas | `apps/core/src/security/masker.ts`, `bus/bus.ts` |
+| P3 idempotency | Done for send, apply, undo, pipeline, parallel and batch start; desktop and phone resend once with the same key | `apps/core/src/api/idempotency.ts`, `apps/desktop/src/core/client.ts` |
+| P4 draft journal | Done for the desktop composer. Open: per chat, phones | `draft.get` / `draft.save`, `apps/desktop/src/core/draftJournal.ts` |
+| P5 BIM UI blocks | Done: elements, sheets, table, steps. Open: diagrams, telling external agents the format | `packages/protocol/src/uiBlocks.ts`, `apps/desktop/src/views/UiBlocks.tsx` |
+| P6 hot reload | Skills already reload: they are read from disk on every use. Python / recipe tools in Revit wait for the host runtime (plugins-and-addins.md phase B), which needs Revit on Windows to build and test | — |
+
+The roadmap rows are in docs/architecture.md 12.2 (status table and v2).
