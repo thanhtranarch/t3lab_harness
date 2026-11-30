@@ -2,11 +2,10 @@ import type { ActiveRun, ItPolicyState } from "@t3lab/protocol";
 import { usePolicy } from "../core/policy";
 import { PolicyNote } from "./PolicyNote";
 import { useCallback, useEffect, useState } from "react";
-import { olderAddins, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
+import { updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
 
-type OldAddin = { app: string; version: string; addinVersion: string };
 
 export interface UpdatesPanelViewProps {
   state: UpdatesState;
@@ -16,7 +15,6 @@ export interface UpdatesPanelViewProps {
   appVersion: string;
   /** Runs in progress that block the install, when the user asked to install. */
   blockingRuns: ActiveRun[];
-  oldAddins: OldAddin[];
   onCheck: () => void;
   onDaily: (on: boolean) => void;
   onChannel: (c: UpdateChannel) => void;
@@ -288,25 +286,15 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
 
       <OfflinePack {...p} />
 
-      <h3 className="t3-label updates-sub">{t("conn.revitAddin")}</h3>
-      {p.oldAddins.length ? (
-        <p className="t3-status t3-status--warn" role="alert">
-          {t(p.oldAddins.some((a) => a.app !== "Revit") ? "upd.oldAddin" : "upd.oldRevitAddin", { list: p.oldAddins.map((a) => `${a.app} ${a.version}: ${a.addinVersion}`).join(", "), v: p.appVersion, apps: [...new Set(p.oldAddins.map((a) => a.app))].join(` ${t("seq.and")} `) })}
-        </p>
-      ) : null}
-      <p className="t3-muted hint">
-        {t.rich("upd.addinLead", { path: <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> })}
-      </p>
     </div>
   );
 }
 
-/** Settings → Updates with the shared controller and the Core (runs in progress, add-in versions). */
+/** Settings → Updates with the shared controller and the Core (runs in progress). */
 export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesController }) {
   const core = useCore();
   const [state, setState] = useState<UpdatesState>(controller.state);
   const [coreVersion, setCoreVersion] = useState("");
-  const [hosts, setHosts] = useState<{ app: string; version: string; addinVersion?: string }[]>([]);
   const [blockingRuns, setBlockingRuns] = useState<ActiveRun[]>([]);
   const policy = usePolicy();
 
@@ -314,10 +302,6 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   useEffect(() => {
     void controller.load();
     core.call("core.info", {}).then((i) => setCoreVersion(i.version)).catch(() => {});
-    core
-      .call("tools.servers", {})
-      .then((s) => setHosts(s.flatMap((x) => x.hosts ?? [])))
-      .catch(() => {});
   }, [controller, core]);
 
   const appVersion = state.info?.version || coreVersion;
@@ -335,7 +319,6 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
       policy={policy}
       appVersion={appVersion}
       blockingRuns={blockingRuns}
-      oldAddins={appVersion ? olderAddins(appVersion, hosts) : []}
       onCheck={() => void controller.check()}
       onDaily={(on) => void controller.setDaily(on)}
       onChannel={(c) => void controller.setChannel(c)}

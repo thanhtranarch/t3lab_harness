@@ -210,6 +210,35 @@ fn org_updates(app: &AppHandle) -> crate::policy::Updates {
     crate::policy::updates(&crate::policy::machine_path(), user.as_deref())
 }
 
+/// Settings → Network (or the IT policy's `proxy`) for the update check and download: a manual
+/// proxy, its no-proxy list and an extra root certificate. With none set, the updater keeps the
+/// system proxy and the OS certificate store.
+fn with_network(app: &AppHandle, builder: tauri_plugin_updater::UpdaterBuilder, url: &str) -> Result<tauri_plugin_updater::UpdaterBuilder, String> {
+    let data = crate::core_process::data_dir(app);
+    let user_policy = data.as_ref().map(|d| d.join("policy.json"));
+    let (settings, managed) = crate::netcfg::settings(
+        crate::policy::proxy(&crate::policy::machine_path(), user_policy.as_deref()),
+        crate::netcfg::read_network_json(data.as_deref()).as_deref(),
+    );
+    let password = if managed { None } else { crate::secrets::get(crate::netcfg::PROXY_PASSWORD) };
+    let net = crate::netcfg::for_updater(&settings, managed, password.as_deref(), url);
+    let mut builder = builder;
+    if net.direct {
+        builder = builder.no_proxy();
+    } else if let Some(p) = &net.proxy {
+        builder = builder.proxy(Url::parse(p).map_err(|_| "The proxy address in Settings → Network is not valid.".to_string())?);
+    }
+    if let Some(file) = &net.ca_file {
+        let pem = std::fs::read(file).map_err(|e| format!("The root certificate file {file} cannot be read: {e}"))?;
+        let certs = reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| format!("The root certificate file {file} has no valid certificate: {e}"))?;
+        if certs.is_empty() {
+            return Err(format!("The root certificate file {file} has no certificate."));
+        }
+        builder = builder.configure_client(move |c| certs.iter().cloned().fold(c, |c, cert| c.add_root_certificate(cert)));
+    }
+    Ok(builder)
+}
+
 /// Err when the IT policy turned updates off.
 fn require_updates(app: &AppHandle) -> Result<(), String> {
     if org_updates(app) == crate::policy::Updates::Off {
@@ -300,16 +329,15 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
     let settings = load_settings(&settings_file(&app)?);
     let url = channel_endpoint(&endpoint(&app)?, effective_channel(&settings, org_updates(&app)))?;
     let handle = app.clone();
-    let updater = app
+    let builder = app
         .updater_builder()
         .endpoints(vec![Url::parse(&url).map_err(|e| e.to_string())?])
         .map_err(|e| e.to_string())?
         // Never a downgrade: only a newer version is offered, on either channel.
         .version_comparator(|current, remote| offer(&current.to_string(), &remote.version.to_string()))
         // Runs on Windows after the package is verified, right before the installer starts and the app exits.
-        .on_before_exit(move || crate::stop_core(&handle))
-        .build()
-        .map_err(|e| e.to_string())?;
+        .on_before_exit(move || crate::stop_core(&handle));
+    let updater = with_network(&app, builder, &url)?.build().map_err(|e| e.to_string())?;
     let checked_ms = now_ms();
     let current_version = app.package_info().version.to_string();
     match updater.check().await {

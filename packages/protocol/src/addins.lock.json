@@ -1,0 +1,31 @@
+{
+  "_comment": "The Revit and AutoCAD add-ins live in their own repositories. T3Lab Harness installs exactly the release pinned here and checks the zip's SHA-256. To move to a newer release: download the asset of the new tag, put its SHA-256, size and version here, copy its tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>.tools_snapshot.json and run the Core tests (test/hostContract.test.ts). The SHA-256 is per tag: the add-in repositories should publish only from tags (a release re-published under the same tag gets a new SHA-256, and the app then refuses it until the lock is updated).",
+  "hosts": {
+    "revit": {
+      "repo": "thanhtranarch/t3lab_mcp-revit",
+      "tag": "v1.1.0",
+      "asset": "T3LabRevitMCP.zip",
+      "sha256": "c1daf58908bf7d8c6a5b0756c41519fc0bdcd7038681114867f81e9b7bf1869e",
+      "size": 15710978,
+      "version": "1.1.0",
+      "minVersion": "1.1.0",
+      "maxVersionExclusive": "2.0.0",
+      "minProtocol": 0,
+      "maxProtocol": 1,
+      "snapshotFixture": "revit-v1.1.0.tools_snapshot.json"
+    },
+    "autocad": {
+      "repo": "thanhtranarch/t3lab_mcp-cad",
+      "tag": "v1.5.0",
+      "asset": "T3LabCAD.zip",
+      "sha256": "85c4438fa6045563e474595edb1f01f6863fb3014336e8d722982f90b8542b7c",
+      "size": 599441,
+      "version": "1.5.0",
+      "minVersion": "1.5.0",
+      "maxVersionExclusive": "2.0.0",
+      "minProtocol": 0,
+      "maxProtocol": 1,
+      "snapshotFixture": "autocad-v1.5.0.tools_snapshot.json"
+    }
+  }
+}

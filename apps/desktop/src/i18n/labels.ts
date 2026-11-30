@@ -6,6 +6,8 @@ import {
   type FallbackReason,
   type InferencePriority,
   type ModelFallbackPayload,
+  type ModelSwitchReason,
+  type ModelSwitchedPayload,
   type PermissionEffect,
   type PermissionMode,
   type RuleScope,
@@ -59,4 +61,14 @@ export function fallbackNoteText(p: ModelFallbackPayload): string {
   if (p.toLocal) return t("labels.fallbackLocal", { from: p.from.label, why, to: p.to.label, where: p.to.where === "lan" ? t("labels.fallbackOfficeNet") : t("labels.fallbackThisPc") });
   if (isLocalWhere(p.from.where) && !isLocalWhere(p.to.where)) return t("labels.fallbackLocalDown", { to: p.to.label });
   return t("labels.fallbackOther", { from: p.from.label, why, to: p.to.label });
+}
+
+/** Why Auto moved to another model, in the UI language. */
+const SWITCH_REASON: Record<ModelSwitchReason, MessageKey> = { pick: "auto.reasonPick", tool_errors: "auto.reasonToolErrors", invalid_output: "auto.reasonInvalidOutput", loop: "auto.reasonLoop", no_progress: "auto.reasonNoProgress", provider_error: "auto.reasonProviderError" };
+export const switchReasonLabel = (r: ModelSwitchReason): string => t(SWITCH_REASON[r]);
+
+/** "Switched to X: tool errors" (Auto model), in the UI language. */
+export function switchNoteText(p: ModelSwitchedPayload): string {
+  if (p.reason === "pick") return t("auto.picked", { model: p.to.label });
+  return p.summarised ? t("auto.switchedSummary", { model: p.to.label, why: switchReasonLabel(p.reason) }) : t("auto.switched", { model: p.to.label, why: switchReasonLabel(p.reason) });
 }

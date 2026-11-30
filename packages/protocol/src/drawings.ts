@@ -12,7 +12,7 @@ export interface SheetBox {
 }
 
 /** Where a sheet number came from, best first. */
-export type SheetSource = "page-label" | "bookmark" | "title-block" | "none";
+export type SheetSource = "page-label" | "bookmark" | "title-block" | "vision" | "none";
 
 export interface DrawingSheet {
   /** 1-based page number in the PDF. */
@@ -21,8 +21,10 @@ export interface DrawingSheet {
   name?: string;
   revision?: string;
   source: SheetSource;
-  /** Where the page text comes from: the PDF text layer, OCR, or none yet (a scan). */
-  text: "layer" | "ocr" | "none";
+  /** Where the page text comes from: the PDF text layer, OCR, the page reader model ("vision"), or none yet (a scan). */
+  text: "layer" | "ocr" | "vision" | "none";
+  /** The page reader model whose answer filled this sheet's text or title block fields (pageReader.ts). */
+  visionModel?: string;
   /** Page size in points, as shown. */
   width: number;
   height: number;

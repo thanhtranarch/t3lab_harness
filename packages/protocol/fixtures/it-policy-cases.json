@@ -1,6 +1,7 @@
 [
   { "name": "empty object", "text": "{}", "locked": false, "updates": "on" },
-  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\"}", "locked": false, "updates": "stable" },
+  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"userTools\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\",\"a2aPublish\":\"off\",\"teamSync\":\"follow\",\"teamFolder\":\"\\\\\\\\srv\\\\bim\\\\T3Lab team\"}", "locked": false, "updates": "stable" },
+  { "name": "a2aPublish not on/off", "text": "{\"a2aPublish\":true}", "locked": true, "updates": "off" },
   { "name": "updates off", "text": "{\"updates\":\"off\"}", "locked": false, "updates": "off" },
   { "name": "updates beta", "text": "{\"updates\":\"beta\"}", "locked": false, "updates": "beta" },
   { "name": "updates on", "text": "{\"updates\":\"on\"}", "locked": false, "updates": "on" },
@@ -16,6 +17,22 @@
   { "name": "bad updates value", "text": "{\"updates\":\"nightly\"}", "locked": true, "updates": "off" },
   { "name": "allow-list with a number", "text": "{\"externalAgents\":[1]}", "locked": true, "updates": "off" },
   { "name": "allow-list with an empty id", "text": "{\"mcpCatalog\":[\"  \"]}", "locked": true, "updates": "off" },
+  { "name": "team sync off", "text": "{\"teamSync\":\"off\"}", "locked": false, "updates": "on" },
+  { "name": "team sync follow", "text": "{\"teamSync\":\"follow\"}", "locked": false, "updates": "on" },
+  { "name": "bad team sync value", "text": "{\"teamSync\":\"publish\"}", "locked": true, "updates": "off" },
+  { "name": "team folder empty", "text": "{\"teamFolder\":\"   \"}", "locked": true, "updates": "off" },
+  { "name": "team folder not a string", "text": "{\"teamFolder\":true}", "locked": true, "updates": "off" },
   { "name": "version 2", "text": "{\"version\":2}", "locked": true, "updates": "off" },
-  { "name": "contact too long", "text": "{\"contact\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}", "locked": true, "updates": "off" }
+  { "name": "contact too long", "text": "{\"contact\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}", "locked": true, "updates": "off" },
+  {"name": "proxy manual with a no-proxy list", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://proxy.example.com:8080\",\"noProxy\":[\"*.corp.example\",\"10.1.2.3\",\".office.lan:8443\"]}}", "locked": false, "updates": "on"},
+  {"name": "proxy system with a root certificate", "text": "{\"updates\":\"stable\",\"proxy\":{\"mode\":\"system\",\"caFile\":\"C:\\\\ProgramData\\\\T3Lab\\\\corp-root.pem\",\"systemCa\":true}}", "locked": false, "updates": "stable"},
+  {"name": "proxy https with user and password", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"https://user:p%40ss@proxy.example.com:3129\"}}", "locked": false, "updates": "on"},
+  {"name": "proxy manual without an address", "text": "{\"proxy\":{\"mode\":\"manual\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy with a socks address", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"socks5://proxy.example.com:1080\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy address with a path", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://proxy.example.com:8080/pac\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy unknown field", "text": "{\"proxy\":{\"mode\":\"system\",\"pac\":\"http://wpad/wpad.dat\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy bad mode", "text": "{\"proxy\":{\"mode\":\"auto\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy no-proxy entry with a space", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://p:1\",\"noProxy\":[\"a b\"]}}", "locked": true, "updates": "off"},
+  {"name": "proxy systemCa not a boolean", "text": "{\"proxy\":{\"mode\":\"system\",\"systemCa\":\"yes\"}}", "locked": true, "updates": "off"},
+  {"name": "proxy as a string", "text": "{\"proxy\":\"http://proxy:8080\"}", "locked": true, "updates": "off"}
 ]

@@ -1,4 +1,4 @@
-import { policyManages, policyUpdateChannels, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { maskProxyUrl, policyManages, policyUpdateChannels, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 import type { ReactNode } from "react";
 import { useT, type MessageKey, type T } from "../i18n";
 import { modeLabel } from "../i18n/labels";
@@ -31,13 +31,21 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   else if (p.lanListener === "off") lines.push(t("policy.lineLanOff"));
   lines.push(...list(p.externalAgents, "policy.lineAgentsOff", "policy.lineAgentsOnly"));
   if (p.cliAccess === "off") lines.push(t("policy.lineCliOff"));
+  if (p.a2aPublish === "off") lines.push(t("policy.linePublishOff"));
   if (p.extensions === "off") lines.push(t("policy.lineExtensionsOff"));
   lines.push(...list(p.mcpCatalog, "policy.lineCatalogOff", "policy.lineCatalogOnly"));
   lines.push(...list(p.cloudProviders, "policy.lineCloudOff", "policy.lineCloudOnly"));
   if (p.cloudFallback === "off" && p.cloudProviders !== "off") lines.push(t("policy.lineFallbackOff"));
+  if (p.teamSync === "off") lines.push(t("policy.lineTeamOff"));
+  else if (p.teamSync === "follow") lines.push(t("policy.lineTeamFollow"));
+  if (p.teamFolder && p.teamSync !== "off") lines.push(t("policy.lineTeamFolder", { folder: p.teamFolder }));
   const ch = policyUpdateChannels(p);
   if (!ch.length) lines.push(t("policy.lineUpdatesOff"));
   else if (ch.length === 1) lines.push(t("policy.lineUpdatesOnly", { channel: ch[0]! }));
+  if (p.proxy) {
+    lines.push(p.proxy.mode === "manual" && p.proxy.url ? t("policy.lineProxyManual", { proxy: maskProxyUrl(p.proxy.url) }) : t("policy.lineProxySystem"));
+    if (p.proxy.caFile) lines.push(t("policy.lineProxyCa", { file: p.proxy.caFile }));
+  }
   return lines;
 }
 

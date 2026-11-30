@@ -662,6 +662,8 @@ body:has(.remote-pair) { overflow: auto; }
 .addin-panel .hint { margin-top: var(--t3-sp-3); }
 .addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
 .addin-result { margin-top: var(--t3-sp-4); }
+.addin-host { margin-top: var(--t3-sp-5); }
+.addin-output { margin-top: var(--t3-sp-3); padding: var(--t3-sp-3); max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--t3-r-md); background: var(--t3-surface-2); font-size: 12px; }
 .addin-restart { margin-top: var(--t3-sp-4); padding: var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border-left: 2px solid var(--t3-warn); }
 
 /* Hub 2: pipeline and parallel + judge cards, handoff note, memory proposals (5.6) */
@@ -673,6 +675,8 @@ body:has(.remote-pair) { overflow: auto; }
 .orch-steps .orch-part { border-left: 2px solid var(--t3-agent-external); }
 .orch-part--chosen { box-shadow: inset 0 0 0 1px var(--t3-focus); }
 .orch-part--discarded { opacity: .7; }
+.orch-steps .orch-part--user { border-left-color: var(--t3-line-strong); background: var(--t3-surface-3); }
+.orch-part--user .orch-text { white-space: pre-wrap; }
 .orch-part-head { display: flex; align-items: center; gap: 8px; }
 .orch-text { margin: 0; white-space: pre-wrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .orch-judge { padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); display: grid; gap: 4px; }
@@ -695,6 +699,32 @@ body:has(.remote-pair) { overflow: auto; }
 .pipeline-step { display: grid; grid-template-columns: 70px 180px 1fr auto; gap: 8px; align-items: start; }
 .pipeline-step .hub-model { grid-column: 2 / 4; }
 .pipeline-step-actions { display: flex; gap: 2px; }
+/* Builder → Agents: the agent wizard. */
+.builder-tabs { margin-top: var(--t3-sp-4); }
+.preset-wizard { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-4); }
+.preset-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.preset-steps button[aria-current="step"] { background: var(--t3-surface-2); color: var(--t3-text); }
+.preset-step { display: grid; gap: var(--t3-sp-3); }
+.preset-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--t3-sp-3); }
+.preset-narrow { max-width: 320px; }
+.preset-choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.preset-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.preset-server { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.preset-tools label { display: inline-flex; align-items: center; gap: 6px; }
+/* Auto model: pool picker (agent wizard, router panel), answer votes, savings. */
+.auto-pool { display: grid; gap: var(--t3-sp-3); }
+.auto-pool-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.auto-pool-accounts > li { display: grid; gap: var(--t3-sp-2); }
+.auto-section { margin-top: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
+.auto-savings { margin: 0; padding-left: 18px; display: grid; gap: var(--t3-sp-2); }
+.msg-meta .vote { display: inline-flex; gap: 2px; }
+.msg-meta .vote button[aria-pressed="true"] { color: var(--t3-text); background: var(--t3-surface-2); }
+.preset-result { padding: var(--t3-sp-4); display: grid; gap: 6px; }
+.preset-answer { margin: 0; white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .preset-row { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .pipeline-step { grid-template-columns: minmax(0, 1fr) auto; }
   .pipeline-step > .t3-label { grid-column: 1; grid-row: 1; align-self: center; }
@@ -862,7 +892,7 @@ body:has(.remote-pair) { overflow: auto; }
 .empty-note { padding: var(--t3-sp-7); margin: 0; }
 .graph-svg, .seq-svg { display: block; font-family: var(--t3-font-ui); }
 .graph-group rect { fill: color-mix(in srgb, var(--t3-text) 3%, transparent); stroke: var(--t3-line-strong); stroke-dasharray: 3 3; }
-.graph-group--parallel > rect, .graph-group--pipeline > rect { stroke-dasharray: none; fill: none; }
+.graph-group--parallel > rect, .graph-group--pipeline > rect, .graph-group--group > rect { stroke-dasharray: none; fill: none; }
 .graph-group-label { font: 600 11px/1 var(--t3-font-display); letter-spacing: .04em; fill: var(--t3-text-3); }
 .graph-edge { cursor: pointer; }
 .graph-edge-hit { stroke: transparent; stroke-width: 12; fill: none; }
@@ -907,7 +937,16 @@ body:has(.remote-pair) { overflow: auto; }
 .fallback-row { display: grid; grid-template-columns: 2ch minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--t3-sp-3); align-items: center; }
 .proc-form { display: grid; gap: var(--t3-sp-4); max-width: 760px; margin: var(--t3-sp-4) 0; padding: var(--t3-sp-5); }
 .proc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--t3-sp-4); }
+/* Remote (A2A) agent: the card summary in the add form. */
+.remote-card { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); }
+.remote-card p { margin: 0; }
+.remote-skills { margin: 0; padding-left: var(--t3-sp-5); display: grid; gap: var(--t3-sp-2); }
+.remote-skills .t3-tag { margin-left: 4px; }
 .tag-limited { margin-left: 6px; }
+/* Publish agents (A2A): card addresses and keys are long; they wrap instead of widening the table. */
+.publish-url { overflow-wrap: anywhere; }
+.publish-endpoints { margin: var(--t3-sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); }
+.publish-key-form { max-width: 760px; margin-top: var(--t3-sp-4); }
 @media (prefers-reduced-motion: no-preference) {
   .seq-new { animation: seq-in var(--t3-dur) var(--t3-ease); }
   @keyframes seq-in { from { opacity: 0; } to { opacity: 1; } }
@@ -1079,6 +1118,19 @@ body:has(.remote-pair) { overflow: auto; }
 .ext-cmd { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-actions { white-space: nowrap; text-align: right; }
 .ext .is-on { box-shadow: inset 0 -2px 0 var(--t3-data-1); }
+/* Builder → Tools (user tools). */
+.builder-tabs { margin-bottom: var(--t3-sp-5); }
+.utool-edit { width: 100%; display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); }
+.utool-code { width: 100%; font-size: var(--t3-fs-sm); }
+.utool-keys { display: grid; gap: var(--t3-sp-3); }
+.utool-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.utool-key .t3-input { width: auto; min-width: 220px; }
+.utool-test { display: grid; gap: var(--t3-sp-3); }
+.utool-result { display: grid; gap: var(--t3-sp-2); }
+.utool-sandbox-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.utool-sandbox-fields .ext-row { flex-wrap: wrap; align-items: flex-end; }
+.utool-sandbox { margin: 0; padding-left: var(--t3-sp-5); display: grid; gap: var(--t3-sp-1); }
+.utool-pre { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Settings → Model prices */
 .prices { display: grid; gap: var(--t3-sp-4); justify-items: start; }
@@ -1087,8 +1139,24 @@ body:has(.remote-pair) { overflow: auto; }
 .prices-num { width: 12ch; text-align: right; }
 .prices-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 
+/* Settings → Team (team sync through a shared folder) */
+.team { display: grid; gap: var(--t3-sp-4); max-width: 110ch; }
+.team > .t3-table { width: 100%; }
+.team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.team-folder .t3-input { width: 100%; }
+.team-role, .team-kinds { display: grid; gap: var(--t3-sp-2); border: 0; margin: 0; padding: 0; }
+.team-role label, .team-kinds label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-2); }
+.team-project .t3-input { width: 24ch; }
+.team-problems { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-1); }
+
 /* IT policy (docs/it-deployment.md): "Managed by your organization" notes and the Settings summary. */
 .policy-note { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-5); margin: 0 0 var(--t3-sp-5); max-width: 100ch; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
 .policy-note-text { margin: 0; }
 .policy-lines { margin: 0 0 var(--t3-sp-3); padding-left: var(--t3-sp-6); }
 .policy-lines li { margin: var(--t3-sp-1) 0; }
+
+/* Settings → Network: proxy and certificates. */
+.net-settings { max-width: 100ch; }
+.net-form { display: grid; gap: var(--t3-sp-4); margin: var(--t3-sp-4) 0; }
+.net-row { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: end; }
+.net-row .t3-field, .net-row > .t3-input { flex: 1; min-width: 18ch; }

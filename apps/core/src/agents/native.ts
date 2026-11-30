@@ -19,6 +19,17 @@ import {
   costOf,
   formatCost,
   priceFor,
+  MORE_TOOLS_TOOL,
+  READ_RESULT_TOOL,
+  classifyTask,
+  fallbackNeedsConsent,
+  readResultPart,
+  type ModelPool,
+  type ModelSwitchReason,
+  type ModelSwitchedPayload,
+  type PoolCandidate,
+  type ToolCallPayload,
+  type ToolResultPayload,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
@@ -27,6 +38,11 @@ import { chatWithFallback, type FallbackStore } from "../providers/fallback.js";
 import type { FallbackTarget, ModelFallbackPayload } from "@t3lab/protocol";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
+import type { AutoPlanner } from "./autoModel.js";
+import { AutoRun, estimateRequest, isHarnessTool } from "./cascade.js";
+
+const HARNESS_ACTOR = (name: string): Actor => ({ kind: "tool", id: name, label: name === MORE_TOOLS_TOOL ? "More tools" : "Read more of a result" });
+const sideOf = (c: PoolCandidate) => ({ accountId: c.accountId, model: c.model, label: c.label });
 
 /** Characters of new text between two repeat checks (the check is cheap, but not free). */
 const REPEAT_CHECK_EVERY = 256;
@@ -68,6 +84,15 @@ export interface NativeAgentOptions {
   fallback?: FallbackStore;
   /** "Agent answers in" (12.2): one line added to the harness instructions, or none. */
   answerLanguage?: () => string | undefined;
+  /**
+   * The account and model every turn uses, whatever the message names (agent presets). The
+   * reasoning level is then the settings' too.
+   */
+  fixedModel?: { accountId: string; model: string };
+  /** Auto model: picks the model per message and keeps what runs taught. Without it, Auto is not available. */
+  planner?: AutoPlanner;
+  /** Auto model for every turn of this agent (an Auto agent preset); a prompt's autoPool also turns it on. */
+  autoPool?: ModelPool;
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -107,6 +132,9 @@ export class NativeAgent implements AgentRuntime {
   private readonly settings: () => NativeSettings | undefined;
   private readonly fallback: FallbackStore | undefined;
   private readonly answerLanguage: () => string | undefined;
+  private readonly pinnedModel: { accountId: string; model: string } | undefined;
+  private readonly planner: AutoPlanner | undefined;
+  private readonly ownPool: ModelPool | undefined;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -117,6 +145,9 @@ export class NativeAgent implements AgentRuntime {
     this.settings = opts.settings ?? (() => undefined);
     this.fallback = opts.fallback;
     this.answerLanguage = opts.answerLanguage ?? (() => undefined);
+    this.pinnedModel = opts.fixedModel;
+    this.planner = opts.planner;
+    this.ownPool = opts.autoPool;
   }
 
   async start(): Promise<AgentSession> {
@@ -124,19 +155,15 @@ export class NativeAgent implements AgentRuntime {
     return { prompt: (input, ctx) => this.turn(input, ctx), close: async () => {} };
   }
 
-  private async turn(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
-    const adapter = input.accountId ? this.providers.get(input.accountId) : undefined;
-    const accountId = input.accountId!;
-    if (!adapter || !input.model) return { finishReason: "error", failed: { code: "bad_request", message: "Pick a provider and a model.", retryable: false } };
-    const model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
-    let usage = { inputTokens: 0, outputTokens: 0 };
-    let finishReason = "stop";
-    let failed: RunFailedPayload | undefined;
-    const specs = this.tools();
+  private async turn(given: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
+    // An agent preset always runs with its own model and reasoning level.
+    const fixed = this.pinnedModel;
+    let input: AgentPrompt = fixed ? { ...given, accountId: fixed.accountId, model: fixed.model, reasoning: undefined } : given;
+    // The run's tool list (agent presets, wizard tests) when the Runner gives one.
+    const specs = ctx.tools ? ctx.tools() : this.tools();
     const set = this.settings();
     // A delegated run gets the turns its parent had left (Hub, 5.4).
     const maxSteps = Math.min(set?.maxSteps ?? this.maxSteps, ctx.guards.limits.maxSteps ?? Infinity);
-    const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
     // "Answer only from sources": its rules go first in the harness instructions.
     // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
     const answerIn = this.answerLanguage();
@@ -144,24 +171,127 @@ export class NativeAgent implements AgentRuntime {
     const blocks = specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
     const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, answerIn ?? ""].filter((x) => x.trim());
     const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
+
+    // Auto model: pick the cheapest pool model good enough for this message.
+    const pool = fixed ? undefined : (given.autoPool ?? this.ownPool);
+    let auto: AutoRun | undefined;
+    if (pool) {
+      if (!this.planner) return { finishReason: "error", failed: { code: "bad_request", message: "Auto model is not available in this Core. Pick a model.", retryable: false } };
+      const raw = withInstructions(ctx.history(), instructions ?? "");
+      // What cannot be summarised away: the instructions, the tool definitions and the new message.
+      const lastUser = raw.map((m) => m.role as string).lastIndexOf("user");
+      const keep = [...raw.filter((m) => m.role === "system"), ...(lastUser >= 0 ? [raw[lastUser]!] : [])];
+      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, specs), mustKeepTokens: estimateRequest(keep, specs) });
+      if ("error" in plan) return { finishReason: "error", failed: { code: "bad_request", message: plan.error, retryable: false } };
+      auto = new AutoRun(plan, { uiBlocks: !!blocks, text: input.text, costOn: (c, tin, tout) => (c.local ? 0 : c.price ? costOf(c.price, tin, tout) : undefined) });
+      const c = auto.current;
+      input = { ...input, accountId: c.accountId, model: c.model };
+      ctx.emit<ModelSwitchedPayload>({ type: "model.switched", from: { kind: "model", id: "auto", label: "Auto" }, causedBy: ctx.startedId, payload: { to: sideOf(c), reason: "pick", detail: plan.choice.why, tag: plan.choice.tag, escalation: 0 } });
+    }
+
+    const adapter = input.accountId ? this.providers.get(input.accountId) : undefined;
+    const accountId = input.accountId!;
+    if (!adapter || !input.model) return { finishReason: "error", failed: { code: "bad_request", message: "Pick a provider and a model.", retryable: false } };
+    let model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
+    let usage = { inputTokens: 0, outputTokens: 0 };
+    let finishReason = "stop";
+    let failed: RunFailedPayload | undefined;
+    const effort = input.reasoning ?? (set && set.reasoning !== "off" ? set.reasoning : undefined);
+    /** After a fallback, the rest of the turn stays on the account that answered (4.5). */
+    let use: FallbackTarget = { accountId, model: input.model };
+    /** The tools offered this model turn (Auto narrows them). */
+    let offered = specs;
     const history = async () => {
+      let h: ChatMessage[];
       if (ctx.context) {
-        return ctx.context({ accountId: input.accountId!, model: input.model!, tools: specs, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
+        h = await ctx.context({ accountId: use.accountId, model: use.model, tools: offered, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
+      } else {
+        h = ctx.history();
+        if (set) h = limitToolResults(h, set.toolResultChars);
+        if (instructions) h = withInstructions(h, instructions);
       }
-      let h = ctx.history();
-      if (set) h = limitToolResults(h, set.toolResultChars);
-      if (instructions) h = withInstructions(h, instructions);
       return h;
     };
 
     // Run guards (5.6). A guard calls ctx.guards.stop(), which aborts the request upstream.
     const g = ctx.guards;
     const lim = g.limits;
-    const loops = new ToolLoopTracker();
-    /** After a fallback, the rest of the turn stays on the account that answered (4.5). */
-    let use: FallbackTarget = { accountId, model: input.model };
+    let loops = new ToolLoopTracker();
 
     if (maxSteps <= 0) return { finishReason: "error", failed: { code: "max_steps", message: "No model turns were left for this delegated run.", retryable: true } };
+
+    /**
+     * Auto: moves the run to the next stronger pool model. The conversation stays (it is in the
+     * store); a model with a smaller window gets older messages as a short summary. Respects the
+     * cap, the run's budgets, the IT policy and the user's consent for local → cloud.
+     */
+    const escalate = async (reason: ModelSwitchReason, detail: string): Promise<boolean> => {
+      if (!auto) return false;
+      for (;;) {
+        const to = auto.next();
+        if (to === undefined) return false;
+        const from = auto.current;
+        const next = auto.plan.choice.ladder[to]!;
+        const key = `${next.accountId}|${next.model}`;
+        if (from.local && !next.local) {
+          // Escalating off this PC is a cloud fallback: the IT policy and the user decide (4.5).
+          if (this.fallback && !this.fallback.cloudAllowed) {
+            auto.skip.add(key);
+            continue;
+          }
+          const where = (id: string) => this.providers.account(id)?.where;
+          if (fallbackNeedsConsent(where(from.accountId), where(next.accountId))) {
+            const fs = { accountId: from.accountId, model: from.model, label: from.label, where: where(from.accountId) ?? "this-pc" };
+            const ts = { accountId: next.accountId, model: next.model, label: next.label, where: where(next.accountId) ?? "cloud" };
+            // Asked like a local → cloud fallback (4.5) where the Core asks; without a way to ask, the pool the user picked is the consent.
+            const ok = ctx.consent ? await ctx.consent(fs, ts, "error", `Auto model: ${detail}`) : "chat";
+            if (ok === "deny") {
+              auto.skip.add(key);
+              continue;
+            }
+          }
+        }
+        // The budgets: never switch into a request the run cannot pay for.
+        const prompt = auto.lastPromptTokens;
+        if (lim.budgetTokens && g.spent + prompt > lim.budgetTokens) {
+          g.stop("budget", `Stopped: moving to ${next.label} (${detail}) would go over the run's budget of ${lim.budgetTokens} tokens (${g.spent} used).${lim.budgetNote ? ` ${lim.budgetNote}` : ""}`);
+          return false;
+        }
+        const nextCost = next.price ? costOf(next.price, prompt, 0) : 0;
+        if (lim.budgetCost && g.cost + nextCost > lim.budgetCost) {
+          const cur = lim.prices?.currency ?? "USD";
+          g.stop("budget", `Stopped: moving to ${next.label} (${detail}) would go over the run's cost budget of ${formatCost(lim.budgetCost, cur, "en-US")}.${lim.budgetNote ? ` ${lim.budgetNote}` : ""}`);
+          return false;
+        }
+        auto.moveTo(to, reason);
+        use = { accountId: next.accountId, model: next.model };
+        model = { kind: "model", id: `${next.accountId}:${next.model}`, label: next.model };
+        loops = new ToolLoopTracker();
+        const sum = auto.prepare(await history(), next, false).summarised;
+        const smaller = !!next.contextWindow && !!from.contextWindow && next.contextWindow < from.contextWindow;
+        ctx.emit<ModelSwitchedPayload>({
+          type: "model.switched", from: model, causedBy: ctx.startedId,
+          payload: { from: sideOf(from), to: sideOf(next), reason, detail, tag: auto.tag, escalation: auto.escalations, ...(sum && smaller ? { summarised: sum } : {}) },
+        });
+        return true;
+      }
+    };
+
+    /** Auto's own tools: answered here, recorded like any tool call. */
+    const harnessTool = async (call: { id: string; name: string; args: unknown }): Promise<void> => {
+      const actor = HARNESS_ACTOR(call.name);
+      const ev = ctx.emit<ToolCallPayload>({ type: "tool.call", from: model, to: actor, payload: { callId: call.id, toolId: call.name, server: "harness", name: call.name.replace(/^harness__/, ""), args: call.args, risk: "read" } });
+      let text: string;
+      if (call.name === MORE_TOOLS_TOOL) {
+        auto!.expanded = true;
+        text = "Every tool you may use is offered from your next turn.";
+      } else {
+        const a = (call.args ?? {}) as { callId?: unknown; offset?: unknown };
+        const max = auto!.plan.settings.savers.trimToolResultChars || 6000;
+        text = typeof a.callId === "string" ? readResultPart(ctx.history(), a.callId, typeof a.offset === "number" && a.offset >= 0 ? Math.floor(a.offset) : 0, max) : "Give the callId of the result to read.";
+      }
+      ctx.emit<ToolResultPayload>({ type: "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError: false, durationMs: 0 } });
+    };
 
     // Grounded: search the knowledge bases with the question before the first model turn. With
     // nothing above the score floors, answer "Not found in the sources." without a model call.
@@ -169,12 +299,15 @@ export class NativeAgent implements AgentRuntime {
       const call = { id: `ground_${ulid()}`, name: KNOWLEDGE_SEARCH_TOOL, args: { query: input.text.trim().slice(0, 500) } };
       ctx.emit<MessageCreatedPayload>({ type: "message.created", from: model, causedBy: ctx.startedId, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: "", model: input.model, accountId, toolCalls: [call] } });
       const r = await ctx.runTool(call, model);
-      if (ctx.signal.aborted) return { finishReason: "cancelled", ...usage };
+      if (ctx.signal.aborted) return this.finish(auto, ctx, { finishReason: "cancelled", ...usage }, input.text);
       if (!r.isError && r.knowledge && r.knowledge.citations.length === 0) {
         ctx.emit<MessageCreatedPayload>({ type: "message.created", from: model, causedBy: ctx.startedId, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: notFoundAnswer(r.knowledge.queries), model: input.model, accountId } });
-        return { finishReason: "not_found", ...usage };
+        return this.finish(auto, ctx, { finishReason: "not_found", ...usage }, input.text);
       }
     }
+
+    /** A note for the next model after an answer in the wrong format (not stored). */
+    let nudge: ChatMessage | undefined;
 
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       g.step(maxSteps);
@@ -186,12 +319,22 @@ export class NativeAgent implements AgentRuntime {
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
-      const messages = await history();
+      let messages = await history();
+      // Auto: cut long results and summarise old turns first, then offer the tools (the result reader only once something was cut).
+      if (auto) {
+        messages = auto.prepare(messages).messages;
+        offered = auto.tools(specs);
+      }
+      if (nudge) {
+        messages = [...messages, nudge];
+        nudge = undefined;
+      }
       if (ctx.signal.aborted) break;
       let stepStart = Date.now();
       // The idle guard starts when the request goes to the server, not while it waits in the queue.
       let idle = undefined as IdleTimer | undefined;
       let paused = false;
+      let stepUsage = { in: 0, out: 0 };
 
       // Through the account's queue (4.5): model.queued while it waits, then model.request and model.response with the numbers.
       const hooks = (t: FallbackTarget) => {
@@ -230,18 +373,19 @@ export class NativeAgent implements AgentRuntime {
         model: use.model,
         messages,
         signal: ctx.signal,
-        ...(specs.length ? { tools: specs, toolChoice: "auto" as const } : {}),
+        ...(offered.length ? { tools: offered, toolChoice: "auto" as const } : {}),
         ...(effort ? { reasoning: effort } : {}),
       };
       const onFallback = (p: ModelFallbackPayload) => void ctx.emit<ModelFallbackPayload>({ type: "model.fallback", from: model, causedBy: ctx.startedId, payload: p });
-      const stream = this.fallback
-        ? chatWithFallback({
-            registry: this.providers, store: this.fallback, primary: use, req: request, hooks,
-            control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
-            onUse: (t) => (use = t),
-          })
-        : this.providers.chat(use.accountId, request, hooks(use));
+      let streamError: unknown;
       try {
+        const stream = this.fallback
+          ? chatWithFallback({
+              registry: this.providers, store: this.fallback, primary: use, req: request, hooks,
+              control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
+              onUse: (t) => (use = t),
+            })
+          : this.providers.chat(use.accountId, request, hooks(use));
         for await (const ev of untilAborted(stream, ctx.signal)) {
           idle?.kick();
           if (ev.type === "text_delta") {
@@ -273,6 +417,7 @@ export class NativeAgent implements AgentRuntime {
             calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
           } else if (ev.type === "usage") {
             usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
+            stepUsage = { in: stepUsage.in + ev.inputTokens, out: stepUsage.out + ev.outputTokens };
             g.spend(ev.inputTokens + ev.outputTokens);
             const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
             if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
@@ -285,10 +430,14 @@ export class NativeAgent implements AgentRuntime {
         }
       } catch (err) {
         // A stopped request may end with an abort error; anything else is a real failure.
-        if (!ctx.signal.aborted) throw err;
+        if (ctx.signal.aborted) {
+          /* stopped */
+        } else if (auto) streamError = err;
+        else throw err;
       } finally {
         idle?.stop();
       }
+      auto?.usage(stepUsage.in, stepUsage.out);
 
       if (text || reasoning.length || calls.length) {
         ctx.emit<MessageCreatedPayload>({
@@ -299,7 +448,28 @@ export class NativeAgent implements AgentRuntime {
           meta: { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, durationMs: Date.now() - stepStart },
         });
       }
-      if (failed || ctx.signal.aborted || calls.length === 0) break;
+      // Auto: a provider error or rate limit moves the request to a stronger model instead of failing.
+      if (auto && !ctx.signal.aborted && (failed || streamError) && calls.length === 0) {
+        const detail = failed ? `${failed.code}: ${failed.message}` : streamError instanceof Error ? streamError.message : String(streamError);
+        if (await escalate("provider_error", detail.slice(0, 200))) {
+          failed = undefined;
+          continue;
+        }
+        if (streamError) throw streamError;
+      }
+      if (failed || ctx.signal.aborted) break;
+      if (calls.length === 0) {
+        // Auto: an answer in the wrong format (t3ui, JSON or the judge's format when asked) goes to a stronger model.
+        if (auto) {
+          auto.afterAnswer(text);
+          const bad = auto.badOutput;
+          if (bad && (await escalate("invalid_output", bad))) {
+            nudge = { role: "user", parts: [{ type: "text", text: `The last answer was not valid: ${bad}. Answer again in the required format.` }] };
+            continue;
+          }
+        }
+        break;
+      }
 
       if (lim.budgetCost && g.cost > lim.budgetCost) {
         const cur = lim.prices?.currency ?? "USD";
@@ -312,22 +482,45 @@ export class NativeAgent implements AgentRuntime {
       }
 
       // Run every tool call of this turn, then give all results back in one go.
+      // While Auto can still move up, a repeated call moves the run to a stronger model instead of stopping it.
+      const canMove = () => !!auto && auto.next() !== undefined;
       for (const call of calls) {
+        if (auto && isHarnessTool(call.name)) {
+          await harnessTool(call);
+          continue;
+        }
         const looped = lim.toolLoop ? loops.before(call) : undefined;
-        if (looped) {
+        if (looped && !canMove()) {
           g.stop("tool_loop", looped);
           break;
         }
         const r = await ctx.runTool(call, model);
+        auto?.afterCall(call, offered.find((s) => s.name === call.name), r);
         const again = lim.toolLoop ? loops.after(call, r.isError) : undefined;
-        if (again) g.stop("tool_loop", again);
+        if (again && !canMove()) g.stop("tool_loop", again);
         if (ctx.signal.aborted) break;
       }
+      if (ctx.signal.aborted) break;
+      const why = auto?.endTurn();
+      if (why) await escalate(why.reason, why.detail);
       if (ctx.signal.aborted) break;
       if (step === maxSteps - 1) {
         failed = { code: "max_steps", message: `Stopped after ${maxSteps} model turns. Ask again to continue.`, retryable: true };
       }
     }
-    return { finishReason, ...usage, ...(failed ? { failed } : {}) };
+    return this.finish(auto, ctx, { finishReason, ...usage, ...(failed ? { failed } : {}) }, input.text, use);
+  }
+
+  /** Tells Auto how the run ended (what real runs teach the router), then returns the outcome. */
+  private finish(auto: AutoRun | undefined, ctx: TurnContext, out: TurnOutcome, text: string, use?: FallbackTarget): TurnOutcome {
+    if (!this.planner) return out;
+    const ok = !out.failed && !ctx.signal.aborted && out.finishReason !== "cancelled";
+    try {
+      if (auto) this.planner.record(auto.report(ctx.runId, ok));
+      else if (use) this.planner.record({ runId: ctx.runId, auto: false, tag: classifyTask(text), accountId: use.accountId, model: use.model, escalatedFrom: [], ok, tokensIn: out.inputTokens ?? 0, tokensOut: out.outputTokens ?? 0, saved: { tools: 0, trim: 0, compact: 0 } });
+    } catch (err) {
+      console.error(`[auto] could not record run ${ctx.runId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return out;
   }
 }

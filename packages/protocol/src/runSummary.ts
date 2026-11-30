@@ -9,9 +9,10 @@ import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { ModelFallbackPayload } from "./fallback.js";
+import { SWITCH_REASON_LABEL, type ModelSwitchedPayload, type ModelSwitchReason } from "./autoModel.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
@@ -54,8 +55,9 @@ export interface TimelineSpan {
   /**
    * delegate: an agent_delegate call, from agent.delegated to agent.returned. question: an ask_user question.
    * pipeline: one step of a pipeline. parallel: one child of a parallel run (its own lane, see `parallel`). judge: the judge.
+   * group: one speaker turn of a group chat. moderator: the moderator picking the next speaker.
    */
-  lane: "model" | "tool" | "approval" | "delegate" | "question" | "pipeline" | "parallel" | "judge";
+  lane: "model" | "tool" | "approval" | "delegate" | "question" | "pipeline" | "parallel" | "judge" | "group" | "moderator";
   /** Spans of a delegated (child) run: 1 below the run, 2 below that. Missing for the run's own spans. */
   depth?: number;
   /** For child spans: the delegate agent's name, so each child gets its own nested lane. */
@@ -73,8 +75,8 @@ export interface TimelineSpan {
 
 /** One agent_delegate of the run: the child run in its own chat, with its summary when its events were given. */
 export interface RunDelegation {
-  /** delegate: agent_delegate. pipeline: a pipeline step. parallel: a parallel child. judge: a parallel run's judge. */
-  kind: "delegate" | "pipeline" | "parallel" | "judge";
+  /** delegate: agent_delegate. pipeline: a pipeline step. parallel: a parallel child. judge: a parallel run's judge. group: a group chat turn. moderator: its moderator. */
+  kind: "delegate" | "pipeline" | "parallel" | "judge" | "group" | "moderator";
   /** Step or child number (pipeline, parallel). */
   index?: number;
   delegationId: string;
@@ -124,12 +126,26 @@ export interface RunSummary {
   questions: { asked: number; answered: number; waitMs: number };
   /** Set for a delegated run: who delegated it. */
   parent?: { runId: string; conversationId: string; label: string; depth: number };
-  /** Pipelines and parallel runs this run started (Hub 2), in order. */
+  /** Pipelines, parallel runs and group chats this run started (Hub 2), in order. */
   orchestrations: RunOrchestration[];
   /** Handoffs (Hub 2): in, this run continued a chat handed to it; out, this run handed the chat on. */
   handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
   /** Requests that moved to a fallback account before they started (4.5), in order. */
   fallbacks: RunFallback[];
+  /** Auto model: the pick for the message, then each switch to a stronger model, in order. */
+  switches: RunModelSwitch[];
+}
+
+/** One model.switched of the run. */
+export interface RunModelSwitch {
+  /** Missing for the pick. */
+  fromLabel?: string;
+  toLabel: string;
+  toModel: string;
+  reason: ModelSwitchReason;
+  detail: string;
+  atMs: number;
+  summarised?: { tokensBefore: number; tokensAfter: number };
 }
 
 /** One model.fallback of the run. */
@@ -143,20 +159,24 @@ export interface RunFallback {
   atMs: number;
 }
 
-/** A pipeline or a parallel + judge run of a run. */
+/** A pipeline, a parallel + judge run or a group chat of a run. */
 export interface RunOrchestration {
   id: string;
-  kind: "pipeline" | "parallel";
-  /** The pipeline's name; for a parallel run, the task (cut). */
+  kind: "pipeline" | "parallel" | "group";
+  /** The pipeline's name; for a parallel run or a group chat, the task (cut). */
   name: string;
   status: OrchestrationStatus;
-  /** Steps (pipeline) or children (parallel), in order. */
+  /** Steps (pipeline), children (parallel) or turns (group chat, added as they start), in order. */
   parts: { index: number; agentId: string; label: string; status: OrchestrationStatus; childRunId?: string; childConversationId?: string }[];
   /** Parallel runs: the judge and its choice. */
   judge?: { label: string; choice: number | null; merged: boolean; reason: string };
   /** Parallel runs: change sets kept open (the chosen child's) and discarded with a note. */
   kept?: number;
   discarded?: number;
+  /** Group chats: the moderator ("round-robin" or an agent's name), the turn limit and why it ended. */
+  moderator?: string;
+  maxTurns?: number;
+  reason?: GroupEndReason;
   message?: string;
 }
 
@@ -265,7 +285,12 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const orchestrations = new Map<string, RunOrchestration>();
   /** Spans of pipeline steps and parallel children, by orchestration and index. */
   const partSpans = new Map<string, TimelineSpan>();
+  /** Group chats: when the last turn ended (or the chat started), where the next moderator span starts. */
+  const groupFrom = new Map<string, number>();
+  /** Group chats: the moderator agent's id. */
+  const groupMod = new Map<string, string>();
   const fallbacks: RunFallback[] = [];
+  const switches: RunModelSwitch[] = [];
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -476,6 +501,69 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         }
         break;
       }
+      case "group.started": {
+        const p = e.payload as GroupStartedPayload;
+        orchestrations.set(p.orchestrationId, { id: p.orchestrationId, kind: "group", name: p.task.length > 60 ? `${p.task.slice(0, 59)}…` : p.task, status: "running", parts: [], moderator: p.moderator.label, maxTurns: p.maxTurns });
+        groupFrom.set(p.orchestrationId, rel(e.ts));
+        if (p.moderator.agentId) groupMod.set(p.orchestrationId, p.moderator.agentId);
+        break;
+      }
+      case "group.turn": {
+        const p = e.payload as GroupTurnPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        const at = rel(e.ts);
+        const key = `${p.orchestrationId}|${p.index}`;
+        if (o && !o.parts.some((x) => x.index === p.index)) o.parts.push({ index: p.index, agentId: p.agentId, label: p.agentLabel, status: "running" });
+        const part = o?.parts.find((x) => x.index === p.index);
+        if (part) Object.assign(part, { status: p.status, childRunId: p.childRunId, childConversationId: p.childConversationId });
+        if (!partSpans.has(key)) {
+          // Events stored before group.moderated existed: the moderator's run is only known from the turn it picked.
+          // It worked from the end of the last turn (or the start) until this turn began.
+          const from = groupFrom.get(p.orchestrationId) ?? at;
+          if (p.pick.moderatorRunId && !delegations.has(`${p.orchestrationId}:mod:${p.index}`)) {
+            const m: TimelineSpan = { lane: "moderator", label: `Moderator: turn ${p.index + 1}`, startMs: Math.min(from, at), endMs: at, status: p.pick.by === "fallback" ? "error" : "ok" };
+            timeline.push(m);
+            delegations.set(`${p.orchestrationId}:mod:${p.index}`, { kind: "moderator", index: p.index, delegationId: `${p.orchestrationId}:mod:${p.index}`, agentId: groupMod.get(p.orchestrationId) ?? "", label: o?.moderator ?? "Moderator", task: o?.name ?? "", childConversationId: p.pick.moderatorConversationId ?? "", childRunId: p.pick.moderatorRunId, startMs: m.startMs, endMs: at, status: p.pick.note?.startsWith("the moderator did not finish") ? "failed" : "finished", span: m });
+          }
+          const s: TimelineSpan = { lane: "group", label: `Turn ${p.index + 1}: ${p.agentLabel}`, startMs: at, endMs: at, status: "open" };
+          timeline.push(s);
+          partSpans.set(key, s);
+          delegations.set(`${p.orchestrationId}:${p.index}`, { kind: "group", index: p.index, delegationId: `${p.orchestrationId}:${p.index}`, agentId: p.agentId, label: p.agentLabel, task: o?.name ?? "", childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: at, endMs: at, status: "running", span: s });
+        }
+        if (p.status !== "running") {
+          const s = partSpans.get(key)!;
+          s.endMs = at;
+          s.status = p.status === "finished" ? "ok" : p.status === "cancelled" ? "stopped" : "error";
+          const d = delegations.get(`${p.orchestrationId}:${p.index}`);
+          if (d) Object.assign(d, { endMs: at, status: p.status });
+          groupFrom.set(p.orchestrationId, at);
+        }
+        break;
+      }
+      case "group.moderated": {
+        // Every moderator run, also the one that said DONE or that a guard stop followed, with its own status.
+        // It worked from the end of the last turn (or the start); an error span only when it failed or its answer was not usable.
+        const p = e.payload as GroupModeratedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        const at = rel(e.ts);
+        const from = groupFrom.get(p.orchestrationId) ?? at;
+        const status: TimelineSpan["status"] = p.status === "cancelled" ? "stopped" : p.status !== "finished" || p.pick.by === "fallback" ? "error" : "ok";
+        const m: TimelineSpan = { lane: "moderator", label: p.pick.by === "done" ? "Moderator: done" : `Moderator: turn ${p.index + 1}`, startMs: Math.min(from, at), endMs: at, status };
+        timeline.push(m);
+        const id = `${p.orchestrationId}:mod:${p.index}`;
+        delegations.set(id, { kind: "moderator", index: p.index, delegationId: id, agentId: groupMod.get(p.orchestrationId) ?? "", label: o?.moderator ?? "Moderator", task: o?.name ?? "", childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: m.startMs, endMs: at, status: p.status, span: m });
+        break;
+      }
+      case "group.finished": {
+        const p = e.payload as GroupFinishedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        if (o) {
+          o.status = p.status;
+          o.reason = p.reason;
+          if (p.message) o.message = p.message;
+        }
+        break;
+      }
       case "parallel.judged": {
         const p = e.payload as ParallelJudgedPayload;
         const o = orchestrations.get(p.orchestrationId);
@@ -500,6 +588,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const at = rel(e.ts);
         fallbacks.push({ fromLabel: p.from.label, toLabel: p.to.label, toModel: p.to.model, reason: p.reason, consent: p.consent, ...(p.toLocal ? { toLocal: true } : {}), atMs: at });
         timeline.push({ lane: "model", label: `Fallback: ${p.from.label} to ${p.to.label}`, startMs: at, endMs: at, status: "error" });
+        break;
+      }
+      case "model.switched": {
+        const p = e.payload as ModelSwitchedPayload;
+        const at = rel(e.ts);
+        switches.push({ ...(p.from ? { fromLabel: p.from.label } : {}), toLabel: p.to.label, toModel: p.to.model, reason: p.reason, detail: p.detail, atMs: at, ...(p.summarised ? { summarised: p.summarised } : {}) });
+        if (p.from) timeline.push({ lane: "model", label: `Switched to ${p.to.label}: ${SWITCH_REASON_LABEL[p.reason]}`, startMs: at, endMs: at, status: "error" });
         break;
       }
       case "agent.handoff": {
@@ -660,6 +755,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     orchestrations: [...orchestrations.values()],
     ...(handoff ? { handoff } : {}),
     fallbacks,
+    switches,
   };
 }
 

@@ -8,6 +8,7 @@ import { CatalogFileSchema, T3LAB_CATALOG, builtinPackages, isPackageEntry, lock
 import { CATALOG_PUBLIC_KEYS, keyId, publicKeyFrom, sha256, verifyCatalog } from "./catalogSign.js";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
+import { withNetworkEnv } from "../net/proxy.js";
 
 const FileSchema = z.object({ connected: z.array(z.object({ id: z.string(), bridgePath: z.string().optional(), projectId: z.string().optional() })).default([]) });
 
@@ -264,6 +265,29 @@ export class McpCatalog {
     for (const cfg of this.savedConfigs()) if (!this.o.tools.has(cfg.id)) this.o.tools.add(new McpStdioServer(cfg));
   }
 
+  /**
+   * After an IT policy change: stops the saved connections the policy no longer allows (they stay
+   * saved) and starts the ones it allows again. Returns the ids stopped and started.
+   */
+  async applyPolicy(): Promise<{ stopped: string[]; started: string[] }> {
+    const stopped: string[] = [];
+    const started: string[] = [];
+    for (const id of this.connected.keys()) {
+      if (this.o.allowed && !this.o.allowed(id) && this.o.tools.has(id) && !this.inMcpJson(id)) {
+        await this.o.tools.remove(id);
+        stopped.push(id);
+      }
+    }
+    for (const cfg of this.savedConfigs()) {
+      if (this.o.tools.has(cfg.id) || this.busy.has(cfg.id)) continue;
+      const server = new McpStdioServer(cfg);
+      this.o.tools.add(server);
+      await server.start();
+      started.push(cfg.id);
+    }
+    return { stopped, started };
+  }
+
   list(): McpCatalogItem[] {
     return this.all().map((e) => {
       const item = this.item(e);
@@ -312,7 +336,7 @@ export class McpCatalog {
         writeFileSync(join(plan.dir, "package.json"), `${JSON.stringify({ name: "t3lab-mcp-server", private: true, dependencies: { [r.package]: r.version } }, null, 2)}\n`);
         writeFileSync(join(plan.dir, "package-lock.json"), lockText);
       }
-      const env = { ...this.env, ...plan.env };
+      const env = withNetworkEnv({ ...this.env, ...plan.env });
       const log: string[] = [];
       for (const step of plan.steps) {
         const out = await (this.o.run ?? runStep)(step, env);

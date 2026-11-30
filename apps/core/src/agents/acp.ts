@@ -29,6 +29,7 @@ import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.j
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
+import { withNetworkEnv } from "../net/proxy.js";
 
 /* Risk classes of ACP tool kinds (9.3): acpKindRisk in the protocol package. */
 /** ACP error code for "authentication required". */
@@ -248,7 +249,7 @@ class AcpSession implements AgentSession {
 
   async open(): Promise<void> {
     const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(this.program); // Windows runs .cmd shims only through cmd.exe
-    const env = { ...process.env, ...this.opts.env?.(), ...this.cfg.env };
+    const env = { ...withNetworkEnv({ ...process.env, ...this.opts.env?.() }), ...this.cfg.env };
     const p = spawn(this.program, this.cfg.args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
     this.proc = p;
     this.live = true;
