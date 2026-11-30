@@ -68,6 +68,7 @@ import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
+import { A2aAgent, A2aAgentStore, takeA2aSecrets } from "./agents/a2a.js";
 
 export const VERSION = "0.1.0";
 
@@ -150,6 +151,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   masker.add(cfg.cliToken);
   const bus = new EventBus(store, masker);
   const secrets = masker.wrap(opts.secrets ?? envSecrets());
+  // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
+  const a2aSecrets = masker.wrap(opts.secrets ?? takeA2aSecrets());
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
@@ -308,6 +311,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (processAgents.loadError) console.error(`[core] ${processAgents.loadError}`);
   for (const a of processAgents.all()) if (!agents.get(a.id)) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv, editable: true }));
   const processAgentOpts = { state, env: agentEnv };
+  // Remote A2A agents (5.2): a2a-agents.json; keys from the keychain (through the Shell) or typed for this run. Nothing is fetched at start.
+  const a2aStore = new A2aAgentStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-agents.json"));
+  if (a2aStore.loadError) console.error(`[core] ${a2aStore.loadError}`);
+  const a2aOpts = { store: a2aStore, state, secrets: a2aSecrets, sessionKeys: new Map<string, string>() };
+  for (const a of a2aStore.all()) if (!agents.get(a.id)) agents.add(new A2aAgent(a, a2aOpts));
 
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
@@ -387,7 +395,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

@@ -51,6 +51,26 @@ export interface AgentDescriptor {
   limited?: string;
   /** Process agents the user added in the app (process-agents.json): they can be edited and removed there. */
   editable?: boolean;
+  /** A remote A2A agent (kind "remote"): where it runs and what its card says. Removed with agents.removeA2a. */
+  remote?: RemoteAgentInfo;
+}
+
+/** What the UI shows about a remote (A2A) agent. */
+export interface RemoteAgentInfo {
+  /** The JSON-RPC endpoint every request goes to. */
+  url: string;
+  host: string;
+  /** this-pc, lan (office network) or cloud. */
+  where: "this-pc" | "lan" | "cloud";
+  cardUrl: string;
+  streaming: boolean;
+  skills: { id: string; name: string; description: string }[];
+  /** "none", "bearer" or "apiKey"; with a key, whether it is set (never the key). */
+  auth: "none" | "bearer" | "apiKey";
+  keySet: boolean;
+  /** Where the key comes from: typed this session, the OS keychain or an environment variable. */
+  keyFrom?: "session" | "keychain" | "env";
+  keyRef: string;
 }
 
 export interface AgentCheck {

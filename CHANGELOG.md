@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Remote agents over A2A.** Connections → Agents → Add remote agent (A2A): paste an agent's address, Test reads its Agent Card (skills, streaming, sign-in, where it runs), and Add saves it turned off. After you accept a notice that names the host, chat with it like any agent: answers stream when the agent supports it, follow-ups continue the same conversation over there, and Stop cancels its task. An optional bearer token or API key is kept in Windows Credential Manager and sent only to that agent. Speaks A2A 1.0 over JSON-RPC. Sharing a Harness agent with other machines is not built yet.
+
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.
 
 - **Chat history and reusable skills.** Search saved messages within the current project. Open a completed agent reply as an editable skill draft and save it for reuse with `$`.

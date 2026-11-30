@@ -757,7 +757,7 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 |---|---|---|
 | **MCP** (Model Context Protocol) | Standard way to give tools/resources/prompts to a model or agent. | All tools. Also how agents call **back** into the Harness (Hub MCP server). |
 | **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself (`gemini --acp`); Claude Code and Codex CLI have ACP adapters (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`), checked 2026-11-27 (5.5). |
-| **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2: connect to remote agents, and maybe publish Harness agents on the LAN. Not needed on one machine. |
+| **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2, client built: connect to a remote agent by URL as agent kind `remote` (5.5 "Remote agents over A2A"). We speak A2A **1.0** over the JSON-RPC binding (spec read at a2a-protocol.org/latest/specification on 2026-11-30). Publishing a Harness agent on the LAN is not built. Not needed on one machine. |
 | **Internal bus** | Our own event stream inside the Core. | Everything is translated to it. It is the single source for the live view, the sequence diagram, and replay. |
 
 **[DECISION]** One internal event model; adapters translate ACP / MCP / provider streams into
@@ -770,7 +770,7 @@ it. We do not invent a new wire protocol between vendors.
 | **Native agent** | Harness Orchestrator | Provider adapter (API key or local) | "Spec Reader" = model + system prompt + chosen MCP tools + knowledge base |
 | **External agent (ACP)** | Vendor CLI | Vendor's own login or key | Claude Code, Gemini CLI, Codex CLI |
 | **Custom process agent** | User's program | Anything | A Python agent that speaks ACP, or a simple "stdin prompt → stdout JSON lines" contract |
-| **Remote agent (v2)** | Other machine | — | A2A endpoint |
+| **Remote agent (v2)** | Other machine | Its own (we never see it) | An A2A 1.0 endpoint added by URL (`apps/core/src/agents/a2a.ts`, 5.5) |
 
 All four implement one interface inside the Core (`apps/core/src/agents/runtime.ts`, built in
 step 4):
@@ -1114,6 +1114,78 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
   every program with a JSON mode that we checked also has an ACP entry, which is the better path.
 - **The CLI token gains nothing:** none of the new RPCs is in `CLI_METHODS`, and they are in
   `USER_ONLY_METHODS`.
+
+**Built in v2: remote agents over A2A [DECISION]** (code in `apps/core/src/agents/a2a.ts`,
+protocol in `packages/protocol/src/a2a.ts`):
+
+- **Spec and client.** Written against the A2A specification **1.0.0**, read on its official
+  site (a2a-protocol.org/latest/specification, 2026-11-30). A strict client written by hand over
+  `fetch`, no new dependency: the official `@a2a-js/sdk` (1.3.0) was checked and left out because
+  it is about 4.5 MB with `jose` and peer dependencies (Express, gRPC, databases) we do not need.
+  We implement the **JSON-RPC binding** only: `SendMessage`, `SendStreamingMessage` (SSE, each
+  event a JSON-RPC response holding one of `task`, `message`, `statusUpdate`, `artifactUpdate`),
+  `GetTask` and `CancelTask`, PascalCase method names, `A2A-Version: 1.0` on every request,
+  camelCase fields and `TASK_STATE_*` / `ROLE_*` enum names, error codes of spec 5.4. Not
+  implemented: gRPC and HTTP+JSON bindings, push notifications, `SubscribeToTask`, `ListTasks`,
+  the extended Agent Card, card signature checks (a signed card is only shown as signed), A2A
+  extensions, and the older **0.3** wire format (refused with a clear message).
+- **Add.** Connections → Agents → **Add remote agent (A2A)**: an address, **Test** fetches the
+  Agent Card at `/.well-known/agent-card.json` on the address's origin (spec 8.2), or the URL
+  itself when it ends in `.json` ("direct configuration"). It shows name, description, version,
+  provider, skills, streaming, the security schemes in plain words, where the endpoint runs
+  (this PC / office network / cloud, the same `classifyHost` as model servers) and warnings
+  (http on the internet, card and endpoint on different hosts, a sign-in we cannot do, required
+  extensions). The first `JSONRPC` interface of protocol version 1.x in `supportedInterfaces` is
+  used (spec 8.3.2), with its `tenant`. **Add** fetches the card again and saves the summary and
+  the chosen endpoint in `a2a-agents.json`, **turned off**. At start nothing is fetched: the
+  saved endpoint is used, so the destination cannot change without the user adding the agent
+  again. The card fetch never sends a key.
+- **Keys.** `none`, `bearer` (`Authorization: Bearer`) or an API key in a named header (the
+  card's `httpAuthSecurityScheme` bearer and `apiKeySecurityScheme` with location `header`).
+  OAuth 2.0, OpenID Connect, mTLS, basic auth and query or cookie keys are shown as "not
+  supported here". The key is never in `a2a-agents.json`: typed keys stay in the Core's memory
+  (`agents.setA2aKey`), and the desktop app stores them in Windows Credential Manager as
+  `T3_A2A_KEY_<ID>` (secrets.rs allows the pattern; the Shell reads the ids from
+  `a2a-agents.json` and passes each key at start, like custom server keys). The Core takes
+  `T3_A2A_KEY_*` out of its environment at once, so agents and MCP servers it starts never
+  inherit them; the masker learns every key. A key is sent only to the saved endpoint
+  (`redirect: "error"`), and a key to an `http://` address on the internet is refused.
+- **Consent.** Off until the user turns it on and accepts a notice that names the host and
+  where it is, and says that the message, the chat so far (first message) and attachments are
+  sent there, that it runs under its owner's rules, and (for `http://` off this PC) that the text
+  travels unencrypted. It is a cloud or LAN destination chosen by the user per agent; the
+  4.5 local→cloud fallback card does not apply (no model fallback happens here). Settings →
+  Network calls lists every remote agent with its host.
+- **Runs.** `chat.send` with the agent's id. A session per chat keeps the A2A `contextId`
+  (and the `taskId` while the task is `INPUT_REQUIRED` or `AUTH_REQUIRED`) in `a2a-agents.json`,
+  so follow-ups continue the same context, also after a restart; a task the agent no longer
+  knows (`TaskNotFoundError`) starts a new task in the same context once. The first message of a
+  new context carries the chat's last 10 user and assistant texts (at most 8,000 characters; no
+  project instructions, no tool output). Attachments go as text parts; images as `raw` parts
+  only when the card's input modes accept them. With `capabilities.streaming` the client uses
+  `SendStreamingMessage`: artifact text becomes `message.delta`, working-state status messages
+  become `reasoning.delta`; otherwise blocking `SendMessage`. A task still working when the
+  stream closes (or the call returns) is polled with `GetTask` every 1.5 s. The answer is the
+  artifacts' text, plus the status message for input required, failed and rejected, or the
+  direct `Message`. End states: `COMPLETED` and `INPUT_REQUIRED` → `run.finished`; `FAILED` →
+  `agent_error`; `REJECTED` → `refusal`; `AUTH_REQUIRED` → `auth_required`; HTTP 401/403 →
+  `auth_required`; 429 → `usage_limit`; JSON-RPC errors name the A2A error. Guards: the idle
+  limit on the stream, the run's wall clock and Stop, plus the agent's own timeout (default 10
+  minutes, `run_timeout`). Stop or a guard sends `CancelTask` for a running task (best effort,
+  5 s).
+- **Hub.** A remote agent can be a delegation, pipeline or parallel target like any external
+  agent, but **"Can be delegated to" is off by default** for kind `remote` (the work leaves this
+  PC); the user turns it on per agent.
+- **No harness tools.** A remote agent gets no harness tools, asks no approvals here and
+  writes nothing on this PC (its `caps.tools` is false).
+- **RPCs** `agents.testA2a`, `agents.saveA2a`, `agents.setA2aKey`, `agents.removeA2a`: UI token
+  only (`USER_ONLY_METHODS`), never the CLI token or a device.
+- **[VERIFY]** Spec points we read but could not check against a real agent: whether common
+  agents put the answer in artifacts (the spec says SHOULD) or only in status messages or task
+  history (we fall back to the last agent message in `history`); how agents send an error
+  inside an open SSE stream (we accept a JSON-RPC error object as an event); and whether
+  well-known cards under a path prefix are common (we only look at the origin's root; paste the
+  card's own URL otherwise).
 
 #### CLI vs MCP for external agents: token cost and when to use each
 
@@ -2557,6 +2629,7 @@ written as a promise we can test:
   | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
   | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
+  | Remote agents (A2A, v2) | The Agent Card's address, then the saved JSON-RPC endpoint of that agent | The user presses Test or Add (card only); the user (or, if the user turned on "Can be delegated to", another agent) sends the agent a message after the user turned it on. Nothing at start |
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
   Harness cannot switch that off; the notice in 4.3 says so.
@@ -2896,6 +2969,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Secret masking, idempotency, draft journal (review P2–P4) | **P2:** `SecretMasker` per Core learns every secret it reads (provider and cloud keys through the wrapped `SecretSource`, custom server keys, the UI, CLI and Hub tokens; values under 8 characters are skipped) and the bus masks event payloads before they are stored or sent, so exports, replay and phones never see them. **P3:** optional `clientRequestId` on `chat.send`, `changeset.apply` / `undo`, `pipeline.run`, `parallel.run` and `batch.start`; the Core keeps results 10 minutes per caller across connections, shares a request in flight, refuses the same key with other parameters and forgets failures; the desktop and phone client add a key and resend once with it when the socket drops before the answer. **P4:** `draft.get` / `draft.save` (UI token only, `draft` table, migration 11) keep the composer draft (text, chips, images up to 6 MB) half a second after each change and give it back at the next start. **Not done:** masking of a secret split across two streamed deltas (the stored message is masked), drafts per chat and on phones. |
 | Generative BIM UI blocks (review P5) | `packages/protocol/src/uiBlocks.ts`: a fenced `t3ui` block with one JSON object — `elements` (Revit ids with Select in Revit through the read tool `revit.select`), `sheets` (Open sheet in the viewer), `table`, `steps` — validated with zod; `splitAnswer` keeps invalid blocks as text. The native agent gets one instruction line about the format only when Revit or drawing tools are present. **Not done:** diagrams as blocks (Mermaid stays an export), blocks from external agents are drawn but they are not told the format. |
 | Extensions: MCP servers for Revit, AutoCAD and others, added in the app | `packages/protocol/src/extensions.ts`: `parseMcpSnippet` reads Claude Desktop / Cursor (`mcpServers`), VS Code (`servers`, also under `mcp`), this app's `mcp.json`, one server object or a command line (quoted Windows paths kept); trailing commas tolerated; `url` entries (with `headers`) become URL extensions, entries without a command or URL are reported; `guessHost` (Revit / AutoCAD / other) and `toExtensionId`. `apps/core/src/tools/extensions.ts`: `ExtensionStore` in `extensions.json` (mode 600), `extensions.test` starts the server once under a throw-away id with a 30 s limit and lists tools with their risk, `extensions.save` adds and starts it at once (ids used by `mcp.json` or the catalogue are refused), `restart`, `remove`; external agents get extensions in ACP session/new. All `extensions.*` RPCs are UI token only and in `DEVICE_NEVER_METHODS`. `McpStdioServer.stop()` now also closes a transport whose handshake never finished. UI: Connections → Extensions (host, paste or command form with templates, test, tick tools that run without asking, add anyway for servers that need Revit open; list with status, restart, edit, remove). URL extensions (added later): MCP over Streamable HTTP with an SSE fallback, with headers; header and env values go to the secret masker; external agents get stdio extensions only. **Not done:** a curated list of community Revit / AutoCAD servers with pinned versions (they can be added as signed catalogue files, 6.2). |
+| v2: remote agents over A2A (client) | Agent kind `remote` for an A2A **1.0** agent added by URL (5.5 "Remote agents over A2A"): a strict hand-written JSON-RPC client over `fetch` (no new dependency) in `apps/core/src/agents/a2a.ts`, card and data model schemas in `packages/protocol/src/a2a.ts`. Agent Card from `/.well-known/agent-card.json` or a `.json` URL, only on Test / Add; summary (skills, streaming, security schemes, where it runs, warnings) and the first JSONRPC 1.x interface saved in `a2a-agents.json`, so start-up fetches nothing (the network privacy test now starts with a cloud remote agent turned on). Off until the user accepts a notice naming the host. Bearer or header API key: in memory, or Windows Credential Manager as `T3_A2A_KEY_<ID>` passed by the Shell, taken out of the Core's environment, learned by the masker, sent only to the saved endpoint. `SendMessage` or `SendStreamingMessage` (SSE) with deltas and progress, `GetTask` polling, `CancelTask` on Stop and guard stops, `contextId` (and `taskId` while input or auth is required) kept per chat across restarts, the chat so far on the first message, task states and JSON-RPC / HTTP errors mapped to `run.failed` codes, idle / wall clock / own timeout guards. Hub delegation allowed but off by default. UI: Connections → Agents → Add remote agent (A2A) with Test, card summary, key and enable switch; Set key and Remove in the list; Settings → Network calls row; English and Vietnamese. Tests: fake A2A server (`apps/core/test/fakeA2a.ts`, node http) for card fetch, send, stream, polling, cancel, keys, errors, masking and the idle guard; protocol schema tests; UI helper tests; Rust test for the keychain names. **Not done:** publishing a Harness agent as an A2A server on the LAN (per-peer tokens, a card for one agent, incoming tasks in a chat under the Permission Engine) — part 2 of this item; gRPC and HTTP+JSON bindings; the 0.3 wire format; push notifications, `SubscribeToTask`, `ListTasks`, the extended card; OAuth 2.0 / OpenID Connect / mTLS sign-in; card signature checks; files the agent returns are shown as links or sizes, not saved; a live test against a real A2A agent; `cargo test` of the Shell change could not run in the build container (GTK missing), the secrets module tests were run on their own. |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -2996,7 +3070,7 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 
 - Builder: pipeline editor and workflow duplication (built). HTTP and script tools and the agent wizard are still open.
 - Group chat orchestration, router agent (DONE as the agent router, see the status table), cost budgets (DONE: model prices and `budgetCost`).
-- A2A for remote agents; share an agent on the LAN.
+- A2A for remote agents (DONE as a client for A2A 1.0 over JSON-RPC, see "v2: remote agents over A2A" in the status table and 5.5); share an agent on the LAN (not built).
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor (DONE for text and OCR'd sheets: `readTitleBlockFields` reads project, project no, client, scale, date, drawn / checked / approved by, status and paper size with English and Vietnamese labels; the read tool `drawings.register` gives the drawing register of one or every set as a table or CSV; vision reading of title blocks is still open), Revit model export to knowledge (DONE: Knowledge → "Add the open Revit model" / `knowledge.importRevit`, UI token only, reads the open model through the add-in's read methods and writes `T3Lab/Revit export/<model>.md` with document facts, levels, grids, counts per category, the main categories with Mark / Name / Number / Area / Fire Rating / Comments (first 1000 per category), sheets and views; the base indexes it like any file; press again to refresh; not tested in a real Revit yet).
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**

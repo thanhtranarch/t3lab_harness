@@ -56,6 +56,7 @@ import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
+import { A2aAgent, fetchAgentCard, newA2aConfig, type A2aAgentOptions } from "../agents/a2a.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 
 export interface ServerDeps {
@@ -138,6 +139,8 @@ export interface ServerDeps {
   fallback?: FallbackStore;
   /** Process (JSON) agents added in the app (5.5). UI token only. */
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
+  /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
+  a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
   checks?: ChecksStore;
   /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
@@ -161,6 +164,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
   "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  // Remote A2A agents send chat text to another host: adding, testing, keys and removing are the person at the desktop.
+  "agents.testA2a", "agents.saveA2a", "agents.setA2aKey", "agents.removeA2a",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
@@ -759,6 +764,58 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const cfg = d.processAgents?.store.get((p as unknown as { id: string }).id);
           if (!cfg) throw new RpcFailure("not_found", "Unknown process agent");
           return cfg;
+        }
+        case "agents.testA2a": {
+          // The user pressed Test: fetch the card only (no key, no message).
+          return fetchAgentCard(RequestSchemas["agents.testA2a"].parse(raw).url, d.a2a?.opts.fetch ? { fetch: d.a2a.opts.fetch } : {});
+        }
+        case "agents.saveA2a": {
+          const ra = d.a2a;
+          if (!ra) throw new RpcFailure("internal", "Remote agents are not available");
+          const q = RequestSchemas["agents.saveA2a"].parse(raw);
+          const key = q.apiKey?.trim() || undefined;
+          if (key && q.auth.kind === "none") throw new RpcFailure("bad_request", "Choose how the key is sent (bearer token or API key header), or leave the key empty");
+          const test = await fetchAgentCard(q.url, ra.opts.fetch ? { fetch: ra.opts.fetch } : {});
+          if (!test.ok || !test.endpoint) throw new RpcFailure("bad_request", test.error ?? "The agent card could not be read");
+          if (q.auth.kind !== "none" && test.where === "cloud" && test.endpoint.url.startsWith("http:"))
+            throw new RpcFailure("bad_request", "The agent's address uses http:// on the internet: a key sent there can be read on the way. Use an https:// address");
+          let cfg;
+          try {
+            cfg = newA2aConfig(test, { name: q.name, auth: q.auth, timeoutMs: q.timeoutMs }, (id) => !!ra.agents.get(id) || !!ra.opts.store.get(id));
+            ra.opts.store.add(cfg);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+          if (key) {
+            ra.onSecret(key);
+            ra.opts.sessionKeys.set(cfg.id, key);
+          }
+          const agent = new A2aAgent(cfg, ra.opts);
+          ra.agents.add(agent);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.setA2aKey": {
+          const ra = d.a2a;
+          const q = RequestSchemas["agents.setA2aKey"].parse(raw);
+          const agent = ra?.agents.get(q.id);
+          if (!ra || !(agent instanceof A2aAgent)) throw new RpcFailure("not_found", "Unknown remote agent");
+          const key = q.apiKey.trim();
+          if (key) {
+            if (agent.cfg.auth.kind === "none") throw new RpcFailure("bad_request", `${agent.cfg.name} was added without a key; remove it and add it again with one`);
+            ra.onSecret(key);
+            ra.opts.sessionKeys.set(q.id, key);
+          } else ra.opts.sessionKeys.delete(q.id);
+          return d.hub?.describe(agent.descriptor) ?? agent.descriptor;
+        }
+        case "agents.removeA2a": {
+          const ra = d.a2a;
+          const id = RequestSchemas["agents.removeA2a"].parse(raw).id;
+          if (!ra || !ra.opts.store.get(id)) throw new RpcFailure("not_found", "Unknown remote agent");
+          await d.runner.closeSessions(id);
+          ra.opts.store.remove(id);
+          ra.agents.remove(id);
+          ra.opts.sessionKeys.delete(id);
+          return { ok: true };
         }
         case "agents.setEnabled":
         case "agents.check": {

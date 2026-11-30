@@ -907,6 +907,11 @@ body:has(.remote-pair) { overflow: auto; }
 .fallback-row { display: grid; grid-template-columns: 2ch minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--t3-sp-3); align-items: center; }
 .proc-form { display: grid; gap: var(--t3-sp-4); max-width: 760px; margin: var(--t3-sp-4) 0; padding: var(--t3-sp-5); }
 .proc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--t3-sp-4); }
+/* Remote (A2A) agent: the card summary in the add form. */
+.remote-card { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); }
+.remote-card p { margin: 0; }
+.remote-skills { margin: 0; padding-left: var(--t3-sp-5); display: grid; gap: var(--t3-sp-2); }
+.remote-skills .t3-tag { margin-left: 4px; }
 .tag-limited { margin-left: 6px; }
 @media (prefers-reduced-motion: no-preference) {
   .seq-new { animation: seq-in var(--t3-dur) var(--t3-ease); }

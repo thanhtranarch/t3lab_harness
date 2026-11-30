@@ -32,6 +32,7 @@ import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
+import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
@@ -531,6 +532,14 @@ export const RequestSchemas = {
   "agents.removeProcess": z.object({ id: z.string().min(1).max(40) }),
   /** The process agent's saved settings, for the edit form. UI only. */
   "agents.processConfig": z.object({ id: z.string().min(1).max(40) }),
+  /** Fetches a remote agent's A2A Agent Card (the user pressed Test). Sends no key and no message. UI only. */
+  "agents.testA2a": z.object({ url: z.string().min(1).max(2000) }),
+  /** Adds a remote A2A agent: fetches its card again and saves it off (a2a-agents.json). The key stays in memory; the desktop app also puts it in the keychain. UI only. */
+  "agents.saveA2a": z.object({ url: z.string().min(1).max(2000), name: z.string().trim().max(80).optional(), auth: A2aAuthSchema.default({ kind: "none" }), apiKey: z.string().max(8000).optional(), timeoutMs: z.number().int().min(5_000).max(3_600_000).optional() }),
+  /** Sets (or, with an empty value, clears) a remote agent's key for this run of the Core. UI only. */
+  "agents.setA2aKey": z.object({ id: z.string().regex(A2A_ID_RE), apiKey: z.string().max(8000) }),
+  /** Removes a remote agent and what it remembered per chat. UI only. */
+  "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -590,6 +599,10 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "agents.saveProcess": AgentDescriptor;
   "agents.removeProcess": { ok: boolean };
   "agents.processConfig": ProcessAgentConfig;
+  "agents.testA2a": A2aCardTest;
+  "agents.saveA2a": AgentDescriptor;
+  "agents.setA2aKey": AgentDescriptor;
+  "agents.removeA2a": { ok: boolean };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "conversation.search": ConversationSearchHit[];
