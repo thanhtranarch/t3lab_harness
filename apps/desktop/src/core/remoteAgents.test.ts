@@ -1,6 +1,6 @@
 import type { A2aCardTest } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { authToSave, canAdd, initialAuth, SCHEME_KEY } from "./remoteAgents";
+import { authToSave, canAdd, initialAuth, nameAfterTest, SCHEME_KEY } from "./remoteAgents";
 import { en } from "../i18n/en";
 
 const card = (schemes: NonNullable<A2aCardTest["card"]>["authSchemes"]): A2aCardTest => ({
@@ -27,6 +27,21 @@ describe("remote agent form helpers", () => {
     expect(authToSave("bearer", "", " tok ")).toEqual({ ok: true, auth: { kind: "bearer" }, apiKey: "tok" });
     expect(authToSave("apiKey", "Bad Header", "k")).toEqual({ ok: false, reason: "remote.needHeader" });
     expect(authToSave("apiKey", "X-API-Key", "k")).toEqual({ ok: true, auth: { kind: "apiKey", header: "X-API-Key" }, apiKey: "k" });
+    // A key header may not replace a header the client sets itself.
+    for (const h of ["Content-Type", "accept", "A2A-Version", " a2a-version "]) expect(authToSave("apiKey", h, "k")).toEqual({ ok: false, reason: "remote.reservedHeader" });
+    expect(en.remote.reservedHeader).toBeTruthy();
+  });
+
+  it("the name follows the last card tested unless the user typed one", () => {
+    const named = (n: string): A2aCardTest => ({ ...card([]), card: { ...card([]).card!, name: n } });
+    // Filled in from the first card, then another URL is tested: the second card's name.
+    const first = nameAfterTest("", false, named("First agent"));
+    expect(first).toBe("First agent");
+    expect(nameAfterTest(first, false, named("Second agent"))).toBe("Second agent");
+    expect(nameAfterTest(first, false, { ok: false, error: "x", warnings: [] })).toBe("");
+    // A name the user typed stays.
+    expect(nameAfterTest("My checker", true, named("Second agent"))).toBe("My checker");
+    expect(nameAfterTest("  ", true, named("Second agent"))).toBe("Second agent");
   });
 
   it("can add only a card that was read with an endpoint", () => {

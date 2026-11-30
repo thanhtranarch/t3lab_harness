@@ -1999,6 +1999,7 @@ export const vi: Catalogue = {
     keyBrowser: "Chế độ trình duyệt không có keychain: khóa được giữ trong bộ nhớ của Core tới khi nó dừng, không bao giờ ghi ra đĩa. Hãy đặt lại sau khi khởi động lại, hoặc dùng ứng dụng desktop.",
     needKey: "Hãy nhập khóa, hoặc chọn Không có khóa.",
     needHeader: "Hãy nhập tên header, ví dụ X-API-Key.",
+    reservedHeader: "Header này do T3Lab Harness tự đặt (Content-Type, Accept, A2A-Version …). Hãy nhập header khóa mà agent yêu cầu, ví dụ X-API-Key.",
     savedOff: "Nó được thêm ở trạng thái tắt. Hãy bật trong danh sách sau khi đọc thông báo của nó. Nó không được đưa cho các agent khác cho tới khi bạn bật \"Có thể được giao việc\".",
     addBtn: "Thêm agent",
     keychainFail: "Đã thêm agent, nhưng không lưu được khóa vào keychain: {error}. Khóa được giữ tới khi đóng ứng dụng.",

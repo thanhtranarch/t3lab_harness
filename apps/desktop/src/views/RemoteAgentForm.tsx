@@ -5,18 +5,24 @@
  */
 import { isLocalWhere, type A2aAuth, type A2aCardTest, type AgentDescriptor } from "@t3lab/protocol";
 import { useState } from "react";
-import { authToSave, canAdd, initialAuth, SCHEME_KEY } from "../core/remoteAgents";
+import { authToSave, canAdd, initialAuth, nameAfterTest, SCHEME_KEY } from "../core/remoteAgents";
 import { keychain, inShell } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { whereLabel } from "../i18n/labels";
 
-export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescriptor) => void; onClose: () => void }) {
+/**
+ * onSaved gets the new agent, and a warning when it was added but its key could not be kept in
+ * the keychain: the form closes, so the list shows that warning.
+ */
+export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescriptor, warning?: string) => void; onClose: () => void }) {
   const t = useT();
   const core = useCore();
   const [url, setUrl] = useState("");
   const [test, setTest] = useState<A2aCardTest | "checking">();
   const [name, setName] = useState("");
+  /** The user typed the name; otherwise it follows the card of the last Test. */
+  const [nameTyped, setNameTyped] = useState(false);
   const [kind, setKind] = useState<A2aAuth["kind"]>("none");
   const [header, setHeader] = useState("");
   const [key, setKey] = useState("");
@@ -32,7 +38,7 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
     const a = initialAuth(r);
     setKind(a.kind);
     setHeader(a.header);
-    if (r.card && !name) setName(r.card.name.slice(0, 80));
+    setName((n) => nameAfterTest(n, nameTyped, r));
   };
 
   const add = async () => {
@@ -44,14 +50,16 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
       const d = await core.call("agents.saveA2a", { url, ...(name.trim() ? { name: name.trim() } : {}), auth: auth.auth, ...(auth.apiKey ? { apiKey: auth.apiKey } : {}) });
       // In the desktop app the key also goes to the OS keychain, so it is there after a restart.
       const kc = keychain();
+      let warning: string | undefined;
       if (kc && auth.apiKey && d.remote) {
         try {
           await kc.set(d.remote.keyRef, auth.apiKey);
         } catch (e) {
-          setError(t("remote.keychainFail", { error: e instanceof Error ? e.message : String(e) }));
+          // The agent is added either way; the list shows this once the form closes.
+          warning = t("remote.keychainFail", { error: e instanceof Error ? e.message : String(e) });
         }
       }
-      onSaved(d);
+      onSaved(d, warning);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -64,7 +72,7 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
       <p className="t3-muted hint">{t("remote.lead")}</p>
       <label className="t3-field">
         <span className="t3-label">{t("remote.address")}</span>
-        <input className="t3-input t3-data" value={url} onChange={(e) => { setUrl(e.target.value); setTest(undefined); }} placeholder={t("remote.addressPh")} spellCheck={false} />
+        <input className="t3-input t3-data" value={url} onChange={(e) => { setUrl(e.target.value); setTest(undefined); if (!nameTyped) setName(""); }} placeholder={t("remote.addressPh")} spellCheck={false} />
       </label>
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm" disabled={!url.trim() || test === "checking"} onClick={() => void runTest()}>{test === "checking" ? t("remote.testing") : t("remote.test")}</button>
@@ -105,7 +113,7 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
       {canAdd(result) && (
         <>
           <div className="proc-grid">
-            <label className="t3-field"><span className="t3-label">{t("remote.name")}</span><input className="t3-input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
+            <label className="t3-field"><span className="t3-label">{t("remote.name")}</span><input className="t3-input" value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setNameTyped(e.target.value.trim() !== ""); }} /></label>
             <label className="t3-field">
               <span className="t3-label">{t("remote.auth")}</span>
               <select className="t3-select" value={kind} onChange={(e) => setKind(e.target.value as A2aAuth["kind"])}>

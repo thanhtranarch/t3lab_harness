@@ -192,8 +192,9 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           }} />
       ) : remoteForm ? (
         <RemoteAgentForm onClose={() => setRemoteForm(false)}
-          onSaved={(a) => {
+          onSaved={(a, warning) => {
             setRemoteForm(false);
+            setError(warning);
             setAgents((xs) => [...xs.filter((x) => x.id !== a.id), a]);
           }} />
       ) : (

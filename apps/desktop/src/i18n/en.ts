@@ -1998,6 +1998,7 @@ export const en = {
     keyBrowser: "Browser mode has no keychain: the key is kept in the Core's memory until it stops, never written to disk. Set it again after a restart, or use the desktop app.",
     needKey: "Enter the key, or choose No key.",
     needHeader: "Enter the header name, for example X-API-Key.",
+    reservedHeader: "This header is set by T3Lab Harness itself (Content-Type, Accept, A2A-Version …). Enter the key header the agent names, for example X-API-Key.",
     savedOff: "It is added turned off. Turn it on in the list after reading its notice. It is not offered to other agents until you turn on \"Can be delegated to\".",
     addBtn: "Add agent",
     keychainFail: "The agent was added, but the key could not be saved in the keychain: {error}. It is kept until the app closes.",
