@@ -4,7 +4,6 @@ import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
-const HOST_ICON: Record<ExtensionHost, string> = { revit: "symbol-structure", autocad: "symbol-ruler", other: "extensions" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
   ready: ["t3-status--ok", "conn.connected"],
   starting: ["t3-status--ring", "ext.starting"],
@@ -142,7 +141,7 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
           <tbody>
             {items.map((x) => (
               <tr key={x.id}>
-                <td><i className={`codicon codicon-${HOST_ICON[x.host]}`} aria-hidden="true" /> {t(HOST_LABEL[x.host])}</td>
+                <td>{t(HOST_LABEL[x.host])}</td>
                 <td>{x.label} <span className="t3-data t3-faint">{x.id}</span></td>
                 <td className="t3-data t3-muted ext-cmd" title={[x.command, ...x.args].join(" ")}>{[x.command, ...x.args].join(" ")}</td>
                 <td><span className={`t3-status ${STATUS[x.status][0]}`}>{x.detail ?? t(STATUS[x.status][1])}</span></td>
@@ -165,7 +164,7 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
           <div className="ext-row" role="radiogroup" aria-label={t("ext.host")}>
             {EXTENSION_HOSTS.map((h) => (
               <button key={h} role="radio" aria-checked={form.host === h} className={`t3-btn t3-btn--sm${form.host === h ? " t3-btn--primary" : ""}`} onClick={() => set({ host: h })}>
-                <i className={`codicon codicon-${HOST_ICON[h]}`} aria-hidden="true" /> {t(HOST_LABEL[h])}
+                {t(HOST_LABEL[h])}
               </button>
             ))}
           </div>
