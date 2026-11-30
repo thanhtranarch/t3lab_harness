@@ -287,6 +287,20 @@ describe("extensions", () => {
   });
 });
 
+describe("userTools", () => {
+  it("off: Builder tools cannot be saved, tested, turned on or given a key; the list can still be read", async () => {
+    const c = await boot({ userTools: "off" });
+    const s = await ui(c);
+    const tool = { kind: "script", id: "calc", title: "Calc", description: "Runs a script", inputSchema: { type: "object" }, runtime: "node", script: "process.stdout.write('1')" };
+    await expect(s.call("userTools.save", { tool })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.test", { tool, input: {} })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.setEnabled", { id: "calc", enabled: true })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.setSecret", { id: "calc", name: "KEY", value: "v" })).rejects.toMatchObject(OFF);
+    await expect(s.call("userTools.list")).resolves.toBeTruthy();
+    s.ws.close();
+  });
+});
+
 describe("mcpCatalog", () => {
   it("an allow-list: other entries are managed and cannot be installed or connected", async () => {
     const c = await boot({ mcpCatalog: ["t3lab-revit-mcp"] });

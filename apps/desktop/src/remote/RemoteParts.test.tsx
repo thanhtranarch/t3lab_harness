@@ -42,10 +42,10 @@ describe("phone: agent and model picker", () => {
     expect(pickLabel({ agentId: "native", accountId: "mock", model: "mock-echo" }, agents)).toBe("mock-echo");
   });
 
-  it("the More sheet: Run pipeline, Run in parallel, Hand off to… (off before the first message)", () => {
+  it("the More sheet: Run pipeline, Run in parallel, Group chat, Hand off to… (off before the first message)", () => {
     const html = renderToStaticMarkup(<RemoteSheet title="More" onClose={noop}><ChatActionsView canHandOff={false} onPick={noop} /></RemoteSheet>);
-    for (const t of ['role="dialog"', 'aria-label="More"', "Run pipeline", "Run in parallel", "Hand off to…", "Send a message first", "disabled"]) expect(html).toContain(t);
-    expect(PHONE_COMMANDS.map((c) => c.name)).toEqual(["search", "pipeline", "parallel", "handoff"]);
+    for (const t of ['role="dialog"', 'aria-label="More"', "Run pipeline", "Run in parallel", "Group chat", "Hand off to…", "Send a message first", "disabled"]) expect(html).toContain(t);
+    expect(PHONE_COMMANDS.map((c) => c.name)).toEqual(["search", "pipeline", "parallel", "group", "handoff"]);
   });
 });
 

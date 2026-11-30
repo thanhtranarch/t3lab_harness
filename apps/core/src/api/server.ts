@@ -1,6 +1,7 @@
 import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
+import { UserToolError, type UserToolStore } from "../tools/userTools.js";
 import type { PriceStore } from "../pricing/store.js";
 import type { HostBridge } from "../bridge/hostBridge.js";
 import { exportRevitModel, revitExportPath, writeRevitExport } from "../knowledge/revitExport.js";
@@ -112,6 +113,8 @@ export interface ServerDeps {
   router?: RouterService;
   /** MCP servers added in the app. */
   extensions?: ExtensionStore;
+  /** HTTP and script tools made in Builder. UI token only. */
+  userTools?: UserToolStore;
   /** The user's model prices. */
   prices?: PriceStore;
   /** The Revit bridge, for exporting the open model to knowledge. */
@@ -180,6 +183,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
+  "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test",
   // Model prices change what runs may cost and what the router picks.
   "prices.get", "prices.set",
   // Writes a file into the project folder from the open model.
@@ -271,7 +276,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 /** Device calls that are written to the audit trail. */
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "conversation.create",
-  "pipeline.run", "parallel.run", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+  "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
   "consent.respond",
 ]);
 
@@ -696,6 +701,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: d.pipelines?.delete((p as unknown as { id: string }).id) ?? false };
         case "pipeline.run":
         case "parallel.run":
+        case "group.run":
         case "chat.handoff": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
           const q = RequestSchemas[method].parse(raw) as { accountId?: string; models?: Record<string, { accountId: string }> };
@@ -703,7 +709,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           try {
             if (method === "pipeline.run") return d.hub.startPipeline(RequestSchemas["pipeline.run"].parse(raw));
             if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
+            if (method === "group.run") return d.hub.startGroup(RequestSchemas["group.run"].parse(raw));
             return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "group.say": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          try {
+            return d.hub.groupSay(RequestSchemas["group.say"].parse(raw));
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -1390,6 +1406,41 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "userTools.list":
+        case "userTools.save":
+        case "userTools.remove":
+        case "userTools.setEnabled":
+        case "userTools.setSecret":
+        case "userTools.test": {
+          if (!d.userTools) throw new RpcFailure("internal", "Builder tools are not available");
+          // IT policy: "userTools": "off" turns Builder tools off (listing and removing still work).
+          if (method !== "userTools.list" && method !== "userTools.remove") policy.require(policy.userTools());
+          try {
+            if (method === "userTools.list") return d.userTools.list();
+            if (method === "userTools.save") {
+              const q = RequestSchemas["userTools.save"].parse(raw);
+              return d.userTools.save(q.tool, { create: q.create === true });
+            }
+            if (method === "userTools.setEnabled") {
+              const q = RequestSchemas["userTools.setEnabled"].parse(raw);
+              return d.userTools.setEnabled(q.id, q.enabled);
+            }
+            if (method === "userTools.setSecret") {
+              const q = RequestSchemas["userTools.setSecret"].parse(raw);
+              d.userTools.setSecret(q.id, q.name, q.value);
+              return { ok: true };
+            }
+            if (method === "userTools.test") {
+              const q = RequestSchemas["userTools.test"].parse(raw);
+              return await d.userTools.test(q.tool, q.input);
+            }
+            d.userTools.remove(RequestSchemas["userTools.remove"].parse(raw).id);
+            return { ok: true };
+          } catch (err) {
+            if (err instanceof UserToolError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "routing.get":
         case "routing.evaluate":
         case "routing.eval":
@@ -1647,9 +1698,12 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("projectId") };
     case "pipeline.run":
     case "parallel.run":
-      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
+    case "group.run":
+      return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "moderator", "maxTurns", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
     case "chat.handoff":
       return { method, ...pick("conversationId", "agentId") };
+    case "group.say":
+      return { method, ...pick("conversationId"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "batch.start":
       return { method, ...pick("id"), ...(Array.isArray(p.files) ? { files: p.files.length } : {}) };
     case "batch.apply":
