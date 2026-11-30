@@ -82,7 +82,7 @@ describe("IT policy schema", () => {
     expect(policyManages({ externalAgents: [] })).toBe(true);
   });
 
-  it("knows the twelve documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish"]);
+  it("knows the fourteen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish"]);
   });
 });

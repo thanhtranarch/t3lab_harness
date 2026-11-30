@@ -32,6 +32,8 @@ export const ItPolicySchema = z
     cliAccess: OnOffSchema.optional(),
     /** "off": no MCP servers added in the app (Connections → Extensions) and no servers from mcp.json. */
     extensions: OnOffSchema.optional(),
+    /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
+    userTools: OnOffSchema.optional(),
     /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. */
     mcpCatalog: AllowListSchema.optional(),
     /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
@@ -59,6 +61,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   externalAgents: "off",
   cliAccess: "off",
   extensions: "off",
+  userTools: "off",
   mcpCatalog: "off",
   cloudProviders: "off",
   cloudFallback: "off",
@@ -121,6 +124,7 @@ export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) &
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
+export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
 export const policyAllowsCloudFallback = (p: ItPolicy): boolean => p.cloudFallback !== "off" && p.cloudProviders !== "off";
 export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agentId === "native" || allowListAllows(p.externalAgents, agentId);
 export const policyAllowsCatalogEntry = (p: ItPolicy, id: string): boolean => allowListAllows(p.mcpCatalog, id);

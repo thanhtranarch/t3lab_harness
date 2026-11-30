@@ -206,7 +206,20 @@ impl CoreProcess {
                     }
                 }
             }
+            // Keys of Builder tools: the tool ids and key names come from user-tools.json, the keys from the keychain.
+            if let Ok(json) = std::fs::read_to_string(dir.join("user-tools.json")) {
+                for name in crate::secrets::tool_key_names(&json) {
+                    if let Some(v) = crate::secrets::get(&name) {
+                        cmd.env(&name, v);
+                    }
+                }
+            }
             cmd.env("T3_DATA_DIR", dir);
+        }
+        // Builder script tools run through this exe in a Job Object (sandbox.rs, docs/architecture.md 9.4).
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            cmd.env("T3_SANDBOX_HELPER", exe);
         }
         // stderr is piped into core.log: a GUI program has no console to inherit.
         cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

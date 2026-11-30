@@ -82,12 +82,12 @@ export interface RemoteChat {
   agent: string;
 }
 
-/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+/** A pipeline, parallel run or group chat the user started (Hub 2): the run the steps, children and turns belong to. */
 export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
   /** The chat's model: what "same as the parent" means for native children. */
@@ -223,8 +223,8 @@ export interface RunInfo {
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
-  /** Set for a pipeline or parallel run the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel";
+  /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel" | "group";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
@@ -536,6 +536,19 @@ export class Runner {
       this.runAfter(runId);
     })();
     return { runId, messageId: userMessageId, done };
+  }
+
+  /**
+   * Ends one agent's session in one chat, when nothing runs there: for a child chat used once
+   * (a group chat turn), so an external agent's process does not stay open until shutdown.
+   */
+  async closeSession(conversationId: string, agentId: string): Promise<void> {
+    const key = `${conversationId}|${agentId}`;
+    const s = this.sessions.get(key);
+    if (!s || [...this.runInfo.values()].some((r) => r.conversationId === conversationId && r.agentId === agentId)) return;
+    this.sessions.delete(key);
+    this.hub?.revokeSession(conversationId, agentId);
+    await s.then((x) => x.close()).catch(() => {});
   }
 
   /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */

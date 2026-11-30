@@ -8,7 +8,7 @@ import {
   policyAllowsCli,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
-  policyAllowsExtensions,
+  policyAllowsExtensions, policyAllowsUserTools,
   policyAllowsLan,
   policyAllowsRemote,
   policyManages,
@@ -94,6 +94,9 @@ export class OrgPolicy {
   }
   extensions(): boolean {
     return policyAllowsExtensions(this.policy);
+  }
+  userTools(): boolean {
+    return policyAllowsUserTools(this.policy);
   }
   agent(id: string): boolean {
     return policyAllowsAgent(this.policy, id);

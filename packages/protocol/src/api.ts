@@ -37,6 +37,7 @@ import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.j
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
+import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
@@ -87,7 +88,7 @@ const RoutingTableSchema = z.object({
  */
 export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
 /** Methods that take `clientRequestId`. */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "batch.start"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -177,6 +178,32 @@ export const RequestSchemas = {
     model: z.string().min(1).optional(),
     /** Per-agent model for native children (the judge too, by its agent id). */
     models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * A group chat: 2 to 5 agents share one conversation on a task; the moderator ("round-robin",
+   * or an agent id) decides who speaks next, up to maxTurns turns. UI, and devices with send.
+   */
+  "group.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.groupMin).max(HUB2_DEFAULTS.groupMax),
+    moderator: z.string().min(1).max(100),
+    task: z.string().trim().min(1).max(20_000),
+    maxTurns: z.number().int().min(1).max(HUB2_DEFAULTS.groupTurnsMax).optional(),
+    accountId: z.string().optional(),
+    model: z.string().min(1).optional(),
+    /** Per-agent model for native participants (the moderator too, by its agent id). */
+    models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * The user writes to the group chat running in this chat (group.said): the message goes into
+   * the shared transcript before the next turn. Refused when no group chat runs there. Same
+   * callers as group.run (UI, and devices with send).
+   */
+  "group.say": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    text: z.string().trim().min(1).max(HUB2_DEFAULTS.groupSayChars),
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
@@ -516,6 +543,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
+  ...UserToolRequestSchemas,
   /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
   ...ScanTableRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
@@ -595,7 +624,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, A2aPublishResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, UserToolResults, A2aPublishResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -643,6 +672,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, A2a
   "pipeline.delete": { ok: boolean };
   "pipeline.run": { runId: string; messageId: string };
   "parallel.run": { runId: string; messageId: string };
+  "group.run": { runId: string; messageId: string };
+  "group.say": { messageId: string };
   "chat.handoff": { runId: string; handoffId: string };
   "hub.settings": { settings: HubSettings; defaults: HubSettings };
   "hub.setSettings": HubSettings;
