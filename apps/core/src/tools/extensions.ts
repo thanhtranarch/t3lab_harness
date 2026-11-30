@@ -1,0 +1,154 @@
+/**
+ * Extensions: MCP servers for Revit, AutoCAD and other tools that the user adds in the app
+ * (Connections → Extensions), kept in extensions.json in the data folder and started at once.
+ * mcp.json stays the user's own hand-edited file and is never rewritten.
+ */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { ExtensionInputSchema, type Extension, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
+import { z } from "zod";
+import type { ToolHost } from "./host.js";
+import { McpStdioServer, type McpServerConfig } from "./mcp.js";
+
+export class ExtensionError extends Error {
+  constructor(readonly code: "not_found" | "bad_request", message: string) {
+    super(message);
+  }
+}
+
+const FileSchema = z.object({ extensions: z.array(ExtensionInputSchema.extend({ addedAt: z.string() })).default([]) });
+type Saved = z.infer<typeof FileSchema>["extensions"][number];
+
+export const EXTENSION_TEST_TIMEOUT_MS = 30_000;
+
+export interface ExtensionStoreOptions {
+  tools: ToolHost;
+  /** extensions.json; null keeps them in memory (tests). */
+  file: string | null;
+  /** Ids already used by mcp.json or the catalogue: an extension may not take them. */
+  reservedIds: () => string[];
+  /** Tests make servers that need no real program. */
+  makeServer?: (cfg: McpServerConfig) => McpStdioServer;
+  testTimeoutMs?: number;
+}
+
+export function toServerConfig(e: ExtensionInput): McpServerConfig {
+  return {
+    id: e.id,
+    label: e.label,
+    command: e.command,
+    ...(e.args.length ? { args: e.args } : {}),
+    ...(Object.keys(e.env).length ? { env: e.env } : {}),
+    ...(e.cwd ? { cwd: e.cwd } : {}),
+    ...(e.readTools.length ? { trustedReadTools: e.readTools } : {}),
+  };
+}
+
+export class ExtensionStore {
+  private items: Saved[] = [];
+  loadError: string | undefined;
+
+  constructor(private readonly o: ExtensionStoreOptions) {}
+
+  private make(cfg: McpServerConfig): McpStdioServer {
+    return this.o.makeServer?.(cfg) ?? new McpStdioServer(cfg);
+  }
+
+  /** Reads extensions.json and adds their servers to the tool host (started with the others). */
+  load(): void {
+    if (!this.o.file) return;
+    let raw: string;
+    try {
+      raw = readFileSync(this.o.file, "utf8");
+    } catch {
+      return;
+    }
+    try {
+      this.items = FileSchema.parse(JSON.parse(raw)).extensions;
+    } catch (err) {
+      this.loadError = `${this.o.file}: ${err instanceof Error ? err.message : String(err)}`;
+      return;
+    }
+    const reserved = new Set(this.o.reservedIds());
+    for (const e of this.items) if (!reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(toServerConfig(e)));
+  }
+
+  list(): Extension[] {
+    const info = new Map(this.o.tools.serverInfo().map((s) => [s.id, s]));
+    return this.items.map((e) => {
+      const s = info.get(e.id);
+      return { ...e, status: s?.status ?? "stopped", ...(s?.detail ? { detail: s.detail } : {}), toolCount: s?.toolCount ?? 0 };
+    });
+  }
+
+  /** Configs for external agents (ACP session/new), like mcp.json servers. */
+  agentServers(): McpServerConfig[] {
+    return this.items.map(toServerConfig);
+  }
+
+  /** Starts the server once with a throw-away id, lists its tools, stops it. Saves nothing. */
+  async test(input: ExtensionInput): Promise<ExtensionTestResult> {
+    const e = ExtensionInputSchema.parse(input);
+    const t0 = Date.now();
+    const server = this.make({ ...toServerConfig(e), id: `${e.id}-test` });
+    const timeout = this.o.testTimeoutMs ?? EXTENSION_TEST_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const started = await Promise.race([
+        server.start().then(() => true),
+        new Promise<false>((r) => { timer = setTimeout(() => r(false), timeout); }),
+      ]);
+      const info = server.info();
+      if (!started) return { ok: false, error: `It did not answer within ${Math.round(timeout / 1000)} s. Check that the command starts an MCP server over stdio (and that Revit or AutoCAD is open if it needs it).`, tools: [], durationMs: Date.now() - t0 };
+      if (info.status !== "ready") return { ok: false, error: info.detail ?? "It did not start.", tools: [], durationMs: Date.now() - t0 };
+      const tools = server.listTools().map((t) => ({ name: t.name, description: t.description.slice(0, 300), risk: t.risk }));
+      return { ok: true, tools, durationMs: Date.now() - t0 };
+    } finally {
+      clearTimeout(timer);
+      await server.stop().catch(() => {});
+    }
+  }
+
+  /** Saves it (replacing one with the same id) and starts it now. */
+  async save(input: ExtensionInput): Promise<Extension> {
+    const e = ExtensionInputSchema.parse(input);
+    const existing = this.items.find((x) => x.id === e.id);
+    if (!existing && (this.o.reservedIds().includes(e.id) || this.o.tools.has(e.id))) {
+      throw new ExtensionError("bad_request", `"${e.id}" is already used by another tool server. Choose another id.`);
+    }
+    if (existing) await this.o.tools.remove(e.id);
+    const saved: Saved = { ...e, addedAt: existing?.addedAt ?? new Date().toISOString() };
+    this.items = existing ? this.items.map((x) => (x.id === e.id ? saved : x)) : [...this.items, saved];
+    this.write();
+    const server = this.make(toServerConfig(saved));
+    this.o.tools.add(server);
+    await server.start();
+    return this.list().find((x) => x.id === e.id)!;
+  }
+
+  async remove(id: string): Promise<void> {
+    if (!this.items.some((x) => x.id === id)) throw new ExtensionError("not_found", `No extension ${id}`);
+    await this.o.tools.remove(id);
+    this.items = this.items.filter((x) => x.id !== id);
+    this.write();
+  }
+
+  async restart(id: string): Promise<Extension> {
+    const e = this.items.find((x) => x.id === id);
+    if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
+    await this.o.tools.remove(id);
+    const server = this.make(toServerConfig(e));
+    this.o.tools.add(server);
+    await server.start();
+    return this.list().find((x) => x.id === id)!;
+  }
+
+  private write(): void {
+    if (!this.o.file) return;
+    mkdirSync(dirname(this.o.file), { recursive: true });
+    const tmp = `${this.o.file}.tmp`;
+    // Env values can hold keys: the file is readable by this user only.
+    writeFileSync(tmp, JSON.stringify({ extensions: this.items }, null, 2), { mode: 0o600 });
+    renameSync(tmp, this.o.file);
+  }
+}

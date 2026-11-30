@@ -1,5 +1,6 @@
-import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, type RouteDecision } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
+import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -104,6 +105,8 @@ export interface ServerDeps {
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The agent router (P1). */
   router?: RouterService;
+  /** MCP servers added in the app. */
+  extensions?: ExtensionStore;
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
   /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
@@ -160,6 +163,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "draft.get", "draft.save",
   // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
+  // Extensions run programs: adding, testing and removing them is the person at the desktop.
+  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -1239,6 +1244,26 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "extensions.parse":
+          return parseMcpSnippet(RequestSchemas["extensions.parse"].parse(raw).text);
+        case "extensions.list":
+        case "extensions.test":
+        case "extensions.save":
+        case "extensions.remove":
+        case "extensions.restart": {
+          if (!d.extensions) throw new RpcFailure("internal", "Extensions are not available");
+          try {
+            if (method === "extensions.list") return d.extensions.list();
+            if (method === "extensions.test") return await d.extensions.test(RequestSchemas["extensions.test"].parse(raw).extension);
+            if (method === "extensions.save") return await d.extensions.save(RequestSchemas["extensions.save"].parse(raw).extension);
+            if (method === "extensions.restart") return await d.extensions.restart(RequestSchemas["extensions.restart"].parse(raw).id);
+            await d.extensions.remove(RequestSchemas["extensions.remove"].parse(raw).id);
+            return { ok: true };
+          } catch (err) {
+            if (err instanceof ExtensionError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "routing.get":
         case "routing.evaluate":
         case "routing.eval":

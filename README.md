@@ -18,6 +18,17 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 
 Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), code signing. See the roadmap in `docs/architecture.md` section 12.2.
 
+## Extensions: add MCP servers for Revit and AutoCAD
+
+**Connections → Extensions** adds any MCP server (a community Revit or AutoCAD server, or your own) without editing `mcp.json` or restarting:
+
+1. Pick **Revit**, **AutoCAD** or **Other** (guessed from the name and command).
+2. **Paste config**: the JSON from the server's README for Claude Desktop / Cursor (`"mcpServers"`) or VS Code (`"servers"`), or a command line such as `uvx some-revit-mcp==1.0.0`. Or fill **Command** from a template (Python script, uvx, npx, .exe).
+3. **Test** starts the server once and lists its tools. Read-only tools are ticked to run without asking; untick or tick others.
+4. **Add** saves it in `extensions.json` in the data folder and starts it now. External agents (Claude Code, Codex) get it too.
+
+HTTP/SSE servers are not added (the app runs MCP over stdio); use the server's stdio command or a bridge such as `mcp-remote`. Only the desktop app can add, test or remove extensions (they run programs): never a phone or the CLI token.
+
 ## Run it
 
 Needs Node 22.13+, pnpm 10 and, for the desktop shell, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).

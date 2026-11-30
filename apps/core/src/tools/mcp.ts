@@ -24,6 +24,8 @@ const MAX_RESULT = 100_000;
 export class McpStdioServer implements ToolServer {
   readonly kind = "mcp-stdio" as const;
   private client: Client | undefined;
+  /** Kept so stop() also ends a process that never finished the handshake. */
+  private transport: StdioClientTransport | undefined;
   private tools: ToolDef[] = [];
   private status: ToolServerInfo["status"] = "stopped";
   private detail: string | undefined;
@@ -47,6 +49,7 @@ export class McpStdioServer implements ToolServer {
         ...(this.cfg.cwd ? { cwd: this.cfg.cwd } : {}),
         stderr: "pipe",
       });
+      this.transport = transport;
       const client = new Client({ name: "t3lab-harness", version: "0.1.0" });
       await client.connect(transport);
       const { tools } = await client.listTools();
@@ -74,7 +77,9 @@ export class McpStdioServer implements ToolServer {
 
   async stop(): Promise<void> {
     await this.client?.close().catch(() => {});
+    await this.transport?.close().catch(() => {});
     this.client = undefined;
+    this.transport = undefined;
     this.status = "stopped";
   }
 

@@ -1067,3 +1067,15 @@ body:has(.remote-pair) { overflow: auto; }
 .ui-block { margin: var(--t3-sp-4) 0; padding: var(--t3-sp-4) var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); justify-items: start; overflow-x: auto; }
 .ui-block .t3-table { min-width: 100%; }
 .ui-steps { margin: 0; padding-left: 1.4em; }
+
+/* Connections → Extensions */
+.ext { display: grid; gap: var(--t3-sp-4); justify-items: start; }
+.ext > .t3-table { width: 100%; }
+.ext-card { width: 100%; display: grid; gap: var(--t3-sp-4); }
+.ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--t3-sp-4); }
+.ext-wide { grid-column: 1 / -1; }
+.ext-paste { width: 100%; resize: vertical; }
+.ext-cmd { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-actions { white-space: nowrap; text-align: right; }
+.ext .is-on { box-shadow: inset 0 -2px 0 var(--t3-data-1); }

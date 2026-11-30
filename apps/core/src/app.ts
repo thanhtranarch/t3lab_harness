@@ -36,6 +36,7 @@ import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
 import { RouterService, routingFile } from "./routing/service.js";
+import { ExtensionStore } from "./tools/extensions.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
 import { KNOWN_AGENTS } from "./agents/known.js";
@@ -80,6 +81,8 @@ export interface Core {
   masker: SecretMasker;
   /** The agent router (P1). */
   router: RouterService;
+  /** MCP servers added in the app (Connections → Extensions). */
+  extensions: ExtensionStore;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -223,6 +226,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new ApsToolServer(apsAuth, apsData));
     tools.add(new ClashToolServer(clashes, projectOfConv));
   }
+  // Extensions (MCP servers for Revit, AutoCAD and others added in the app): extensions.json; memory only in tests.
+  const extensions = new ExtensionStore({
+    tools,
+    file: memoryOnly ? null : join(cfg.dataDir, "extensions.json"),
+    reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
+  });
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
@@ -245,6 +254,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
     catalog.addSaved();
+    extensions.load();
+    if (extensions.loadError) console.error(`[core] Extensions not loaded: ${extensions.loadError}`);
     await tools.startAll();
   }
 
@@ -272,7 +283,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     T3_CORE_TOKEN: cfg.cliToken,
     ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
   });
-  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers()]);
+  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers(), ...extensions.agentServers()]);
   const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
@@ -369,7 +380,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -394,6 +405,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     cliToken: cfg.cliToken,
     masker,
     router,
+    extensions,
     store,
     providers,
     tools,

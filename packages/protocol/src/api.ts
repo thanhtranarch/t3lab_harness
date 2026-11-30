@@ -7,6 +7,7 @@ import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
+import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
@@ -432,6 +433,16 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /** Extensions: MCP servers for Revit, AutoCAD and other tools, added in the app. UI token only (they run programs). */
+  "extensions.list": z.object({}),
+  /** Reads a pasted Claude Desktop / Cursor / VS Code config or a command line. Runs nothing. */
+  "extensions.parse": z.object({ text: z.string().max(100_000) }),
+  /** Starts the server once, lists its tools and stops it. Nothing is saved. */
+  "extensions.test": z.object({ extension: ExtensionInputSchema }),
+  /** Saves and starts it; replaces an extension with the same id. */
+  "extensions.save": z.object({ extension: ExtensionInputSchema }),
+  "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
+  "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
   /** Agent router (P1): the routing table and the latest comparison. UI token only. */
   "routing.get": z.object({}),
   /** Runs the BIM eval cases on 1 to 6 targets and proposes a table; returns at once, poll routing.eval. */
@@ -699,6 +710,12 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "extensions.list": Extension[];
+  "extensions.parse": ParsedSnippet;
+  "extensions.test": ExtensionTestResult;
+  "extensions.save": Extension;
+  "extensions.remove": { ok: true };
+  "extensions.restart": Extension;
   "routing.get": { table: RoutingTable; latest?: RoutingEval };
   "routing.evaluate": RoutingEval;
   "routing.eval": RoutingEval;
