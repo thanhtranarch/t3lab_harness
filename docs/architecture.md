@@ -407,6 +407,8 @@ flowchart TB
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
     shell.json         Shell settings (Allow DevTools)
+    team-sync.json     team sync settings and what each shared item was at the last sync (12.3)
+    team-conflicts\    conflict copies kept by team sync, until the user uses or dismisses them
   logs\                shell.log (Shell start, Core start, page loads, UI errors, panics) and
                        core.log (the Core's stderr); each cut to <name>.1 at 2 MB
   runtimes\            managed, downloaded on demand
@@ -2913,6 +2915,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Generative BIM UI blocks (review P5) | `packages/protocol/src/uiBlocks.ts`: a fenced `t3ui` block with one JSON object — `elements` (Revit ids with Select in Revit through the read tool `revit.select`), `sheets` (Open sheet in the viewer), `table`, `steps` — validated with zod; `splitAnswer` keeps invalid blocks as text. The native agent gets one instruction line about the format only when Revit or drawing tools are present. **Not done:** diagrams as blocks (Mermaid stays an export), blocks from external agents are drawn but they are not told the format. |
 | Extensions: MCP servers for Revit, AutoCAD and others, added in the app | `packages/protocol/src/extensions.ts`: `parseMcpSnippet` reads Claude Desktop / Cursor (`mcpServers`), VS Code (`servers`, also under `mcp`), this app's `mcp.json`, one server object or a command line (quoted Windows paths kept); trailing commas tolerated; `url` entries (with `headers`) become URL extensions, entries without a command or URL are reported; `guessHost` (Revit / AutoCAD / other) and `toExtensionId`. `apps/core/src/tools/extensions.ts`: `ExtensionStore` in `extensions.json` (mode 600), `extensions.test` starts the server once under a throw-away id with a 30 s limit and lists tools with their risk, `extensions.save` adds and starts it at once (ids used by `mcp.json` or the catalogue are refused), `restart`, `remove`; external agents get extensions in ACP session/new. All `extensions.*` RPCs are UI token only and in `DEVICE_NEVER_METHODS`. `McpStdioServer.stop()` now also closes a transport whose handshake never finished. UI: Connections → Extensions (host, paste or command form with templates, test, tick tools that run without asking, add anyway for servers that need Revit open; list with status, restart, edit, remove). URL extensions (added later): MCP over Streamable HTTP with an SSE fallback, with headers; header and env values go to the secret masker; external agents get stdio extensions only. **Not done:** a curated list of community Revit / AutoCAD servers with pinned versions (they can be added as signed catalogue files, 6.2). |
 | v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta) and `contact`. Read once at start from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, proxy settings, a policy field for the in-app add-in install, and reading the policy again without a restart. The policy is a guard for normal use, not a lock against a local administrator |
+| v2: Team sync (shared folder) | Settings → Team (English and Vietnamese) and `team.get` / `team.set` / `team.sync` / `team.conflict` / `team.addExtension` (UI token only). A shared folder (network share or OneDrive / SharePoint) with `t3lab-team.json` and one envelope per item in `items/<kind>/<key>.json` (format, version, SHA-256 of the canonical JSON, Windows user and PC, time); no shared index. Kinds: user skills, checks of linked projects, knowledge-base search settings (no models, no embeddings), the price table, extensions (names of env and header keys only; offered, added by a click). Follow never writes; Publish pushes on save (debounced) and on the timer; three-way compare with the state at the last sync, last writer wins by file time against the envelope time, the losing version kept in `<data>/team-conflicts`. Refuses to write an item holding a secret the Core read, a key-like value or a folder of this PC; broken, foreign (sync-program copies), mismatched-hash or invalid files are skipped and listed. IT policy `teamSync` (on / off / follow) and `teamFolder`, also checked by the Shell (`policy.rs`, shared fixture). Tests: two simulated PCs on a temp folder (`apps/core/test/teamSync.test.ts`). **Not done:** signing items (anyone who can write to the folder can change them), chats and memories, agent presets and routing tables, project skills (they travel with the project folder), the embeddings, a folder picker dialog, file-system watching instead of the timer, a real test over SMB and OneDrive on Windows, and clock skew between PCs (last writer wins trusts each PC's clock) |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -3018,10 +3021,56 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.
-- Stronger sandbox for script tools, optional team sync. IT deployment (MSI, policy file that can
+- Stronger sandbox for script tools. Optional team sync: first version DONE (12.3, status row "v2: Team sync").
+  IT deployment (MSI, policy file that can
   cap permission modes and turn off remote clients, external agents and CLI access) is DONE, see
   the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).
 - macOS/Linux builds (without Autodesk desktop bridges).
+
+### 12.3 Team sync (v2, first version)
+
+A team of BIM engineers in one office keeps skills, standards and settings the same on every PC
+without a server of ours or a cloud account: they share a **team folder**, a network share or a
+OneDrive / SharePoint folder that Windows already syncs. Each Harness opts in (Settings → Team).
+
+**Folder layout.** `t3lab-team.json` marks the folder (`format: 1`, who made it). Each item is one
+file `items/<kind>/<key>.json`: `{ format, kind, key, label, version, hash, by: { user, machine },
+at, deleted?, data }`; `hash` is the SHA-256 of the canonical JSON of `data`
+(`packages/protocol/src/team.ts`). There is no shared index file on purpose: two PCs rewriting one
+file through OneDrive or a file server make the sync program's own conflict copies. A file whose
+name is not an item key (such a copy), that is not valid JSON, does not match the schema, says
+it is another item, or whose hash does not match (half-synced, edited by hand) is skipped and
+listed with the reason; the item stays as it is on the PC until the file is good again.
+
+**Kinds.** User skills (`<data>/skills`; project skills already travel with the project folder);
+the checks of linked projects (naming rules and other standards, `checks/<project>.json`); the
+search settings of knowledge bases with the same name in linked projects (rerank mode, top N,
+score floor, vector cutoff, query rewrite, grounded default; never the files, the embeddings or the
+chosen models, which belong to each PC's accounts); the model price table; extensions with the
+command, arguments and the *names* of their environment variables and headers, never the values,
+and no working folder. Extensions are only **offered** on other PCs: sync never starts a program,
+the user clicks Add and fills in the keys in Connections → Extensions. Projects are linked by a
+team key (from the project name), because project ids differ per PC.
+
+**Roles.** *Follow* takes the team's items and never writes to the folder (an edit to a team item
+is replaced and kept as a conflict copy). *Publish* (leads) also writes this PC's changes.
+**Sync.** Each item is compared three ways: this PC's data, the folder's envelope and what both were
+at the last sync (`<data>/team-sync.json`). Only the side that changed moves. When both changed, the
+last writer wins (the PC's file time against the envelope's `at`; an unknown time counts as the
+last sync) and the losing version is kept in `<data>/team-conflicts` and shown with who made each
+version. A publisher writes to a temp file and renames it, after checking that the file did not
+change during the sync. Pull at start and every N minutes (default 10); a publisher's save of a
+shared item syncs a moment later.
+
+**Never written.** Before writing, every string of the item is checked: a secret the Core has read
+(the masker's values), values that look like keys (API keys, AWS, Google, GitHub, Slack, Bearer and
+JWT tokens, private keys, `password=`), and the home and data folders of this PC. Such an item is
+not shared and the reason is listed. Chats, memories, provider accounts and tokens are not a kind.
+**Who changed it** is the Windows user and PC name; it is shown, not proven: nothing is signed in v1,
+so anyone who can write to the folder can change the items (folder permissions are the control).
+
+**IT policy.** `teamSync`: `"off"` (cannot be turned on, never runs) or `"follow"` (never
+publishes); `teamFolder` fixes the folder. A broken policy file turns team sync off.
 
 ---
 

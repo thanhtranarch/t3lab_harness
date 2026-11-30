@@ -119,6 +119,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |
+| `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
+| `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
 
 Example (a design office with local models only):
 
@@ -139,7 +141,7 @@ Example (a design office with local models only):
 
 Where it is enforced: the Core (`apps/core/src/policy/policy.ts`, RPC dispatch in
 `apps/core/src/api/server.ts`, the agent registry, provider registry, fallback, MCP catalogue,
-extensions and the phone routes) and the Shell for `updates` (`apps/desktop/src-tauri/src/policy.rs`).
+extensions, the phone routes and team sync in `apps/core/src/team/sync.ts`) and the Shell for `updates` (`apps/desktop/src-tauri/src/policy.rs`).
 The UI only shows it (`policy.get`, UI token only). Refusals read "Turned off by your
 organization's policy."
 

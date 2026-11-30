@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Team sync through a shared folder.** Settings → Team shares your skills, the checks of linked projects (naming rules and standards), knowledge-base search settings, the model price table and extensions (offered, without their keys) through a network share or a OneDrive / SharePoint folder, with no server or account. Follow takes the team's items; Publish also shares your changes. One file per item with a version, a SHA-256 and who changed it (Windows user and PC); the last change wins and the other version is kept as a conflict copy. Keys, passwords, chats and folders of your PC are never written; broken files are skipped with the reason. The IT policy can turn it off, allow Follow only or fix the folder (`teamSync`, `teamFolder`).
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

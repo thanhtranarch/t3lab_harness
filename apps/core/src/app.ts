@@ -70,6 +70,9 @@ import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { homedir } from "node:os";
+import { TeamSync } from "./team/sync.js";
+import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 
 export const VERSION = "0.1.0";
 
@@ -99,6 +102,8 @@ export interface Core {
   policy: OrgPolicy;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
+  /** Team sync through a shared folder (v2). */
+  team: TeamSync;
   close(): Promise<void>;
 }
 
@@ -138,6 +143,8 @@ export interface CoreOptions {
   skillsDir?: string | null;
   /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
   policy?: ItPolicy | ItPolicyState;
+  /** Team sync (tests): who this PC writes as "changed by". */
+  teamAuthor?: { user: string; machine: string };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -365,6 +372,30 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
   const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
+  // Team sync (v2): skills, checks, knowledge-base settings, prices and extensions (offered only)
+  // through a shared folder; settings in team-sync.json, conflict copies in team-conflicts (memory only in tests).
+  const teamRef: { current?: TeamSync } = {};
+  const links: Links = () => (teamRef.current?.settings.projects ?? []).flatMap((l) => {
+    const p = store.getProject(l.projectId);
+    return p ? [{ ...l, name: p.name }] : [];
+  });
+  const pricesFile = opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json");
+  const team = new TeamSync({
+    file: memoryOnly ? null : join(cfg.dataDir, "team-sync.json"),
+    conflictsDir: memoryOnly ? null : join(cfg.dataDir, "team-conflicts"),
+    adapters: [skillsAdapter(skills), checksAdapter(checks, links), knowledgeAdapter(kb, links), pricesAdapter(prices, pricesFile), extensionsAdapter(extensions)],
+    policy: () => policy.policy,
+    ...(opts.teamAuthor ? { me: opts.teamAuthor } : {}),
+    isSecret: (s) => masker.holds(s), // provider and server keys, extension env values, the Core's own tokens
+    localPaths: [homedir(), ...(memoryOnly ? [] : [cfg.dataDir])],
+    addExtension: async (d) => {
+      policy.require(policy.extensions());
+      await extensions.save(extensionInput(d));
+    },
+  });
+  teamRef.current = team;
+  if (team.loadError) console.error(`[core] ${team.loadError}`);
+  team.start();
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
@@ -407,7 +438,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
-    policy,
+    policy, team,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -444,7 +475,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     fallback,
     scanTables,
     policy,
+    team,
     close: async () => {
+      team.stop();
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();
       await server.close();

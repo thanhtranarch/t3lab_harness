@@ -1,6 +1,6 @@
 [
   { "name": "empty object", "text": "{}", "locked": false, "updates": "on" },
-  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\"}", "locked": false, "updates": "stable" },
+  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\",\"teamSync\":\"follow\",\"teamFolder\":\"\\\\\\\\srv\\\\bim\\\\T3Lab team\"}", "locked": false, "updates": "stable" },
   { "name": "updates off", "text": "{\"updates\":\"off\"}", "locked": false, "updates": "off" },
   { "name": "updates beta", "text": "{\"updates\":\"beta\"}", "locked": false, "updates": "beta" },
   { "name": "updates on", "text": "{\"updates\":\"on\"}", "locked": false, "updates": "on" },
@@ -16,6 +16,11 @@
   { "name": "bad updates value", "text": "{\"updates\":\"nightly\"}", "locked": true, "updates": "off" },
   { "name": "allow-list with a number", "text": "{\"externalAgents\":[1]}", "locked": true, "updates": "off" },
   { "name": "allow-list with an empty id", "text": "{\"mcpCatalog\":[\"  \"]}", "locked": true, "updates": "off" },
+  { "name": "team sync off", "text": "{\"teamSync\":\"off\"}", "locked": false, "updates": "on" },
+  { "name": "team sync follow", "text": "{\"teamSync\":\"follow\"}", "locked": false, "updates": "on" },
+  { "name": "bad team sync value", "text": "{\"teamSync\":\"publish\"}", "locked": true, "updates": "off" },
+  { "name": "team folder empty", "text": "{\"teamFolder\":\"   \"}", "locked": true, "updates": "off" },
+  { "name": "team folder not a string", "text": "{\"teamFolder\":true}", "locked": true, "updates": "off" },
   { "name": "version 2", "text": "{\"version\":2}", "locked": true, "updates": "off" },
   { "name": "contact too long", "text": "{\"contact\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}", "locked": true, "updates": "off" }
 ]

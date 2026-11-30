@@ -65,6 +65,9 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Provider | Nhà cung cấp |
 | Server | Máy chủ |
 | PC (the user's computer) | Máy tính, máy này |
+| Team sync, team folder | Đồng bộ nhóm, thư mục nhóm |
+| Follow / Publish (team sync roles) | Theo dõi / Xuất bản |
+| Conflict copy | Bản sao xung đột |
 
 ## Not translated in this step
 
