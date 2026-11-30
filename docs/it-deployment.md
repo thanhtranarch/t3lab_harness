@@ -112,6 +112,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `maxMode` | `"read-only"`, `"ask"`, `"auto-writes"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve writes*; `"read-only"` denies every tool that writes, runs or uses the network. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |

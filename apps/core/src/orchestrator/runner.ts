@@ -24,6 +24,8 @@ import {
   type ToolCallPayload,
   type ToolResultPayload,
   type KnowledgeToolResult,
+  type A2aPublishMode,
+  remoteCallVerdict,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
@@ -69,6 +71,15 @@ export interface SendInput {
   preamble?: string;
   /** Internal (Hub 2): extra run.started fields. */
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+}
+
+/** A chat a remote A2A caller runs (9.8). */
+export interface RemoteChat {
+  mode: A2aPublishMode;
+  /** The caller key's name. */
+  caller: string;
+  /** The published agent's name. */
+  agent: string;
 }
 
 /** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
@@ -262,6 +273,8 @@ export class Runner {
   private readonly consentBy = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
+  /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
+  private readonly remoteChats = new Map<string, RemoteChat>();
 
   constructor(
     private readonly store: Store,
@@ -282,6 +295,16 @@ export class Runner {
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
+  }
+
+  /** Marks a chat as run by a remote A2A caller (9.8), or clears it. */
+  setRemoteChat(conversationId: string, info: RemoteChat | undefined): void {
+    if (info) this.remoteChats.set(conversationId, info);
+    else this.remoteChats.delete(conversationId);
+  }
+
+  remoteChat(conversationId: string): RemoteChat | undefined {
+    return this.remoteChats.get(conversationId);
   }
 
   /** Connects the Hub after both exist. */
@@ -562,10 +585,13 @@ export class Runner {
     const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || (stage && !!rootFolder));
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
-    const verdict = this.permissions?.decide({
+    const decided = this.permissions?.decide({
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
       ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
     });
+    // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
+    const remote = this.remoteChats.get(home.conversationId);
+    const verdict = remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
@@ -586,7 +612,7 @@ export class Runner {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
+      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}) }, callEv.id, projectId);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
@@ -659,7 +685,8 @@ export class Runner {
     const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
+    // A remote caller's request is answered once: no rule is stored from it.
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).

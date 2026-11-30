@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import {
   parseItPolicy,
+  policyAllowsA2aPublish,
   policyAllowsAgent,
   policyAllowsCatalogEntry,
   policyAllowsCli,
@@ -83,6 +84,10 @@ export class OrgPolicy {
   }
   lan(): boolean {
     return policyAllowsLan(this.policy);
+  }
+  /** Publishing agents over A2A (9.8). */
+  a2aPublish(): boolean {
+    return policyAllowsA2aPublish(this.policy);
   }
   cli(): boolean {
     return policyAllowsCli(this.policy);

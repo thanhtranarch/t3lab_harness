@@ -67,6 +67,8 @@ export interface ThreadTool {
   staged?: boolean;
   /** A delegated agent asks (Hub): its approval is shown here, "via" this agent. */
   via?: string;
+  /** A remote A2A caller started the run (9.8): only Allow once / Deny. */
+  remote?: { caller: string; agent: string };
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
 }
@@ -402,7 +404,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       if (p.via && !state.tools[p.callId]) {
         return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}) });
     }
     case "agent.delegated": {
       const p = e.payload as AgentDelegatedPayload;

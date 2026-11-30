@@ -913,6 +913,10 @@ body:has(.remote-pair) { overflow: auto; }
 .remote-skills { margin: 0; padding-left: var(--t3-sp-5); display: grid; gap: var(--t3-sp-2); }
 .remote-skills .t3-tag { margin-left: 4px; }
 .tag-limited { margin-left: 6px; }
+/* Publish agents (A2A): card addresses and keys are long; they wrap instead of widening the table. */
+.publish-url { overflow-wrap: anywhere; }
+.publish-endpoints { margin: var(--t3-sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); }
+.publish-key-form { max-width: 760px; margin-top: var(--t3-sp-4); }
 @media (prefers-reduced-motion: no-preference) {
   .seq-new { animation: seq-in var(--t3-dur) var(--t3-ease); }
   @keyframes seq-in { from { opacity: 0; } to { opacity: 1; } }

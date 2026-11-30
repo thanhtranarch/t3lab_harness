@@ -117,6 +117,8 @@ export interface PermissionRequestedPayload {
   reason?: string;
   /** A delegated agent asks (Hub, 5.4): the request is shown in the parent chat, "via" this agent. */
   via?: { agentId: string; label: string; conversationId: string; runId: string };
+  /** A remote caller (A2A, 9.8) started the run: who (the key's name) and which published agent. Only Allow once / Deny are offered. */
+  remote?: { caller: string; agent: string };
 }
 
 export interface PermissionResolvedPayload {

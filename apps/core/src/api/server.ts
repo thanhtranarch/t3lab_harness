@@ -11,7 +11,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
@@ -59,6 +59,9 @@ import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } fr
 import { A2aAgent, fetchAgentCard, newA2aConfig, type A2aAgentOptions } from "../agents/a2a.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
+import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
+import type { SecretMasker } from "../security/masker.js";
+import { handleA2aRoute } from "./a2aRoutes.js";
 
 export interface ServerDeps {
   host: string;
@@ -148,6 +151,8 @@ export interface ServerDeps {
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
+  a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
 type Scope = "ui" | "cli" | "device";
@@ -188,6 +193,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
+  "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
 ]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
@@ -308,6 +315,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
     }
+    // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
+    if (d.a2aPublish && handleA2aRoute(req, res, caller, {
+      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish(),
+      address: (r) => addressOf(r, caller),
+      base: (c) => (c.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${c.host}`),
+      ...(d.a2aPublish.masker ? { masker: d.a2aPublish.masker } : {}),
+    })) return;
     if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
       if (req.method !== "POST") return json(res, 405, { error: "POST only" });
       if (!policy.remote()) return json(res, 403, { error: POLICY_OFF_MESSAGE });
@@ -437,6 +451,27 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const remoteSvc = () => {
       if (!remote) throw new RpcFailure("internal", "Remote access is not available");
       return remote;
+    };
+    const pub = () => {
+      if (!d.a2aPublish) throw new RpcFailure("internal", "Publishing agents is not available");
+      return d.a2aPublish;
+    };
+    /** What Connections → Agents → Publish shows: settings, keys and where callers reach the agents. */
+    const publishStatus = (): Results["a2aPublish.status"] => {
+      const p = pub();
+      const l = lanControl.running();
+      const ts = remote?.tailscaleHost();
+      return {
+        settings: p.store.settings(),
+        allowed: policy.a2aPublish(),
+        keys: p.store.keys(),
+        endpoints: [
+          { where: "this-pc", base: `http://127.0.0.1:${loopback.port}` },
+          ...(l ? [{ where: "lan" as const, base: `http://${l.host}:${l.port}` }] : []),
+          ...(ts ? [{ where: "tailscale" as const, base: `https://${ts}` }] : []),
+        ],
+        running: p.host.running(),
+      };
     };
 
     /**
@@ -1512,6 +1547,48 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (q.enabled) policy.require(policy.lan());
           return remoteSvc().setLan(q.enabled, q.host);
         }
+        case "a2aPublish.status":
+          return publishStatus();
+        case "a2aPublish.setEnabled": {
+          const q = RequestSchemas["a2aPublish.setEnabled"].parse(raw);
+          if (q.enabled) policy.require(policy.a2aPublish());
+          pub().store.setEnabled(q.enabled);
+          if (!q.enabled) pub().host.stopWhere(() => true);
+          return publishStatus();
+        }
+        case "a2aPublish.saveAgent": {
+          const a = RequestSchemas["a2aPublish.saveAgent"].parse(raw).agent;
+          if (!d.providers.get(a.accountId)) throw new RpcFailure("bad_request", `Unknown model account: ${a.accountId}`);
+          if (a.projectId && !d.store.getProject(a.projectId)) throw new RpcFailure("bad_request", "Unknown project");
+          try {
+            pub().store.saveAgent(a);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+          if (!a.enabled) pub().host.stopWhere((t) => t.agentId === a.id);
+          return publishStatus();
+        }
+        case "a2aPublish.removeAgent": {
+          const id = RequestSchemas["a2aPublish.removeAgent"].parse(raw).id;
+          pub().host.stopWhere((t) => t.agentId === id);
+          pub().store.removeAgent(id);
+          return publishStatus();
+        }
+        case "a2aPublish.createKey": {
+          const q = RequestSchemas["a2aPublish.createKey"].parse(raw);
+          const r = pub().store.createKey(q);
+          // The key is shown once; the masker learns it so it never lands in an event.
+          d.a2aPublish?.masker?.add(r.key);
+          return r;
+        }
+        case "a2aPublish.revokeKey": {
+          const id = RequestSchemas["a2aPublish.revokeKey"].parse(raw).id;
+          const ok = pub().store.revokeKey(id);
+          pub().host.stopWhere((t) => t.keyId === id);
+          return { ok };
+        }
+        case "a2aPublish.audit":
+          return pub().store.auditTrail(RequestSchemas["a2aPublish.audit"].parse(raw).limit);
         case "remote.tailscaleServe":
           return remoteSvc().tailscaleServe();
         case "remote.tailscaleStop":
