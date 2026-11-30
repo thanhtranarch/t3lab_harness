@@ -6,6 +6,9 @@ import { USER_TOOL_LIMITS, type UserToolBodyType, type UserToolDef, type UserToo
 
 type Method = UserToolHttpMethod;
 
+/** The form shows sizes in KB of 1024 bytes, like the Core's limits (1 KB = 1024 bytes minimum). */
+export const KB = 1024;
+
 export interface ToolForm {
   kind: "http" | "script";
   id: string;
@@ -57,7 +60,7 @@ const DEFAULT_SCHEMA = JSON.stringify({ type: "object", properties: { query: { t
 export function emptyForm(kind: "http" | "script"): ToolForm {
   return {
     kind, id: "", idEdited: false, title: "", description: "", schema: DEFAULT_SCHEMA, enabled: true, secrets: "",
-    timeoutS: String(USER_TOOL_LIMITS.timeoutMs.default / 1000), maxKb: String(USER_TOOL_LIMITS.maxBytes.default / 1000),
+    timeoutS: String(USER_TOOL_LIMITS.timeoutMs.default / 1000), maxKb: String(USER_TOOL_LIMITS.maxBytes.default / KB),
     method: "GET", url: "https://", headers: "", bodyType: "json", body: "", pick: "",
     runtime: "python", script: SCRIPT_STARTERS.python, env: "",
   };
@@ -116,7 +119,7 @@ export function formToInput(f: ToolForm): { ok: true; tool: UserToolInput } | { 
     enabled: f.enabled,
     secrets: splitNames(f.secrets),
     timeoutMs: Math.round(num(f.timeoutS, USER_TOOL_LIMITS.timeoutMs.default / 1000) * 1000),
-    maxBytes: Math.round(num(f.maxKb, USER_TOOL_LIMITS.maxBytes.default / 1000) * 1000),
+    maxBytes: Math.round(num(f.maxKb, USER_TOOL_LIMITS.maxBytes.default / KB) * KB),
   };
   if (f.kind === "http") {
     return { ok: true, tool: { ...common, kind: "http", method: f.method, url: f.url.trim(), headers: linesToRecord(f.headers, ":"), bodyType: f.bodyType, body: f.method === "GET" ? "" : f.body, pick: f.pick.trim() } };
@@ -128,7 +131,7 @@ export function defToForm(d: UserToolDef): ToolForm {
   const base = emptyForm(d.kind);
   const common = {
     ...base, id: d.id, idEdited: true, title: d.title, description: d.description, schema: JSON.stringify(d.inputSchema, null, 2), enabled: d.enabled,
-    secrets: d.secrets.join(", "), timeoutS: String(d.timeoutMs / 1000), maxKb: String(d.maxBytes / 1000),
+    secrets: d.secrets.join(", "), timeoutS: String(d.timeoutMs / 1000), maxKb: String(d.maxBytes / KB),
   };
   if (d.kind === "http") return { ...common, method: d.method, url: d.url, headers: recordToLines(d.headers, ":"), bodyType: d.bodyType, body: d.body, pick: d.pick };
   return { ...common, runtime: d.runtime, script: d.script, env: recordToLines(d.env, "=") };

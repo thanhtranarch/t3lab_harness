@@ -25,7 +25,8 @@ export type UserToolBodyType = (typeof USER_TOOL_BODY_TYPES)[number];
 
 export const USER_TOOL_LIMITS = {
   timeoutMs: { min: 1_000, max: 300_000, default: 30_000 },
-  maxBytes: { min: 1_024, max: 5_000_000, default: 200_000 },
+  /** Whole KiB (the Builder form shows KB = 1024 bytes): 1 KB to 5 MB, 200 KB by default. */
+  maxBytes: { min: 1_024, max: 5 * 1024 * 1024, default: 200 * 1024 },
   /** At most this many tools. */
   count: 200,
 } as const;
@@ -83,6 +84,19 @@ export const UserHttpToolSchema = CommonSchema.extend({
   pick: z.string().max(500).refine((p) => p === "" || p.startsWith("/"), "A JSON pointer starts with /").default(""),
 });
 
+/**
+ * The variables a script tool always gets from the Core (system variables a program needs to start
+ * and the ones that set up Python and uv). A tool's own variables and keys may not use these names
+ * (compared without case, as Windows does), so they cannot replace PATH, HOME, TEMP and the like.
+ */
+export const USER_TOOL_BASE_ENV = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL"] as const;
+export const USER_TOOL_SET_ENV = ["PYTHONIOENCODING", "PYTHONUTF8", "UV_NO_PROGRESS", "UV_PYTHON_PREFERENCE", "UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR"] as const;
+const RESERVED_ENV = new Set<string>([...USER_TOOL_BASE_ENV, ...USER_TOOL_SET_ENV]);
+/** True when a script tool may not set this variable name. */
+export function isReservedEnvName(name: string): boolean {
+  return RESERVED_ENV.has(name.toUpperCase());
+}
+
 export const UserScriptToolSchema = CommonSchema.extend({
   kind: z.literal("script"),
   runtime: z.enum(USER_TOOL_RUNTIMES),
@@ -93,7 +107,14 @@ export const UserScriptToolSchema = CommonSchema.extend({
 });
 
 export const UserToolInputSchema = z.discriminatedUnion("kind", [UserHttpToolSchema, UserScriptToolSchema]).superRefine((t, ctx) => {
-  if (t.kind !== "http") return;
+  if (t.kind === "script") {
+    const reserved = (name: string, path: (string | number)[], what: string) => {
+      if (isReservedEnvName(name)) ctx.addIssue({ code: z.ZodIssueCode.custom, path, message: `${what} ${name} is set by the app for every script (like PATH, HOME and TEMP); use another name` });
+    };
+    for (const k of Object.keys(t.env)) reserved(k, ["env", k], "The variable");
+    t.secrets.forEach((k, i) => reserved(k, ["secrets", i], "The key"));
+    return;
+  }
   const used = templateRefs([t.url, ...Object.values(t.headers), t.body].join("\n")).secret;
   for (const s of used) if (!t.secrets.includes(s)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["secrets"], message: `{{secret.${s}}} is used but the key ${s} is not listed` });
 });
@@ -138,8 +159,12 @@ export function userToolKeyRef(toolId: string, secret: string): string {
 export const UserToolRequestSchemas = {
   /** The tools and whether Python scripts can run (uv found). UI token only. */
   "userTools.list": z.object({}),
-  /** Saves (replaces a tool with the same id). Runs nothing. */
-  "userTools.save": z.object({ tool: UserToolInputSchema }),
+  /**
+   * Saves a tool. Runs nothing. `create: true` (a new tool) refuses an id that is already taken,
+   * so a new tool cannot replace another one and take over its keys; without it, it replaces the
+   * tool with the same id (edit).
+   */
+  "userTools.save": z.object({ tool: UserToolInputSchema, create: z.boolean().optional() }),
   "userTools.remove": z.object({ id: z.string().regex(USER_TOOL_ID) }),
   "userTools.setEnabled": z.object({ id: z.string().regex(USER_TOOL_ID), enabled: z.boolean() }),
   /** A key for this run of the Core (null forgets it). The desktop also saves it in the OS keychain. */

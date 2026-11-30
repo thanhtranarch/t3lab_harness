@@ -6,7 +6,7 @@
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICE_NEVER_METHODS, type BusEvent, type PermissionRequestedPayload, type ServerMessage, type UserToolInput } from "@t3lab/protocol";
@@ -20,6 +20,7 @@ import { MASK, SecretMasker } from "../src/security/masker.js";
 import { ToolHost } from "../src/tools/host.js";
 import { PermissionEngine } from "../src/tools/permissions.js";
 import { UserToolStore } from "../src/tools/userTools.js";
+import { canonicalIp, isThisPc, isThisPcAddress } from "../src/tools/userToolRun.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const KEY = "sk-test-1234567890abcdef";
@@ -39,7 +40,7 @@ beforeAll(async () => {
       if (path === "/slow") return void setTimeout(() => res.end("late"), 3000);
       if (path === "/json") return res.setHeader("content-type", "application/json"), res.end(JSON.stringify({ data: { items: [1, 2], "a/b": "slash" } }));
       if (path === "/missing") return (res.statusCode = 404), res.end("nothing here");
-      if (path === "/hop") return (res.statusCode = 302), res.setHeader("location", String(new URL(req.url ?? "", "http://x").searchParams.get("to"))), res.end();
+      if (path === "/hop") return (res.statusCode = Number(new URL(req.url ?? "", "http://x").searchParams.get("code") ?? 302)), res.setHeader("location", String(new URL(req.url ?? "", "http://x").searchParams.get("to"))), res.end();
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ method: req.method, url: req.url, auth: req.headers.authorization ?? null, body }));
     });
@@ -329,4 +330,185 @@ describe("Builder tools through the Core's API", () => {
     ui.ws.close();
     cli.ws.close();
   }, 20_000);
+});
+
+describe("Builder HTTP tools: redirects, this PC and DNS", () => {
+  /** A second server (another origin) that records what reached it. */
+  const other = async () => {
+    const got: IncomingMessage["headers"][] = [];
+    const srv = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        got.push(req.headers);
+        res.end("ok");
+      });
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    return { got, url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => srv.close() };
+  };
+  const keyed = { headers: { Authorization: "Bearer {{secret.API_KEY}}", "X-Api-Key": "{{secret.API_KEY}}", Cookie: "session=abc", "X-Plain": "kept" }, secrets: ["API_KEY"] };
+
+  it("a redirect to another origin drops Authorization, Cookie and every header with a key; same origin keeps them", async () => {
+    const o = await other();
+    try {
+      const s = store();
+      s.setSecret("echo", "API_KEY", KEY);
+      const r = await s.test(http({ url: `${base}/hop?to=${encodeURIComponent(`${o.url}/landing`)}`, ...keyed }), {});
+      expect(r.ok, r.output).toBe(true);
+      const h = o.got.at(-1)!;
+      expect(h.authorization).toBeUndefined();
+      expect(h["x-api-key"]).toBeUndefined();
+      expect(h.cookie).toBeUndefined();
+      expect(h["x-plain"]).toBe("kept");
+      expect(JSON.stringify(o.got)).not.toContain(KEY);
+      // The request shown in the Builder is still the one the user wrote.
+      expect(r.http?.request.headers.Cookie).toBe("session=abc");
+      // Same origin: the headers stay.
+      const same = await s.test(http({ url: `${base}/hop?to=${encodeURIComponent("/echo")}`, ...keyed }), {});
+      expect(same.ok, same.output).toBe(true);
+      expect(seen.at(-1)!.headers.authorization).toBe(`Bearer ${KEY}`);
+      expect(seen.at(-1)!.headers.cookie).toBe("session=abc");
+    } finally {
+      o.close();
+    }
+  });
+
+  it("a body that holds a key is never sent on to another origin (307 keeps the body)", async () => {
+    const o = await other();
+    try {
+      const s = store();
+      s.setSecret("echo", "API_KEY", KEY);
+      const r = await s.test(http({ method: "POST", url: `${base}/hop?code=307&to=${encodeURIComponent(`${o.url}/x`)}`, body: '{"key": "{{secret.API_KEY}}"}', secrets: ["API_KEY"] }), {});
+      expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/another site .* body holds a key/) });
+      expect(o.got).toHaveLength(0);
+      // Without a key in the body, a 307 to another origin goes on with its body.
+      const plain = await s.test(http({ method: "POST", url: `${base}/hop?code=307&to=${encodeURIComponent(`${o.url}/x`)}`, body: '{"q": 1}' }), {});
+      expect(plain.ok, plain.output).toBe(true);
+      expect(o.got).toHaveLength(1);
+    } finally {
+      o.close();
+    }
+  });
+
+  it("knows this PC in every spelling: IPv4-mapped IPv6, long ::1, 127/8, 0.0.0.0, localhost names", () => {
+    expect(canonicalIp("::ffff:127.0.0.1")).toBe("127.0.0.1");
+    expect(canonicalIp("[::ffff:7f00:1]")).toBe("127.0.0.1");
+    expect(canonicalIp("0:0:0:0:0:0:0:1")).toBe("::1");
+    expect(canonicalIp("example.com")).toBeUndefined();
+    for (const a of ["::ffff:7f00:1", "[::ffff:127.0.0.1]", "0:0:0:0:0:0:0:1", "[0::1]", "127.1.2.3", "0.0.0.0", "::", "::ffff:0.0.0.0"]) expect(isThisPcAddress(a), a).toBe(true);
+    for (const a of ["8.8.8.8", "::ffff:8.8.8.8", "2001:db8::1"]) expect(isThisPcAddress(a), a).toBe(false);
+    for (const h of ["localhost", "LOCALHOST.", "api.localhost", "[::ffff:7f00:1]"]) expect(isThisPc(h), h).toBe(true);
+  });
+
+  it("refuses an IPv4-mapped address and a DNS name that resolves to this PC, also after a redirect", async () => {
+    const port = Number(new URL(base).port);
+    const lookup = async (host: string) => (host === "localtest.me" ? ["::ffff:127.0.0.1"] : host === "mixed.example" ? ["93.184.215.14", "127.0.0.1"] : ["93.184.215.14"]);
+    const s = store({ blockedPorts: () => [port], lookup });
+    const before = seen.length;
+    for (const url of [`http://[::ffff:127.0.0.1]:${port}/echo`, `http://[0:0:0:0:0:0:0:1]:${port}/echo`, `http://localtest.me:${port}/echo`, `http://mixed.example:${port}/echo`]) {
+      expect(await s.test(http({ url }), {}), url).toMatchObject({ ok: false, error: expect.stringMatching(/T3Lab Harness itself/) });
+    }
+    const o = createServer((_req, res) => ((res.statusCode = 302), res.setHeader("location", `http://localtest.me:${port}/echo`), res.end()));
+    await new Promise<void>((r) => o.listen(0, "127.0.0.1", r));
+    try {
+      const hop = await s.test(http({ url: `http://127.0.0.1:${(o.address() as AddressInfo).port}/start` }), {});
+      expect(hop).toMatchObject({ ok: false, error: expect.stringMatching(/T3Lab Harness itself/) });
+    } finally {
+      o.close();
+    }
+    expect(seen.length).toBe(before);
+  });
+
+  it("connects only to the address it checked (pinned), whatever the system resolver says", async () => {
+    let asked = 0;
+    const s = store({ lookup: async () => (asked++, ["127.0.0.1"]) });
+    const port = new URL(base).port;
+    const r = await s.test(http({ url: `http://api.example.invalid:${port}/echo` }), {});
+    expect(r.ok, r.output).toBe(true);
+    expect(asked).toBe(1);
+    expect(seen.at(-1)!.headers.host).toBe(`api.example.invalid:${port}`);
+    const none = await store({ lookup: async () => [] }).test(http({ url: `http://nowhere.invalid:${port}/echo` }), {});
+    expect(none).toMatchObject({ ok: false, error: expect.stringMatching(/Cannot find the address of nowhere.invalid/) });
+  });
+});
+
+describe("Builder tool keys and the store (review fixes)", () => {
+  it("Forget key also forgets the key the Shell passed at start, until a new key is set; so does Delete", async () => {
+    const s = store({ secrets: envSecrets({ T3_TOOL_KEY_ECHO__API_KEY: KEY }) });
+    const tool = http({ headers: { Authorization: "Bearer {{secret.API_KEY}}" }, secrets: ["API_KEY"] });
+    s.save(tool);
+    expect((await s.test(tool, {})).ok).toBe(true);
+    expect(seen.at(-1)!.headers.authorization).toBe(`Bearer ${KEY}`);
+    s.setSecret("echo", "API_KEY", null);
+    expect(s.list().tools[0]!.secretsSet).toEqual({ API_KEY: false });
+    expect(await s.test(tool, {})).toMatchObject({ ok: false, error: expect.stringMatching(/key API_KEY is not set/) });
+    s.setSecret("echo", "API_KEY", "sk-new-key-0987654321");
+    expect((await s.test(tool, {})).ok).toBe(true);
+    expect(seen.at(-1)!.headers.authorization).toBe("Bearer sk-new-key-0987654321");
+
+    const t = store({ secrets: envSecrets({ T3_TOOL_KEY_ECHO__API_KEY: KEY }) });
+    t.save(tool);
+    t.remove("echo");
+    t.save(tool);
+    expect(t.list().tools[0]!.secretsSet).toEqual({ API_KEY: false });
+  });
+
+  it("a new tool never replaces a saved one with the same id; an edit does", () => {
+    const s = store({ secrets: envSecrets({ T3_TOOL_KEY_ECHO__API_KEY: KEY }) });
+    s.save(http({ secrets: ["API_KEY"] }), { create: true });
+    expect(() => s.save(http({ title: "Echo again", description: "Another tool" }), { create: true })).toThrow(/A tool with the id echo already exists/);
+    expect(s.list().tools.map((t) => [t.def.title, t.def.secrets])).toEqual([["Echo", ["API_KEY"]]]);
+    s.save(http({ description: "Edited" }));
+    expect(s.list().tools.map((t) => t.def.description)).toEqual(["Edited"]);
+  });
+
+  it("the masker also learns a key as percent-encoded, form-encoded and JSON-escaped text", async () => {
+    const odd = 'sk live/42+x y&z="q"\\end';
+    const masker = new SecretMasker();
+    const s = store({ onSecret: (v) => masker.add(v), mask: (v) => masker.maskDeep(v) });
+    s.setSecret("echo", "K", odd);
+    const r = await s.test(http({ method: "POST", url: `${base}/echo?k={{secret.K}}`, bodyType: "form", body: "k={{secret.K}}", secrets: ["K"] }), {});
+    expect(r.ok, r.output).toBe(true);
+    const text = JSON.stringify(r);
+    for (const form of [odd, encodeURIComponent(odd), new URLSearchParams({ k: odd }).toString().slice(2), JSON.stringify(odd).slice(1, -1)]) {
+      expect(text, form).not.toContain(form);
+      expect(masker.mask(`a ${form} b`), form).toBe(`a ${MASK} b`);
+    }
+  });
+
+  it("Delete and on / off change nothing when the file cannot be written", () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-utool-ro-"));
+    const file = join(dir, "user-tools.json");
+    const s = store({ file });
+    s.save(http());
+    s.save(script("console.log(1)"));
+    // A folder where the temporary file goes makes every write fail.
+    mkdirSync(`${file}.tmp`);
+    expect(() => s.remove("echo")).toThrow();
+    expect(() => s.setEnabled("calc", false)).toThrow();
+    expect(s.list().tools.map((t) => [t.def.id, t.def.enabled])).toEqual([["echo", true], ["calc", true]]);
+    rmSync(`${file}.tmp`, { recursive: true });
+    s.setEnabled("calc", false);
+    const again = store({ file });
+    again.load();
+    expect(again.list().tools.map((t) => [t.def.id, t.def.enabled])).toEqual([["echo", true], ["calc", false]]);
+  });
+
+  it("a script's own variables and keys cannot replace PATH, HOME, TEMP and the other base variables", () => {
+    const s = store();
+    expect(() => s.save(script("1", { env: { PATH: "/evil" } }))).toThrow(/env\.PATH: The variable PATH is set by the app/);
+    expect(() => s.save(script("1", { env: { Path: "x", SystemRoot: "y" } }))).toThrow(/Path is set by the app.*SystemRoot is set by the app/);
+    expect(() => s.save(script("1", { secrets: ["HOME"] }))).toThrow(/secrets\.0: The key HOME is set by the app/);
+    expect(() => s.save(script("1", { env: { UV_CACHE_DIR: "x" } }))).toThrow(/UV_CACHE_DIR/);
+    expect(s.save(script("1", { env: { MY_PATH: "ok" }, secrets: ["API_TOKEN"] })).def.kind).toBe("script");
+    // HTTP tools do not put keys in an environment, so the names are free there.
+    expect(s.save(http({ secrets: ["HOME"] })).def.secrets).toEqual(["HOME"]);
+  });
+
+  it("a Node script has a heap cap, so a runaway allocation stops instead of filling the PC's memory", async () => {
+    const r = await store({ nodeHeapMb: 32 }).test(script("const keep = []; for (;;) keep.push(new Array(1e5).fill(Math.random()));", { timeoutMs: 60_000 }), {});
+    expect(r.ok).toBe(false);
+    expect(r.script?.command).toContain("--max-old-space-size=32");
+    expect(r.script?.stderr).toMatch(/heap/i);
+  }, 70_000);
 });

@@ -25,7 +25,7 @@ describe("Builder tool form", () => {
     const r = formToInput(f);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.tool).toMatchObject({ kind: "http", id: "weather", secrets: ["API_KEY"], timeoutMs: 2500, maxBytes: 50_000, headers: { "X-Key": "{{secret.API_KEY}}" } });
+    expect(r.tool).toMatchObject({ kind: "http", id: "weather", secrets: ["API_KEY"], timeoutMs: 2500, maxBytes: 50 * 1024, headers: { "X-Key": "{{secret.API_KEY}}" } });
     const def = UserToolInputSchema.parse(r.tool);
     const back = defToForm(def);
     expect(formToInput(back)).toEqual({ ok: true, tool: { ...r.tool, enabled: true } });
@@ -36,5 +36,20 @@ describe("Builder tool form", () => {
     const s = formToInput({ ...emptyForm("script"), title: "Count rooms", description: "d", env: "UNITS=metric" });
     expect(s.ok && UserToolInputSchema.safeParse(s.tool).success).toBe(true);
     expect(formToInput({ ...emptyForm("script"), schema: "nope" })).toEqual({ ok: false, error: "schema" });
+  });
+
+  it("sizes are KB of 1024 bytes both ways, so the Core's 1 KB minimum and its default fit", () => {
+    expect(emptyForm("http").maxKb).toBe("200");
+    const form = { ...emptyForm("http"), title: "T", description: "d", url: "https://x.example/" };
+    const one = formToInput({ ...form, maxKb: "1" });
+    expect(one.ok && one.tool.maxBytes).toBe(1024);
+    expect(one.ok && UserToolInputSchema.safeParse(one.tool).success).toBe(true);
+    const def = UserToolInputSchema.parse({ ...(one.ok ? one.tool : {}), maxBytes: 200_000 });
+    const back = defToForm(def);
+    expect(back.maxKb).toBe("195.3125");
+    const again = formToInput(back);
+    expect(again.ok && again.tool.maxBytes).toBe(200_000);
+    const max = formToInput({ ...form, maxKb: "5120" });
+    expect(max.ok && UserToolInputSchema.safeParse(max.tool).success).toBe(true);
   });
 });

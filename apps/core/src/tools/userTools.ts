@@ -28,7 +28,7 @@ import { z } from "zod";
 import type { SecretSource } from "../providers/registry.js";
 import type { ToolHost } from "./host.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
-import { runHttpTool, runScriptTool } from "./userToolRun.js";
+import { runHttpTool, runScriptTool, type HostLookup } from "./userToolRun.js";
 
 export class UserToolError extends Error {
   constructor(readonly code: "not_found" | "bad_request", message: string) {
@@ -63,14 +63,23 @@ export interface UserToolStoreOptions {
   runtimesDir?: string | undefined;
   /** A project's folder, for a test run with a project picked. */
   projectFolder?: (projectId: string) => string | null;
-  fetch?: typeof fetch;
+  /** Host name → addresses (tests); default the system resolver. */
+  lookup?: HostLookup;
   env?: NodeJS.ProcessEnv;
+  /** Heap cap of Node scripts in MB (tests). */
+  nodeHeapMb?: number;
 }
 
 export class UserToolStore {
   private items: Saved[] = [];
   /** Keys typed in the UI for this run of the Core, by keychain name. Never written anywhere. */
   private readonly sessionKeys = new Map<string, string>();
+  /**
+   * Keys the user forgot (or whose tool was removed) in this run of the Core. The keychain value
+   * the Shell passed at start stays in the environment source, so it must not come back from there;
+   * typing a new key clears the entry.
+   */
+  private readonly forgotten = new Set<string>();
   loadError: string | undefined;
   /** The tool server; it lists the enabled tools at each call, so changes show at once. */
   readonly server: UserToolServer;
@@ -106,12 +115,21 @@ export class UserToolStore {
     }
   }
 
-  /** The key's value: typed in this session, else from the keychain / environment. */
+  /** The key's value: typed in this session, else from the keychain / environment (unless forgotten). */
   secret(toolId: string, name: string): string | undefined {
     const ref = userToolKeyRef(toolId, name);
-    const v = this.sessionKeys.get(ref) ?? this.o.secrets.get(ref);
-    if (v) this.o.onSecret?.(v);
+    const v = this.sessionKeys.get(ref) ?? (this.forgotten.has(ref) ? undefined : this.o.secrets.get(ref));
+    if (v) this.learn(v);
     return v || undefined;
+  }
+
+  /**
+   * The masker learns the key and the forms a request writes it in: percent-encoded (URL and form
+   * bodies), form-encoded (+ for spaces) and escaped inside a JSON string.
+   */
+  private learn(v: string): void {
+    const forms = new Set([v, encodeURIComponent(v), new URLSearchParams({ k: v }).toString().slice(2), JSON.stringify(v).slice(1, -1)]);
+    for (const f of forms) this.o.onSecret?.(f);
   }
 
   private view(s: Saved): UserTool {
@@ -136,10 +154,15 @@ export class UserToolStore {
     return this.items.find((s) => s.def.id === id)?.def;
   }
 
-  save(input: UserToolInput): UserTool {
+  /**
+   * Saves a tool. `create`: a new tool, refused when the id is taken (so a new tool titled like an
+   * old one cannot replace it and inherit its keys). Without it, replaces the tool with that id.
+   */
+  save(input: UserToolInput, opts: { create?: boolean } = {}): UserTool {
     const def = parseDef(input);
     const now = new Date().toISOString();
     const i = this.items.findIndex((s) => s.def.id === def.id);
+    if (i >= 0 && opts.create) throw new UserToolError("bad_request", `A tool with the id ${def.id} already exists. Change the id, or edit that tool instead.`);
     if (i < 0 && this.items.length >= USER_TOOL_LIMITS.count) throw new UserToolError("bad_request", `At most ${USER_TOOL_LIMITS.count} tools`);
     const saved: Saved = { def, createdAt: i >= 0 ? this.items[i]!.createdAt : now, updatedAt: now };
     const before = this.items;
@@ -156,28 +179,48 @@ export class UserToolStore {
   remove(id: string): void {
     const def = this.get(id);
     if (!def) throw new UserToolError("not_found", `No tool ${id}`);
+    const before = this.items;
     this.items = this.items.filter((s) => s.def.id !== id);
-    for (const n of def.secrets) this.sessionKeys.delete(userToolKeyRef(id, n));
-    this.write();
+    try {
+      this.write();
+    } catch (err) {
+      this.items = before;
+      throw err;
+    }
+    // Its keys are gone for this run too, also the ones the Shell passed at start.
+    for (const n of def.secrets) this.forget(userToolKeyRef(id, n));
   }
 
   setEnabled(id: string, enabled: boolean): UserTool {
-    const s = this.items.find((x) => x.def.id === id);
-    if (!s) throw new UserToolError("not_found", `No tool ${id}`);
-    s.def = { ...s.def, enabled };
-    s.updatedAt = new Date().toISOString();
-    this.write();
+    const i = this.items.findIndex((x) => x.def.id === id);
+    if (i < 0) throw new UserToolError("not_found", `No tool ${id}`);
+    const old = this.items[i]!;
+    const s: Saved = { ...old, def: { ...old.def, enabled }, updatedAt: new Date().toISOString() };
+    const before = this.items;
+    this.items = this.items.map((x, j) => (j === i ? s : x));
+    try {
+      this.write();
+    } catch (err) {
+      this.items = before;
+      throw err;
+    }
     return this.view(s);
+  }
+
+  private forget(ref: string): void {
+    this.sessionKeys.delete(ref);
+    this.forgotten.add(ref);
   }
 
   /** A key for this run of the Core; the desktop also writes it to the OS keychain itself. */
   setSecret(id: string, name: string, value: string | null): void {
     const ref = userToolKeyRef(id, name);
     if (value === null) {
-      this.sessionKeys.delete(ref);
+      this.forget(ref);
       return;
     }
-    this.o.onSecret?.(value);
+    this.learn(value);
+    this.forgotten.delete(ref);
     this.sessionKeys.set(ref, value);
   }
 
@@ -187,10 +230,10 @@ export class UserToolStore {
     const bad = checkToolInput(def.inputSchema, input ?? {});
     if (bad) return { ok: false, durationMs: 0, output: bad, error: bad };
     if (def.kind === "http") {
-      return runHttpTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), blockedPorts: this.o.blockedPorts, ...(this.o.fetch ? { fetch: this.o.fetch } : {}) });
+      return runHttpTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), blockedPorts: this.o.blockedPorts, ...(this.o.lookup ? { lookup: this.o.lookup } : {}) });
     }
     if (!cwd) return { ok: false, durationMs: 0, output: "No project folder is set. Script tools run in the project folder: set one in the project settings.", error: "no folder" };
-    return runScriptTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), cwd, uv: this.o.uv, node: this.o.node ?? process.execPath, runtimesDir: this.o.runtimesDir, ...(this.o.env ? { env: this.o.env } : {}) });
+    return runScriptTool(def, input ?? {}, { secret, ...(signal ? { signal } : {}), cwd, uv: this.o.uv, node: this.o.node ?? process.execPath, runtimesDir: this.o.runtimesDir, ...(this.o.env ? { env: this.o.env } : {}), ...(this.o.nodeHeapMb ? { nodeHeapMb: this.o.nodeHeapMb } : {}) });
   }
 
   /** The Builder's Test button: runs the form's tool (saved or not) with sample input. Masked. */

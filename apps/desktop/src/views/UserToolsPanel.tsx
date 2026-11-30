@@ -85,7 +85,7 @@ export function TestResult({ r }: { r: UserToolTestResult }) {
   );
 }
 
-function ToolEditor({ initial, saved, python, projects, onDone }: { initial: ToolForm; saved?: UserTool; python: boolean; projects: Project[]; onDone: (reload: boolean) => void }) {
+export function ToolEditor({ initial, saved, python, projects, onDone }: { initial: ToolForm; saved?: UserTool; python: boolean; projects: Project[]; onDone: (reload: boolean) => void }) {
   const t = useT();
   const core = useCore();
   const [f, setF] = useState(initial);
@@ -93,7 +93,8 @@ function ToolEditor({ initial, saved, python, projects, onDone }: { initial: Too
     const s = parseObject(initial.schema);
     return JSON.stringify(s.ok ? sampleInput(s.value) : {}, null, 2);
   });
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
+  // Default: a temporary folder; a project is picked only on purpose (and only one with a folder is listed).
+  const [projectId, setProjectId] = useState("");
   const [result, setResult] = useState<UserToolTestResult>();
   const [busy, setBusy] = useState<"test" | "save">();
   const [error, setError] = useState<string>();
@@ -119,7 +120,8 @@ function ToolEditor({ initial, saved, python, projects, onDone }: { initial: Too
         setResult(undefined);
         setResult(await core.call("userTools.test", { tool: built.tool, input: input.value, ...(f.kind === "script" && projectId ? { projectId } : {}) }));
       } else {
-        await core.call("userTools.save", { tool: built.tool });
+        // A new tool must not replace a saved one with the same id (and take over its keys).
+        await core.call("userTools.save", { tool: built.tool, ...(saved ? {} : { create: true }) });
         onDone(true);
       }
     } catch (e) {

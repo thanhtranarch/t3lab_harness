@@ -1343,7 +1343,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (method !== "userTools.list" && method !== "userTools.remove") policy.require(policy.userTools());
           try {
             if (method === "userTools.list") return d.userTools.list();
-            if (method === "userTools.save") return d.userTools.save(RequestSchemas["userTools.save"].parse(raw).tool);
+            if (method === "userTools.save") {
+              const q = RequestSchemas["userTools.save"].parse(raw);
+              return d.userTools.save(q.tool, { create: q.create === true });
+            }
             if (method === "userTools.setEnabled") {
               const q = RequestSchemas["userTools.setEnabled"].parse(raw);
               return d.userTools.setEnabled(q.id, q.enabled);
