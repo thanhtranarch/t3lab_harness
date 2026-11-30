@@ -5,7 +5,7 @@ import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, men
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
-import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
+import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
@@ -210,8 +210,8 @@ export function ChatView() {
   /** The message whose "Remember this" form is open; COMPOSER_MEMORY for /remember. */
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
-  /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "handoff"; task?: string }>();
+  /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string }>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
   const [source, setSource] = useState<KnowledgeCitation>();
@@ -372,6 +372,7 @@ export function ChatView() {
         return setShowHelp(true);
       case "pipeline":
       case "parallel":
+      case "group":
       case "handoff":
         clear();
         if (command.name === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
@@ -664,6 +665,10 @@ export function ChatView() {
   };
   const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
     await core.call("parallel.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
+    setHubDialog(undefined);
+  };
+  const runGroup = async (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => {
+    await core.call("group.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
     setHubDialog(undefined);
   };
   const handOff = async (to: string, note: string) => {
@@ -984,6 +989,7 @@ export function ChatView() {
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">

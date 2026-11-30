@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Group chat.** 2 to 5 agents discuss a task in one shared conversation, one speaker at a time. Start it with `/group` or the Group chat dialog (also on a paired phone); agents can start one with the `group_chat` Hub tool. Round-robin lets the agents take turns; a moderator agent picks who speaks next and ends the chat when the task is done. Each turn shows in the chat, the run summary, the live graph and the sequence diagram. Stop ends the whole group chat, and every turn counts for the run's token and cost budget.
+
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.
 
 - **Chat history and reusable skills.** Search saved messages within the current project. Open a completed agent reply as an editable skill draft and save it for reuse with `$`.

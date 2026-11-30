@@ -9,12 +9,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  buildGraph,
   DEFAULT_GUARDS,
   summarizeRun,
   type AgentHandoffPayload,
   type BusEvent,
   type ChangeSet,
   type Device,
+  type GroupFinishedPayload,
+  type GroupStartedPayload,
+  type GroupTurnPayload,
   type GuardSettings,
   type Memory,
   type MemoryProposedPayload,
@@ -281,6 +285,124 @@ describe("parallel + judge (5.6)", () => {
     expect(judged).toMatchObject({ status: "failed", choice: null, discarded: [] });
     expect(judged.message).toMatch(/No agent finished/);
   }, 60_000);
+});
+
+describe("group chat (5.6, v2)", () => {
+  const turnsOf = (c: Core, conv: string) => evs(c, conv, "group.turn").map((e) => e.payload as GroupTurnPayload);
+  const doneTurns = (c: Core, conv: string) => turnsOf(c, conv).filter((t) => t.status !== "running");
+
+  it("round-robin: the agents speak in turn on the shared transcript until maxTurns; the chat gets the conversation", async () => {
+    const { core: c, ui, conv } = await boot();
+    const { runId } = (await ui.call("group.run", { conversationId: conv.id, agentIds: ["fake", "fake2", "native"], moderator: "round-robin", task: "discuss corridor heights", maxTurns: 4, accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+    const started = evs(c, conv.id, "group.started")[0]!.payload as GroupStartedPayload;
+    expect(started).toMatchObject({ task: "discuss corridor heights", moderator: { label: "round-robin" }, maxTurns: 4, by: "user" });
+    expect(started.moderator.agentId).toBeUndefined();
+    const turns = doneTurns(c, conv.id);
+    expect(turns.map((t) => `${t.index}:${t.agentId}:${t.status}:${t.pick.by}`)).toEqual(["0:fake:finished:round-robin", "1:fake2:finished:round-robin", "2:native:finished:round-robin", "3:fake:finished:round-robin"]);
+    // Each speaker saw the turns before it.
+    expect(turns[0]!.text).toBe("[fake] turn 1, saw 0");
+    expect(turns[1]!.text).toBe("[fake2] turn 2, saw 1");
+    expect(turns[2]!.text).toContain("Turn 3 of at most 4 of a group chat");
+    expect(turns[2]!.text).toContain("Turn 2, Second Agent (fake2):\n[fake2] turn 2, saw 1");
+    expect(turns[3]!.text).toBe("[fake] turn 4, saw 3");
+    // A participant keeps one child chat for all its turns; children are runs of the group run.
+    expect(turns[3]!.childConversationId).toBe(turns[0]!.childConversationId);
+    const child = evs(c, turns[1]!.childConversationId, "run.started")[0]!.payload as RunStartedPayload;
+    expect(child.parent).toMatchObject({ runId, depth: 1 });
+    expect(child.orchestration).toMatchObject({ kind: "group", index: 1 });
+    expect((evs(c, conv.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "finished", reason: "max_turns", turns: 4, text: "[fake] turn 4, saw 3" });
+    const answer = answerOf(c, runId);
+    expect(answer).toMatch(/^Group chat finished after 4 turns \(the limit of 4 turns\)\./);
+    expect(answer).toContain("Turn 4, Fake Agent (fake):\n[fake] turn 4, saw 3");
+    expect((c.store.runEvents(runId).find((e) => e.type === "run.started")!.payload as RunStartedPayload).coordinator).toBe("group");
+    // The run summary and the live graph.
+    const children = turns.flatMap((t) => c.store.runEvents(t.childRunId));
+    const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
+    expect(sum.orchestrations[0]).toMatchObject({ kind: "group", status: "finished", moderator: "round-robin", maxTurns: 4, reason: "max_turns" });
+    expect(sum.orchestrations[0]!.parts.map((p) => p.label)).toEqual(["Fake Agent", "Second Agent", "Assistant", "Fake Agent"]);
+    expect(sum.timeline.filter((t) => t.lane === "group").map((t) => t.label)).toEqual(["Turn 1: Fake Agent", "Turn 2: Second Agent", "Turn 3: Assistant", "Turn 4: Fake Agent"]);
+    expect(sum.timeline.some((t) => t.depth === 1 && t.via === "Second Agent")).toBe(true);
+    const g = buildGraph([...c.store.events(conv.id), ...children]);
+    expect(g.groups.filter((x) => x.kind === "group")).toHaveLength(1);
+    expect(g.groups.filter((x) => x.kind === "member").map((x) => x.label).sort()).toEqual(["Assistant", "Fake Agent", "Second Agent"]);
+  }, 90_000);
+
+  it("a model moderator picks each speaker and ends with DONE; a bad answer falls back to round-robin; agents start one with group_chat", async () => {
+    const { core: c, ui, conv } = await boot();
+    const { runId } = (await ui.call("group.run", { conversationId: conv.id, agentIds: ["fake", "native"], moderator: "fake2", task: "mod=fake,bad,native", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+    const turns = doneTurns(c, conv.id);
+    expect(turns.map((t) => `${t.agentId}:${t.pick.by}`)).toEqual(["fake:moderator", "native:fallback", "native:moderator"]);
+    expect(turns[1]!.pick.note).toMatch(/^The moderator did not answer "NEXT: <id>" \(it said "I think the second agent/);
+    expect(turns.every((t) => t.pick.moderatorRunId && t.pick.moderatorConversationId)).toBe(true);
+    // The moderator's runs: one per turn, and the last one that said DONE, all in one chat.
+    const mods = evs(c, turns[0]!.pick.moderatorConversationId!, "run.started").map((e) => e.payload as RunStartedPayload);
+    expect(mods.map((m) => `${m.orchestration?.kind}:${m.orchestration?.index}`)).toEqual(["moderator:0", "moderator:1", "moderator:2", "moderator:3"]);
+    const prompt = (c.store.runEvents(turns[2]!.pick.moderatorRunId!).find((e) => e.type === "message.created")!.payload as MessageCreatedPayload).text;
+    expect(prompt).toContain("Participants (id: name):\n- fake: Fake Agent\n- native: Assistant");
+    expect(prompt).toContain("Turns so far: 2 of at most 8.");
+    expect((evs(c, conv.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "finished", reason: "done", turns: 3 });
+    expect(answerOf(c, runId)).toMatch(/^Group chat finished after 3 turns \(the moderator said DONE\)\./);
+    const children = [...turns.map((t) => t.childRunId), ...turns.map((t) => t.pick.moderatorRunId!)].flatMap((id) => c.store.runEvents(id));
+    const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
+    expect(sum.timeline.filter((t) => t.lane === "moderator").map((t) => t.status)).toEqual(["ok", "error", "ok"]);
+    expect(sum.delegations.filter((d) => d.kind === "moderator")).toHaveLength(3);
+    expect(sum.orchestrations[0]).toMatchObject({ moderator: "Second Agent", reason: "done" });
+
+    // From an agent: group_chat, with the same rules as the other patterns.
+    const r = await send(ui, c, conv.id, hubCall("group_chat", { agentIds: ["fake2", "native"], task: "talk", maxTurns: 2 }), "fake");
+    expect(answerOf(c, r)).toMatch(/^HUB: Group chat finished after 2 turns \(the limit of 2 turns\)\.[\s\S]*\[fake2\] turn 1, saw 0/);
+    const byAgent = evs(c, conv.id, "group.started").map((e) => e.payload as GroupStartedPayload).find((p) => p.by === "agent")!;
+    expect(byAgent.callId).toBeTruthy();
+    const cyc = await send(ui, c, conv.id, hubCall("group_chat", { agentIds: ["fake", "fake2"], task: "x" }), "fake");
+    expect(answerOf(c, cyc)).toMatch(/^HUB\(error\): Not started: fake → fake would be a cycle/);
+    const one = await send(ui, c, conv.id, hubCall("group_chat", { agentIds: ["fake2"], task: "x" }), "fake");
+    expect(answerOf(c, one)).toMatch(/2 to 5 agents, not 1/);
+    const google = await send(ui, c, conv.id, hubCall("group_chat", { agentIds: ["fake2", "gemini-cli"], task: "x" }), "fake");
+    expect(answerOf(c, google)).toMatch(/Google/);
+    const badMod = await send(ui, c, conv.id, hubCall("group_chat", { agentIds: ["fake2", "native"], moderator: "nobody", task: "x" }), "fake");
+    expect(answerOf(c, badMod)).toMatch(/Not started: the moderator: Unknown agent "nobody"/);
+  }, 120_000);
+
+  it("Stop cancels the speaker; a guard stop ends the group chat; the RPC checks its input", async () => {
+    const { core: c, ui, conv, project } = await boot({ guards: { budgetTokens: 60 } });
+    const { runId } = (await ui.call("group.run", { conversationId: conv.id, agentIds: ["fake2", "native"], moderator: "round-robin", task: "hold-fake2", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    const turn = await until(() => turnsOf(c, conv.id)[0]);
+    await until(() => c.runner.run(turn.childRunId));
+    await sleep(300);
+    await ui.call("run.cancel", { runId });
+    expect((await until(() => ended(c, runId))).type).toBe("run.cancelled");
+    expect((await until(() => ended(c, turn.childRunId))).type).toBe("run.cancelled");
+    expect((evs(c, conv.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "cancelled", reason: "cancelled", turns: 0 });
+    expect(turnsOf(c, conv.id).some((t) => t.agentId === "native")).toBe(false);
+
+    // The native speaker goes over the run's budget: the group chat ends with a guard stop.
+    const conv2 = (await ui.call("conversation.create", {})) as { id: string };
+    const g = (await ui.call("group.run", { conversationId: conv2.id, agentIds: ["native", "fake"], moderator: "round-robin", task: "list agents please", accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, g.runId), 60_000)).type).toBe("run.failed");
+    expect((evs(c, conv2.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "failed", reason: "guard", turns: 0 });
+    expect(doneTurns(c, conv2.id).map((t) => t.agentId)).toEqual(["native"]);
+
+    // Every turn's cost counts for the run's cost budget. At these prices the first (native) turn
+    // costs more than the $0.20 budget (a one-turn answer is not stopped), so turn 2 never starts.
+    await ui.call("guards.set", { settings: { ...DEFAULT_GUARDS, budgetCost: 0.2 } });
+    await ui.call("prices.set", { table: { currency: "USD", prices: [{ accountId: "mock", model: "mock-echo", inputPerMTok: 1000, outputPerMTok: 1000 }] } });
+    const conv3 = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const k = (await ui.call("group.run", { conversationId: conv3.id, agentIds: ["native", "fake"], moderator: "round-robin", task: "talk about cost", maxTurns: 4, accountId: "mock", model: "mock-echo" })) as { runId: string };
+    expect((await until(() => ended(c, k.runId), 60_000)).type).toBe("run.failed");
+    const costTurns = doneTurns(c, conv3.id);
+    expect(costTurns.map((t) => `${t.agentId}:${t.status}`)).toEqual(["native:finished"]);
+    const first = costTurns[0]!.summary!;
+    expect((first.tokensIn + first.tokensOut) / 1000).toBeGreaterThan(0.2);
+    expect((evs(c, conv3.id, "group.finished")[0]!.payload as GroupFinishedPayload)).toMatchObject({ status: "failed", reason: "guard", turns: 1, message: "Stopped before turn 2: the run's cost budget is used up." });
+
+    await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "gemini-cli"], moderator: "round-robin", task: "x" })).rejects.toThrow(/Google/);
+    await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake2"], moderator: "gemini-cli", task: "x" })).rejects.toThrow(/Google/);
+    await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake"], moderator: "round-robin", task: "x" })).rejects.toThrow(/different agents/);
+    await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake2"], moderator: "round-robin", task: "x", maxTurns: 21 })).rejects.toThrow();
+    await expect(ui.call("group.run", { conversationId: conv2.id, agentIds: ["fake", "fake2", "native", "fake3", "fake4", "fake5"], moderator: "round-robin", task: "x" })).rejects.toThrow();
+  }, 90_000);
 });
 
 describe("handoff inside a thread (5.6)", () => {

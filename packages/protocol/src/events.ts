@@ -42,6 +42,9 @@ export const EVENT_TYPES = [
   "parallel.started",
   "parallel.child",
   "parallel.judged",
+  "group.started",
+  "group.turn",
+  "group.finished",
   "knowledge.query",
   "knowledge.result",
   "memory.read",
@@ -121,10 +124,10 @@ export interface RunStartedPayload {
   parent?: { runId: string; conversationId: string; label: string; depth: number };
   /** Set for the first run after a handoff (Hub 2): it continues the chat with a budgeted summary. */
   handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
-  /** Set for a run of a pipeline step, a parallel child or a judge (Hub 2). */
-  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge"; index: number };
-  /** Set for a coordinator run: a pipeline or parallel run the user started in this chat. */
-  coordinator?: "pipeline" | "parallel";
+  /** Set for a run of a pipeline step, a parallel child, a judge, a group chat turn or its moderator (Hub 2). */
+  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator"; index: number };
+  /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat. */
+  coordinator?: "pipeline" | "parallel" | "group";
 }
 export interface RunFinishedPayload {
   finishReason: string;

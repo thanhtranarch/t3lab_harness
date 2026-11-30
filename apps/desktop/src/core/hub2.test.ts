@@ -41,6 +41,37 @@ describe("Hub 2 in the chat reducer", () => {
     expect(s.orchestrations.o2!.parts.map((p) => p.status)).toEqual(["cancelled", "cancelled"]);
   });
 
+  it("a group chat: a card row, turns added as they start with how the speaker was picked, and why it ended", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("run.started", { agentId: "hub:group", coordinator: "group", accountId: "mock", model: "m" }));
+    s = reduceThread(s, ev("group.started", { orchestrationId: "o3", task: "walls", agents: [{ agentId: "a", label: "A1" }, { agentId: "b", label: "B1" }], moderator: { label: "round-robin" }, maxTurns: 4, by: "user" }));
+    expect(s.messages.map((m) => m.orchestrationId)).toEqual(["o3"]);
+    expect(s.orchestrations.o3).toMatchObject({ kind: "group", parts: [], moderator: "round-robin", maxTurns: 4 });
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running", pick: { by: "round-robin" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "finished", text: "A says", summary: sum, pick: { by: "round-robin" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 1, agentId: "b", agentLabel: "B1", childConversationId: "cb", childRunId: "rb", status: "running", pick: { by: "fallback", note: "bad answer" } }));
+    expect(s.orchestrations.o3!.parts.map((p) => [p.index, p.label, p.status, p.pick?.by])).toEqual([[0, "A1", "finished", "round-robin"], [1, "B1", "running", "fallback"]]);
+    s = reduceThread(s, ev("group.finished", { orchestrationId: "o3", status: "cancelled", reason: "cancelled", turns: 1, text: "A says", message: "The group chat was stopped." }));
+    expect(s.orchestrations.o3).toMatchObject({ status: "cancelled", reason: "cancelled", text: "A says" });
+    expect(s.orchestrations.o3!.parts.map((p) => p.status)).toEqual(["finished", "cancelled"]);
+    // Started by an agent's group_chat: under that tool row.
+    let a = reduceThread(emptyThread, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t9", name: "hub__group_chat", args: {} }] }));
+    a = reduceThread(a, ev("group.started", { orchestrationId: "o4", task: "t", agents: [], moderator: { agentId: "m", label: "Mod" }, maxTurns: 2, by: "agent", callId: "t9" }));
+    expect(orchestrationOfCall(a, "t9")?.kind).toBe("group");
+    expect(a.messages.some((m) => m.orchestrationId)).toBe(false);
+  });
+
+  it("a group chat in the run summary rows and the timeline", () => {
+    const o: RunSummary["orchestrations"][number] = { id: "o3", kind: "group", name: "walls", status: "finished", moderator: "round-robin", maxTurns: 8, reason: "done", parts: [{ index: 0, agentId: "a", label: "A1", status: "finished" }, { index: 1, agentId: "b", label: "B1", status: "finished" }] };
+    expect(orchestrationLine(o)).toBe("walls: 2 turns of at most 8, moderator: Round-robin (take turns); the moderator said the task is done");
+    expect(orchestrationLine({ ...o, moderator: "Fake", status: "failed", reason: "guard", message: "Stopped before turn 3." })).toBe("walls: 2 turns of at most 8, moderator: Fake; a run guard stopped it (Stopped before turn 3.)");
+    const spans: TimelineSpan[] = [{ lane: "moderator", label: "Moderator: turn 1", startMs: 0, endMs: 10, status: "ok" }, { lane: "group", label: "Turn 1: A1", startMs: 10, endMs: 50, status: "ok" }];
+    expect(timelineRows(spans).map((r) => r.label)).toEqual(["Moderator", "Group chat turns"]);
+    expect(spans.map(spanRowLabel)).toEqual(["Moderator", "Group chat turns"]);
+    expect(COMMANDS.find((c) => c.name === "group")).toMatchObject({ arg: "<task>" });
+    expect(parseCommand("/group discuss the walls")).toMatchObject({ command: { name: "group" }, arg: "discuss the walls" });
+  });
+
   it("a handoff is a note row; a memory proposal is a card that follows the user's accept or reject", () => {
     let s = emptyThread;
     s = reduceThread(s, ev("agent.handoff", { handoffId: "h1", fromAgentId: "native", fromLabel: "Assistant", toAgentId: "fake", toLabel: "Fake", by: "user", summary: "Handoff in T3Lab Harness…", tokens: 120 }));

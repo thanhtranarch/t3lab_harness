@@ -84,7 +84,7 @@ const RoutingTableSchema = z.object({
  */
 export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
 /** Methods that take `clientRequestId`. */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "batch.start"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "batch.start"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -171,6 +171,22 @@ export const RequestSchemas = {
     accountId: z.string().optional(),
     model: z.string().min(1).optional(),
     /** Per-agent model for native children (the judge too, by its agent id). */
+    models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * A group chat: 2 to 5 agents share one conversation on a task; the moderator ("round-robin",
+   * or an agent id) decides who speaks next, up to maxTurns turns. UI, and devices with send.
+   */
+  "group.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.groupMin).max(HUB2_DEFAULTS.groupMax),
+    moderator: z.string().min(1).max(100),
+    task: z.string().trim().min(1).max(20_000),
+    maxTurns: z.number().int().min(1).max(HUB2_DEFAULTS.groupTurnsMax).optional(),
+    accountId: z.string().optional(),
+    model: z.string().min(1).optional(),
+    /** Per-agent model for native participants (the moderator too, by its agent id). */
     models: z.record(z.string(), ModelChoiceSchema).optional(),
   }),
   /**
@@ -623,6 +639,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "pipeline.delete": { ok: boolean };
   "pipeline.run": { runId: string; messageId: string };
   "parallel.run": { runId: string; messageId: string };
+  "group.run": { runId: string; messageId: string };
   "chat.handoff": { runId: string; handoffId: string };
   "hub.settings": { settings: HubSettings; defaults: HubSettings };
   "hub.setSettings": HubSettings;

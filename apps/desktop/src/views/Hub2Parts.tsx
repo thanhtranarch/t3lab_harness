@@ -1,11 +1,11 @@
 /**
- * Hub 2 in the chat (docs/architecture.md 5.6): pipeline and parallel + judge cards, the
+ * Hub 2 in the chat (docs/architecture.md 5.6): pipeline, parallel + judge and group chat cards, the
  * handoff note row, memory proposal cards, and the small dialogs that start them.
  */
-import type { AgentDescriptor, AgentHandoffPayload, BusEvent, Pipeline } from "@t3lab/protocol";
+import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayload, type BusEvent, type Pipeline } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { fmtTokens } from "../core/context";
-import { fmtDuration } from "../core/runView";
+import { fmtDuration, groupEndText, moderatorName } from "../core/runView";
 import type { ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { MEMORY_KIND_KEY, MemoryForm } from "./MemoryForm";
@@ -36,11 +36,12 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
   const [cls, labelKey] = STATE[o.status];
   const label = t(labelKey);
   const pipeline = o.kind === "pipeline";
+  const group = o.kind === "group";
   const chosen = o.judge?.choice ?? null;
   return (
-    <section className={`orch t3-card orch--${o.kind}`} aria-label={pipeline ? t("hub.pipelineNamed", { name: o.name }) : t("hub.parallelRun")}>
+    <section className={`orch t3-card orch--${o.kind}`} aria-label={pipeline ? t("hub.pipelineNamed", { name: o.name }) : group ? t("run.group") : t("hub.parallelRun")}>
       <div className="perm-head">
-        <span className="t3-label">{pipeline ? t("hub.pipelineDot", { name: o.name }) : t("run.parallelJudge")}</span>
+        <span className="t3-label">{pipeline ? t("hub.pipelineDot", { name: o.name }) : group ? t("run.group") : t("run.parallelJudge")}</span>
         <span className={`t3-status ${cls}`}>{label}</span>
         {o.by === "agent" && <span className="t3-tag">{t("hub.startedByAgent")}</span>}
         <span className="grow" />
@@ -48,17 +49,19 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
       </div>
       <p className="t3-muted orch-task">{o.task}</p>
       {o.rubric && <p className="t3-faint hint">{t("hub.rubricOf", { rubric: o.rubric })}</p>}
-      <ol className={pipeline ? "orch-steps" : "orch-lanes"}>
+      {group && <p className="t3-faint hint">{t("hub.groupMeta", { moderator: moderatorName(o.moderator), max: o.maxTurns ?? 0 })}</p>}
+      <ol className={pipeline || group ? "orch-steps" : "orch-lanes"}>
         {o.parts.map((p) => {
           const [pc, plKey] = STATE[p.status];
           const pl = t(plKey);
-          const win = !pipeline && chosen === p.index;
+          const win = !pipeline && !group && chosen === p.index;
           return (
             <li key={p.index} className={`orch-part${win ? " orch-part--chosen" : ""}${p.sets === "discarded" ? " orch-part--discarded" : ""}`}>
               <div className="orch-part-head">
                 <span className={`t3-status ${pc}`} aria-hidden="true" />
-                <span className="t3-label">{pipeline ? t("flow.step", { n: p.index + 1 }) : t("flow.answer", { letter: letter(p.index) })}</span>
+                <span className="t3-label">{pipeline ? t("flow.step", { n: p.index + 1 }) : group ? t("flow.turn", { n: p.index + 1 }) : t("flow.answer", { letter: letter(p.index) })}</span>
                 <b>{p.label}</b>
+                {p.pick?.by === "fallback" && <span className="t3-tag" title={p.pick.note}>{t("hub.pickFallback")}</span>}
                 <span className="grow" />
                 <span className="t3-faint tool-state">{win ? (o.judge?.merged ? t("hub.mergeBase") : t("hub.chosen")) : pl}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
               </div>
@@ -77,6 +80,8 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
           );
         })}
       </ol>
+      {group && o.status === "running" && !o.parts.some((p) => p.status === "running") && <p className="t3-faint hint">{t("hub.groupPicking")}</p>}
+      {group && o.reason && <p className={`hint${o.status === "finished" ? " t3-muted" : " err"}`}>{groupEndText(o.reason)}{o.message && o.status !== "finished" ? `: ${o.message}` : ""}</p>}
       {!pipeline && o.judge && (o.status !== "running" || o.judge.reason) && (
         <div className="orch-judge">
           <span className="t3-label">{t("hub.judgeDot", { name: o.judge.label })}</span>
@@ -91,7 +96,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
 /** The card, with the children's stored events for the run summary's nested lanes once the run ended. */
 export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
   const core = useCore();
-  const chats = [...o.parts.map((p) => p.childConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
+  const chats = [...o.parts.map((p) => p.childConversationId), ...o.parts.map((p) => p.pick?.moderatorConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
   const key = chats.join("|");
   useEffect(() => {
     if (o.status === "running") return;
@@ -271,6 +276,60 @@ export function ParallelDialog({ agents, initialTask, onRun, onCancel }: { agent
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!ok} onClick={() => void onRun({ agentIds: picked, judgeId, task: task.trim(), ...(rubric.trim() ? { rubric: rubric.trim() } : {}) }).catch((e: Error) => setError(e.message))}>{t("hub.run")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** What a group chat request needs: 2–5 different agents, a moderator, a task and 1–20 turns. Pure, for the dialog and its tests. */
+export function groupRequestOk(q: { agentIds: readonly string[]; moderator: string; task: string; maxTurns: number }): boolean {
+  return q.agentIds.length >= HUB2_DEFAULTS.groupMin && q.agentIds.length <= HUB2_DEFAULTS.groupMax && new Set(q.agentIds).size === q.agentIds.length
+    && !!q.moderator && !!q.task.trim() && Number.isInteger(q.maxTurns) && q.maxTurns >= 1 && q.maxTurns <= HUB2_DEFAULTS.groupTurnsMax;
+}
+
+/** "Group chat": 2–5 agents share one conversation; round-robin or a moderator agent picks who speaks next. */
+export function GroupDialog({ agents, initialTask, onRun, onCancel }: { agents: AgentDescriptor[]; initialTask?: string; onRun: (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => Promise<void>; onCancel: () => void }) {
+  const t = useT();
+  const choices = usableAgents(agents);
+  const [picked, setPicked] = useState<string[]>(choices.slice(0, 2).map((a) => a.id));
+  const [moderator, setModerator] = useState<string>(ROUND_ROBIN);
+  const [maxTurns, setMaxTurns] = useState<number>(HUB2_DEFAULTS.groupTurns);
+  const [task, setTask] = useState(initialTask ?? "");
+  const [error, setError] = useState<string>();
+  const ok = groupRequestOk({ agentIds: picked, moderator, task, maxTurns });
+  const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length >= HUB2_DEFAULTS.groupMax ? x : [...x, id]));
+  return (
+    <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("run.group")}>
+      <span className="t3-label">{t("run.group")}</span>
+      <p className="t3-faint hint">{t("hub.groupHint")}</p>
+      <fieldset className="hub-agents">
+        <legend className="t3-label">{t("hub.agents25")}</legend>
+        {choices.map((a) => (
+          <label key={a.id} className="agent-check">
+            <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />
+            <span>{a.name}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="t3-field">
+        <span className="t3-label">{t("run.laneModerator")}</span>
+        <select className="t3-select" value={moderator} onChange={(e) => setModerator(e.target.value)}>
+          <option value={ROUND_ROBIN}>{t("hub.roundRobin")}</option>
+          {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("hub.maxTurns")}</span>
+        <input className="t3-input t3-data" type="number" min={1} max={HUB2_DEFAULTS.groupTurnsMax} value={maxTurns} onChange={(e) => setMaxTurns(Math.min(HUB2_DEFAULTS.groupTurnsMax, Math.max(1, Math.round(Number(e.target.value)) || 1)))} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("hub.task")}</span>
+        <textarea className="t3-textarea" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
+      </label>
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!ok} onClick={() => void onRun({ agentIds: picked, moderator, task: task.trim(), maxTurns }).catch((e: Error) => setError(e.message))}>{t("hub.run")}</button>
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
     </section>

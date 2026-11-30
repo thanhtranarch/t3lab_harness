@@ -71,12 +71,12 @@ export interface SendInput {
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
 }
 
-/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+/** A pipeline, parallel run or group chat the user started (Hub 2): the run the steps, children and turns belong to. */
 export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
   /** The chat's model: what "same as the parent" means for native children. */
@@ -212,8 +212,8 @@ export interface RunInfo {
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
-  /** Set for a pipeline or parallel run the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel";
+  /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel" | "group";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;

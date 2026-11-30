@@ -154,7 +154,7 @@ describe("risk classes on every tool", () => {
     const risk = Object.fromEntries(all.map((t) => [t.id, t.risk]));
     expect(risk).toMatchObject({
       files__read: "read", files__write: "write", revit__set_parameters: "write", revit__rename: "write", revit__elements: "read", drawings__find: "read", knowledge__search: "read",
-      hub__agents_list: "read", hub__agent_delegate: "execute", hub__pipeline_run: "execute", hub__parallel_judge: "execute", hub__handoff: "execute", hub__memory_save: "write", hub__ask_user: "read",
+      hub__agents_list: "read", hub__agent_delegate: "execute", hub__pipeline_run: "execute", hub__parallel_judge: "execute", hub__group_chat: "execute", hub__handoff: "execute", hub__memory_save: "write", hub__ask_user: "read",
     });
     for (const t of HUB_TOOL_DEFS.filter((x) => x.risk !== "read")) expect(t.selfApproval, t.name).toBe(true);
   });

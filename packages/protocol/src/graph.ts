@@ -2,7 +2,7 @@
  * Live agent graph (docs/architecture.md 5.7, screen 7 "Agents – live view"): a pure function of
  * events. Nodes are the actors of a chat's runs (the user, the native agent, external agents,
  * model accounts, tool servers, Revit); edges carry the last message between two actors and a
- * count; delegation, pipeline and parallel runs are nested groups. The events may come from
+ * count; delegation, pipeline, parallel runs and group chats are nested groups. The events may come from
  * several chats (a parent chat and its delegates' child chats), in any order of chats.
  *
  * `layoutGraph` places it deterministically: columns by depth (user, the chat's agents, their
@@ -11,7 +11,7 @@
  */
 import type { Actor, BusEvent, MessageCreatedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupStartedPayload, GroupTurnPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { ModelRequestPayload, ModelResponsePayload } from "./queue.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -34,7 +34,8 @@ export function shortText(text: string, max = 60): string {
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
-export type RunGroupKind = "root" | "delegate" | "pipeline" | "step" | "parallel" | "child" | "judge";
+/** group: a group chat; member: one participant's turns in it; moderator: its moderator's runs. */
+export type RunGroupKind = "root" | "delegate" | "pipeline" | "step" | "parallel" | "child" | "judge" | "group" | "member" | "moderator";
 
 /** What every run of the events is, and where it sits. */
 export interface RunInfoLite {
@@ -134,6 +135,24 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
         childGroup.set(p.childRunId, id);
         break;
       }
+      case "group.started": {
+        const p = e.payload as GroupStartedPayload;
+        add({ id: `grp:${p.orchestrationId}`, kind: "group", label: "Group chat", parentId: e.runId ? `@${e.runId}` : "root", order: i });
+        if (e.runId) runOfOrch.set(p.orchestrationId, e.runId);
+        break;
+      }
+      case "group.turn": {
+        const p = e.payload as GroupTurnPayload;
+        // One band per participant (all its turns), and one for the moderator's runs.
+        const id = `grp:${p.orchestrationId}:${p.agentId}`;
+        add({ id, kind: "member", label: p.agentLabel, parentId: `grp:${p.orchestrationId}`, order: i });
+        childGroup.set(p.childRunId, id);
+        if (p.pick.moderatorRunId) {
+          add({ id: `grp:${p.orchestrationId}:mod`, kind: "moderator", label: "Moderator", parentId: `grp:${p.orchestrationId}`, order: i });
+          childGroup.set(p.pick.moderatorRunId, `grp:${p.orchestrationId}:mod`);
+        }
+        break;
+      }
       case "parallel.judged": {
         const p = e.payload as ParallelJudgedPayload;
         if (!p.judge.childRunId) break;
@@ -162,6 +181,14 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
     const p = e.payload as RunStartedPayload;
     const parent = p.parent ? resolve(p.parent.runId, seen) : undefined;
     let groupId = childGroup.get(runId);
+    if (!groupId && (p.orchestration?.kind === "group" || p.orchestration?.kind === "moderator")) {
+      // A group chat turn or moderator run whose group.turn has not arrived (or never will: the moderator's last DONE).
+      const o = p.orchestration;
+      const parentId = `grp:${o.id}`;
+      if (!groups.has(parentId)) groups.set(parentId, { id: parentId, kind: "group", label: "Group chat", parentId: parent ? `@${parent.runId}` : "root", order: evs.indexOf(e) });
+      groupId = o.kind === "moderator" ? `${parentId}:mod` : `${parentId}:${p.agentId ?? "native"}`;
+      if (!groups.has(groupId)) groups.set(groupId, { id: groupId, kind: o.kind === "moderator" ? "moderator" : "member", label: o.kind === "moderator" ? "Moderator" : (e.to?.label ?? p.agentId ?? "Agent"), parentId, order: evs.indexOf(e) });
+    }
     if (!groupId && p.orchestration) {
       const o = p.orchestration;
       groupId = o.kind === "pipeline" ? `pipe:${o.id}:${o.index}` : o.kind === "judge" ? `par:${o.id}:judge` : `par:${o.id}:${o.index}`;
@@ -198,6 +225,7 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
   for (const runId of startedOf.keys()) resolve(runId);
   // A judge is often an agent that also answered: say which is which.
   for (const r of runs.values()) if (groups.get(r.groupId)?.kind === "judge") r.agentLabel = `${r.agentLabel} (judge)`;
+  for (const r of runs.values()) if (groups.get(r.groupId)?.kind === "moderator") r.agentLabel = `${r.agentLabel} (moderator)`;
   // An external agent's own tools (its ACP tool calls) are named after the agent.
   const agentNames = new Map<string, string>();
   for (const e of startedOf.values()) if (e.to?.kind === "agent") agentNames.set(e.to.id, e.to.label ?? e.to.id);

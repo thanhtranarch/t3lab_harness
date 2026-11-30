@@ -862,7 +862,7 @@ body:has(.remote-pair) { overflow: auto; }
 .empty-note { padding: var(--t3-sp-7); margin: 0; }
 .graph-svg, .seq-svg { display: block; font-family: var(--t3-font-ui); }
 .graph-group rect { fill: color-mix(in srgb, var(--t3-text) 3%, transparent); stroke: var(--t3-line-strong); stroke-dasharray: 3 3; }
-.graph-group--parallel > rect, .graph-group--pipeline > rect { stroke-dasharray: none; fill: none; }
+.graph-group--parallel > rect, .graph-group--pipeline > rect, .graph-group--group > rect { stroke-dasharray: none; fill: none; }
 .graph-group-label { font: 600 11px/1 var(--t3-font-display); letter-spacing: .04em; fill: var(--t3-text-3); }
 .graph-edge { cursor: pointer; }
 .graph-edge-hit { stroke: transparent; stroke-width: 12; fill: none; }

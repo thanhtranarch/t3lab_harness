@@ -9,8 +9,27 @@ import { getLang, t } from "./index";
  */
 type Rule = [RegExp, (m: RegExpMatchArray) => string];
 
+/** Why a group chat ended, as `buildSequence` says it. */
+const GROUP_WHY: Record<string, () => string> = {
+  "the moderator said DONE": () => t("run.groupDone"),
+  "no turns left": () => t("run.groupMax"),
+  "a guard stopped it": () => t("run.groupGuard"),
+  "a turn failed": () => t("run.groupFailed"),
+  stopped: () => t("run.stopped"),
+};
+
 const RULES: Rule[] = [
   [/^Turn (\d+)$/, (m) => t("flow.turn", { n: m[1]! })],
+  // Group chat (v2): the timeline, the graph and the sequence notes.
+  [/^Turn (\d+): (.+) \(picked by the moderator\)$/, (m) => t("flow.turnPicked", { n: m[1]!, agent: m[2]! })],
+  [/^Turn (\d+): (.+) \(round-robin: ([\s\S]+)\)$/, (m) => t("flow.turnFallback", { n: m[1]!, agent: m[2]!, note: m[3]! })],
+  [/^Turn (\d+): (.+)$/, (m) => t("flow.turnOf", { n: m[1]!, agent: m[2]! })],
+  [/^Moderator: turn (\d+)$/, (m) => t("flow.moderatorTurn", { n: m[1]! })],
+  [/^Moderator$/, () => t("run.laneModerator")],
+  [/^(.+) \(moderator\)$/, (m) => t("flow.moderatorOf", { agent: m[1]! })],
+  [/^Group chat$/, () => t("run.group")],
+  [/^Group chat, (\d+) agents, moderator: (.+), at most (\d+) turns$/, (m) => t("flow.groupStarted", { agents: t("run.agents", { count: Number(m[1]) }), moderator: m[2] === "round-robin" ? t("hub.roundRobin") : m[2]!, max: m[3]! })],
+  [/^Group chat ended after (\d+) turns?: (.+)$/, (m) => t("flow.groupEnded", { turns: t("run.groupTurns", { count: Number(m[1]) }), why: GROUP_WHY[m[2]!]?.() ?? m[2]! })],
   [/^Asked (.+)$/, (m) => t("flow.asked", { agent: m[1]! })],
   [/^Step (\d+): (.+)$/, (m) => t("flow.stepOf", { n: m[1]!, agent: m[2]! })],
   [/^Step (\d+)$/, (m) => t("flow.step", { n: m[1]! })],

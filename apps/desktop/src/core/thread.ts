@@ -7,6 +7,11 @@ import type {
   MemoryRejectedPayload,
   MemoryWritePayload,
   OrchestrationStatus,
+  GroupEndReason,
+  GroupFinishedPayload,
+  GroupPick,
+  GroupStartedPayload,
+  GroupTurnPayload,
   ParallelChildPayload,
   ParallelJudgedPayload,
   ParallelStartedPayload,
@@ -112,12 +117,18 @@ export interface ThreadPart {
   /** Parallel children: kept open for review, or discarded with a note, after the judge. */
   sets?: "kept" | "discarded";
   note?: string;
+  /** Group chat turns: how the speaker was picked. */
+  pick?: GroupPick;
 }
 
-/** A pipeline or a parallel + judge run, as the chat shows it (Hub 2). */
+/** A pipeline, a parallel + judge run or a group chat, as the chat shows it (Hub 2). */
 export interface ThreadOrchestration {
   id: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
+  /** Group chats: the moderator's name ("round-robin" when none), the turn limit and why it ended. */
+  moderator?: string;
+  maxTurns?: number;
+  reason?: GroupEndReason;
   name: string;
   task: string;
   rubric?: string;
@@ -244,7 +255,7 @@ export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined 
 /** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
 export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
   const evs = Object.values(state.runEvents).flat();
-  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started") && (e.payload as { callId?: string }).callId === callId);
+  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started" || e.type === "group.started") && (e.payload as { callId?: string }).callId === callId);
   return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
 }
 
@@ -539,6 +550,32 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
           return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
         }),
       }));
+    }
+    case "group.started": {
+      const p = e.payload as GroupStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      // Turns are added as they start: who speaks is only known then.
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: "group", name: t("run.group"), task: p.task, by: p.by, ...(e.runId ? { runId: e.runId } : {}), status: "running", parts: [],
+        moderator: p.moderator.label, maxTurns: p.maxTurns,
+      };
+      const messages = p.callId ? state.messages : [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })];
+      return { ...state, messages, orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "group.turn": {
+      const p = e.payload as GroupTurnPayload;
+      return setOrch(state, p.orchestrationId, (o) => {
+        const part: ThreadPart = {
+          ...(o.parts.find((x) => x.index === p.index) ?? {}), index: p.index, agentId: p.agentId, label: p.agentLabel, status: p.status, childConversationId: p.childConversationId, childRunId: p.childRunId, pick: p.pick,
+          ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}),
+        };
+        const parts = o.parts.some((x) => x.index === p.index) ? o.parts.map((x) => (x.index === p.index ? part : x)) : [...o.parts, part].sort((a, b) => a.index - b.index);
+        return { ...o, parts };
+      });
+    }
+    case "group.finished": {
+      const p = e.payload as GroupFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({ ...o, status: p.status, reason: p.reason, text: p.text, ...(p.message ? { message: p.message } : {}), parts: o.parts.map((x) => (x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : x.status } : x)) }));
     }
     case "agent.handoff": {
       const p = e.payload as AgentHandoffPayload;

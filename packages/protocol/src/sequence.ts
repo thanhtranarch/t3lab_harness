@@ -6,14 +6,15 @@
  * - user and agent messages, tool calls, model requests, handoffs → solid arrows; their answers and
  *   results → dashed arrows;
  * - permission requests → a note over the user and the agent; fallbacks, guard stops → notes;
- * - the children of a parallel run → one `par` block, one branch per child;
+ * - the children of a parallel run → one `par` block, one branch per child; a group chat → notes
+ *   for its start, each moderator pick and its end, its turns in the main flow;
  * - text is cut to about 60 characters; each arrow keeps its event id for "click to see the event".
  *
  * `toMermaid` writes it as Mermaid `sequenceDiagram` text, with every label escaped.
  */
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload } from "./events.js";
 import type { QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupFinishedPayload, GroupStartedPayload, GroupTurnPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload } from "./hub2.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { ModelRequestPayload, ModelResponsePayload } from "./queue.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -185,6 +186,23 @@ export function buildSequence(input: readonly BusEvent[], opts: SequenceOptions 
       case "pipeline.started": {
         const p = e.payload as PipelineStartedPayload;
         note([run?.agentKey], `Pipeline "${p.name}", ${p.steps.length} steps`);
+        return;
+      }
+      case "group.started": {
+        const p = e.payload as GroupStartedPayload;
+        note([run?.agentKey], `Group chat, ${p.agents.length} agents, moderator: ${p.moderator.label}, at most ${p.maxTurns} turns`);
+        return;
+      }
+      case "group.turn": {
+        const p = e.payload as GroupTurnPayload;
+        if (p.status !== "running") return;
+        note([run?.agentKey], `Turn ${p.index + 1}: ${p.agentLabel}${p.pick.by === "fallback" ? ` (round-robin: ${p.pick.note ?? "the moderator's answer was not usable"})` : p.pick.by === "moderator" ? " (picked by the moderator)" : ""}`);
+        return;
+      }
+      case "group.finished": {
+        const p = e.payload as GroupFinishedPayload;
+        const why = { done: "the moderator said DONE", max_turns: "no turns left", guard: "a guard stopped it", failed: "a turn failed", cancelled: "stopped" }[p.reason];
+        note([run?.agentKey], `Group chat ended after ${p.turns} turn${p.turns === 1 ? "" : "s"}: ${why}`);
         return;
       }
       case "parallel.started": {

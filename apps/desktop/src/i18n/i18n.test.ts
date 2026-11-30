@@ -117,6 +117,15 @@ describe("translate", () => {
     expect(localSpanLabel("Asked Fake Agent")).toBe("Đã hỏi Fake Agent");
     expect(localSpanLabel("Judge chose B (merged). better")).toBe("Giám khảo chọn B (đã gộp). better");
     expect(localSpanLabel("revit.get_elements")).toBe("revit.get_elements");
+    // Group chat labels.
+    expect(localSpanLabel("Turn 3: Fake Agent")).toBe("Lượt 3: Fake Agent");
+    expect(localSpanLabel("Turn 1: Fake Agent (picked by the moderator)")).toBe("Lượt 1: Fake Agent (người điều phối chọn)");
+    expect(localSpanLabel("Turn 2: Fake Agent (round-robin: x)")).toBe("Lượt 2: Fake Agent (lần lượt: x)");
+    expect(localSpanLabel("Moderator: turn 2")).toBe("Người điều phối: lượt 2");
+    expect(localSpanLabel("Fake Agent (moderator)")).toBe("Fake Agent (điều phối)");
+    expect(localSpanLabel("Group chat")).toBe("Trò chuyện nhóm");
+    expect(localSpanLabel("Group chat, 2 agents, moderator: round-robin, at most 8 turns")).toBe("Trò chuyện nhóm, 2 agent, người điều phối: Lần lượt (thay phiên nhau), tối đa 8 lượt");
+    expect(localSpanLabel("Group chat ended after 3 turns: the moderator said DONE")).toBe("Trò chuyện nhóm kết thúc sau 3 lượt: người điều phối cho biết việc đã xong");
     const m = localSequence({ participants: [{ id: "u", alias: "U", label: "You", shape: "actor", kind: "user" }], items: [{ kind: "note", over: ["u"], text: "Consent: send this chat to a cloud account?", full: "", eventId: "e", index: 0, type: "x" }], count: 1 });
     expect(m.participants[0]!.label).toBe("Bạn");
     expect((m.items[0] as { text: string }).text).toBe("Đồng ý: gửi chat này tới một tài khoản đám mây?");
