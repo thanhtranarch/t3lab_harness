@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
-import { defaultBridgePath } from "./bridge/hostBridge.js";
 import { machinePolicyPath } from "./policy/policy.js";
 
 export interface CoreConfig {
@@ -25,8 +24,6 @@ export interface CoreConfig {
   mcpConfigPath: string;
   /** Write core.json so the `t3lab` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
   cliAccess: boolean;
-  /** Named pipe (Windows) or socket path where host add-ins (Revit) connect. */
-  bridgePath: string;
   /** The Python knowledge worker project (OCR); undefined when not shipped. */
   knowledgeDir: string | undefined;
   /** The uv program that installs the worker; undefined when none was found. */
@@ -44,10 +41,6 @@ export interface CoreConfig {
   preferredPort?: number;
   /** The built web app (apps/desktop/dist, resources/ui in the installed app), served at `/`. */
   uiDir?: string | undefined;
-  /** The Revit add-in the app installs per user (resources/revit-addin with addin.json); undefined when not shipped. */
-  addinDir?: string | undefined;
-  /** The bundled AutoCAD plug-in (resources/autocad-addin). */
-  autocadAddinDir?: string | undefined;
   /** How external agents start the Hub's stdio MCP server (`t3lab hub`, 5.4); undefined when no CLI is found. */
   hubRelay: { command: string; args: string[] } | undefined;
   /** APS host for tests and the browser check (T3_APS_BASE_URL); default Autodesk's. */
@@ -109,20 +102,6 @@ export function findUiDir(env: NodeJS.ProcessEnv = process.env): string | undefi
   return candidates.find((c) => c && existsSync(join(c, "index.html")));
 }
 
-/** The bundled Revit add-in: T3_ADDIN_DIR, resources/revit-addin next to the bundled Core, or the packaged resources in the repo. */
-export function findAddinDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [env.T3_ADDIN_DIR, join(resourcesDir(), "revit-addin"), join(here, "..", "..", "desktop", "src-tauri", "resources", "revit-addin")];
-  return candidates.find((c) => c && existsSync(join(c, "addin.json")));
-}
-
-/** The bundled AutoCAD plug-in: T3_AUTOCAD_ADDIN_DIR or resources/autocad-addin. */
-export function findAutocadAddinDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [env.T3_AUTOCAD_ADDIN_DIR, join(resourcesDir(), "autocad-addin"), join(here, "..", "..", "desktop", "src-tauri", "resources", "autocad-addin")];
-  return candidates.find((c) => c && existsSync(join(c, "addin.json")));
-}
-
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -140,7 +119,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
     cliAccess: env.T3_CLI_ACCESS === "1",
-    bridgePath: defaultBridgePath(env),
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
     agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),
     acpRecordDir: env.T3_ACP_RECORD || undefined,
@@ -150,10 +128,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     uvPath: findUv(env),
     ...(port === 0 && env.T3_CORE_PORT_RANDOM !== "1" ? { preferredPort: DEFAULT_CORE_PORT } : {}),
     uiDir: findUiDir(env),
-    addinDir: findAddinDir(env),
     apsBaseUrl: env.T3_APS_BASE_URL || undefined,
     apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
-    autocadAddinDir: findAutocadAddinDir(env),
     policyFile: machinePolicyPath(env),
   };
 }

@@ -30,7 +30,7 @@ const release: CheckResult = {
 
 const noop = () => {};
 function render(state: UpdatesState, patch: Partial<UpdatesPanelViewProps> = {}) {
-  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], oldAddins: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
+  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
   return renderToStaticMarkup(<UpdatesPanelView {...props} />);
 }
 
@@ -101,12 +101,6 @@ describe("Settings → Updates", () => {
     expect(html).toContain("Open the download page");
     expect(html).toContain("ab".repeat(32));
     expect(html).not.toContain("Download and install");
-  });
-
-  it("warns when the Revit add-in is older than the app", () => {
-    const html = render({ phase: "idle", info: info({ version: "0.2.0" }) }, { appVersion: "0.2.0", oldAddins: [{ app: "Revit", version: "2025", addinVersion: "0.1.0" }] });
-    expect(html).toContain("Revit add-in is older than the app (Revit 2025: 0.1.0; app 0.2.0). Restart Revit after updating.");
-    expect(render({ phase: "idle", info: info() })).not.toContain("older than the app");
   });
 
   it("has a Stable / Beta switch and says switching back never downgrades", () => {

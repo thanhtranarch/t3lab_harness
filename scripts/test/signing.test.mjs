@@ -59,7 +59,7 @@ describe("Tauri signing config", () => {
     assert.ok(!JSON.stringify(tauriSigningConfig("trusted-signing", TRUSTED)).includes("secret"));
   });
 
-  it("signs the add-in DLLs with the same certificate or service", () => {
+  it("signs other files with the same certificate or service", () => {
     assert.deepEqual(signFilesCommand("pfx", PFX, ["a.dll", "b.dll"], "C:\\sdk\\signtool.exe"), {
       cmd: "C:\\sdk\\signtool.exe",
       args: ["sign", "/sha1", THUMB.toUpperCase(), "/s", "My", "/fd", "sha256", "/tr", DEFAULT_TIMESTAMP_URL, "/td", "sha256", "/d", "T3Lab Harness", "a.dll", "b.dll"],

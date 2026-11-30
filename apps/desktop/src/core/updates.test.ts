@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, mockBridge, olderAddins, UpdatesController, type UpdateInfo } from "./updates";
+import { compareVersions, mockBridge, UpdatesController, type UpdateInfo } from "./updates";
 
 const fast = (s: Parameters<typeof mockBridge>[0]) => mockBridge(s, { stepMs: 1 });
 
@@ -102,16 +102,6 @@ describe("versions", () => {
     expect(compareVersions("v1.0.0", "1.0.0")).toBe(0);
     expect(compareVersions("1.0.0-beta.1", "1.0.0")).toBe(-1);
     expect(compareVersions("x", "1.0.0")).toBeUndefined();
-  });
-
-  it("finds Revit add-ins older than the app", () => {
-    const hosts = [
-      { app: "Revit", version: "2025", addinVersion: "0.1.0" },
-      { app: "Revit", version: "2026", addinVersion: "0.2.0" },
-      { app: "Revit", version: "2024" },
-    ];
-    expect(olderAddins("0.2.0", hosts)).toEqual([{ app: "Revit", version: "2025", addinVersion: "0.1.0" }]);
-    expect(olderAddins("0.1.0", hosts)).toEqual([]);
   });
 });
 

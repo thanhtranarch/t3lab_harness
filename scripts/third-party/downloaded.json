@@ -173,6 +173,24 @@
       "separateProcess": true,
       "url": "https://aps.autodesk.com/terms-of-service",
       "note": "Autodesk's terms of use for APS. Loaded from Autodesk's CDN (developer.api.autodesk.com) when you open a cloud model; not redistributed and not in the installer."
+    },
+    {
+      "group": "Autodesk",
+      "name": "T3Lab Revit MCP add-in (thanhtranarch/t3lab_mcp-revit)",
+      "version": "pinned in packages/protocol/src/addins.lock.json",
+      "license": "MIT",
+      "separateProcess": true,
+      "url": "https://github.com/thanhtranarch/t3lab_mcp-revit",
+      "note": "Downloaded from its GitHub release when you press Install in Connections → Revit and AutoCAD add-ins (SHA-256 checked). It runs inside Revit and talks to the app over 127.0.0.1; not in the installer. Its installer may download the embeddable Python from python.org (PSF-2.0) when no Python 3.8+ is found."
+    },
+    {
+      "group": "Autodesk",
+      "name": "T3Lab CAD MCP add-in (thanhtranarch/t3lab_mcp-cad)",
+      "version": "pinned in packages/protocol/src/addins.lock.json",
+      "license": "LicenseRef-T3Lab",
+      "separateProcess": true,
+      "url": "https://github.com/thanhtranarch/t3lab_mcp-cad",
+      "note": "T3Lab's own add-in (same owner as this app); its repository has no LICENSE file yet. Downloaded from its GitHub release when you press Install (SHA-256 checked); it runs inside AutoCAD and talks to the app over 127.0.0.1; not in the installer."
     }
   ],
   "npmTextFiles": {

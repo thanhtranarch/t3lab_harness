@@ -1,17 +1,20 @@
 /**
- * A small sample Revit model for the eval set (agent router, Revit tasks). It answers the
- * add-in's read methods in process, so the real RevitServer tools run unchanged: an agent
- * that learns to use revit.levels / revit.elements / revit.sheets here uses the same tools on a
- * real model. Writes are refused, as everywhere in evals.
+ * A small sample Revit model for the eval set (agent router, Revit tasks). It answers the read
+ * tools of the external T3Lab Revit MCP add-in in process (same names and answer shapes), so the
+ * real HostToolServer runs unchanged: an agent that learns to use revit__query_elements /
+ * revit__list_datums / revit__list_sheets here uses the same tools on a real model. Writes are
+ * refused, as everywhere in evals.
  */
-import type { HostBridge } from "../bridge/hostBridge.js";
+import { HOST_ADDIN_LOCK, HOST_ADDINS, type HostAddinInstance } from "@t3lab/protocol";
+import type { WireCallResult, WireTool } from "../hosts/client.js";
+import type { HostConnection } from "../hosts/tools.js";
 
 type Row = Record<string, string | number | boolean | null>;
 
 const LEVELS: Row[] = [
-  { id: 311, name: "Level 1", elevationMm: 0 },
-  { id: 312, name: "Level 2", elevationMm: 3600 },
-  { id: 313, name: "Roof", elevationMm: 7200 },
+  { id: 311, name: "Level 1", elevation_mm: 0 },
+  { id: 312, name: "Level 2", elevation_mm: 3600 },
+  { id: 313, name: "Roof", elevation_mm: 7200 },
 ];
 
 interface El { id: number; category: string; family: string; type: string; level: string; params: Row }
@@ -31,77 +34,99 @@ const ELEMENTS: El[] = [
 ];
 
 const SHEETS: Row[] = [
-  { id: 510001, number: "A-101", name: "Level 1 Floor Plan", revision: "B", issueDate: "2026-10-01", drawnBy: "TT", checkedBy: "NV", views: 1 },
-  { id: 510002, number: "A-102", name: "Level 2 Floor Plan", revision: "A", issueDate: "2026-10-01", drawnBy: "TT", checkedBy: "NV", views: 1 },
-  { id: 510003, number: "A-201", name: "Elevations", revision: "C", issueDate: "2026-11-15", drawnBy: "TT", checkedBy: "NV", views: 4 },
+  { id: 510001, number: "A-101", name: "Level 1 Floor Plan", current_revision: "B", issue_date: "2026-10-01", drawn_by: "TT", checked_by: "NV", views: 1 },
+  { id: 510002, number: "A-102", name: "Level 2 Floor Plan", current_revision: "A", issue_date: "2026-10-01", drawn_by: "TT", checked_by: "NV", views: 1 },
+  { id: 510003, number: "A-201", name: "Elevations", current_revision: "C", issue_date: "2026-11-15", drawn_by: "TT", checked_by: "NV", views: 4 },
 ];
 
-const DOC = { title: "Sample Office", path: "C:\\Projects\\Sample Office.rvt", workshared: false, readOnly: false, active: true };
+const DOC = { title: "Sample Office", path: "C:\\Projects\\Sample Office.rvt", active: true, workshared: false, read_only: false, family: false };
 
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/^ost_/, "");
+const read = (name: string, title: string, description: string, properties: Record<string, unknown> = {}): WireTool => ({
+  name, title, description, inputSchema: { type: "object", properties }, annotations: { title, readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+});
+const doc = { revit_document: { type: "string", description: "Model to work in: title or path of an open model." } };
+const page = { limit: { type: "integer" }, offset: { type: "integer" } };
 
-function answer(method: string, p: Record<string, unknown>): unknown {
-  switch (method) {
-    case "document.info":
-      return { title: DOC.title, path: DOC.path, revitVersion: "2025", workshared: false, activeView: "Level 1", levels: LEVELS.length, sheets: SHEETS.length, views: 8 };
-    case "levels.list":
-      return { items: LEVELS };
-    case "grids.list":
-      return { items: [{ id: 321, name: "A", kind: "line" }, { id: 322, name: "B", kind: "line" }, { id: 323, name: "1", kind: "line" }, { id: 324, name: "2", kind: "line" }] };
-    case "categories.list": {
-      const counts = new Map<string, number>();
-      for (const e of ELEMENTS) counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
-      return { items: [...counts].map(([name, count]) => ({ name, builtIn: `OST_${name}`, count })) };
-    }
-    case "elements.query": {
-      const params = Array.isArray(p.parameters) ? (p.parameters as unknown[]).map(String) : [];
-      const all = ELEMENTS.filter((e) => norm(e.category) === norm(p.category) && (!p.level || norm(e.level) === norm(p.level)));
-      const offset = Number(p.offset ?? 0);
-      const limit = Number(p.limit ?? 100);
-      const items = all.slice(offset, offset + limit).map((e) => ({
-        id: e.id, family: e.family, type: e.type, level: e.level,
-        params: Object.fromEntries(params.map((n) => [n, e.params[n] ?? null])),
+/** The add-in's read tools the sample answers (names and annotations as in the pinned tools_snapshot.json). */
+export const SAMPLE_TOOLS: WireTool[] = [
+  read("get_revit_context", "Revit context", "Start here. Revit version, open models, active view, levels and project info."),
+  read("list_datums", "Levels and grids", "Levels (elevation_mm) and grids of a model.", doc),
+  read("query_elements", "Find elements", "Find elements by category, level, type or parameter; group_by returns counts; fields adds parameter values per element.", {
+    categories: { type: "array", items: { type: "string" } }, level: { type: "string" }, fields: { type: "array", items: { type: "string" } },
+    group_by: { type: "string", enum: ["category", "family", "type", "level"] }, detail: { type: "string", enum: ["count", "summary", "full"] }, ...page, ...doc,
+  }),
+  read("list_types", "List family types", "Family types of a category with instance counts.", { category: { type: "string" }, ...page, ...doc }),
+  read("list_sheets", "List sheets", "Sheets with number, name and current revision.", { number_contains: { type: "string" }, ...page, ...doc }),
+  read("list_views", "List views", "Views with type, level, scale and sheet.", { type: { type: "string" }, ...page, ...doc }),
+  read("get_element_info", "Element details", "All parameters of elements.", { element_ids: { type: "array", items: { type: "integer" } }, ...doc }),
+  read("get_selection", "Get selection", "Elements selected in Revit."),
+];
+
+function answer(name: string, p: Record<string, unknown>): unknown {
+  const offset = Number(p.offset ?? 0);
+  const limit = Number(p.limit ?? 200);
+  switch (name) {
+    case "get_revit_context":
+      return { addin: "T3LabRevit sample", revit: "Autodesk Revit 2025", documents: [DOC], active_view: { id: 700001, name: "Level 1", type: "FloorPlan" }, levels: LEVELS, project: { name: "Sample Office", number: "P-001" } };
+    case "list_datums":
+      return { levels: LEVELS, grids: [{ id: 321, name: "A" }, { id: 322, name: "B" }, { id: 323, name: "1" }, { id: 324, name: "2" }] };
+    case "query_elements": {
+      const cats = Array.isArray(p.categories) ? (p.categories as unknown[]).map(norm) : [];
+      const all = ELEMENTS.filter((e) => (!cats.length || cats.includes(norm(e.category))) && (!p.level || norm(e.level) === norm(p.level)));
+      if (p.group_by || (p.detail === "count" && !cats.length)) {
+        const key = (e: El) => (p.group_by === "level" ? e.level : p.group_by === "type" ? `${e.family}: ${e.type}` : p.group_by === "family" ? e.family : e.category);
+        const counts = new Map<string, number>();
+        for (const e of all) counts.set(key(e), (counts.get(key(e)) ?? 0) + 1);
+        return { total: all.length, group_by: p.group_by ?? "category", groups: [...counts].map(([k, count]) => ({ key: k, count })) };
+      }
+      if (p.detail === "count") return { total: all.length };
+      const fields = Array.isArray(p.fields) ? (p.fields as unknown[]).map(String) : [];
+      const elements = all.slice(offset, offset + limit).map((e) => ({
+        id: e.id, category: e.category, name: e.type || String(e.params.Name ?? ""), ...(e.family ? { family: e.family, type: e.type } : {}), level: e.level,
+        ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}),
       }));
-      return { items, total: all.length };
+      return { total: all.length, offset, elements, ...(offset + elements.length < all.length ? { next_offset: offset + elements.length } : {}) };
     }
-    case "element.parameters": {
-      const e = ELEMENTS.find((x) => x.id === Number(p.id));
-      if (!e) throw new Error(`No element with id ${String(p.id)}`);
-      return { name: e.params.Mark || e.params.Name || e.type, category: e.category, items: Object.entries(e.params).map(([name, value]) => ({ name, value, group: "Identity Data", storage: "String", readOnly: false, isType: false })) };
-    }
-    case "types.list": {
+    case "list_types": {
       const counts = new Map<string, Row>();
-      for (const e of ELEMENTS.filter((x) => norm(x.category) === norm(p.category))) {
+      for (const e of ELEMENTS.filter((x) => !p.category || norm(x.category) === norm(p.category))) {
         const k = `${e.family}|${e.type}`;
-        const r = counts.get(k) ?? { id: 600000 + counts.size, family: e.family, type: e.type, count: 0 };
-        r.count = Number(r.count) + 1;
+        const r = counts.get(k) ?? { id: 600000 + counts.size, category: e.category, family: e.family, name: e.type, instances: 0 };
+        r.instances = Number(r.instances) + 1;
         counts.set(k, r);
       }
-      return { items: [...counts.values()] };
+      return { total: counts.size, offset: 0, types: [...counts.values()] };
     }
-    case "sheets.list":
-      return { items: SHEETS, total: SHEETS.length };
-    case "views.list":
-      return { items: [{ id: 700001, name: "Level 1", viewType: "FloorPlan", level: "Level 1", scale: 100, sheet: "A-101" }, { id: 700002, name: "Level 2", viewType: "FloorPlan", level: "Level 2", scale: 100, sheet: "A-102" }], total: 2 };
-    case "selection.get":
-      return { items: [] };
-    case "selection.set":
-      return { selected: Array.isArray(p.ids) ? p.ids.length : 0 };
-    case "schedules.list":
-      return { items: [] };
+    case "list_sheets":
+      return { total: SHEETS.length, offset: 0, sheets: SHEETS.filter((s) => !p.number_contains || String(s.number).includes(String(p.number_contains))) };
+    case "list_views":
+      return { total: 2, offset: 0, views: [{ id: 700001, name: "Level 1", type: "FloorPlan", level: "Level 1", scale: 100, sheet: "A-101" }, { id: 700002, name: "Level 2", type: "FloorPlan", level: "Level 2", scale: 100, sheet: "A-102" }] };
+    case "get_element_info": {
+      const ids = Array.isArray(p.element_ids) ? (p.element_ids as unknown[]).map(Number) : [];
+      return { elements: ELEMENTS.filter((e) => ids.includes(e.id)).map((e) => ({ id: e.id, category: e.category, name: e.type, parameters: Object.entries(e.params).map(([n, v]) => ({ name: n, value: v })) })) };
+    }
+    case "get_selection":
+      return { count: 0, elements: [] };
     default:
-      throw new Error(`The sample model cannot answer ${method}: evals only read.`);
+      throw new Error(`The sample model cannot answer ${name}: evals only read.`);
   }
 }
 
-/** A HostBridge stand-in with one connected Revit window holding the sample model. */
-export function sampleRevitBridge(): HostBridge {
-  const session = { id: "sample", app: "Revit", version: "2025", document: { title: DOC.title, path: DOC.path }, documents: [DOC] };
-  const bridge = {
-    error: undefined,
-    sessions: () => [session],
-    locate: () => ({ session, document: DOC }),
-    request: async (_app: string, method: string, params: unknown) => answer(method, (params ?? {}) as Record<string, unknown>),
-  };
-  return bridge as unknown as HostBridge;
+/** A client stand-in with one running Revit holding the sample model. */
+export function sampleRevitConnection(): HostConnection {
+  const instance: HostAddinInstance = { port: 48910, pid: 1, version: HOST_ADDIN_LOCK.revit.version, hostVersion: "2025 (sample)", activeDocument: DOC.title, supported: true };
+  return {
+    id: "revit",
+    spec: HOST_ADDINS.revit,
+    scan: async () => [instance],
+    listTools: async () => SAMPLE_TOOLS,
+    callTool: async (name: string, args: Record<string, unknown>): Promise<WireCallResult & { instance: HostAddinInstance }> => {
+      try {
+        return { content: [{ type: "text", text: JSON.stringify(answer(name, args)) }], instance };
+      } catch (err) {
+        return { content: [{ type: "text", text: JSON.stringify({ error_code: "sample", message: err instanceof Error ? err.message : String(err) }) }], isError: true, instance };
+      }
+    },
+  } as HostConnection;
 }

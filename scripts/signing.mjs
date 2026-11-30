@@ -4,7 +4,7 @@
  *
  *   node scripts/signing.mjs mode                     unsigned | pfx | trusted-signing (also to GITHUB_OUTPUT); fails when half set
  *   node scripts/signing.mjs config --out <file>      the `tauri build --config` overlay (no file when unsigned)
- *   node scripts/signing.mjs sign <file>…             signs files the same way (the Revit add-in DLLs, before packaging)
+ *   node scripts/signing.mjs sign <file>…             signs other files the same way, before packaging
  *   node scripts/signing.mjs summary                  one line for the workflow summary
  *
  * Reads the secrets from the environment (see scripts/signing-lib.mjs). Never prints them.

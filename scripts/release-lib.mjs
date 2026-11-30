@@ -10,8 +10,6 @@ import { join } from "node:path";
 export const PUBKEY_PLACEHOLDER = "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY";
 /** The updater target of the Windows build (tauri-plugin-updater: `<os>-<arch>`). */
 export const WINDOWS_TARGET = "windows-x86_64";
-export const REVIT_YEARS = ["2024", "2025", "2026", "2027"];
-export const AUTOCAD_YEARS = ["2024", "2025", "2026", "2027"];
 
 // ── Channels ──────────────────────────────────────────────────────────────────
 
@@ -105,10 +103,6 @@ export const VERSION_FIELDS = [
   { file: "apps/cli/package.json", ...jsonVersion },
   { file: "packages/protocol/package.json", ...jsonVersion },
   { file: "apps/core/src/app.ts", ...regexField(/(export const VERSION = ")([^"]*)(")/) },
-  { file: "apps/revit-addin/T3Lab.Revit.csproj", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
-  { file: "apps/revit-addin/src/App.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
-  { file: "apps/autocad-addin/Directory.Build.props", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
-  { file: "apps/autocad-addin/src/T3Lab.AutoCAD.Core/Bridge/Hello.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
 ];
 
 /** { file: version } for every version field under `root`. */
@@ -200,8 +194,6 @@ export function releaseFileNames(version) {
   return {
     installer: `T3Lab-Harness-${version}-setup-win-x64.exe`,
     portable: `T3Lab-Harness-${version}-portable-win-x64.zip`,
-    addin: (year) => `T3Lab-Revit-Addin-${version}-Revit${year}.zip`,
-    autocad: `T3Lab-AutoCAD-Plugin-${version}.zip`,
     offline: `T3Lab-Harness-${version}-offline-win-x64.zip`,
   };
 }
@@ -222,10 +214,11 @@ function checkBase(baseUrl) {
 
 /**
  * latest.json for tauri-plugin-updater (static format), plus fields our UI reads:
- * `page` (download page), `installer` and `portable` (URL and SHA-256), `addins`.
+ * `page` (download page), `installer` and `portable` (URL and SHA-256), `offline`.
+ * The Revit and AutoCAD add-ins are not part of a release: they come from their own repositories.
  * Layout on the host: <base>/latest.json, <base>/index.html, <base>/<version>/<files>.
  */
-export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [], autocad, offline, channel = "stable" }) {
+export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, offline, channel = "stable" }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   checkBase(baseUrl);
   if (!installer?.file || !installer.sha256) throw new Error("The installer is missing");
@@ -243,8 +236,6 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
     page: [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
     installer: { url: installerUrl, sha256: installer.sha256 },
     ...(portable ? { portable: { url: joinUrl(baseUrl, version, portable.file), sha256: portable.sha256 } } : {}),
-    addins: addins.map((a) => ({ revit: a.revit, url: joinUrl(baseUrl, version, a.file), sha256: a.sha256 })),
-    ...(autocad ? { autocad: { url: joinUrl(baseUrl, version, autocad.file), sha256: autocad.sha256 } } : {}),
     ...(offline ? { offline: { url: joinUrl(baseUrl, version, offline.file), sha256: offline.sha256 } } : {}),
   };
 }
@@ -326,12 +317,11 @@ ${rows}
   <ul class="muted">
     <li>${
       signed
-        ? "The installer, the app and the Revit add-in are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
+        ? "The installer and the app are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
         : 'The files are not code-signed yet, so Windows SmartScreen shows a warning on the first run. Choose <b>More info</b>, then <b>Run anyway</b>, after you have checked the SHA-256 above (PowerShell: <span class="data">Get-FileHash &lt;file&gt;</span>).'
     }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
-    <li>The installer also installs the T3Lab Revit add-in for you, for every Revit 2024–2027 it finds (no admin rights). If Revit is open, restart it afterwards. The portable build installs it from Settings → Connections → <b>Install / repair add-in</b>.</li>
-    <li>The add-in zips are for a manual install only: close Revit, unzip into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span>, start Revit again.</li>
+    <li>The Revit and AutoCAD add-ins come from their own repositories (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad). Install them in the app: Connections → Revit and AutoCAD add-ins → <b>Install</b>.</li>
   </ul>
   <h2>What is new</h2>
   <pre>${esc(notes || "See CHANGELOG.md.").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</pre>
@@ -351,9 +341,11 @@ export const OFFLINE_FORMAT = "t3lab-offline-pack";
  * SHA256SUMS.txt against its updater signature (SHA256SUMS.txt.sig, added by CI), every file
  * against SHA256SUMS.txt, and the installer's own signature and version.
  *
- * `files`: [{ src, kind: "installer" | "signature" | "addin" | "knowledge" | "doc", dest? , bytes, sha256 }]
+ * `files`: [{ src, kind: "installer" | "signature" | "knowledge" | "doc", dest? , bytes, sha256 }]
+ * The Revit and AutoCAD add-ins are not in the pack: IT copies their pinned release zips into each
+ * user's data/hosts/downloads/<tag>/ (docs/it-deployment.md).
  */
-export function offlinePackLayout({ version, created, installer, signature, addins = [], knowledge = [], readme }) {
+export function offlinePackLayout({ version, created, installer, signature, knowledge = [], readme }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   if (!installer?.sha256 || !signature?.sha256) throw new Error("An offline pack needs the installer and its updater signature");
   const names = releaseFileNames(version);
@@ -365,7 +357,6 @@ export function offlinePackLayout({ version, created, installer, signature, addi
   const entries = [
     { ...installer, dest: `installer/${names.installer}` },
     { ...signature, dest: `installer/${names.installer}.sig` },
-    ...addins.map((a) => ({ ...a, dest: `addins/${safe(a.name)}` })),
     ...knowledge.map((k) => ({ ...k, dest: `knowledge/${safe(k.name)}` })),
   ];
   const manifest = {
@@ -375,7 +366,6 @@ export function offlinePackLayout({ version, created, installer, signature, addi
     created: new Date(created).toISOString().replace(/\.\d{3}Z$/, "Z"),
     installer: `installer/${names.installer}`,
     contents: {
-      addins: addins.map((a) => `addins/${safe(a.name)}`),
       knowledge: knowledge.length,
     },
   };

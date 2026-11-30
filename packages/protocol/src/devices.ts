@@ -84,7 +84,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
-  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
   "agents.setEnabled", "agents.check", "agents.setDelegatable", "project.create", "project.update",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
@@ -97,8 +97,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
-  // MCP package installs, the AutoCAD plug-in and skill edits: at the PC only (a phone may list and send skills).
-  "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
+  "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

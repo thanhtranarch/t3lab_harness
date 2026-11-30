@@ -32,7 +32,7 @@ export const ItPolicySchema = z
     cliAccess: OnOffSchema.optional(),
     /** "off": no MCP servers added in the app (Connections → Extensions) and no servers from mcp.json. */
     extensions: OnOffSchema.optional(),
-    /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. */
+    /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. The ids t3lab-revit-mcp and t3lab-autocad also decide the one-click install of the Revit / AutoCAD add-ins (hostAddins.install). */
     mcpCatalog: AllowListSchema.optional(),
     /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
     cloudProviders: AllowListSchema.optional(),

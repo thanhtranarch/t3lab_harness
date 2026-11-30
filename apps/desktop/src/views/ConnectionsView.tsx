@@ -12,8 +12,7 @@ import { ExtensionsPanel } from "./ExtensionsPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
-import { RevitAddinPanel } from "./RevitAddinPanel";
-import { AutocadAddinPanel } from "./AutocadAddinPanel";
+import { HostAddinsPanel } from "./HostAddinsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
@@ -354,16 +353,11 @@ export function ConnectionsView() {
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
 
       <h2 className="t3-title section">Autodesk</h2>
-      <h3 className="t3-label subsection">{t("conn.revitAddin")}</h3>
+      <h3 className="t3-label subsection" id="addins">{t("conn.hostAddins")}</h3>
       <p className="t3-muted lead">
-        {t("conn.revitLead")}
+        {t("conn.hostLead")}
       </p>
-      <RevitAddinPanel />
-      <h3 className="t3-label subsection">{t("conn.acadPlugin")}</h3>
-      <p className="t3-muted lead">
-        {t("conn.acadLead")}
-      </p>
-      <AutocadAddinPanel />
+      <HostAddinsPanel />
 
       <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
       <p className="t3-muted lead">

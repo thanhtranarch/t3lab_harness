@@ -662,6 +662,8 @@ body:has(.remote-pair) { overflow: auto; }
 .addin-panel .hint { margin-top: var(--t3-sp-3); }
 .addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
 .addin-result { margin-top: var(--t3-sp-4); }
+.addin-host { margin-top: var(--t3-sp-5); }
+.addin-output { margin-top: var(--t3-sp-3); padding: var(--t3-sp-3); max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--t3-r-md); background: var(--t3-surface-2); font-size: 12px; }
 .addin-restart { margin-top: var(--t3-sp-4); padding: var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border-left: 2px solid var(--t3-warn); }
 
 /* Hub 2: pipeline and parallel + judge cards, handoff note, memory proposals (5.6) */

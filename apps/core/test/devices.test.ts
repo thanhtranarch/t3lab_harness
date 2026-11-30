@@ -210,7 +210,7 @@ describe("device scopes (allow-list per method)", () => {
 
   it("the never-list is refused to every scope: settings, keys, accounts, tool servers, the catalogue, guards, Improve, pairing, updater, add-in, memory and pipeline editing, knowledge management", () => {
     for (const m of DEVICE_NEVER_METHODS) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
-    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "revitAddin.install", "mcpCatalog.connect", "mcpCatalog.install", "autocadAddin.install", "skills.save", "skills.delete"] as Method[]) {
+    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "hostAddins.install", "mcpCatalog.connect", "mcpCatalog.install", "skills.save", "skills.delete"] as Method[]) {
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
     }
     // No method is both allowed and on the never-list.
@@ -296,7 +296,7 @@ describe("device scopes (allow-list per method)", () => {
     const phone = await deviceSocket(token, "127.0.0.1", c.port);
     expect(await phone.call("device.self")).toEqual({ id: device.id, name: "Test phone", scopes: ["read", "approve", "send"] });
     expect(Array.isArray(await phone.call("conversation.list"))).toBe(true);
-    for (const m of ["core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "provider.addServer", "memory.create", "pipeline.save", "knowledge.addSources", "revitAddin.install", "revitAddin.uninstall"]) {
+    for (const m of ["core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "provider.addServer", "memory.create", "pipeline.save", "knowledge.addSources", "hostAddins.install", "hostAddins.uninstall"]) {
       await expect(phone.call(m, {}), m).rejects.toMatchObject({ code: "forbidden" });
     }
     // Taking away "send" closes the socket; the next connection may not send.
