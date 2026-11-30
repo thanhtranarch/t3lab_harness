@@ -47,6 +47,7 @@ import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 import type { ItPolicyState } from "./itPolicy.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
+import { TeamSettingsSchema, type TeamState } from "./team.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({
@@ -493,6 +494,16 @@ export const RequestSchemas = {
   "extensions.save": z.object({ extension: ExtensionInputSchema }),
   "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
   "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
+  /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
+  "team.get": z.object({}),
+  /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
+  "team.set": z.object({ settings: TeamSettingsSchema }),
+  /** Pulls (and, for a publisher, pushes) now. UI token only. */
+  "team.sync": z.object({}),
+  /** A conflict copy: "use" writes it on this PC (a publisher then shares it), "dismiss" deletes the copy. */
+  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]) }),
+  /** Adds an extension the team offers, after the user clicked Add. Secrets (env values, headers) are left empty. */
+  "team.addExtension": z.object({ id: z.string().min(1).max(40) }),
   /** Agent router (P1): the routing table and the latest comparison. UI token only. */
   "routing.get": z.object({}),
   /** Runs the BIM eval cases on 1 to 6 targets and proposes a table; returns at once, poll routing.eval. */
@@ -808,6 +819,11 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "extensions.save": Extension;
   "extensions.remove": { ok: true };
   "extensions.restart": Extension;
+  "team.get": TeamState;
+  "team.set": TeamState;
+  "team.sync": TeamState;
+  "team.conflict": TeamState;
+  "team.addExtension": TeamState;
   "routing.get": { table: RoutingTable; latest?: RoutingEval };
   "routing.evaluate": RoutingEval;
   "routing.eval": RoutingEval;

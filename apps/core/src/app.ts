@@ -73,10 +73,13 @@ import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
 import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
+import { homedir } from "node:os";
 import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
 import type { SecretSink } from "./aps/secretSink.js";
 import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
+import { TeamSync } from "./team/sync.js";
+import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
@@ -113,6 +116,8 @@ export interface Core {
   policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
+  /** Team sync through a shared folder (v2). */
+  team: TeamSync;
   /** Vision OCR of whole pages and title blocks with the page reader model (2.7, 8.1). */
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
@@ -158,6 +163,8 @@ export interface CoreOptions {
   skillsDir?: string | null;
   /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
   policy?: ItPolicy | ItPolicyState;
+  /** Team sync (tests): who this PC writes as "changed by". */
+  teamAuthor?: { user: string; machine: string };
   /** Watching the policy files (tests: shorter times, or false for none). Default: on when the policy is read from files. */
   policyWatch?: { debounceMs?: number; pollMs?: number } | false;
   /** Settings → Network (tests): network.json (null: memory), the keychain, the Windows proxy reader, and whether to set the process-wide dispatcher. */
@@ -445,6 +452,30 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
   const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
+  // Team sync (v2): skills, checks, knowledge-base settings, prices and extensions (offered only)
+  // through a shared folder; settings in team-sync.json, conflict copies in team-conflicts (memory only in tests).
+  const teamRef: { current?: TeamSync } = {};
+  const links: Links = () => (teamRef.current?.settings.projects ?? []).flatMap((l) => {
+    const p = store.getProject(l.projectId);
+    return p ? [{ ...l, name: p.name }] : [];
+  });
+  const pricesFile = opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json");
+  const team = new TeamSync({
+    file: memoryOnly ? null : join(cfg.dataDir, "team-sync.json"),
+    conflictsDir: memoryOnly ? null : join(cfg.dataDir, "team-conflicts"),
+    adapters: [skillsAdapter(skills), checksAdapter(checks, links), knowledgeAdapter(kb, links), pricesAdapter(prices, pricesFile), extensionsAdapter(extensions)],
+    policy: () => policy.policy,
+    ...(opts.teamAuthor ? { me: opts.teamAuthor } : {}),
+    isSecret: (s) => masker.holds(s), // provider and server keys, extension env values, the Core's own tokens
+    localPaths: [homedir(), ...(memoryOnly ? [] : [cfg.dataDir])],
+    addExtension: async (d) => {
+      policy.require(policy.extensions());
+      await extensions.save(extensionInput(d));
+    },
+  });
+  teamRef.current = team;
+  if (team.loadError) console.error(`[core] ${team.loadError}`);
+  team.start();
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
@@ -497,7 +528,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
-    policy, network,
+    policy, network, team,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
   corePort = server.port;
@@ -560,6 +591,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       if (policy.userTools()) userTools.attach(tools);
       else if (tools.has(USER_TOOL_SERVER)) await tools.remove(USER_TOOL_SERVER);
     }
+    // Team sync: the timer stops when the policy turns it off and runs again when it allows it (teamSync, teamFolder).
+    team.start();
     const cat = await catalog.applyPolicy();
     if (cat.stopped.length || cat.started.length) console.error(`[core] Policy: catalogue servers stopped ${cat.stopped.join(", ") || "none"}, started ${cat.started.join(", ") || "none"}`);
     applyCli();
@@ -593,7 +626,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     network,
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
+    team,
     close: async () => {
+      team.stop();
       policyWatcher?.close();
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();

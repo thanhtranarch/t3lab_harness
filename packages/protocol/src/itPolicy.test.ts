@@ -11,6 +11,8 @@ import {
   policyAllowsCloudFallback,
   policyAllowsLan,
   policyAllowsRemote,
+  policyAllowsTeamPublish,
+  policyAllowsTeamSync,
   policyManages,
   policyUpdateChannels,
 } from "./itPolicy.js";
@@ -95,7 +97,18 @@ describe("IT policy schema", () => {
     expect(policyManages({ externalAgents: [] })).toBe(true);
   });
 
-  it("knows the fifteen documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy"]);
+  it("team sync: off, follow only, or a fixed folder; a broken file turns it off", () => {
+    expect(policyAllowsTeamSync({}) && policyAllowsTeamPublish({})).toBe(true);
+    expect(policyAllowsTeamSync({ teamSync: "follow" })).toBe(true);
+    expect(policyAllowsTeamPublish({ teamSync: "follow" })).toBe(false);
+    expect(policyAllowsTeamSync({ teamSync: "off" })).toBe(false);
+    expect(policyAllowsTeamSync(parseItPolicy("{").policy)).toBe(false);
+    expect(parseItPolicy(JSON.stringify({ teamFolder: "\\\\srv\\bim\\team" })).policy.teamFolder).toBe("\\\\srv\\bim\\team");
+    expect(parseItPolicy(JSON.stringify({ teamFolder: "  " })).error).toMatch(/teamFolder/);
+    expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
+  });
+
+  it("knows the seventeen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
   });
 });

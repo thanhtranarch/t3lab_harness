@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
+import { TeamSettings } from "./TeamSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -42,7 +43,7 @@ export function SettingsView() {
   const [remotes, setRemotes] = useState<AgentDescriptor[]>([]);
   const [userTools, setUserTools] = useState<UserTool[]>([]);
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
-  const [page, setPage] = useState<"general" | "permissions" | "devices" | "network">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : location.hash === "#network" ? "network" : "general"));
+  const [page, setPage] = useState<"general" | "permissions" | "devices" | "network" | "team">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : location.hash === "#network" ? "network" : location.hash === "#team" ? "team" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
@@ -72,8 +73,9 @@ export function SettingsView() {
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "permissions"} onClick={() => setPage("permissions")}>{t("settings.permissions")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>{t("settings.devices")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "network"} onClick={() => setPage("network")}>{t("settings.network")}</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "team"} onClick={() => setPage("team")}>{t("settings.team")}</button>
       </div>
-      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : page === "network" ? <NetworkSettings /> : <>
+      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : page === "network" ? <NetworkSettings /> : page === "team" ? <TeamSettings /> : <>
 
       <PolicySummary state={policy} />
 
@@ -221,6 +223,12 @@ export function SettingsView() {
                 <span className="t3-faint">{aps?.state === "signed-in" ? t("settings.apsNoCall") : t("settings.apsNotSignedIn")}</span>
               )}
             </td>
+          </tr>
+          <tr>
+            <td>{t("settings.teamSync")}</td>
+            <td className="t3-muted">{t("settings.teamSyncTo")}</td>
+            <td className="t3-muted">{t("settings.teamSyncWhen")}</td>
+            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("team")}>{t("settings.team")}</button></td>
           </tr>
           <tr>
             <td>{t("settings.external")}</td>

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 15] = [
+pub const FIELDS: [&str; 17] = [
     "version",
     "contact",
     "maxMode",
@@ -25,6 +25,8 @@ pub const FIELDS: [&str; 15] = [
     "updates",
     "a2aPublish",
     "proxy",
+    "teamSync",
+    "teamFolder",
 ];
 
 /// The text the Core and the UI use for anything the policy turned off.
@@ -67,6 +69,8 @@ pub fn valid(v: &Value) -> bool {
         "externalAgents" | "mcpCatalog" | "cloudProviders" => allow_list(v),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),
         "proxy" => valid_proxy(v),
+        "teamSync" => matches!(v.as_str(), Some("on" | "off" | "follow")),
+        "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
         _ => false,
     })
 }

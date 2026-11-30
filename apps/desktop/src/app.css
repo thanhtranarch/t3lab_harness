@@ -1129,6 +1129,16 @@ body:has(.remote-pair) { overflow: auto; }
 .prices-num { width: 12ch; text-align: right; }
 .prices-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 
+/* Settings → Team (team sync through a shared folder) */
+.team { display: grid; gap: var(--t3-sp-4); max-width: 110ch; }
+.team > .t3-table { width: 100%; }
+.team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.team-folder .t3-input { width: 100%; }
+.team-role, .team-kinds { display: grid; gap: var(--t3-sp-2); border: 0; margin: 0; padding: 0; }
+.team-role label, .team-kinds label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-2); }
+.team-project .t3-input { width: 24ch; }
+.team-problems { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-1); }
+
 /* IT policy (docs/it-deployment.md): "Managed by your organization" notes and the Settings summary. */
 .policy-note { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-5); margin: 0 0 var(--t3-sp-5); max-width: 100ch; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
 .policy-note-text { margin: 0; }

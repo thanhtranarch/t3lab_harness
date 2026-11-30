@@ -47,6 +47,10 @@ export const ItPolicySchema = z
     a2aPublish: OnOffSchema.optional(),
     /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
     proxy: ProxySettingsSchema.optional(),
+    /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
+    teamSync: z.enum(["on", "off", "follow"]).optional(),
+    /** The only team folder allowed, e.g. "\\\\server\\bim\\T3Lab team". The user still opts in. */
+    teamFolder: z.string().trim().min(1).max(1000).optional(),
   })
   .strict();
 
@@ -70,6 +74,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cloudFallback: "off",
   updates: "off",
   a2aPublish: "off",
+  teamSync: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -134,6 +139,10 @@ export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agen
 export const policyAllowsCatalogEntry = (p: ItPolicy, id: string): boolean => allowListAllows(p.mcpCatalog, id);
 /** A cloud account by its kind ("anthropic", "bedrock", …) or its id. */
 export const policyAllowsCloudAccount = (p: ItPolicy, account: { id: string; kind: string }): boolean => allowListAllows(p.cloudProviders, account.kind, account.id);
+
+/** Team sync: allowed at all, and publishing allowed. */
+export const policyAllowsTeamSync = (p: ItPolicy): boolean => p.teamSync !== "off";
+export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== "off" && p.teamSync !== "follow";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {

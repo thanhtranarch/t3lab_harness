@@ -36,6 +36,9 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   lines.push(...list(p.mcpCatalog, "policy.lineCatalogOff", "policy.lineCatalogOnly"));
   lines.push(...list(p.cloudProviders, "policy.lineCloudOff", "policy.lineCloudOnly"));
   if (p.cloudFallback === "off" && p.cloudProviders !== "off") lines.push(t("policy.lineFallbackOff"));
+  if (p.teamSync === "off") lines.push(t("policy.lineTeamOff"));
+  else if (p.teamSync === "follow") lines.push(t("policy.lineTeamFollow"));
+  if (p.teamFolder && p.teamSync !== "off") lines.push(t("policy.lineTeamFolder", { folder: p.teamFolder }));
   const ch = policyUpdateChannels(p);
   if (!ch.length) lines.push(t("policy.lineUpdatesOff"));
   else if (ch.length === 1) lines.push(t("policy.lineUpdatesOnly", { channel: ch[0]! }));

@@ -124,6 +124,8 @@ Connections update without a restart. What happens per field:
 | `updates` | Read by the app at every update check | Same |
 | `a2aPublish` | Running tasks of A2A callers stop; the Agent Card and every call get HTTP 403 | Published agents answer again if the user's switch is on |
 | `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
+| `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
+| `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
 
 A request to a model that is already streaming finishes. Programs that are already running
 (extension servers, external agents, the knowledge worker) keep the proxy settings they started
@@ -150,6 +152,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |
 | `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
+| `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
+| `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
 
 Example (a design office with local models only):
 
@@ -171,9 +175,9 @@ Example (a design office with local models only):
 
 Where it is enforced: the Core (`apps/core/src/policy/policy.ts`, the file watcher in
 `apps/core/src/policy/watch.ts`, RPC dispatch in `apps/core/src/api/server.ts`, the agent
-registry, provider registry, fallback, MCP catalogue, extensions, the phone routes and the network
-settings in `apps/core/src/net/`) and the Shell for `updates` and the updater's proxy
-(`apps/desktop/src-tauri/src/policy.rs`, `netcfg.rs`).
+registry, provider registry, fallback, MCP catalogue, extensions, the phone routes, the network
+settings in `apps/core/src/net/` and team sync in `apps/core/src/team/sync.ts`) and the Shell for
+`updates` and the updater's proxy (`apps/desktop/src-tauri/src/policy.rs`, `netcfg.rs`).
 The UI only shows it (`policy.get`, UI token only). Refusals read "Turned off by your
 organization's policy."
 

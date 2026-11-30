@@ -55,6 +55,7 @@ import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import type { AddinInstaller } from "../addin/install.js";
 import type { AutocadInstaller } from "../addin/autocadInstall.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
+import { TeamError, type TeamSync } from "../team/sync.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
@@ -163,6 +164,8 @@ export interface ServerDeps {
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** Team sync through a shared folder (v2). UI token only. */
+  team?: TeamSync;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
@@ -211,6 +214,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Team sync writes to a shared folder and changes skills, checks and prices here.
+  "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
@@ -218,6 +223,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
 ]);
+
+/** Saves of things team sync may share: a publisher pushes them soon after (v2). */
+const TEAM_CHANGES: ReadonlySet<Method> = new Set<Method>(["skills.save", "skills.delete", "checks.set", "knowledge.setSettings", "prices.set", "extensions.save", "extensions.remove"]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
 const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart", "remote.tailscaleServe"]);
@@ -623,6 +631,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         if (err instanceof IdempotencyConflict) throw new RpcFailure("bad_request", err.message);
         throw err;
       }
+      if (TEAM_CHANGES.has(method)) d.team?.changed();
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
       return result;
     };
@@ -655,6 +664,30 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       switch (method) {
         case "policy.get":
           return policy.uiState;
+        case "team.get":
+        case "team.set":
+        case "team.sync":
+        case "team.conflict":
+        case "team.addExtension": {
+          if (!d.team) throw new RpcFailure("internal", "Team sync is not available");
+          try {
+            if (method === "team.get") return d.team.state();
+            if (method === "team.set") return d.team.setSettings(RequestSchemas["team.set"].parse(raw).settings);
+            if (method === "team.sync") {
+              await d.team.sync();
+              return d.team.state();
+            }
+            if (method === "team.conflict") {
+              const q = RequestSchemas["team.conflict"].parse(raw);
+              return d.team.resolveConflict(q.id, q.action);
+            }
+            policy.require(policy.extensions());
+            return await d.team.addExtension(RequestSchemas["team.addExtension"].parse(raw).id);
+          } catch (err) {
+            if (err instanceof TeamError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
         case "network.get":
         case "network.set":
         case "network.test": {
