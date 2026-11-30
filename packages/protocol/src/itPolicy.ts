@@ -42,6 +42,8 @@ export const ItPolicySchema = z
     cloudFallback: OnOffSchema.optional(),
     /** In-app updates: "off", or the only channel allowed ("stable" / "beta"). */
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
+    /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
+    a2aPublish: OnOffSchema.optional(),
   })
   .strict();
 
@@ -64,6 +66,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cloudProviders: "off",
   cloudFallback: "off",
   updates: "off",
+  a2aPublish: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -117,6 +120,8 @@ export function allowListAllows(list: ItPolicyAllowList | undefined, ...ids: (st
 export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== "off";
 /** The LAN listener: needs remote clients too. */
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
+/** Publishing Harness agents over A2A (9.8). */
+export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";

@@ -33,6 +33,7 @@ import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
+import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
@@ -572,6 +573,8 @@ export const RequestSchemas = {
   "agents.setA2aKey": z.object({ id: z.string().regex(A2A_ID_RE), apiKey: z.string().max(8000) }),
   /** Removes a remote agent and what it remembered per chat. UI only. */
   "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
+  /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
+  ...A2aPublishRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -621,7 +624,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, UserToolResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, UserToolResults, A2aPublishResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

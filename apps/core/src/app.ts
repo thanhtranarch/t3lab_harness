@@ -71,6 +71,7 @@ import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
+import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
 import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
@@ -103,6 +104,8 @@ export interface Core {
   policy: OrgPolicy;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
+  /** Agents published over A2A (9.8). */
+  a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
   close(): Promise<void>;
 }
 
@@ -432,6 +435,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.autocadAddin?.fs ? { fs: opts.autocadAddin.fs } : {}),
     autocadRunning: () => (bridge?.sessions().some((s) => s.app === "AutoCAD") ?? false) || autocadProcessRunning(),
   });
+  // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
+  const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
+  if (a2aPublishStore.loadError) console.error(`[core] ${a2aPublishStore.loadError}`);
+  const a2aHost = new A2aTaskHost({ publish: a2aPublishStore, store, bus, runner, permissions, masker });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   let server: RunningServer | undefined;
@@ -441,7 +448,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     policy,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -478,9 +486,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     fallback,
     scanTables,
     policy,
+    a2aPublish: { store: a2aPublishStore, host: a2aHost },
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();
+      a2aHost.stopWhere(() => true);
       await server.close();
       await runner.closeSessions();
       await hubListener?.close();
