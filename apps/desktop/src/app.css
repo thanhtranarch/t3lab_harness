@@ -1062,3 +1062,8 @@ body:has(.remote-pair) { overflow: auto; }
   .side.side--start-open { align-self: stretch; }
   .chat-start-tasks { grid-template-columns: 1fr; }
 }
+
+/* Generative BIM UI blocks in answers (P5) */
+.ui-block { margin: var(--t3-sp-4) 0; padding: var(--t3-sp-4) var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); justify-items: start; overflow-x: auto; }
+.ui-block .t3-table { min-width: 100%; }
+.ui-steps { margin: 0; padding-left: 1.4em; }

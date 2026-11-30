@@ -99,7 +99,7 @@ function costRank(s: RouteScore): number {
 /**
  * Per tag: among targets with no errors whose accuracy is at least minAccuracy and within
  * `tolerance` of the best, the cheapest, then the fastest. Tags where nobody is good enough get
- * no route. The fallback is the target with the best mean accuracy over its error-free tags.
+ * no route. The fallback is the target with the best mean accuracy over its error-free tags, if that reaches minAccuracy.
  */
 export function proposeRoutes(scores: RouteScore[], opts: ProposeOptions = {}): RoutingTable {
   const min = opts.minAccuracy ?? ROUTING_DEFAULTS.minAccuracy;
@@ -122,7 +122,8 @@ export function proposeRoutes(scores: RouteScore[], opts: ProposeOptions = {}): 
     e.n += s.cases;
     byTarget.set(k, e);
   }
-  const fallback = [...byTarget.values()].filter((e) => e.n > 0).sort((a, b) => b.sum / b.n - a.sum / a.n)[0]?.t;
+  // A weak target is no fallback: without one the chat's own model answers.
+  const fallback = [...byTarget.values()].filter((e) => e.n > 0 && e.sum / e.n >= min).sort((a, b) => b.sum / b.n - a.sum / a.n)[0]?.t;
   return { routes, ...(fallback ? { fallback } : {}) };
 }
 

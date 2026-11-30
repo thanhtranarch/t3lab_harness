@@ -15,6 +15,7 @@ import {
   type ModelResponsePayload,
   type RunFailedPayload,
   type ToolSpec,
+  UI_BLOCKS_INSTRUCTIONS,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
@@ -136,7 +137,9 @@ export class NativeAgent implements AgentRuntime {
     // "Answer only from sources": its rules go first in the harness instructions.
     // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
     const answerIn = this.answerLanguage();
-    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", answerIn ?? ""].filter((x) => x.trim());
+    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view.
+    const blocks = specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, answerIn ?? ""].filter((x) => x.trim());
     const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
     const history = async () => {
       if (ctx.context) {

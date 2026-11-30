@@ -2186,4 +2186,13 @@ export const en = {
     tag_knowledge: "Knowledge (grounded)",
     tag_other: "Other",
   },
+  ui: {
+    id: "Id",
+    name: "Name",
+    category: "Category",
+    level: "Level",
+    sheet: "Sheet",
+    title: "Title",
+    openSheet: "Open sheet",
+  },
 };

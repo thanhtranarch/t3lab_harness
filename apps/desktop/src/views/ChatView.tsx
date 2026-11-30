@@ -1,4 +1,4 @@
-import { AUTO_AGENT_ID, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -17,6 +17,7 @@ import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
+import { UiBlockView } from "./UiBlocks";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
@@ -881,7 +882,10 @@ export function ChatView() {
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : "a-text"}>
                 {m.role === "assistant" && !m.streaming && m.text ? (
-                  <AnswerText text={m.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />
+                  // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
+                  splitAnswer(m.text).map((part, i) => part.kind === "block"
+                    ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
+                    : <AnswerText key={i} text={part.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />)
                 ) : (
                   m.text
                 )}

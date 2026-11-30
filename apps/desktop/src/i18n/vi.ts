@@ -2187,4 +2187,13 @@ export const vi: Catalogue = {
     tag_knowledge: "Tri thức (theo nguồn)",
     tag_other: "Khác",
   },
+  ui: {
+    id: "Id",
+    name: "Tên",
+    category: "Category",
+    level: "Level",
+    sheet: "Sheet",
+    title: "Tiêu đề",
+    openSheet: "Mở sheet",
+  },
 };

@@ -31,11 +31,14 @@ describe("proposeRoutes", () => {
   it("skips targets below the bar or with errors, and tags nobody passes", () => {
     const t = proposeRoutes([
       score(local, "files", 0.5), score(cloud, "files", 0.9), score(claude, "files", 1, { errors: 1 }),
-      score(local, "naming", 0.4), score(cloud, "naming", 0.6),
+      score(local, "naming", 0.4), score(cloud, "naming", 0.7),
     ]);
     expect(t.routes.files).toEqual(cloud);
     expect(t.routes.naming).toBeUndefined();
     expect(routeKey(t.fallback!)).toBe(routeKey(cloud));
+  });
+  it("gives no fallback when no target is good enough overall", () => {
+    expect(proposeRoutes([score(local, "files", 0.3), score(local, "knowledge", 0.9)]).fallback).toBeUndefined();
   });
   it("measured tokens beat unknown cost; then the faster one wins", () => {
     expect(proposeRoutes([score(claude, "search", 1, { tokensPerCase: 0 }), score(cloud, "search", 1)]).routes.search).toEqual(cloud);
