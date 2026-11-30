@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Builder tools.** Builder → Tools makes your own tools: an HTTP request (URL, headers and body with `{{input.x}}` and `{{secret.NAME}}`, values escaped) or a Python or Node.js script that reads JSON input and prints its answer. Test a tool with sample input before saving. The assistant, the `t3lab` CLI and MCP agents use them like other tools; HTTP tools ask before each call and script tools ask every time. Keys go to Windows Credential Manager, never into the tool file, and are masked in chats. A tool cannot call the app's own ports.
+
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.
 
 - **Chat history and reusable skills.** Search saved messages within the current project. Open a completed agent reply as an editable skill draft and save it for reuse with `$`.
