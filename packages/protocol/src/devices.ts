@@ -94,6 +94,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "aps.setClient", "aps.signIn", "aps.cancelSignIn", "aps.signOut", "aps.downloadInfo", "aps.download", "aps.viewerToken", "models.list",
   // Scanned tables: the reader model and its consent, stage 1 again and stage 2 runs are at the PC only.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
+  // The page reader model (vision OCR of pages and title blocks), its consent and runs: at the PC only.
+  "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",

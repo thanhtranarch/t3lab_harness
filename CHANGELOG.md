@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Read with AI (vision OCR of pages and title blocks).** Drawings → **Read with AI** sends a scanned page to a page reader model you choose (any model with image input from your live model lists) and keeps its text, in reading order with handwritten notes marked, like OCR text: search, page text, the sheet list, the drawing register and knowledge bases use it, shown as "Read by AI". **Read title block with AI** reads only the title block strip of sheets without a number or title and fills number, title, revision and the register fields. Before each run you see the pages, the estimated tokens (and cost) and where the images go; runs use the background queue, a page limit and the Run guards budget, and answers are cached per page and model. Nothing is sent before you turn the reader on; a cloud model asks first ("Page images leave this PC"). Agents get `drawings.read_page`, which asks before it runs.
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

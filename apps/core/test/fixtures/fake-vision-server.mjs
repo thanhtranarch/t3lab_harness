@@ -4,14 +4,23 @@
 // POST /v1/chat/completions (streamed) reads the draft cells from the request, needs an image part,
 // and answers the strict JSON with known corrections applied: corrections.json maps OCR text to the
 // true text ({"Rông": "Rộng"}). A draft text "INVALID" makes it answer prose instead (invalid JSON).
+// Page reads (drawings/vision.ts: "Page N: read all text." / "Page N: read the title block.") are
+// answered from `pages` ({"1:page": <answer object or raw string>, "2:title-block": …}); a page not
+// listed gets an empty answer.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-export function answerFor(body, corrections) {
+export function answerFor(body, corrections, pages = {}) {
   const user = body.messages.find((m) => m.role === "user");
   const parts = Array.isArray(user?.content) ? user.content : [{ type: "text", text: String(user?.content ?? "") }];
   const hasImage = parts.some((p) => p.type === "image_url" && String(p.image_url?.url ?? "").startsWith("data:image/"));
   const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  const pageRead = /^Page (\d+): read (all text|the title block)\./.exec(text);
+  if (pageRead) {
+    if (!hasImage) return "I need the image of the page.";
+    const a = pages[`${pageRead[1]}:${pageRead[2] === "all text" ? "page" : "title-block"}`] ?? { lines: [], titleBlock: {} };
+    return typeof a === "string" ? a : JSON.stringify(a);
+  }
   const json = text.slice(text.lastIndexOf("Cells as JSON:") + "Cells as JSON:".length).trim();
   const draft = JSON.parse(json);
   if (!hasImage) return "I need the image of the table.";
@@ -23,7 +32,7 @@ export function answerFor(body, corrections) {
   return JSON.stringify({ rows: draft.rows, cols: draft.cols, cells });
 }
 
-export function startFakeVision(port = 0, corrections = {}) {
+export function startFakeVision(port = 0, corrections = {}, pages = {}) {
   const log = [];
   const server = createServer((req, res) => {
     let raw = "";
@@ -39,7 +48,7 @@ export function startFakeVision(port = 0, corrections = {}) {
         const body = JSON.parse(raw);
         let content;
         try {
-          content = answerFor(body, corrections);
+          content = answerFor(body, corrections, pages);
         } catch (err) {
           content = `error: ${err.message}`;
         }
