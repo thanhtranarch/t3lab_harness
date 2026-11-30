@@ -17,10 +17,9 @@ import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
-import type { AutocadAddinResult, AutocadAddinStatus } from "./autocad.js";
+import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill } from "./skills.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
-import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
@@ -254,12 +253,14 @@ export const RequestSchemas = {
   "mcpCatalog.sources": z.object({}),
   /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
   "mcpCatalog.reload": z.object({}),
-  /** The T3Lab AutoCAD plug-in: AutoCAD years found, what is installed for this Windows user. User only. */
-  "autocadAddin.status": z.object({}),
-  /** Installs or repairs the plug-in bundle for the AutoCAD years found (side by side when AutoCAD has the old DLL open). User only. */
-  "autocadAddin.install": z.object({}),
-  /** Removes our bundle from the per-user ApplicationPlugins folder. User only. */
-  "autocadAddin.uninstall": z.object({}),
+  /** The Revit and AutoCAD add-ins (external repos): pinned release, installed version, running instances, job. Reads only. User only. */
+  "hostAddins.status": z.object({}),
+  /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
+  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional() }),
+  /** Runs the add-in's own check (installer -Check) and asks the running add-ins for `health`. User only. */
+  "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
+  /** Removes the add-in with its own uninstaller. User only. */
+  "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /** Creates or replaces a user or project skill file. User only. */
@@ -268,12 +269,6 @@ export const RequestSchemas = {
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
-  /** The T3Lab Revit add-in: Revit years found, what is installed for this Windows user. Reads files only. User only. */
-  "revitAddin.status": z.object({}),
-  /** Installs or repairs the add-in for every Revit year found (side by side when Revit has the old DLL open). User only. */
-  "revitAddin.install": z.object({}),
-  /** Removes our manifest and files from every Revit year (other add-ins are not touched). User only. */
-  "revitAddin.uninstall": z.object({}),
   /** PDF files in the project folder (all subfolders). */
   "drawings.list": z.object({ projectId: z.string() }),
   /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
@@ -729,15 +724,13 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "mcpCatalog.uninstall": McpCatalogItem;
   "mcpCatalog.sources": McpCatalogSources;
   "mcpCatalog.reload": McpCatalogSources;
-  "autocadAddin.status": AutocadAddinStatus;
-  "autocadAddin.install": AutocadAddinResult;
-  "autocadAddin.uninstall": AutocadAddinResult;
+  "hostAddins.status": HostAddinStatus[];
+  "hostAddins.install": HostAddinResult;
+  "hostAddins.check": HostAddinResult;
+  "hostAddins.uninstall": HostAddinResult;
   "skills.list": Skill[];
   "skills.save": Skill;
   "skills.delete": { ok: true };
-  "revitAddin.status": RevitAddinStatus;
-  "revitAddin.install": RevitAddinResult;
-  "revitAddin.uninstall": RevitAddinResult;
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
   "drawings.ocr": DrawingSet;

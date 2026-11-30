@@ -2,7 +2,7 @@ import { CloudProviders, takeCloudSecrets } from "./providers/cloudProviders.js"
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, agentLanguageInstruction } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
@@ -18,10 +18,10 @@ import { FilesServer } from "./tools/files.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
-import { HostBridge } from "./bridge/hostBridge.js";
-import { RevitServer } from "./tools/revit.js";
-import { AutocadServer } from "./tools/autocad.js";
-import { AutocadInstaller, autocadProcessRunning } from "./addin/autocadInstall.js";
+import { HostClient } from "./hosts/client.js";
+import { HostToolServer } from "./hosts/tools.js";
+import { HostAddinInstaller, type HostInstallerOptions } from "./hosts/install.js";
+import { revitReader } from "./knowledge/revitExport.js";
 import { SkillStore } from "./skills/skills.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
@@ -59,7 +59,6 @@ import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 import { Hub } from "./hub/hub.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
-import { AddinInstaller, addinEnvFrom, revitProcessRunning, type AddinFs } from "./addin/install.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
 import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
 import { ApsData } from "./aps/dm.js";
@@ -137,8 +136,11 @@ export interface CoreOptions {
   maxSteps?: number;
   /** Environment of the built-in MCP catalogue (APPDATA, PATH, platform); tests pass a fake one. */
   catalog?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; file?: string | null };
-  /** Revit bridge for Revit change sets when tests pass their own tools (with a RevitServer on it). */
-  bridge?: HostBridge;
+  /**
+   * The external Revit and AutoCAD add-ins (6.7): tests move the port ranges (a fake add-in), the
+   * token file and the installer's environment, fetch and runner.
+   */
+  hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -147,14 +149,10 @@ export interface CoreOptions {
   hubRelay?: { command: string; args: string[] } | null;
   /** Hub limits (tests). */
   hub?: { maxDepth?: number; askTimeoutMs?: number };
-  /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
-  addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
   /** APS (v1): tests pass a fake base URL, a fake browser opener and their own secret sink. */
   aps?: Partial<Pick<ApsAuthOptions, "baseUrl" | "openUrl" | "secrets" | "fetch" | "timeoutMs">> & { viewerBase?: string };
   /** Add the APS and clash tools to tools the test passed (they are always added to the built-in tools). */
   apsTools?: boolean;
-  /** AutoCAD plug-in install (6.7): tests pass a fake APPDATA and bundle. */
-  autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs };
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
   /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
@@ -250,8 +248,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let tools = opts.tools;
   // The same mcp.json servers are offered to external agents, which start their own copies.
   let mcpForAgents: McpServerConfig[] = [];
-  let bridge: HostBridge | undefined = opts.bridge;
-  let revitServer: RevitServer | undefined;
+  // The external Revit and AutoCAD add-ins answer on 127.0.0.1 (6.7); one client each.
+  const hostClient = (id: HostAddinId) =>
+    new HostClient(id, {
+      ...(opts.hosts?.ports?.[id] ? { ports: opts.hosts.ports[id]! } : {}),
+      ...(opts.hosts?.tokenFile !== undefined ? { tokenFile: opts.hosts.tokenFile } : {}),
+      client: { name: "T3Lab Harness", version: VERSION, session: String(process.pid) },
+    });
+  const hostClients: Record<HostAddinId, HostClient> = { revit: hostClient("revit"), autocad: hostClient("autocad") };
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
@@ -330,13 +334,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new DxfServer(formats));
     tools.add(new IfcServer(formats));
     tools.add(new TablesServer(formats, scanTables, (root) => store.listProjects().find((p) => p.rootFolder === root)?.id));
-    bridge = new HostBridge(cfg.bridgePath);
-    await bridge.start();
-    if (bridge.error) console.error(`[core] Revit bridge not started: ${bridge.error}`);
-    revitServer = new RevitServer(bridge);
-    tools.add(revitServer);
-    // The AutoCAD plug-in connects to the same pipe and says hello with app "AutoCAD" (6.7).
-    tools.add(new AutocadServer(bridge));
+    // The tools of the running Revit / AutoCAD add-ins; the last list is kept for when they are closed.
+    for (const id of HOST_ADDIN_IDS) {
+      tools.add(new HostToolServer(hostClients[id], { cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 }));
+    }
     // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
     const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
     mcpForAgents = mcp.servers;
@@ -425,16 +426,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const conv = store.getConversation(conversationId);
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
-    ...(bridge ? { revit: bridge } : {}),
+    revit: hostClients.revit,
     checks,
     projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
   });
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
-  const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches"), ...(bridge ? { revit: bridge } : {}) });
+  const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches") });
   // Issue reports (CSV / PDF / BCF) in data/reports; memory only in tests.
   const reports = new ReportService({ dir: opts.db ? null : join(cfg.dataDir, "reports"), changes, batches, issues });
-  revitServer ??= tools.get("revit") instanceof RevitServer ? (tools.get("revit") as RevitServer) : undefined;
-  if (revitServer) revitServer.batches = batches;
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
@@ -502,19 +501,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   hubListener = await startHubListener(hub, VERSION);
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
-  // Revit add-in, per user (6.7, 10.2): the same code as the installer hook. Revit counts as running
-  // when an add-in is connected or Revit.exe is in the process list; the app never closes it.
-  const addin = new AddinInstaller({
-    bundleDir: opts.addin?.bundleDir ?? cfg.addinDir,
-    env: addinEnvFrom(opts.addin?.env ?? process.env),
-    ...(opts.addin?.fs ? { fs: opts.addin.fs } : {}),
-    revitRunning: opts.addin?.revitRunning ?? (() => (bridge?.sessions().some((s) => s.app === "Revit") ?? false) || revitProcessRunning()),
-  });
-  const autocadAddin = new AutocadInstaller({
-    bundleDir: opts.autocadAddin?.bundleDir ?? cfg.autocadAddinDir,
-    env: addinEnvFrom(opts.autocadAddin?.env ?? opts.addin?.env ?? process.env),
-    ...(opts.autocadAddin?.fs ? { fs: opts.autocadAddin.fs } : {}),
-    autocadRunning: () => (bridge?.sessions().some((s) => s.app === "AutoCAD") ?? false) || autocadProcessRunning(),
+  // One-click install of the external add-ins (6.7): only on the user's click, the release pinned in
+  // addins.lock.json, SHA-256 checked. IT policy: the catalogue allow list (mcpCatalog) names them.
+  const hostAddins = new HostAddinInstaller({
+    dir: memoryOnly ? join(tmpdir(), `t3-hosts-${process.pid}`) : join(cfg.dataDir, "hosts"),
+    ...(opts.hosts?.installer ?? {}),
+    scan: (id) => hostClients[id].scan(),
+    allowed: (id) => policy.catalogEntry(HOST_ADDINS[id].catalogId),
   });
   // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
@@ -527,7 +520,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
@@ -637,7 +630,6 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       await runner.closeSessions();
       await hubListener?.close();
       await tools.stopAll();
-      await bridge?.stop();
       await knowledge.stop();
       await kb.close();
       network.close();

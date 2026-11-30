@@ -101,14 +101,14 @@ export const EVAL_CASES: EvalCase[] = [
     title: "Levels and an elevation from the Revit model",
     tags: ["revit"],
     prompt: "In the open Revit model, how many levels are there, and what is the elevation of Level 2 in millimetres?",
-    checks: [{ kind: "regex", pattern: "\\b3\\b|three" }, { kind: "regex", pattern: "3[ ,.]?600" }, { kind: "tool_used", tool: "revit__levels" }],
+    checks: [{ kind: "regex", pattern: "\\b3\\b|three" }, { kind: "regex", pattern: "3[ ,.]?600" }],
   },
   {
     id: "revit-doors-no-rating",
     title: "Doors without a fire rating on one level",
     tags: ["revit"],
     prompt: "In the Revit model, which doors on Level 1 have no Fire Rating? Give their Mark only.",
-    checks: [{ kind: "contains", text: "D-102" }, { kind: "contains", text: "D-104" }, { kind: "not_contains", text: "D-101" }, { kind: "not_contains", text: "D-201" }, { kind: "tool_used", tool: "revit__elements" }],
+    checks: [{ kind: "contains", text: "D-102" }, { kind: "contains", text: "D-104" }, { kind: "not_contains", text: "D-101" }, { kind: "not_contains", text: "D-201" }, { kind: "tool_used", tool: "revit__query_elements" }],
   },
   {
     id: "revit-door-types",
@@ -122,7 +122,7 @@ export const EVAL_CASES: EvalCase[] = [
     title: "Sheet revision from the model (Vietnamese)",
     tags: ["revit", "vietnamese"],
     prompt: "Trong model Revit đang mở, sheet A-201 đang ở revision nào?",
-    checks: [{ kind: "regex", pattern: "\\bC\\b" }, { kind: "tool_used", tool: "revit__sheets" }],
+    checks: [{ kind: "regex", pattern: "\\bC\\b" }, { kind: "tool_used", tool: "revit__list_sheets" }],
   },
 ];
 

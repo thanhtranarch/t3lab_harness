@@ -4,20 +4,16 @@
 
 .DESCRIPTION
   Runs the same commands as .github/actions/windows-build (the CI build without Authenticode or updater
-  signing): pnpm install, pnpm build, optional Revit add-in and AutoCAD plug-in builds, package:resources,
+  signing): pnpm install, pnpm build, package:resources,
   the packaged Core/CLI smoke test, tauri build with tauri.bundle.conf.json, and optionally the portable
   zip and the per-machine MSI. It checks the tools first and prints the paths of the files it made.
   It does not install the app (the CI action installs and uninstalls it; do that by hand if you want).
+  The Revit add-in and the AutoCAD plug-in are not built here: they live in their own repositories and
+  the app installs the release pinned in packages/protocol/src/addins.lock.json (Connections).
   Docs: docs/release.md "Build without GitHub Actions".
 
   Works in PowerShell 7 (pwsh) and Windows PowerShell 5.1. Keep this file ASCII only: Windows PowerShell
   5.1 reads a file without a BOM in the system code page (scripts/test/build-windows.test.mjs checks it).
-
-.PARAMETER Revit
-  Revit years to build the add-in for and ship in the installer, for example -Revit 2024,2025 (needs the .NET SDK).
-
-.PARAMETER AutoCAD
-  AutoCAD years to build the plug-in for, for example -AutoCAD 2026 (needs the .NET SDK).
 
 .PARAMETER Portable
   Also make T3Lab-Harness-portable-win-x64.zip (the exe, the resources and portable.flag).
@@ -26,20 +22,17 @@
   Also build the per-machine MSI for IT (src-tauri/tauri.msi.conf.json). Built last, as in CI.
 
 .EXAMPLE
-  pwsh -File scripts/build-windows.ps1 -Revit 2025,2026 -Portable
+  pwsh -File scripts/build-windows.ps1 -Portable
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
 #>
 [CmdletBinding()]
 param(
-  [string[]]$Revit = @(),
-  [string[]]$AutoCAD = @(),
   [switch]$Portable,
   [switch]$Msi
 )
 
 $ErrorActionPreference = "Stop"
-$Years = @("2024", "2025", "2026", "2027")
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Tauri = Join-Path $Repo "apps\desktop\src-tauri"
 $Problems = New-Object System.Collections.Generic.List[string]
@@ -48,16 +41,6 @@ function Write-Step([string]$Text) { Write-Host ""; Write-Host "==> $Text" -Fore
 function Write-Ok([string]$Text) { Write-Host "  ok    $Text" -ForegroundColor Green }
 function Write-Bad([string]$Text) { Write-Host "  FAIL  $Text" -ForegroundColor Red; $script:Problems.Add($Text) }
 function Write-Note([string]$Text) { Write-Host "  note  $Text" -ForegroundColor Yellow }
-
-# "-Revit 2024,2025" arrives as one string "2024,2025" through "pwsh -File"; split it either way.
-function Get-Years([string[]]$Given, [string]$Name) {
-  $out = @()
-  foreach ($g in $Given) { foreach ($y in ($g -split "[,\s]+")) { if ($y) { $out += $y.Trim() } } }
-  foreach ($y in $out) {
-    if ($Years -notcontains $y) { throw "-$Name ${y}: not a supported year. Use one or more of $($Years -join ', ')." }
-  }
-  return ,@($out | Select-Object -Unique)
-}
 
 # Runs a native command; stops with a clear message when it fails. Native stderr is not an error here
 # (Windows PowerShell 5.1 would otherwise turn it into one under ErrorActionPreference Stop).
@@ -85,8 +68,6 @@ function Get-Version([string]$Text) {
 }
 
 if ($env:OS -ne "Windows_NT") { throw "This script builds the Windows installer and runs on Windows only." }
-$RevitYears = Get-Years $Revit "Revit"
-$AutocadYears = Get-Years $AutoCAD "AutoCAD"
 Set-Location $Repo
 
 # ---------------------------------------------------------------------------------------------------
@@ -133,20 +114,6 @@ if (Test-Path $vswhere) {
   Write-Note "vswhere.exe not found, so the MSVC build tools could not be checked. Rust needs 'Desktop development with C++' from the Visual Studio Build Tools."
 }
 
-if ($RevitYears.Count -or $AutocadYears.Count) {
-  $sdks = Get-ToolOutput "dotnet" @("--list-sdks")
-  $sdkMajors = @()
-  if ($sdks) { $sdkMajors = @($sdks -split "`n" | ForEach-Object { $v = Get-Version $_; if ($v) { $v.Major } }) }
-  $needed = 8
-  if (($RevitYears + $AutocadYears) -contains "2027") { $needed = 10 }
-  $best = ($sdkMajors | Measure-Object -Maximum).Maximum
-  if (-not $sdks) { Write-Bad "The .NET SDK was not found (needed for -Revit / -AutoCAD). Install the .NET $needed SDK or later from dot.net." }
-  elseif ($best -lt $needed) { Write-Bad ".NET SDK $best found; the add-in builds for $((($RevitYears + $AutocadYears) | Select-Object -Unique) -join ', ') need the .NET $needed SDK or later (2027 targets .NET 10)." }
-  else { Write-Ok ".NET SDK $best (for the add-in builds)" }
-} else {
-  Write-Note "No -Revit / -AutoCAD years: the installer ships without the add-ins, unless earlier builds are in apps/revit-addin/bin/Release/<year> or apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/<year> (package:resources picks those up)."
-}
-
 if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
   Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build is unsigned and does not use it."
 }
@@ -166,17 +133,7 @@ Invoke-Native "pnpm install" { pnpm install --frozen-lockfile }
 Write-Step "pnpm build"
 Invoke-Native "pnpm build" { pnpm build }
 
-foreach ($y in $RevitYears) {
-  Write-Step "Revit add-in for Revit $y"
-  Invoke-Native "The Revit $y add-in build" { dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=$y }
-}
-foreach ($y in $AutocadYears) {
-  Write-Step "AutoCAD plug-in for AutoCAD $y"
-  Invoke-Native "The AutoCAD $y plug-in build" { dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=$y }
-}
-
-# package-resources.mjs takes the local builds from bin/Release/<year> (no --addin-dir needed).
-Write-Step "Package resources (bundled Core and CLI, pinned Node and uv, add-ins)"
+Write-Step "Package resources (bundled Core and CLI, pinned Node and uv)"
 Invoke-Native "pnpm package:resources" { pnpm package:resources --target win-x64 }
 
 Write-Step "Smoke-test the packaged Core and CLI with the bundled Node"

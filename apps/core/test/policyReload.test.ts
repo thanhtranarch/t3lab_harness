@@ -303,8 +303,8 @@ describe("each field, on → off and back, in a running Core", () => {
   it.skipIf(process.platform === "win32")("mcpCatalog: saved connections stop, and start again when allowed", async () => {
     const root = tmp();
     const appData = join(root, "AppData");
-    const bridge = join(appData, "T3LabRevitMCP", "bridge.py");
-    const python = join(appData, "T3LabRevitMCP", "python", "python.exe");
+    const bridge = join(appData, "T3LabRevit", "bridge.py");
+    const python = join(appData, "T3LabRevit", "python", "python.exe");
     mkdirSync(join(python, ".."), { recursive: true });
     writeFileSync(bridge, "# bridge\n");
     writeFileSync(python, `#!/bin/sh\nexec "${process.execPath}" "${demo}"\n`);

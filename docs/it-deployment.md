@@ -12,12 +12,12 @@ Items marked **[VERIFY]** could not be checked on a Windows PC yet.
 | File | `T3Lab Harness_<version>_x64-setup.exe` (NSIS) | `T3Lab Harness_<version>_x64_en-US.msi` (WiX) **[VERIFY name]** |
 | Admin rights | No | Yes |
 | Program folder | Tauri's per-user folder under `%LOCALAPPDATA%` (`T3Lab Harness`) **[VERIFY exact path]** | `C:\Program Files\T3Lab Harness\` (Tauri's WiX template: `ProgramFiles64Folder`, `InstallScope="perMachine"`) |
-| Revit / AutoCAD add-ins | Installed per user by the installer | **Not installed** by the MSI (section 4) |
+| Revit / AutoCAD add-ins | Not in either installer: from their own repositories, on the user's click in the app (section 4) | Same |
 | Updates | In the app (Settings → About and updates) | **Off in the app.** IT deploys each new MSI (section 3) |
 | Where to get it | Download page | The `release-msi` artifact of the release workflow (`.github/workflows/release.yml`); not on the download page |
 
 Both ship the same files: the app, a pinned Node runtime, the Core, the `t3lab` CLI, `uv`, the
-knowledge worker sources, the web app and the add-in builds. User data is always per user, in
+knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not included. User data is always per user, in
 `%LOCALAPPDATA%\T3Lab\Harness\data\`, also with the MSI. Secrets stay in each user's Windows
 Credential Manager.
 
@@ -56,31 +56,38 @@ embeddings) for each user; its installer part is refused when updates are off.
 
 ## 4. Revit and AutoCAD add-ins
 
-The NSIS installer runs `revit-addin\install.mjs` and `autocad-addin\install.mjs` per user. The MSI
-has no such step (WiX custom actions are not written). Choose one of these:
+The add-ins live in their own repositories, [thanhtranarch/t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit)
+and [thanhtranarch/t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad). Neither installer
+contains them. Each T3Lab Harness version pins one tested release of each in
+`packages/protocol/src/addins.lock.json` (tag, asset, SHA-256, supported add-in versions).
 
-1. **Each user, in the app:** Connections → Autodesk → *Install / repair add-in* (no admin rights).
-2. **Per machine, by IT** (all users of the PC), with the bundled Node, once per Revit year:
+1. **Each user, in the app** (no admin rights): Connections → Revit and AutoCAD add-ins → **Install**.
+   Only on that click the Core downloads the pinned asset over HTTPS from `github.com` (redirected to
+   `release-assets.githubusercontent.com` / `objects.githubusercontent.com`), refuses it unless its
+   SHA-256 matches the pin, checks the zip and runs the add-in's own installer for that user:
+   Revit's `install.ps1 -NoClients` (per user: `%APPDATA%\T3LabRevit` and
+   `%APPDATA%\Autodesk\Revit\Addins\<year>\T3LabRevit.addin`); AutoCAD's bundle is copied to
+   `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`. Revit's installer itself may download the
+   embeddable Python from `www.python.org` when no Python 3.8+ is on the PC **[VERIFY]**.
+2. **PCs without internet:** copy the pinned zips (same file names, e.g. `T3LabRevitMCP.zip`) to each
+   user's `%LOCALAPPDATA%\T3Lab\Harness\data\hosts\downloads\<tag>\` (the tag from
+   `addins.lock.json`, e.g. `v1.1.0`); Install uses that file when its SHA-256 matches, without the
+   network. For Revit without internet, also make sure Python 3.8+ is installed.
+3. **Per machine, by IT:** use each add-in's own installer and documentation (for Revit,
+   `install.ps1 -Source <zip>`; for AutoCAD, the bundle can go to the all-users
+   `%ProgramData%\Autodesk\ApplicationPlugins` **[VERIFY]**). Do not let users also install it per
+   user (Revit would show a duplicate add-in).
 
-   ```bat
-   set APP=C:\Program Files\T3Lab Harness
-   "%APP%\node\node.exe" "%APP%\revit-addin\install.mjs" layout --year 2026 --out "%ProgramData%\Autodesk\Revit\Addins\2026"
-   "%APP%\node\node.exe" "%APP%\autocad-addin\install.mjs" layout --out "%ProgramData%\Autodesk\ApplicationPlugins"
-   ```
+**Policy:** the existing `mcpCatalog` field also decides this. `"off"` turns the Install button off
+for both; a list allows only the ids it names: `t3lab-revit-mcp` (Revit), `t3lab-autocad` (AutoCAD).
+Check and Remove always work.
 
-   `layout` writes `T3Lab.Revit.addin` and `T3Lab\<version>\…` into that folder (the manifest
-   points to the DLL by a relative path). `%ProgramData%\Autodesk\Revit\Addins\<year>` is Revit's
-   all-users add-ins folder. For AutoCAD, `%ProgramData%\Autodesk\ApplicationPlugins` and
-   `%ProgramFiles%\Autodesk\ApplicationPlugins` are the all-users autoloader folders **[VERIFY on
-   AutoCAD 2024–2027]**. Repeat after each MSI upgrade, with Revit and AutoCAD closed.
-   **Do not do both:** a per-user copy and a per-machine copy with the same AddInId make Revit
-   show a duplicate add-in message. Tell users not to press *Install add-in* when IT deploys it.
-3. The per-year zips on the download page (`t3lab-revit-addin-<year>.zip`, `t3lab-autocad-plugin.zip`)
-   hold the same per-user layout and can be unzipped into the folders above.
+**Network:** the add-ins answer only on `127.0.0.1` (Revit 48910–48918, AutoCAD 48900–48908). The
+proxy and TLS notes of section 7 apply to the download.
 
-Not covered: removing per-machine add-ins on MSI uninstall (delete `T3Lab.Revit.addin` and the
-`T3Lab` folder by hand or with your deployment tool), and a policy field that blocks the in-app
-add-in install.
+Add-ins installed by earlier T3Lab Harness versions (`T3Lab.Revit.addin` and a `T3Lab` folder per
+Revit year, `T3Lab.AutoCAD.bundle`, also per-machine copies made with the old `install.mjs layout`)
+are not removed by an update: remove them by hand or with your deployment tool.
 
 ## 5. The policy file
 
@@ -147,7 +154,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
-| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. |
+| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |
@@ -192,11 +199,11 @@ Programs the app runs:
 | Program | Folder | Signed by |
 |---|---|---|
 | The app (`T3Lab Harness.exe` **[VERIFY name]**) | MSI: `C:\Program Files\T3Lab Harness\`; per user: the `T3Lab Harness` folder under `%LOCALAPPDATA%` | Your T3Lab release certificate, when the release was signed (docs/release.md "Code signing"); unsigned otherwise |
-| `node.exe` (Core, CLI, add-in installer) | `<program folder>\node\` | OpenJS Foundation (original Node.js signature) **[VERIFY]** |
+| `node.exe` (Core, CLI) | `<program folder>\node\` | OpenJS Foundation (original Node.js signature) **[VERIFY]** |
 | `uv.exe` (installs the knowledge worker) | `<program folder>\uv\` | As shipped by Astral **[VERIFY whether signed]** |
 | Python and its packages (OCR, embeddings), MCP servers installed from the catalogue | `%LOCALAPPDATA%\T3Lab\Harness\data\runtimes\` | Downloaded on the user's click; mostly unsigned |
 | External agents (Codex, Claude Code, …) | Wherever the user installed them | Their vendors |
-| Revit / AutoCAD add-in DLLs | Section 4 folders | Your T3Lab release certificate, when signed |
+| Revit / AutoCAD add-in DLLs, and `powershell.exe` running the Revit add-in's `install.ps1` | Section 4 folders; the installer runs from `…\data\hosts\tmp\` | As released by the add-in repositories (unsigned today) |
 
 Rules to allow:
 
@@ -216,8 +223,9 @@ Rules to allow:
 - The policy turns off the calls IT does not want: `cloudProviders`, `cloudFallback`,
   `updates`, `mcpCatalog`, `remoteClients`.
 - Hosts the app may call when the user acts: the model providers you allow, the update host
-  (unless updates are off), the catalogue's pinned download URLs, and Autodesk APS
-  (`developer.api.autodesk.com`).
+  (unless updates are off), the catalogue's pinned download URLs, GitHub release downloads of the
+  pinned add-ins (`github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
+  and Autodesk APS (`developer.api.autodesk.com`).
 
 ### Proxy
 
@@ -263,6 +271,6 @@ honours `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` (see the agent's own documentati
 1. Write `policy.json` (with `proxy` if the PCs need one), test it on one PC (Settings shows
    *Managed by your organization*; Settings → Network → *Test a connection* checks the proxy).
 2. Deploy the MSI with `msiexec /i … /qn` and the policy file to `%ProgramData%\T3Lab\`.
-3. Deploy the add-ins per machine, or let users install them in the app (not both).
+3. Let users install the add-ins in the app (or deploy them yourself, not both); offline PCs get the pinned zips in `data\hosts\downloads\<tag>\`.
 4. Add AppLocker / WDAC rules (section 6).
-5. For each new version: deploy the new MSI (and the add-in layout again).
+5. For each new version: deploy the new MSI (and, offline, the add-in zips it pins).

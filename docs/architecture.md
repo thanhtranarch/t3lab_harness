@@ -1687,7 +1687,87 @@ idle time to save RAM.
 
 ### 6.7 Autodesk specifics
 
-#### Revit
+#### External add-ins (current design, 2026-11-30)
+
+**[DECISION, 2026-11-30, the owner] The Revit and AutoCAD add-ins do not live in this repo.** They
+are [T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) (Revit 2022–2027) and
+[T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad) (AutoCAD / Civil 3D 2022–2027), each
+with its own release (`T3LabRevitMCP.zip`, `T3LabCAD.zip`). T3Lab Harness installs them with one click
+and talks to them; CI no longer builds any add-in (GitHub Actions minutes are limited). The sections
+"Revit" and "AutoCAD" below describe the add-ins that lived here until then and are kept as history.
+
+```mermaid
+flowchart LR
+  subgraph Harness["T3Lab Harness (Core)"]
+    Agent["Native agent"] --> PE["Permission Engine"] --> TS["HostToolServer revit / autocad<br/>(hosts/tools.ts)"]
+    TS --> CL["HostClient<br/>(hosts/client.ts)"]
+    UI["Connections → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
+  end
+  INS -->|"HTTPS, pinned tag,<br/>SHA-256 checked"| GH["GitHub release asset"]
+  CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
+  EXT["External agents"] -->|"stdio MCP"| BR["the add-in's bridge.py"] --> AD
+```
+
+- **Lock file:** `packages/protocol/src/addins.lock.json` pins, per host, the repository, release tag,
+  asset name, SHA-256 and size of the zip, its version, and the add-in versions this Harness supports
+  (`minVersion` … `maxVersionExclusive`). Install downloads exactly
+  `https://github.com/<repo>/releases/download/<tag>/<asset>`, never "latest". "Update available"
+  appears only when a newer Harness pins a newer tag. The SHA-256 is per tag: the add-in repositories
+  currently re-publish the zip under the same tag on every merge to main (`--clobber`), which changes
+  it; Install then refuses the file and tells the user to update Harness, and the bump workflow opens
+  a pull request with the new hash. They should publish only from tags. `.github/workflows/addins-bump.yml` (Ubuntu,
+  on a `repository_dispatch` "addin-released" from the add-in repos, weekly and by hand) moves the
+  lock to a newer release, copies its `tools_snapshot.json` to `apps/core/test/fixtures/addins/` and
+  opens a pull request; the add-in repos need a token secret with contents:write on this repo to send
+  the dispatch.
+- **Contract test:** `apps/core/test/hostContract.test.ts` checks the Harness's use of the add-ins
+  (tool names it calls, and the read / write class of every tool) against the pinned snapshot.
+- **Install (user action only):** `hostAddins.install` (UI token only). Size cap (the lock's size
+  + 5 %), SHA-256 must match the lock, zip checks before anything is written (`hosts/zip.ts`: expected
+  files, no `..`, absolute paths, drive letters, backslashes or symbolic links, entry and unpacked
+  size caps, CRC per entry), the manifest's version must be the lock's, then extraction into a new
+  folder under `data/hosts/tmp` (removed afterwards). Revit: the release's own `install.ps1 -NoClients`
+  runs non-interactively (`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass`, stdin
+  closed); the user's tick "also connect my other AI apps" drops `-NoClients`. AutoCAD: the release has
+  no installer, so the Core copies `T3LabCAD.bundle` to `%APPDATA%\Autodesk\ApplicationPlugins` and the
+  bridge folder to `%APPDATA%\T3LabCAD` (plus `register_mcp.py` with the tick). **Check** runs
+  `install.ps1 -Check` (AutoCAD: the files) and `health`; **Uninstall** runs `install.ps1 -Uninstall`
+  (AutoCAD: removes the bundle and the bridge files). Every install is logged with its SHA-256 in
+  `data/hosts/installs.jsonl`. Offline PCs: a zip IT puts at `data/hosts/downloads/<tag>/<asset>` is
+  used when its SHA-256 matches, without the network. IT policy: the existing `mcpCatalog` allow list
+  (`t3lab-revit-mcp`, `t3lab-autocad`) also governs these installs; no new policy field.
+- **Wire (`hosts/client.ts`):** one connection per request; `{"id","method","params"}` →
+  `{"id","result"}` or `{"id","error":{code,message}}`; methods `health`, `tools/list`, `tools/call`
+  (MCP-shaped results). The client probes the port range in parallel, keeps instances whose `health`
+  says `app: "T3LabRevit"` / `"T3LabCAD"`, refuses an add-in version outside the lock's range ("update
+  the add-in", nothing sent), needs `instance` (the port) when several windows run, and times out with
+  "may still finish". Ports 48884–48894 (the T3Lab pyRevit extension) are never probed; 48920–48998
+  are reserved. **Auth (wire protocol 1, Revit MCP 1.2.0 / CAD MCP 1.6.0):** the add-in writes a token
+  (64 hex characters) to `%APPDATA%\T3LabRevit\auth_token` (`T3LabCAD\auth_token`); the Core only
+  reads it (trimmed; 32–512 characters of `A-Za-z0-9-_`, else ignored) and never creates it. Every
+  request line, `health` included, carries it as top-level `"auth"`. `health` answers `protocol: 1`,
+  `auth_required: true`, `authorized: true` and the full record with a valid token, and only `app`,
+  `version`, `pid`, `port`, `protocol`, `auth_required`, `authorized: false` without one. Other
+  methods answer `{"code": -32001, "error_code": "unauthorized"}` (also `-32601` / `unknown_method`,
+  `-32603` / `internal_error`); the Core matches `error_code`, reads the file again and retries once,
+  since nothing ran. No `protocol` in `health` means protocol 0 (an add-in before auth): still used,
+  with "update the add-in". The lock's `minProtocol` … `maxProtocol` (0 … 1) is the supported range.
+- **Tools for native agents (`hosts/tools.ts`):** `revit__<tool>` / `autocad__<tool>` from the
+  running add-in's `tools/list` (cached in `data/hosts/<id>-tools.json` for when the host is closed),
+  plus `status`. Risk class per tool: the add-in's code tool (`send_code_to_revit`, `run_command`) →
+  execute; `readOnlyHint: true` → read; `destructiveHint: true` → destructive; anything else (or no
+  annotations) → write. Results are capped at 90 000 characters.
+- **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
+  ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).
+- **Not available any more** (the external add-ins have no equivalent yet), each kept working in a
+  degraded way with a clear message: staged Revit / AutoCAD change sets (no dry run: needs a
+  `dry_run` on `set_parameter`; sets made before can be read, selected and discarded, Apply is refused),
+  project checks after Apply (they ran on applied Revit sets), batch runs over closed files (needs a
+  file-info call like BasicFileInfo before opening, automatic answers to Revit dialogs during a
+  background open, dry run / apply per file, and save-as-new-central for detached workshared models),
+  `revit.propose_batch`. Old add-ins installed by earlier Harness versions are not removed by an update.
+
+#### Revit (history: the add-in in this repo until 2026-11-30)
 
 Fact that drives the design: **the Revit API can only be called inside the Revit process, on its
 main (UI) thread, in a valid API context.** An outside program cannot call it directly.
@@ -1807,9 +1887,9 @@ flowchart LR
   in. Also check whether Autodesk now offers official MCP servers and prefer them where they
   cover the need **[VERIFY]**.
 
-#### AutoCAD
+#### AutoCAD (history: the plug-in in this repo until 2026-11-30)
 
-**[DECISION, 2026-11-27] Built (v1): `apps/autocad-addin`.** A bridge logic library
+**[DECISION, 2026-11-27] Built (v1): `apps/autocad-addin`** (removed 2026-11-30, see "External add-ins"). A bridge logic library
 (`T3Lab.AutoCAD.Core`, netstandard2.0, no AutoCAD reference: pipe client, JSON, hello, dispatch,
 staged-change rules; tested with `dotnet run` on a fake drawing) and a thin host (`T3Lab.AutoCAD`,
 one build per year: 2024 .NET Framework 4.8, 2025–2026 .NET 8, 2027 .NET 10) compiled against
@@ -3180,7 +3260,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
 | Tools | Built-in Files tools limited to the project folder. MCP servers over stdio from `mcp.json`, with `readOnlyHint` / `trustedReadTools` |
 | Projects | Projects with instructions and a project folder |
-| Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit |
+| Revit read (step 2) | Add-in for Revit 2024–2027 over a named pipe, `revit.*` read tools, select and zoom in Revit. **Replaced 2026-11-30** by the external add-ins (row "External Revit and AutoCAD add-ins") |
 | Drawings (step 3) | Sheet index per PDF from page labels, bookmarks and title block text (pdf.js in the Core, cached per file); `drawings.*` read tools whose results carry sheet refs; PDF served to the UI from the project folder (UI token, byte ranges); viewer with pan, zoom, sheet list, properties card, highlight of a hit, mark a region and send it to the chat as an image (`chat.send` takes images). **Not done:** citations inside answer text (step 10), revision compare |
 | OCR (2.7, step 2 of the ladder) | Python knowledge worker `apps/knowledge-py` (RapidOCR 3.10, PP-OCRv6 small, onnxruntime, pypdfium2), installed only on request by the bundled, pinned `uv` into the data folder; started on demand, low priority, idle stop. Tiled detection at 200 dpi, lines read at full size, boxes in text-layer coordinates. `drawings.ocr` tool and RPC, OCR text cached per file version. Search ignores diacritics. Measured: about 8 s and 800 MB per A1 sheet on 4 cores. **Done later:** vision-model OCR (ladder step 3) for tables (row "Scanned tables") and for whole pages, handwriting and title blocks (row "Vision OCR: whole pages, handwriting and title blocks"). **Not done:** a larger model for Vietnamese |
 | Agent runtime (step 4) | `AgentRuntime` / `AgentSession` seam (5.2); the native tool loop is now `NativeAgent`; the Runner keeps the run lifecycle, one session per conversation and agent, and the shared tool and permission path. `chat.send` takes `agentId`; `agents.list`. No change for users |
@@ -3229,6 +3309,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta), `proxy` (system or manual, no-proxy list, root certificate file, PC certificate store) and `contact`. Read at start, and again whenever a file changes (`PolicyWatcher`, fs.watch plus a 10 s content compare; every field applied live, on → off and off → on, tested per field in `apps/core/test/policyReload.test.ts`; UI push `{ type: "policy" }`), from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, a policy field for the in-app add-in install, NTLM / Kerberos proxy sign-in and PAC scripts, and a check of the proxy and certificate store on a real domain PC. **Proxy (10.4):** Settings → Network (system / manual proxy, no-proxy, root certificate), applied live to the Core's fetch (undici dispatcher), Bedrock, child programs and the updater; tested with a local proxy in `apps/core/test/proxy.test.ts`. The policy is a guard for normal use, not a lock against a local administrator |
 | v2: agent wizard (Builder → Agents) | `packages/protocol/src/agentPresets.ts`: `AgentPresetSchema` (name, description, provider account + model from the provider's live list, reasoning level, harness instructions, tool list, knowledge bases, optional `maxSteps`), `presetAllowsTool`, `presetIdFor`. `apps/core/src/agents/presets.ts`: `AgentPresetStore` (`agent-presets.json` in the data folder, memory only in tests) and `PresetAgent`, a native agent (`kind: "native"`, `source: "preset"`) that wraps `NativeAgent` with a fixed model. **Decision:** `caps.choosesModel` is false, so the preset always runs with its own model and reasoning level (no per-message override; the chat hides its model picker, the Hub, pipelines and parallel runs give it no model, and `run.started` records its account and model); its instructions replace the Assistant's profile instructions, its turn limit overrides the profile's and the tool-result length is the profile's. Each preset is listed by `agents.list` (chat agent picker, Hub `agents_list` / `agent_delegate`, pipelines, parallel + judge, router targets, per-agent run guards) and is never blocked by the IT policy's `externalAgents` (it is not an external agent; the provider rules apply to its account). **Enforcement in the Core:** an `AgentScope` on the runtime (`allowsTool`, `knowledgeBases`) becomes the run's `allowTool` / `knowledgeBases` in the Runner: `TurnContext.tools()` offers the model only allowed tools, `runTool` refuses a call to any other ("Not allowed: … may not use …", the tool never runs; also for Hub tools of delegated runs), and `knowledge.search` gets `knowledgeBases` in its call context and `KnowledgeService.retrieve` reads only those bases (`kbIds`). Tool lists are "all" (default) or "only" servers and single tool ids, with "read tools only" on top; knowledge is "all of the chat's project" (default) or picked bases. RPCs `agentPresets.list` / `save` / `remove` / `test` are `USER_ONLY_METHODS` and on `DEVICE_NEVER_METHODS`; a phone can still pick a preset in its agent list and chat with it (`agents.list`, `chat.send` in the `send` scope). `agentPresets.test` runs the saved preset once in a new chat ("Test: <name>", in a chosen project) with read tools only and no Hub, and returns the answer, the tools used and the error. UI: Builder gets tabs **Agents** (`AgentPresetsPanel.tsx`: list, edit, remove, and a five-step wizard model → instructions → tools → knowledge → test), **Tools** and **Pipelines**; English and Vietnamese strings (`apreset.*`). Tests: `apps/core/test/agentPresets.test.ts` (a disallowed tool is not offered and a call to it is refused without running; read-only lists; the fixed model, reasoning and instructions; the turn limit; knowledge search limited to the chosen bases or none; store; RPCs and token scopes; delegation through the Hub), `apps/desktop/src/views/AgentPresetsPanel.test.tsx`. **Not done:** a per-message model override for presets; image input is assumed (no check of the chosen model's caps); knowledge bases are picked by id, so a preset moved to another project needs new picks; no export / import of presets, no "publish to project"; the wizard test waits for the whole run (no Stop button in the wizard; Stop it from the test chat); not tried with a real provider on Windows yet |
 | v2: Team sync (shared folder) | Settings → Team (English and Vietnamese) and `team.get` / `team.set` / `team.sync` / `team.conflict` / `team.addExtension` (UI token only). A shared folder (network share or OneDrive / SharePoint) with `t3lab-team.json` and one envelope per item in `items/<kind>/<key>.json` (format, version, SHA-256 of the canonical JSON, Windows user and PC, time); no shared index. Kinds: user skills, checks of linked projects, knowledge-base search settings (no models, no embeddings), the price table, extensions (names of env and header keys only; offered, added by a click). Follow never writes; Publish pushes on save (debounced) and on the timer; three-way compare with the state at the last sync, last writer wins by file time against the envelope time, the losing version kept in `<data>/team-conflicts`. Refuses to write an item holding a secret the Core read, a key-like value or a folder of this PC; broken, foreign (sync-program copies), mismatched-hash or invalid files are skipped and listed. IT policy `teamSync` (on / off / follow) and `teamFolder`, also checked by the Shell (`policy.rs`, shared fixture). Tests: two simulated PCs on a temp folder (`apps/core/test/teamSync.test.ts`). **Not done:** signing items (anyone who can write to the folder can change them), chats and memories, agent presets and routing tables, project skills (they travel with the project folder), the embeddings, a folder picker dialog, file-system watching instead of the timer, a real test over SMB and OneDrive on Windows, and clock skew between PCs (last writer wins trusts each PC's clock) |
+| External Revit and AutoCAD add-ins (2026-11-30) | The add-ins moved to their own repositories (thanhtranarch/t3lab_mcp-revit, t3lab_mcp-cad); `apps/revit-addin`, `apps/autocad-addin`, `apps/core/src/addin`, the named-pipe bridge, the NSIS hooks and the add-in parts of packaging, release and the offline pack are removed, and CI builds no add-in (Windows build only on main and non-draft PRs, docs-only PRs skipped). `addins.lock.json` pins each release (tag, asset, SHA-256, supported versions); one-click Install / Check / Update / Remove in Connections (`hostAddins.*`, user only) downloads the pinned zip, checks hash and contents and runs its installer; the Core talks to the running add-ins over their TCP wire (port scan, health, tools/list, tools/call, auth token) and offers their tools through the Permission Engine with risk from MCP annotations; contract test against the pinned snapshots; `addins-bump.yml` keeps the lock in step. Degraded: Revit / AutoCAD change set Apply, project checks after Apply, batch runs (see 6.7). Not tested on Windows with the real zips yet. |
 
 #### Next steps, in order (each one is one small PR)
 

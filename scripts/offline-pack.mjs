@@ -5,7 +5,6 @@
  *   <out>/<T3Lab-Harness-<v>-offline-win-x64>/
  *     offline.json, README.txt, SHA256SUMS.txt
  *     installer/T3Lab-Harness-<v>-setup-win-x64.exe (+ .sig, the updater signature)
- *     addins/T3Lab-Revit-Addin-<v>-Revit<year>.zip, T3Lab-AutoCAD-Plugin-<v>.zip
  *     knowledge/…   from --knowledge (scripts/offline-knowledge.mjs): wheels, Python, model files
  *
  * CI then signs SHA256SUMS.txt with the updater key (`tauri signer sign`, giving
@@ -17,7 +16,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { offlinePackLayout, releaseFileNames, REVIT_YEARS, sha256, versionFromTag } from "./release-lib.mjs";
+import { offlinePackLayout, sha256, versionFromTag } from "./release-lib.mjs";
 
 const { values } = parseArgs({ options: { version: { type: "string" }, in: { type: "string" }, out: { type: "string" }, knowledge: { type: "string" }, created: { type: "string" } } });
 
@@ -40,16 +39,8 @@ try {
   if (installers.length !== 1) throw new Error(`Expected one installer (*-setup.exe) in ${values.in}, found ${installers.length}`);
   const installer = installers[0];
   if (!existsSync(`${installer}.sig`)) throw new Error(`No updater signature next to ${basename(installer)}. Set TAURI_SIGNING_PRIVATE_KEY for the build.`);
-  const names = releaseFileNames(version);
-  const addins = [
-    ...REVIT_YEARS.flatMap((y) => {
-      const f = files.find((p) => basename(p) === `t3lab-revit-addin-${y}.zip` || basename(p) === names.addin(y));
-      return f ? [{ ...fileInfo(f), name: names.addin(y) }] : [];
-    }),
-    ...files.filter((p) => basename(p) === "t3lab-autocad-plugin.zip" || basename(p) === names.autocad).slice(0, 1).map((f) => ({ ...fileInfo(f), name: names.autocad })),
-  ];
   const knowledge = values.knowledge && existsSync(values.knowledge) ? walk(values.knowledge).map((f) => ({ ...fileInfo(f), name: relative(values.knowledge, f).split("\\").join("/") })) : [];
-  const layout = offlinePackLayout({ version, created: values.created ?? new Date().toISOString(), installer: fileInfo(installer), signature: fileInfo(`${installer}.sig`), addins, knowledge });
+  const layout = offlinePackLayout({ version, created: values.created ?? new Date().toISOString(), installer: fileInfo(installer), signature: fileInfo(`${installer}.sig`), knowledge });
   const dir = join(values.out, layout.folder);
   rmSync(dir, { recursive: true, force: true });
   for (const e of layout.entries) {

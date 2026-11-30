@@ -35,7 +35,7 @@ export const ItPolicySchema = z
     extensions: OnOffSchema.optional(),
     /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
     userTools: OnOffSchema.optional(),
-    /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. */
+    /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. The ids t3lab-revit-mcp and t3lab-autocad also decide the one-click install of the Revit / AutoCAD add-ins (hostAddins.install). */
     mcpCatalog: AllowListSchema.optional(),
     /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
     cloudProviders: AllowListSchema.optional(),

@@ -5,8 +5,9 @@ import { useT } from "../i18n";
 
 /**
  * Generative BIM UI blocks (P5): what an agent put in a ```t3ui block, drawn as a view with
- * actions. Select in Revit runs the read tool revit.select (selection and zoom only, never a
- * model change); Open sheet opens the PDF page in the Drawings view.
+ * actions. Select in Revit runs the Revit add-in's set_selection (selection and zoom only, never a
+ * model change; the add-in does not mark it read-only, so the permission prompt may ask) in the
+ * active model; Open sheet opens the PDF page in the Drawings view.
  */
 export function UiBlockView({ block, conversationId, onOpenRef }: { block: UiBlock; conversationId?: string; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
@@ -15,7 +16,9 @@ export function UiBlockView({ block, conversationId, onOpenRef }: { block: UiBlo
   const select = async (ids: number[], document?: string) => {
     setNote(undefined);
     try {
-      const r = await core.call("tools.call", { toolId: "revit__select", args: { ids, ...(document ? { document } : {}) }, ...(conversationId ? { conversationId } : {}), client: "chat" });
+      // The add-in's set_selection works in the active model only; `document` names it for the note.
+      const r = await core.call("tools.call", { toolId: "revit__set_selection", args: { element_ids: ids, zoom: true }, ...(conversationId ? { conversationId } : {}), client: "chat" });
+      if (document && r.isError) r.text = `${r.text} (${document})`;
       setNote({ text: r.text, error: r.isError });
     } catch (err) {
       setNote({ text: err instanceof Error ? err.message : String(err), error: true });

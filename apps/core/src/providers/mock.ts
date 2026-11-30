@@ -46,7 +46,7 @@ export class MockAdapter implements ProviderAdapter {
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
-    // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
+    // "set Comments of 1001, 1002 to Checked" calls the Revit add-in's set_parameter (it asks first).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
     const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
     // Hub (5.4): "ask me <question>: A or B" asks the user, "ask <agent id> to <task>" delegates, "list agents".
@@ -87,7 +87,7 @@ export class MockAdapter implements ProviderAdapter {
     const plan = hub2 ?? (askMe && tool("hub__ask_user") ? { name: "hub__ask_user", args: { question: askMe[1]!.trim(), ...(askMe[2] ? { options: askMe[2].split(/\s+or\s+|,\s*/).map((s) => s.trim()).filter(Boolean) } : {}) } }
       : askAgent && askAgent[1]!.toLowerCase() !== "me" && tool("hub__agent_delegate") ? { name: "hub__agent_delegate", args: { agentId: askAgent[1]!, task: askAgent[2]!.trim() } }
       : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
-      : setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
+      : setOf && tool("revit__set_parameter") ? { name: "revit__set_parameter", args: { element_ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), values: { [setOf[1]!]: setOf[3]! } } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }

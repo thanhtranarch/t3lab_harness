@@ -3,8 +3,7 @@ import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import { UserToolError, type UserToolStore } from "../tools/userTools.js";
 import type { PriceStore } from "../pricing/store.js";
-import type { HostBridge } from "../bridge/hostBridge.js";
-import { exportRevitModel, revitExportPath, writeRevitExport } from "../knowledge/revitExport.js";
+import { exportRevitModel, revitExportPath, writeRevitExport, type RevitReader } from "../knowledge/revitExport.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -52,8 +51,7 @@ import { ComposerError, type Composer } from "../composer/attachments.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
-import type { AddinInstaller } from "../addin/install.js";
-import type { AutocadInstaller } from "../addin/autocadInstall.js";
+import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
@@ -128,12 +126,10 @@ export interface ServerDeps {
   userTools?: UserToolStore;
   /** The user's model prices. */
   prices?: PriceStore;
-  /** The Revit bridge, for exporting the open model to knowledge. */
-  revitBridge?: HostBridge;
-  /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
-  addin?: AddinInstaller;
-  /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
-  autocadAddin?: AutocadInstaller;
+  /** Read tools of the running Revit add-in, for exporting the open model to knowledge. */
+  revitReader?: RevitReader;
+  /** One-click install of the external Revit / AutoCAD add-ins (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
+  hostAddins?: HostAddinInstaller;
   /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
   skills?: SkillStore;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
@@ -178,13 +174,13 @@ type Scope = "ui" | "cli" | "device";
 export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
 
 /**
- * Methods only the person at the desktop may call, with the UI token: the Revit add-in install.
+ * Methods only the person at the desktop may call, with the UI token: the Revit / AutoCAD add-in install.
  * Never for the CLI token, and never for any other token scope. Batch start and apply are the
  * user's actions too: the UI token or a paired device (DEVICE_SCOPE_METHODS, with the checks in
- * deviceChecks below); never the CLI token. Agents may propose a batch (revit.propose_batch).
+ * deviceChecks below); never the CLI token.
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
-  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
@@ -194,7 +190,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
-  "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
   "conversation.search",
   // The composer draft journal (P4): the desktop's own draft.
   "draft.get", "draft.save",
@@ -1093,7 +1089,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const inProject = !!(projectId && d.store.getProject(projectId)?.rootFolder);
                 const stageWrites = d.changes?.settings().stageWrites ?? false;
                 return d.tools.list().map((t) => {
-                  const staged = !!t.staged && !!d.changes && (t.server === "revit" || t.server === "autocad" || (stageWrites && inProject));
+                  const staged = !!t.staged && !!d.changes && stageWrites && inProject;
                   return {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
                     verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
@@ -1172,17 +1168,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
-        case "revitAddin.status":
-        case "revitAddin.install":
-        case "revitAddin.uninstall": {
-          if (!d.addin) throw new RpcFailure("internal", "The Revit add-in installer is not available");
-          return method === "revitAddin.status" ? d.addin.status() : method === "revitAddin.install" ? d.addin.install() : d.addin.uninstall();
-        }
-        case "autocadAddin.status":
-        case "autocadAddin.install":
-        case "autocadAddin.uninstall": {
-          if (!d.autocadAddin) throw new RpcFailure("internal", "The AutoCAD plug-in installer is not available");
-          return method === "autocadAddin.status" ? d.autocadAddin.status() : method === "autocadAddin.install" ? d.autocadAddin.install() : d.autocadAddin.uninstall();
+        case "hostAddins.status":
+        case "hostAddins.install":
+        case "hostAddins.check":
+        case "hostAddins.uninstall": {
+          const h = d.hostAddins;
+          if (!h) throw new RpcFailure("internal", "The add-in installer is not available");
+          try {
+            if (method === "hostAddins.status") return await h.status();
+            if (method === "hostAddins.install") {
+              const q = RequestSchemas["hostAddins.install"].parse(raw);
+              return await h.install(q.id, { connectClients: q.connectClients ?? false });
+            }
+            const q = RequestSchemas["hostAddins.check"].parse(raw);
+            return method === "hostAddins.check" ? await h.check(q.id) : await h.uninstall(q.id);
+          } catch (err) {
+            if (err instanceof HostInstallError) throw new RpcFailure(err.code === "forbidden" ? "forbidden" : "bad_request", err.message);
+            throw err;
+          }
         }
         case "skills.list":
         case "skills.save":
@@ -1539,10 +1542,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
           const root = d.store.getProject(kb.projectId)?.rootFolder;
           if (!root) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
-          if (!d.revitBridge?.sessions().some((x) => x.app === "Revit")) throw new RpcFailure("bad_request", "No Revit window is connected. Open the model in Revit with the T3Lab add-in loaded.");
+          if (!d.revitReader) throw new RpcFailure("internal", "Revit is not available here.");
           let out;
           try {
-            out = await exportRevitModel(d.revitBridge, q.document ? { document: q.document } : {});
+            out = await exportRevitModel(d.revitReader, q.document ? { document: q.document } : {});
           } catch (err) {
             throw new RpcFailure("bad_request", `Revit did not answer: ${err instanceof Error ? err.message : String(err)}`);
           }

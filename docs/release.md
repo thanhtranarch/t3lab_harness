@@ -7,14 +7,14 @@ summary: README "Download and update".
 ## In short
 
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
-- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the Revit add-in and the AutoCAD
-  plug-in for 2024–2027, then the per-user installer (with both inside), the portable zip, the
-  add-in zips and the offline pack,
-  signs the updater package (and, when the secrets are set, Authenticode-signs the exe, installer
-  and add-in DLLs), writes `latest.json` and a download page, and uploads everything to an
+- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the per-user installer, the
+  portable zip and the offline pack,
+  signs the updater package (and, when the secrets are set, Authenticode-signs the exe and the
+  installer), writes `latest.json` and a download page, and uploads everything to an
   S3-compatible bucket: Cloudflare R2 by default.
-- The installer installs the Revit add-in for the current user for every Revit year it finds
-  (see "Revit add-in" below), and the AutoCAD plug-in for every AutoCAD year it finds.
+- The Revit and AutoCAD add-ins are **not** part of a release: they live in
+  thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
+  Each Harness version pins one tested release of each in `addins.lock.json` ("Add-in releases" below).
 - **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) publishes to the **beta**
   channel only (`<base>/beta/latest.json` and `<base>/beta/index.html`); a plain tag publishes to
   **stable** (`<base>/latest.json`). Never both; a pre-release cannot be forced onto stable.
@@ -31,13 +31,11 @@ summary: README "Download and update".
 
 ```
 <base>/latest.json                    stable: changes in place (no-cache)
-<base>/index.html                     stable download page: installer, portable zip, add-ins, offline pack, SHA-256
+<base>/index.html                     stable download page: installer, portable zip, offline pack, SHA-256
 <base>/beta/latest.json               beta channel (tags with a suffix, v0.3.0-beta.1)
 <base>/beta/index.html                beta download page
 <base>/<version>/T3Lab-Harness-<version>-setup-win-x64.exe
 <base>/<version>/T3Lab-Harness-<version>-portable-win-x64.zip
-<base>/<version>/T3Lab-Revit-Addin-<version>-Revit<year>.zip   (2024–2027, for a manual install only)
-<base>/<version>/T3Lab-AutoCAD-Plugin-<version>.zip             (the ApplicationPlugins bundle, manual install only)
 <base>/<version>/T3Lab-Harness-<version>-offline-win-x64.zip    (offline pack, see below)
 <base>/<version>/SHA256SUMS.txt
 <base>/<version>/latest.json          copy, used for a rollback
@@ -56,13 +54,12 @@ The versioned files never change after upload (cache them forever).
   "platforms": { "windows-x86_64": { "signature": "<content of the .sig file>", "url": "<base>/0.2.0/T3Lab-Harness-0.2.0-setup-win-x64.exe" } },
   "page": "<base>/index.html",
   "installer": { "url": "…", "sha256": "…" },
-  "portable": { "url": "…", "sha256": "…" },
-  "addins": [{ "revit": "2025", "url": "…", "sha256": "…" }]
+  "portable": { "url": "…", "sha256": "…" }
 }
 ```
 
 A beta `latest.json` also has `"channel": "beta"`, and its `page` is `<base>/beta/index.html`.
-When present, `autocad` and `offline` give the URL and SHA-256 of the AutoCAD zip and the offline pack.
+When present, `offline` gives the URL and SHA-256 of the offline pack.
 
 Written by `scripts/release-manifest.mjs` (tests: `scripts/test/release.test.mjs`, `scripts/test/channels.test.mjs`).
 
@@ -186,7 +183,6 @@ Without signing secrets the build works and is **unsigned**: the workflow summar
 "unsigned: SmartScreen will warn", the download page tells users how to get past the warning, and
 nothing else changes. With one of the two set-ups below, CI signs, before anything is packaged:
 
-- the Revit add-in DLLs (`T3Lab.Revit.dll` for each year, before they go into the installer and the zips);
 - the app exe, the NSIS uninstaller and the NSIS installer (by Tauri, from the config that
   `scripts/signing.mjs config` writes);
 
@@ -236,7 +232,7 @@ for the file, and its Azure example with `artifact-signing-cli -e -a -c -d` and 
 variables (the guide used to name the tool `trusted-signing-cli`; it is the same project, renamed).
 From the Tauri CLI 2.12 config schema: `tsp` and the object form `{ "cmd", "args" }` of
 `signCommand`. The guide does not say which files Tauri signs; the Tauri bundler signs the main
-exe, the uninstaller and the installer, which is why the add-in DLLs are signed by our own step.
+exe, the uninstaller and the installer. (The add-in DLLs are signed, or not, by their own repositories.)
 
 **SmartScreen and reputation (brief):** SmartScreen decides per file and publisher from reputation.
 Since 2024 an EV certificate no longer gets instant reputation; EV, OV and Trusted Signing are all
@@ -266,7 +262,7 @@ were not verified.
    - with the key in the **CA's cloud HSM** (or your own cloud HSM / key vault) and used through
      signtool with the vendor's signing tool or KSP. This repo does not have a ready-made mode for a
      specific vendor: add its tool to the Windows job and point Tauri's `signCommand` at it the same
-     way mode (b) does, then sign the add-in DLLs with the same command.
+     way mode (b) does.
 3. EV gives no SmartScreen advantage since 2024 (see below); pick OV unless a customer asks for EV.
 
 Both modes stay in the code; nothing changes until the secrets are set.
@@ -287,8 +283,7 @@ used; it is what the app checks before it installs an update.
 
 1. `node scripts/bump-version.mjs 0.2.0` — writes the version into `tauri.conf.json`,
    `Cargo.toml` and `Cargo.lock`, the `package.json` files, the Core `VERSION`
-   (`apps/core/src/app.ts`) and the Revit add-in (`T3Lab.Revit.csproj`, `AddinVersion` in
-   `App.cs`; the add-in sends it to the app when it connects).
+   (`apps/core/src/app.ts`). The add-ins keep their own versions (`addins.lock.json`).
 2. Add a `## [0.2.0] - <date>` section to `CHANGELOG.md`. It becomes the release notes in the app
    and on the download page. Without it, the tag message is used.
 3. Run the checks (`pnpm --filter @t3lab/protocol build && pnpm typecheck && pnpm test`), commit,
@@ -301,18 +296,13 @@ What the workflow does:
 1. **check** — the tag matches every version field, the public key is not the placeholder, the
    update address is HTTPS, `TAURI_SIGNING_PRIVATE_KEY` is set; collects the release notes.
    Fails in seconds with a message that says what to fix.
-2. **revit-addin** — builds the add-in for Revit 2024, 2025, 2026 and 2027 (artifacts
-   `release-addin-build-<year>`).
-3. **windows** (after revit-addin) — the same build as CI (`.github/actions/windows-build`):
-   selects the signing mode from the secrets (fails fast when half set), Authenticode-signs the
-   add-in DLLs, `package-resources.mjs --addin-dir … --require-addin` puts them with
-   `install.mjs` into `resources/revit-addin/`, then `tauri build` with
-   `bundle.createUpdaterArtifacts`, the update address (`tauri.release.conf.json`, written by
-   `release-check.mjs --write-config`) and the signing config: installer and its `.sig`, portable
-   zip, one add-in zip per year (`install.mjs layout`), signature check, silent per-user install,
-   smoke test of the installed Core, check that the hook installed the add-in into a stand-in
-   Revit 2026 folder and that the uninstaller removed only our files.
-4. **publish** — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
+2. **windows** — the same build as CI (`.github/actions/windows-build`):
+   selects the signing mode from the secrets (fails fast when half set), `package-resources.mjs`,
+   then `tauri build` with `bundle.createUpdaterArtifacts`, the update address
+   (`tauri.release.conf.json`, written by `release-check.mjs --write-config`) and the signing
+   config: installer and its `.sig`, portable zip, signature check, silent per-user install, smoke
+   test of the installed Core, uninstall; then the per-machine MSI and the offline pack.
+3. **publish** —4. **publish** — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
    attaches them as an artifact; uploads the versioned files first, then `index.html` and
    `latest.json` (so `latest.json` never points to a missing file) with the cache headers above;
    reads the public `latest.json` back. The workflow summary says signed or "unsigned:
@@ -334,29 +324,28 @@ When hosted runners are not available (for example a billing problem on the acco
 - Rust from [rustup.rs](https://rustup.rs) with the MSVC toolchain (`x86_64-pc-windows-msvc`), and
   the Visual Studio Build Tools with "Desktop development with C++" (the
   [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)). WebView2 is part of Windows 10/11.
-- Only for `-Revit` / `-AutoCAD`: the .NET SDK 8 or later (10 or later for the 2027 builds).
 - Internet: `pnpm install`, the pinned Node and uv that `package:resources` downloads (checked
   against their SHA-256), Rust crates, and the NSIS / WiX tools that Tauri downloads on first use.
 
 **Run it** from the repo folder:
 
 ```powershell
-pwsh -File scripts/build-windows.ps1                       # installer only, no add-ins
-pwsh -File scripts/build-windows.ps1 -Revit 2025,2026 -AutoCAD 2026 -Portable
+pwsh -File scripts/build-windows.ps1                       # the installer
+pwsh -File scripts/build-windows.ps1 -Portable             # and the portable zip
 # Windows PowerShell 5.1 (no pwsh): allow the script for this one run
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
 ```
 
 | Option | What it adds |
 |---|---|
-| `-Revit 2024,2025` | `dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=<year>` for each year, before packaging; the installer then installs the add-in per user |
-| `-AutoCAD 2026` | `dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=<year>` |
 | `-Portable` | `T3Lab-Harness-portable-win-x64.zip` in the repo folder (exe, resources, `portable.flag`) |
 | `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last as in CI |
 
-Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`, the add-in builds,
-`pnpm package:resources --target win-x64` (it takes the add-ins from `bin/Release/<year>`, so an
-older local build of another year is shipped too), the smoke test of the packaged Core and CLI
+The Revit and AutoCAD add-ins are not built: the app installs the releases pinned in
+`addins.lock.json` ("Add-in releases" below).
+
+Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`,
+`pnpm package:resources --target win-x64`, the smoke test of the packaged Core and CLI
 (`scripts/smoke-core.mjs` with the bundled Node), then `pnpm --filter @t3lab/desktop tauri build
 --config src-tauri/tauri.bundle.conf.json`. At the end it prints the paths of the files it made:
 
@@ -374,10 +363,10 @@ What differs from a CI or release build:
   "Updates are off" and the app never checks. Install the next local build over it by hand (data
   is kept).
 - **Not installed and tested.** CI also installs the setup silently, smoke-tests the installed Core
-  and checks the add-in hook and the uninstaller; the script stops after the build. Run the setup
-  yourself to try it. No add-in zips and no offline pack are made.
+  and checks the uninstaller; the script stops after the build. Run the setup yourself to try it.
+  No offline pack is made.
 - Not run on Windows yet: the script was written against the action and checked only by
-  `scripts/test/build-windows.test.mjs` (the same commands as the action and `ci.yml`, ASCII only),
+  `scripts/test/build-windows.test.mjs` (the same commands as the action, ASCII only),
   not executed in PowerShell. [VERIFY on Windows, in pwsh 7 and Windows PowerShell 5.1]
 
 ## Self-hosted runner
@@ -385,8 +374,8 @@ What differs from a CI or release build:
 The workflows can run their jobs on your own PC instead of GitHub's machines, without editing
 YAML. Every job reads its runner from a repository variable:
 
-- Windows jobs (Revit add-in, installer): `runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`
-- Linux jobs (TypeScript, knowledge worker, Rust tests, AutoCAD plug-in, release check and publish):
+- Windows jobs (installer): `runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`
+- Linux jobs (TypeScript, knowledge worker, Rust tests, release check and publish):
   `runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}`
 
 GitHub's context table allows `vars` in `jobs.<job_id>.runs-on` (docs.github.com, "Contexts
@@ -412,7 +401,7 @@ before.
 **What the PC needs** (hosted runners have it; a self-hosted one does not by default): PowerShell 7
 (`pwsh`, the action's steps use it), Git for Windows with its `bash` on `PATH`
 (`dtolnay/rust-toolchain` runs bash steps and installs rustup if missing), the Visual Studio Build
-Tools with "Desktop development with C++". Node, pnpm, the .NET SDKs and Rust are installed by the
+Tools with "Desktop development with C++". Node, pnpm and Rust are installed by the
 setup actions. For signed builds: signtool (Windows SDK), and for Azure Trusted Signing also .NET
 and the Azure CLI.
 
@@ -423,10 +412,7 @@ a test policy to `%ProgramData%\T3Lab`. On a self-hosted runner (`RUNNER_ENVIRON
 
 - stops if T3Lab Harness is already installed for the runner's user, or for all users in Program
   Files, instead of replacing and then removing it;
-- stops if `%ProgramData%\T3Lab` already exists, instead of overwriting and deleting a real policy;
-- removes the stand-in `Other.addin` it created, and does not fail when the hook installs the add-in
-  for a Revit year that is really installed on the PC (it does install it for the runner's user and
-  removes it again on uninstall).
+- stops if `%ProgramData%\T3Lab` already exists, instead of overwriting and deleting a real policy.
 
 So: use a separate Windows user for the runner, and do not run `release.yml` on a PC that has the
 T3Lab MSI or a machine policy. The MSI steps need that user to be an administrator
@@ -467,7 +453,6 @@ README.txt
 SHA256SUMS.txt          every file of the pack (offline.json and README.txt included) with its SHA-256
 SHA256SUMS.txt.sig      updater (minisign) signature of SHA256SUMS.txt, made in CI with the same key
 installer/T3Lab-Harness-<version>-setup-win-x64.exe (+ .sig, its own updater signature with the version)
-addins/T3Lab-Revit-Addin-<version>-Revit<year>.zip, addins/T3Lab-AutoCAD-Plugin-<version>.zip
 knowledge/uv-cache/     uv's cache after `uv sync --frozen --no-dev` of apps/knowledge-py: every wheel
                         of uv.lock (uv checks each against the hash in uv.lock) and the build backend
 knowledge/python/       the private CPython uv installs (python-build-standalone, PSF licence)
@@ -491,6 +476,8 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
   worker with `UV_OFFLINE=1` on that cache and Python, and copies the model files instead of
   downloading them (each checked against its pinned SHA-256).
 - A new PC without the app runs `installer/…setup-win-x64.exe` from the pack directly.
+- The add-ins are not in the pack (older packs had an `addins/` folder). For offline PCs, copy the
+  pinned release zips into each user's `data/hosts/downloads/<tag>/` (docs/it-deployment.md 4).
 
 ## On the user's PC
 
@@ -513,8 +500,9 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
   app and unzip the new version over the folder (the `data` folder next to the exe is kept).
 - **No update address in the build** (local builds, CI builds, the browser build): Settings says
   "Updates are off" and why, and nothing is called.
-- **Revit add-in**: see the next section. When a connected add-in reports an older version
-  than the app, Settings says "Revit add-in is older than the app, restart Revit after updating".
+- **Revit and AutoCAD add-ins**: see "Add-in releases". Connections says "update available" when
+  this app pins a newer release than the installed one, and "update the add-in" when a running
+  add-in is outside the versions this app supports.
 
 ## Per-machine MSI (IT)
 
@@ -525,78 +513,40 @@ no update address), installs it with `msiexec /qn`, smoke-tests the Core and the
 is not uploaded to the web host or listed in `latest.json`. Signed like the installer when signing
 is set up. CI (`ci.yml`) does not build it. IT guide: [it-deployment.md](it-deployment.md).
 
-## Revit add-in
+## Add-in releases
 
-The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one folder of DLLs per year,
-`addin.json`, and `install.mjs`) and installs it **per user, without admin**:
+The Revit and AutoCAD add-ins live in their own repositories and are installed by the app on the
+user's click (docs/architecture.md 6.7):
 
-- **Where:** `%APPDATA%\Autodesk\Revit\Addins\<year>\T3Lab.Revit.addin` (our manifest) and
-  `…\<year>\T3Lab\<version>\` (the DLLs, plus `.t3lab-files`, the list of files we wrote).
-- **Which years:** every year for which one of these exists: the per-user add-ins folder
-  `%APPDATA%\Autodesk\Revit\Addins\<year>`, Revit's per-user settings folder
-  `%APPDATA%\Autodesk\Revit\Autodesk Revit <year>`, the all-users add-ins folder
-  `%ProgramData%\Autodesk\Revit\Addins\<year>` (made by Revit's installer), or
-  `%ProgramFiles%\Autodesk\Revit <year>\Revit.exe`, or, when none of these exists, the registry
-  ("Registry" below).
-- **When:** the NSIS hook (`apps/desktop/src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`)
-  runs `node.exe revit-addin\install.mjs install` after every install and update.
-  `NSIS_HOOK_PREUNINSTALL` runs `… uninstall` (Revit and AutoCAD), except on the uninstall step of
-  an update (`/UPDATE`). **An interactive uninstall asks first:** "Also remove the T3Lab add-ins for
-  Revit and AutoCAD?", Yes by default; No keeps them (remove them later in Connections, or by hand).
-  A silent (`/S`) or passive (`/P`) uninstall removes them without asking. It is a message box
-  because Tauri's hooks cannot add an uninstaller page. A failure is printed in the installer log
-  and never fails the install.
-- **In the app:** Connections → Revit add-in shows each year and **Install / repair add-in** /
-  **Remove add-in** (Core RPCs `revitAddin.status`, `.install`, `.uninstall`: UI token only, never
-  the CLI token or a paired device). This is the way for the portable build.
-- **Revit open:** Revit locks a loaded DLL. A new version goes into its own folder anyway; when the
-  folder of the same version holds a different, locked DLL (a repair), the files go to
-  `T3Lab\<version>-2\` and the manifest points there. Revit loads the new add-in at its next
-  start; the app and the installer say "restart Revit" and **never close Revit**. Old folders are
-  removed when they are no longer locked (on the next install, repair or uninstall).
-- **Stable id:** the manifest's `AddInId` (`82944e0d-0891-4db9-a2af-4f061cb0744d`) never changes,
-  so Revit keeps the user's "Always load" choice. Tests check it against
-  `apps/revit-addin/T3Lab.Revit.addin`.
-- **Uninstall** deletes our manifest (only if it has our `AddInId`) and the files listed in
-  `.t3lab-files`; other add-ins, unknown files and the year folders stay.
-- Code: `apps/core/src/addin/install.ts` (tests: `apps/core/test/addin.test.ts`, with temp folders
-  and a simulated locked DLL). Local builds: `dotnet build … -p:RevitVersion=<year>` before
-  `pnpm package:resources`, which picks up `apps/revit-addin/bin/Release/<year>`.
+| Host | Repository | Release asset | Installed to |
+|---|---|---|---|
+| Revit 2022–2027 | thanhtranarch/t3lab_mcp-revit | `T3LabRevitMCP.zip` (its `install.ps1` runs with `-NoClients`) | `%APPDATA%\T3LabRevit`, manifests in `%APPDATA%\Autodesk\Revit\Addins\<year>` |
+| AutoCAD / Civil 3D 2022–2027 | thanhtranarch/t3lab_mcp-cad | `T3LabCAD.zip` (no installer: the app copies it) | `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`, `%APPDATA%\T3LabCAD` |
 
-## Registry (Revit and AutoCAD years)
-
-Read-only, Windows only, after the folder checks: `apps/core/src/addin/registry.ts` runs `reg.exe
-query … /reg:64` (spawned without a shell; no other reg verb is ever used, and nothing is
-written), at most once a minute, for both `HKLM\SOFTWARE` and `HKCU\SOFTWARE`:
-
-| What | Counts as installed | Source checked |
-|---|---|---|
-| `Autodesk\Revit\<year>` and its subkeys | a `REVIT-…` product key under the year (for example `REVIT-05:0409`) | Autodesk Community (an Autodesk moderator asking to open `HKEY_LOCAL_MACHINE\SOFTWARE\Autodesk\Revit\2024\REVIT-05`) and IMAGINiT's "Revit install states Revit is already installed", which lists `HKLM\SOFTWARE\Autodesk\Revit\2024` as a key left behind; so the year key alone is **not** counted |
-| `Autodesk\AutoCAD\R<release>\ACAD-xxxx:yyy` | R24.3 = 2024, R25.0 = 2025, R25.1 = 2026, R26.0 = 2027; in HKCU also a `CurVer` value `ACAD-…` | Autodesk's ObjectARX Developer's Guide ("AutoCAD, the Windows System Registry, and ObjectARX Applications": release key, product key `ACAD-5101:409` with `Location`, HKCU `CurVer`); the release numbers match the AutoCAD.NET package versions the plug-in builds against and CAD Forum's product table |
-| `Microsoft\Windows\CurrentVersion\Uninstall\*` `DisplayName` | "Autodesk Revit 2026" / "Revit 2026", "AutoCAD 2024 - English", "Autodesk Civil 3D 2025" (not LT, Viewer, content libraries, interoperability) | Windows' uninstall key layout is documented by Microsoft; the exact Autodesk display names are **not verified** on a real PC |
-
-The parser is pure and tested on Linux (`apps/core/test/registry.test.ts`) with reg.exe-shaped
-output in `apps/core/test/fixtures/reg/`; those fixtures were written by hand from the layouts
-above, not captured on a PC with Revit or AutoCAD. Connections shows where a year was found
-(for example `registry HKLM\SOFTWARE\Autodesk\Revit\2026`).
-
-## AutoCAD plug-in
-
-- **Build:** `dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release
-  -p:AutocadVersion=<2024|2025|2026|2027>` against Autodesk's reference packages `AutoCAD.NET`
-  24.3.0 / 25.0.1 / 25.1.0 / 26.0.0 on nuget.org (owner Autodesk, Inc.; licence: the ObjectARX
-  licence, which allows copies used to develop AutoCAD-based applications, not AutoCAD LT). They
-  are referenced with `ExcludeAssets="runtime"`: nothing from them is copied or committed. CI and
-  the release build it on Linux; the bridge logic tests run with `dotnet run --project
-  apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests`.
-- **Installed** per user, without admin, by the NSIS hook (`autocad-addin\install.mjs install`)
-  and by Connections → Autodesk → AutoCAD plug-in (`autocadAddin.*`, UI token only):
-  `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle\PackageContents.xml` and
-  `Contents\<version>\<year>\T3Lab.AutoCAD.dll`, for the AutoCAD years found
-  (`%APPDATA%\Autodesk\AutoCAD <year>`, `C3D <year>`, `acad.exe` under Program Files, or the
-  registry, see "Registry"). Side by
-  side (`<version>-2`) when AutoCAD has the old DLL open; AutoCAD is never closed. Uninstall removes
-  only our bundle. Code: `apps/core/src/addin/autocadInstall.ts` (tests: `apps/core/test/autocad.test.ts`).
+- **The lock:** `packages/protocol/src/addins.lock.json` pins, per host, the repository, tag, asset,
+  SHA-256 and size, the add-in version, the supported range (`minVersion` … `maxVersionExclusive`)
+  and the copy of that release's `tools_snapshot.json` in `apps/core/test/fixtures/addins/`. The app
+  downloads exactly that tag and refuses a different SHA-256, telling the user to update Harness.
+- **Publish only from tags.** The add-in release workflows currently re-publish the zip under the
+  existing tag on every merge to main (`gh release upload --clobber`), which changes its SHA-256;
+  every installed Harness then refuses it until a new pin ships. The bump workflow recomputes the
+  hash of the pinned tag on every run and opens a pull request when it changed.
+- **Moving to a newer release:** `.github/workflows/addins-bump.yml` (Ubuntu) runs on a
+  `repository_dispatch` of type `addin-released` (payload `{repo, tag}`), weekly and by hand. It runs
+  `scripts/addins-bump.mjs`, which downloads the newer asset, computes its SHA-256, reads the version
+  from its `manifest.json`, copies its `tools_snapshot.json` and rewrites the lock, then opens a draft
+  pull request with `GITHUB_TOKEN` (CI starts on that pull request once someone pushes to it or
+  closes and reopens it: GitHub does not start workflows for events made with `GITHUB_TOKEN`).
+  Review the contract test (`apps/core/test/hostContract.test.ts`): it fails when a tool the app uses
+  disappeared or a tool changed its read / write class. A new major version moves the supported range.
+- **Sending the dispatch from the add-in repositories:** each needs a secret with a fine-grained
+  personal access token (or a GitHub App installation token) that has **Contents: read and write** on
+  `thanhtranarch/t3lab_harness`, and a step after its release, for example:
+  `gh api repos/thanhtranarch/t3lab_harness/dispatches -f event_type=addin-released -f 'client_payload[repo]=${{ github.repository }}' -f 'client_payload[tag]=v1.2.0'`.
+- **By hand:** `node scripts/addins-bump.mjs --repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0`.
+- Earlier Harness versions shipped their own add-in (`T3Lab.Revit.addin` with a `T3Lab\<version>`
+  folder per Revit year, `T3Lab.AutoCAD.bundle`) and installed it with an NSIS hook. That hook is
+  gone, and an update does not remove those files: users delete them by hand.
 
 ## Catalogue signing (MCP catalogue files)
 
