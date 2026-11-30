@@ -150,6 +150,12 @@ const MIGRATIONS: string[] = [
    BEGIN
      DELETE FROM chat_search WHERE rowid = OLD.rowid;
    END;`,
+  // Draft journal (P4): the composer draft per key, so a crash does not lose it.
+  `CREATE TABLE IF NOT EXISTS draft (
+     key TEXT PRIMARY KEY,
+     body_json TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

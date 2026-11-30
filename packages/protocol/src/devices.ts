@@ -80,7 +80,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "conversation.search",
   "core.info", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
-  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "changeset.settings", "changeset.setSettings",
+  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",

@@ -422,6 +422,12 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /**
+   * Draft journal (docs/review-opencode-harnessrouter.md P4): the composer draft is kept in the
+   * Core so a crash or a frozen Revit does not lose it. UI token only. `draft: null` clears it.
+   */
+  "draft.get": z.object({ key: z.string().min(1).max(100) }),
+  "draft.save": z.object({ key: z.string().min(1).max(100), draft: z.record(z.string(), z.unknown()).nullable() }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -675,6 +681,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
+  "draft.save": { ok: true };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];

@@ -1,7 +1,8 @@
 import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type Draft, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
+import { DRAFT_KEY, DRAFT_SAVE_DELAY_MS, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
@@ -62,6 +63,25 @@ export function App() {
     }).catch(() => {});
     return () => { active = false; };
   }, [client]);
+
+  // Draft journal (P4): give back the draft the Core kept, then save each change after a short pause.
+  const draftLoaded = useRef(false);
+  useEffect(() => {
+    if (!client || draftLoaded.current) return;
+    let active = true;
+    void client.call("draft.get", { key: DRAFT_KEY }).then((r) => {
+      if (!active) return;
+      draftLoaded.current = true;
+      const saved = fromStored(r?.draft);
+      if (saved) setDraftState((d) => (isEmptyDraft(d) ? saved : d));
+    }).catch(() => { if (active) draftLoaded.current = true; });
+    return () => { active = false; };
+  }, [client]);
+  useEffect(() => {
+    if (!client || !draftLoaded.current) return;
+    const timer = setTimeout(() => void client.call("draft.save", { key: DRAFT_KEY, draft: toStored(draft) }).catch(() => {}), DRAFT_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [client, draft]);
 
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
   const openDrawing = useCallback((ref: DrawingRef) => {

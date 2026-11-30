@@ -29,6 +29,9 @@ const toEvent = (r: EventRow): BusEvent => ({
 });
 
 /** Append-only store for conversations and their events. */
+/** Largest composer draft kept by the draft journal (text, references, small images). */
+export const MAX_DRAFT_BYTES = 8_000_000;
+
 export class Store {
   constructor(private readonly db: Db, private readonly now: () => Date = () => new Date()) {}
 
@@ -90,6 +93,21 @@ export class Store {
          JOIN conversation c ON c.id = e.conversation_id
          WHERE chat_search MATCH ? AND c.project_id = ? AND json_type(e.payload_json, '$.messageId') = 'text'
          ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT 30`).all(match, projectId) as unknown as ConversationSearchHit[];
+  }
+
+  /** The composer draft for `key` (P4); null when there is none. */
+  getDraft(key: string): { draft: Record<string, unknown>; updatedAt: string } | null {
+    const r = this.db.prepare("SELECT body_json, updated_at FROM draft WHERE key = ?").get(key) as { body_json: string; updated_at: string } | undefined;
+    return r ? { draft: JSON.parse(r.body_json) as Record<string, unknown>, updatedAt: r.updated_at } : null;
+  }
+
+  /** Saves (or with null, clears) the draft. Drafts over MAX_DRAFT_BYTES are refused. */
+  saveDraft(key: string, draft: Record<string, unknown> | null): void {
+    if (!draft) return void this.db.prepare("DELETE FROM draft WHERE key = ?").run(key);
+    const body = JSON.stringify(draft);
+    if (Buffer.byteLength(body) > MAX_DRAFT_BYTES) throw new Error(`The draft is larger than ${MAX_DRAFT_BYTES / 1_000_000} MB and was not saved`);
+    this.db.prepare("INSERT INTO draft (key, body_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET body_json = excluded.body_json, updated_at = excluded.updated_at")
+      .run(key, body, this.now().toISOString());
   }
 
   renameConversation(id: string, title: string): void {

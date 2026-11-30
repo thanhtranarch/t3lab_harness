@@ -153,6 +153,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
   "conversation.search",
+  // The composer draft journal (P4): the desktop's own draft.
+  "draft.get", "draft.save",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -1223,6 +1225,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "draft.get":
+          return d.store.getDraft(RequestSchemas["draft.get"].parse(raw).key);
+        case "draft.save": {
+          const q = RequestSchemas["draft.save"].parse(raw);
+          d.store.saveDraft(q.key, q.draft);
+          return { ok: true };
+        }
         case "ui.settings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
           return d.uiSettings.get();
