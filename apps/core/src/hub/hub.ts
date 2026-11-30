@@ -93,6 +93,8 @@ export interface HubOptions {
   runner: Runner;
   /** The user's "Can be delegated to" switches; memory only without it (tests). */
   state?: AgentStateStore;
+  /** Learns each Hub token so the bus masks it in events (P2). */
+  onToken?: (token: string) => void;
   /** The `t3lab hub` relay: program and arguments. Without it external agents get no Hub. */
   relay?: () => { command: string; args: string[] } | undefined;
   /** Port of the Hub listener (known once it listens). */
@@ -180,6 +182,7 @@ export class Hub implements HubLink {
     if (!relay || !port) return undefined;
     this.revokeSession(conversationId, agentId);
     const token = randomBytes(24).toString("base64url");
+    this.o.onToken?.(token);
     this.grants.set(token, { conversationId, agentId });
     this.bySession.set(`${conversationId}|${agentId}`, token);
     return {

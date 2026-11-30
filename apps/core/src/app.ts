@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, agentLanguageInstruction } from "@t3lab/protocol";
+import { SecretMasker } from "./security/masker.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
@@ -74,6 +75,8 @@ export interface Core {
   devices: DeviceStore;
   token: string;
   cliToken: string;
+  /** Masks every secret the Core has read in event payloads (P2). */
+  masker: SecretMasker;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -134,10 +137,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const db = openDatabase(opts.db ?? cfg.dataDir);
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
-  const bus = new EventBus(store);
-  const secrets = opts.secrets ?? envSecrets();
+  // Every secret the Core reads is masked in events (docs/review-opencode-harnessrouter.md P2).
+  const masker = new SecretMasker();
+  masker.add(cfg.token);
+  masker.add(cfg.cliToken);
+  const bus = new EventBus(store, masker);
+  const secrets = masker.wrap(opts.secrets ?? envSecrets());
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
-  const cloudProviders = new CloudProviders(providers, opts.secrets ?? takeCloudSecrets(),
+  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
   // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
@@ -325,6 +332,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
   hub = new Hub({
     store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
+    onToken: (t) => masker.add(t),
     relay: () => relay,
     port: () => hubListener?.port ?? 0,
     nativeModel: () => {
@@ -378,6 +386,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices,
     token: cfg.token,
     cliToken: cfg.cliToken,
+    masker,
     store,
     providers,
     tools,
