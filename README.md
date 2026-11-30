@@ -66,6 +66,8 @@ To try tools without a key: open the project settings (gear icon), set a project
 
 > `pnpm dev:core` stops when its stdin closes, because the desktop shell closes stdin to stop the Core. Run it in a terminal, not detached.
 
+To build the Windows installer on your own PC (no GitHub Actions needed): `pwsh -File scripts/build-windows.ps1` (add `-Revit 2025,2026`, `-Portable` or `-Msi` as needed). It checks the tools first and prints where the setup.exe is. Unsigned and without updates; see [docs/release.md](docs/release.md) "Build without GitHub Actions" and, to run the workflows on your own machine, "Self-hosted runner".
+
 ## Language (English / Tiếng Việt)
 
 - **Settings → Language:** English, Tiếng Việt or Follow the system. It applies at once, without a reload. The Core keeps it for you in `ui.json` in the data folder (and the browser remembers it for the first paint). A paired phone picks its own language in its **Device** tab; that choice stays in the phone's browser.

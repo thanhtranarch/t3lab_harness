@@ -9,10 +9,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Runners: set the repository variables WINDOWS_RUNNER / LINUX_RUNNER (Settings -> Secrets and variables ->
+# Actions -> Variables) to a self-hosted runner's label to run these jobs on your own machine; unset = GitHub-hosted.
+# docs/release.md "Self-hosted runner".
 jobs:
   typescript:
     name: Core and UI (typecheck, test, build)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -38,7 +41,7 @@ jobs:
 
   knowledge-worker:
     name: Knowledge worker (Python)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -67,7 +70,7 @@ jobs:
 
   shell-linux:
     name: Shell (Rust tests, Linux)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Tauri system libraries
@@ -84,7 +87,7 @@ jobs:
 
   revit-addin:
     name: Revit add-in (Revit ${{ matrix.revit }})
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -109,7 +112,7 @@ jobs:
   autocad-addin:
     name: AutoCAD plug-in (AutoCAD ${{ matrix.autocad }})
     # Builds against Autodesk's AutoCAD.NET reference packages (nuget.org, compile-time only), so Linux is enough.
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -138,7 +141,7 @@ jobs:
     name: Windows installer and portable zip
     # The installer ships the add-ins and installs them per user, so they are built first.
     needs: [revit-addin, autocad-addin]
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

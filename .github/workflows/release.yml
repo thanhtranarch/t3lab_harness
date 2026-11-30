@@ -20,10 +20,13 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Runners: set the repository variables WINDOWS_RUNNER / LINUX_RUNNER (Settings -> Secrets and variables ->
+# Actions -> Variables) to a self-hosted runner's label to run these jobs on your own machine; unset = GitHub-hosted.
+# docs/release.md "Self-hosted runner".
 jobs:
   check:
     name: Check version, key and address
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       version: ${{ steps.v.outputs.version }}
       update_url: ${{ steps.v.outputs.update_url }}
@@ -77,7 +80,7 @@ jobs:
   revit-addin:
     name: Revit add-in (Revit ${{ matrix.revit }})
     needs: check
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     strategy:
       fail-fast: true
       matrix:
@@ -104,7 +107,7 @@ jobs:
     name: AutoCAD plug-in (AutoCAD ${{ matrix.autocad }})
     needs: check
     # Autodesk's AutoCAD.NET reference packages are compile-time only, so Linux builds it.
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: true
       matrix:
@@ -133,7 +136,7 @@ jobs:
     name: Signed installer, portable zip, add-in zips and offline pack
     # The add-ins go inside the installer (installed per user by the NSIS hook), so they are built first.
     needs: [check, revit-addin, autocad-addin]
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     outputs:
       signing: ${{ steps.build.outputs.signing-mode }}
     steps:
@@ -217,7 +220,7 @@ jobs:
   publish:
     name: latest.json, download page and upload
     needs: [check, windows]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
       CHANNEL: ${{ needs.check.outputs.channel }}
