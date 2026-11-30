@@ -1,7 +1,7 @@
 //! Secrets live in the OS keychain: Windows Credential Manager on Windows.
 //! The UI can set or delete a secret and ask whether it exists, but never read it back.
 //! The Core gets the values as environment variables at start. It can save the few names in
-//! CORE_WRITABLE (the APS refresh token) by printing a `T3_SECRET_SET` line on its stdout, which
+//! CORE_WRITABLE (the APS refresh token, the proxy password of Settings → Network) by printing a `T3_SECRET_SET` line on its stdout, which
 //! only the Shell reads (core_process.rs).
 //!
 //! Keys of custom model servers (docs/architecture.md 4.5) are stored as `T3_SERVER_KEY_<ID>`,
@@ -22,7 +22,7 @@ const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
 const ALLOWED: &[&str] = &[
-    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN",
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD",
 ];
 const CLOUD_KEY_PREFIX: &str = "T3_CLOUD_KEY_";
 const CLOUD_KEYS: &[&str] = &[
@@ -33,7 +33,7 @@ const CLOUD_KEYS: &[&str] = &[
 ];
 
 /// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
-const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN"];
+const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD"];
 
 /// Prefix of a custom server's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
 pub const SERVER_KEY_PREFIX: &str = "T3_SERVER_KEY_";

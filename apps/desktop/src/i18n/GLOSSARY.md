@@ -22,6 +22,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | clash | As in Navisworks Clash Detective |
 | issue | As in BCF and ACC Issues |
 | Tailscale, Wi-Fi, LAN, keychain, plug-in, add-in | As in Windows and the vendors |
+| proxy, no-proxy, PAC, TLS, PEM | As in the Windows Internet settings and IT documents |
 
 ## Translated
 
@@ -66,6 +67,8 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Provider | Nhà cung cấp |
 | Server | Máy chủ |
 | PC (the user's computer) | Máy tính, máy này |
+| Root certificate, certificate store | Chứng chỉ gốc, kho chứng chỉ |
+| Network (Settings page) | Mạng |
 
 ## Not translated in this step
 

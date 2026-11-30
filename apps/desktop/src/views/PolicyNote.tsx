@@ -1,4 +1,4 @@
-import { policyManages, policyUpdateChannels, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { maskProxyUrl, policyManages, policyUpdateChannels, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 import type { ReactNode } from "react";
 import { useT, type MessageKey, type T } from "../i18n";
 import { modeLabel } from "../i18n/labels";
@@ -39,6 +39,10 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   const ch = policyUpdateChannels(p);
   if (!ch.length) lines.push(t("policy.lineUpdatesOff"));
   else if (ch.length === 1) lines.push(t("policy.lineUpdatesOnly", { channel: ch[0]! }));
+  if (p.proxy) {
+    lines.push(p.proxy.mode === "manual" && p.proxy.url ? t("policy.lineProxyManual", { proxy: maskProxyUrl(p.proxy.url) }) : t("policy.lineProxySystem"));
+    if (p.proxy.caFile) lines.push(t("policy.lineProxyCa", { file: p.proxy.caFile }));
+  }
   return lines;
 }
 

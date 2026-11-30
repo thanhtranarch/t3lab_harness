@@ -5,3 +5,8 @@ They were written by hand from the documented key layout (docs/release.md, "Regi
 captured on a PC with Revit or AutoCAD: no Windows machine with them was available. The GUIDs of
 the uninstall entries are made up. Replace them with real captures when one is at hand
 (`reg query HKLM\SOFTWARE\Autodesk\Revit\2026 /reg:64 > revit-2026.txt`).
+
+`internet-settings.txt` is `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"`
+with a static proxy, an override list and a PAC address, for `apps/core/test/proxy.test.ts`. Also
+written by hand from the documented value names (ProxyEnable, ProxyServer, ProxyOverride,
+AutoConfigURL), not captured on a company PC.

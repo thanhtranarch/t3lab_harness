@@ -52,7 +52,7 @@ export interface PermissionEngineOptions {
 export class PermissionEngine {
   private data: PermissionSettings = structuredClone(DEFAULT_PERMISSION_SETTINGS);
   private readonly pending = new Map<string, Pending>();
-  readonly policy: PermissionPolicy;
+  policy: PermissionPolicy;
 
   constructor(private readonly o: PermissionEngineOptions = {}) {
     this.policy = o.policy ?? readPolicy(o.policyFile);
@@ -67,6 +67,11 @@ export class PermissionEngine {
 
   get file(): string | undefined {
     return this.o.file;
+  }
+
+  /** A new IT policy cap (the policy file changed). Chats keep their mode; the cap applies at each decision. */
+  setPolicy(policy: PermissionPolicy): void {
+    this.policy = policy;
   }
 
   settings(): PermissionSettings {

@@ -246,11 +246,12 @@ export function ConnectionsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
     core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
   }, [core]);
+  // Again when the IT policy changes while the page is open: accounts, servers and the CLI state follow it.
   useEffect(() => {
     core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
     loadTools();
     core.call("core.info", {}).then(setInfo).catch(() => {});
-  }, [core, loadTools]);
+  }, [core, loadTools, policy]);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));

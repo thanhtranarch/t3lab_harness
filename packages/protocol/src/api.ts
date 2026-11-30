@@ -45,6 +45,7 @@ import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 import type { ItPolicyState } from "./itPolicy.js";
+import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({
@@ -126,6 +127,12 @@ export const RequestSchemas = {
   "permissions.get": z.object({}),
   /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */
   "policy.get": z.object({}),
+  /** Settings → Network: the proxy and TLS settings, what is in force and whether the IT policy decides. UI token only. */
+  "network.get": z.object({}),
+  /** Saves the proxy settings and applies them at once. A password left as •••• keeps the saved one. Refused while the IT policy sets the proxy. */
+  "network.set": z.object({ settings: ProxySettingsSchema }),
+  /** One GET to an http(s) address with the settings in force, to check them (the user's click). */
+  "network.test": z.object({ url: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u), "Use an http:// or https:// address") }),
   "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
@@ -669,6 +676,9 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Use
   "permission.respond": { ok: boolean };
   "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
   "policy.get": ItPolicyState;
+  "network.get": NetworkState;
+  "network.set": NetworkState;
+  "network.test": NetworkTestResult;
   "permissions.addRule": PermissionRule;
   "permissions.updateRule": PermissionRule;
   "permissions.deleteRule": { ok: boolean };
@@ -844,6 +854,8 @@ export type ServerMessage =
   | { type: "event"; event: BusEvent }
   /** Permission events of any conversation, after approvals.subscribe. Separate from "event" so per-chat replay is not affected. */
   | { type: "approval"; event: BusEvent }
+  /** The IT policy changed on disk and was applied (UI token only; docs/it-deployment.md). */
+  | { type: "policy"; state: ItPolicyState }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
   | { type: "hello"; version: string };

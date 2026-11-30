@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProxySettingsSchema } from "./network.js";
 import { PermissionModeSchema } from "./permissions.js";
 
 /**
@@ -44,6 +45,8 @@ export const ItPolicySchema = z
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
     /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
     a2aPublish: OnOffSchema.optional(),
+    /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
+    proxy: ProxySettingsSchema.optional(),
   })
   .strict();
 
@@ -98,9 +101,10 @@ export function parseItPolicy(text: string): { policy: ItPolicy; error?: string 
   const r = ItPolicySchema.safeParse(raw);
   if (r.success) return { policy: r.data };
   const error = r.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
-  // Keep a valid contact so users still know whom to ask.
+  // Keep a valid contact so users still know whom to ask, and a valid proxy so the PC still reaches what IT allows.
   const contact = raw && typeof raw === "object" ? ItPolicySchema.shape.contact.safeParse((raw as { contact?: unknown }).contact) : undefined;
-  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}) }, error };
+  const proxy = raw && typeof raw === "object" ? ItPolicySchema.shape.proxy.safeParse((raw as { proxy?: unknown }).proxy) : undefined;
+  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}), ...(proxy?.success && proxy.data ? { proxy: proxy.data } : {}) }, error };
 }
 
 /** True when the policy limits anything (contact and version alone do not). */

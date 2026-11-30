@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dataDirFor } from "@t3lab/protocol";
 import { defaultBridgePath } from "./bridge/hostBridge.js";
 import { machinePolicyPath } from "./policy/policy.js";
+import { systemProxyEnv, type SystemProxyEnv } from "./net/proxy.js";
 
 export interface CoreConfig {
   host: "127.0.0.1";
@@ -56,6 +57,8 @@ export interface CoreConfig {
   apsViewerBase?: string | undefined;
   /** The machine-wide IT policy file (T3_POLICY_FILE, else %ProgramData%\T3Lab\policy.json on Windows). */
   policyFile?: string | undefined;
+  /** HTTPS_PROXY / HTTP_PROXY / NO_PROXY of the environment the Core started with: the "system" proxy (Settings → Network). */
+  systemProxy?: SystemProxyEnv;
 }
 
 /**
@@ -155,5 +158,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
     autocadAddinDir: findAutocadAddinDir(env),
     policyFile: machinePolicyPath(env),
+    systemProxy: systemProxyEnv(env),
   };
 }

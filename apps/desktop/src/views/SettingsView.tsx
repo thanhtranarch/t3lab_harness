@@ -14,6 +14,7 @@ import { updates, type UpdatesState } from "../core/updates";
 import { LanguageSettings } from "./LanguageSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
+import { NetworkSettings } from "./NetworkSettings";
 import { usePolicy } from "../core/policy";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
@@ -41,7 +42,7 @@ export function SettingsView() {
   const [remotes, setRemotes] = useState<AgentDescriptor[]>([]);
   const [userTools, setUserTools] = useState<UserTool[]>([]);
   /** Devices (screen 20) is its own page of Settings, with its own primary action. */
-  const [page, setPage] = useState<"general" | "permissions" | "devices">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : "general"));
+  const [page, setPage] = useState<"general" | "permissions" | "devices" | "network">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : location.hash === "#network" ? "network" : "general"));
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
@@ -70,8 +71,9 @@ export function SettingsView() {
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "general"} onClick={() => setPage("general")}>{t("settings.general")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "permissions"} onClick={() => setPage("permissions")}>{t("settings.permissions")}</button>
         <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>{t("settings.devices")}</button>
+        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "network"} onClick={() => setPage("network")}>{t("settings.network")}</button>
       </div>
-      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : <>
+      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : page === "network" ? <NetworkSettings /> : <>
 
       <PolicySummary state={policy} />
 
