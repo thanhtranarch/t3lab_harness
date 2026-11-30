@@ -514,18 +514,16 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
       case "changeset.updated":
       case "changeset.applied":
       case "changeset.discarded": {
-        const cs = (e.payload as ChangeSetEventPayload).changeSet;
-        // Items this run staged or wrote: new ones, or ones changed after the run started.
-        const before = new Map((seen.get(cs.id)?.items ?? []).map((i) => [i.id, i.updatedAt]));
-        let mine = false;
-        for (const i of cs.items) {
-          if (!before.has(i.id) ? ms(i.updatedAt) >= t0 : before.get(i.id) !== i.updatedAt) {
-            touched.add(i.id);
-            mine = true;
-          }
+        const { changeSet: cs, changedItemIds } = e.payload as ChangeSetEventPayload;
+        let ids = changedItemIds;
+        if (ids === undefined) {
+          // Older events carry snapshots only, so keep the timestamp comparison for replay.
+          const before = new Map((seen.get(cs.id)?.items ?? []).map((i) => [i.id, i.updatedAt]));
+          ids = cs.items.filter((i) => before.has(i.id) ? before.get(i.id) !== i.updatedAt : ms(i.updatedAt) >= t0).map((i) => i.id);
         }
+        for (const id of ids) touched.add(id);
         seen.set(cs.id, cs);
-        if (mine || mineSets.has(cs.id)) mineSets.set(cs.id, cs);
+        if (ids.length || mineSets.has(cs.id)) mineSets.set(cs.id, cs);
         break;
       }
     }

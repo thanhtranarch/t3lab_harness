@@ -1376,6 +1376,8 @@ Rules:
   the user saves first) and an existing target; a detached model is saved as a new
   central from a temporary copy. The set ends as `applied-to-copy` with `copy.path`; rows as `copied`.
   Workshared "detach and save as new central" of the *open* local model stays out of scope.
+  The run summary uses item IDs recorded by staging and write events to attribute copied rows to
+  their runs. Events saved before this field was added still use timestamp-based attribution.
 - **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
   change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
   `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
