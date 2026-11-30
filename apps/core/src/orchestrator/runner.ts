@@ -35,11 +35,11 @@ import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { AutocadRow, ChangeSets, RevitRow } from "../changesets/changesets.js";
-import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
+import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
-import type { ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
+import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
 
 export interface SendInput {
   conversationId: string;
@@ -118,6 +118,8 @@ export interface RunnerOptions {
   hub?: HubLink;
   /** Fallback lists and the consent questions for local → cloud (4.5). */
   fallback?: { store: FallbackStore; consents: ConsentBroker };
+  /** The user's model prices: cost per turn and the cost budget. */
+  prices?: () => PriceTable;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
@@ -241,6 +243,12 @@ export class Runner {
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
+  private readonly prices: (() => PriceTable) | undefined;
+
+  private withPrices(l: GuardLimits): GuardLimits {
+    const prices = this.prices?.();
+    return prices?.prices.length ? { ...l, prices } : l;
+  }
   private readonly changes: ChangeSets | undefined;
   private readonly priority: InferencePriority;
   private readonly context: ContextEngine | undefined;
@@ -265,6 +273,7 @@ export class Runner {
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
+    this.prices = opts.prices;
     this.changes = opts.changes;
     this.priority = opts.priority ?? "chat";
     this.context = opts.context;
@@ -342,7 +351,7 @@ export class Runner {
       if (parent.signal.aborted) ac.abort();
       else parent.signal.addEventListener("abort", onParentAbort, { once: true });
     }
-    const own = limitsFor(this.guardSettings(), input.accountId, agentId);
+    const own = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
     const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
     const rootFolder = project?.rootFolder ?? null;
     const info: RunInfo = {
@@ -471,7 +480,7 @@ export class Runner {
     });
     const ac = new AbortController();
     this.active.set(runId, ac);
-    const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId), ac);
+    const guard = new RunGuard(this.withPrices(limitsFor(this.guardSettings(), input.accountId)), ac);
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
     const info: RunInfo = {
       runId, conversationId: input.conversationId, agentId, actor: me, label: input.label, projectId: conv.projectId, rootFolder: project?.rootFolder ?? null,

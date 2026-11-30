@@ -1,4 +1,10 @@
-import { CLOUD_PROVIDER_KINDS } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
+import type { RouterService } from "../routing/service.js";
+import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
+import type { PriceStore } from "../pricing/store.js";
+import type { HostBridge } from "../bridge/hostBridge.js";
+import { exportRevitModel, revitExportPath, writeRevitExport } from "../knowledge/revitExport.js";
+import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
@@ -100,6 +106,14 @@ export interface ServerDeps {
   devices?: DeviceStore;
   /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The agent router (P1). */
+  router?: RouterService;
+  /** MCP servers added in the app. */
+  extensions?: ExtensionStore;
+  /** The user's model prices. */
+  prices?: PriceStore;
+  /** The Revit bridge, for exporting the open model to knowledge. */
+  revitBridge?: HostBridge;
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
   /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
@@ -152,6 +166,16 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
   "conversation.search",
+  // The composer draft journal (P4): the desktop's own draft.
+  "draft.get", "draft.save",
+  // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
+  "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
+  // Extensions run programs: adding, testing and removing them is the person at the desktop.
+  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  // Model prices change what runs may cost and what the router picks.
+  "prices.get", "prices.set",
+  // Writes a file into the project folder from the open model.
+  "knowledge.importRevit",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -246,6 +270,8 @@ const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<
 
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
+  /** clientRequestId results, shared by every connection (P3). */
+  const idempotency = new IdempotencyCache();
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
@@ -494,7 +520,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (me) await deviceChecks(method, p as unknown as Record<string, unknown>);
       if (me && method === "chat.send") await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
       // chat.send reads its params again; a device's gets the model filled in above.
-      const result = await run(method, p, me && method === "chat.send" ? p : raw);
+      const exec = () => run(method, p, me && method === "chat.send" ? p : raw);
+      const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
+      let result: unknown;
+      try {
+        result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
+      } catch (err) {
+        if (err instanceof IdempotencyConflict) throw new RpcFailure("bad_request", err.message);
+        throw err;
+      }
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
       return result;
     };
@@ -573,6 +607,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
           const conv = d.store.getConversation(q.conversationId);
           if (!conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Agent router (P1): "auto" picks a target from the routing table; without a route the chat's own model answers.
+          let route: RouteDecision | undefined;
+          if (q.agentId === AUTO_AGENT_ID) {
+            route = d.router?.route(q.text, q.grounded);
+            delete q.agentId;
+            if (route?.target.kind === "agent") q.agentId = route.target.agentId;
+            else if (route?.target.kind === "native") Object.assign(q, { accountId: route.target.accountId, model: route.target.model });
+          }
           // Mentions are resolved and checked here, in the Core: a path outside the project folder is refused.
           let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
           if (refs?.length) {
@@ -587,8 +629,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
           }
           try {
-            const { runId, messageId } = d.runner.send({ ...(q as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
-            return { runId, messageId };
+            const { clientRequestId: _key, ...sendInput } = q;
+            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
+            return { runId, messageId, ...(route ? { route } : {}) };
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -1212,6 +1255,82 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "knowledge.importRevit": {
+          const q = RequestSchemas["knowledge.importRevit"].parse(raw);
+          if (!d.kb) throw new RpcFailure("internal", "Knowledge is not available");
+          let kb;
+          try {
+            kb = d.kb.get(q.kbId);
+          } catch {
+            throw new RpcFailure("not_found", "Knowledge base not found");
+          }
+          const root = d.store.getProject(kb.projectId)?.rootFolder;
+          if (!root) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
+          if (!d.revitBridge?.sessions().some((x) => x.app === "Revit")) throw new RpcFailure("bad_request", "No Revit window is connected. Open the model in Revit with the T3Lab add-in loaded.");
+          let out;
+          try {
+            out = await exportRevitModel(d.revitBridge, q.document ? { document: q.document } : {});
+          } catch (err) {
+            throw new RpcFailure("bad_request", `Revit did not answer: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          const path = revitExportPath(out.title);
+          writeRevitExport(root, path, out.markdown);
+          await d.kb.addSources(q.kbId, [path]);
+          await d.kb.reindex(q.kbId);
+          return { path, title: out.title, categories: out.categories, elements: out.elements, truncated: out.truncated };
+        }
+        case "prices.get":
+          if (!d.prices) throw new RpcFailure("internal", "Prices are not available");
+          return d.prices.get();
+        case "prices.set":
+          if (!d.prices) throw new RpcFailure("internal", "Prices are not available");
+          return d.prices.set(RequestSchemas["prices.set"].parse(raw).table);
+        case "extensions.parse":
+          return parseMcpSnippet(RequestSchemas["extensions.parse"].parse(raw).text);
+        case "extensions.list":
+        case "extensions.test":
+        case "extensions.save":
+        case "extensions.remove":
+        case "extensions.restart": {
+          if (!d.extensions) throw new RpcFailure("internal", "Extensions are not available");
+          try {
+            if (method === "extensions.list") return d.extensions.list();
+            if (method === "extensions.test") return await d.extensions.test(RequestSchemas["extensions.test"].parse(raw).extension);
+            if (method === "extensions.save") return await d.extensions.save(RequestSchemas["extensions.save"].parse(raw).extension);
+            if (method === "extensions.restart") return await d.extensions.restart(RequestSchemas["extensions.restart"].parse(raw).id);
+            await d.extensions.remove(RequestSchemas["extensions.remove"].parse(raw).id);
+            return { ok: true };
+          } catch (err) {
+            if (err instanceof ExtensionError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "routing.get":
+        case "routing.evaluate":
+        case "routing.eval":
+        case "routing.cancel":
+        case "routing.apply": {
+          if (!d.router) throw new RpcFailure("internal", "The agent router is not available");
+          try {
+            if (method === "routing.get") return d.router.get();
+            if (method === "routing.evaluate") {
+              const q = RequestSchemas["routing.evaluate"].parse(raw);
+              return d.router.evaluate(q.targets, q.caseIds);
+            }
+            if (method === "routing.eval") return d.router.eval(RequestSchemas["routing.eval"].parse(raw).id);
+            if (method === "routing.cancel") return d.router.cancel(RequestSchemas["routing.cancel"].parse(raw).id);
+            return d.router.apply(RequestSchemas["routing.apply"].parse(raw).table);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
+        case "draft.get":
+          return d.store.getDraft(RequestSchemas["draft.get"].parse(raw).key);
+        case "draft.save": {
+          const q = RequestSchemas["draft.save"].parse(raw);
+          d.store.saveDraft(q.key, q.draft);
+          return { ok: true };
+        }
         case "ui.settings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
           return d.uiSettings.get();

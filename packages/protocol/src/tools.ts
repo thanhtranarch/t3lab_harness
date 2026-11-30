@@ -52,7 +52,7 @@ export interface ToolInfo {
 export interface ToolServerInfo {
   id: string;
   label: string;
-  kind: "builtin" | "mcp-stdio";
+  kind: "builtin" | "mcp-stdio" | "mcp-http";
   status: "ready" | "starting" | "error" | "stopped";
   detail?: string;
   toolCount: number;

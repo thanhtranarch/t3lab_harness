@@ -7,6 +7,7 @@ import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
+import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
@@ -200,6 +201,9 @@ export function SettingsView() {
 
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
+      <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
+      <p className="t3-muted lead">{t("price.lead")}</p>
+      <PricesPanel />
 
       <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
       <ChangeSetSettings />

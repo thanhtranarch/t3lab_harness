@@ -8,6 +8,7 @@ import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
 import { McpCatalogPanel } from "./McpCatalogPanel";
+import { ExtensionsPanel } from "./ExtensionsPanel";
 import { OcrEngine } from "./OcrEngine";
 import { RevitAddinPanel } from "./RevitAddinPanel";
 import { AutocadAddinPanel } from "./AutocadAddinPanel";
@@ -362,6 +363,10 @@ export function ConnectionsView() {
         {t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })}
       </p>
       <McpCatalogPanel onChange={loadTools} />
+
+      <h2 className="t3-title section" id="extensions">{t("ext.title")}</h2>
+      <p className="t3-muted lead">{t("ext.lead")}</p>
+      <ExtensionsPanel onChange={loadTools} />
 
       <h2 className="t3-title section">{t("conn.toolServers")}</h2>
       <p className="t3-muted lead">

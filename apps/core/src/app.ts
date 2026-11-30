@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, agentLanguageInstruction } from "@t3lab/protocol";
+import { SecretMasker } from "./security/masker.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
@@ -34,6 +35,9 @@ import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
+import { RouterService, routingFile } from "./routing/service.js";
+import { ExtensionStore } from "./tools/extensions.js";
+import { PriceStore } from "./pricing/store.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
 import { KNOWN_AGENTS } from "./agents/known.js";
@@ -74,6 +78,12 @@ export interface Core {
   devices: DeviceStore;
   token: string;
   cliToken: string;
+  /** Masks every secret the Core has read in event payloads (P2). */
+  masker: SecretMasker;
+  /** The agent router (P1). */
+  router: RouterService;
+  /** MCP servers added in the app (Connections → Extensions). */
+  extensions: ExtensionStore;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -134,10 +144,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const db = openDatabase(opts.db ?? cfg.dataDir);
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
-  const bus = new EventBus(store);
-  const secrets = opts.secrets ?? envSecrets();
+  // Every secret the Core reads is masked in events (docs/review-opencode-harnessrouter.md P2).
+  const masker = new SecretMasker();
+  masker.add(cfg.token);
+  masker.add(cfg.cliToken);
+  const bus = new EventBus(store, masker);
+  const secrets = masker.wrap(opts.secrets ?? envSecrets());
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
-  const cloudProviders = new CloudProviders(providers, opts.secrets ?? takeCloudSecrets(),
+  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
   // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
@@ -213,6 +227,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new ApsToolServer(apsAuth, apsData));
     tools.add(new ClashToolServer(clashes, projectOfConv));
   }
+  // Extensions (MCP servers for Revit, AutoCAD and others added in the app): extensions.json; memory only in tests.
+  const extensions = new ExtensionStore({
+    tools,
+    file: memoryOnly ? null : join(cfg.dataDir, "extensions.json"),
+    reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
+    onSecret: (v) => masker.add(v),
+  });
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
@@ -235,6 +256,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
     catalog.addSaved();
+    extensions.load();
+    if (extensions.loadError) console.error(`[core] Extensions not loaded: ${extensions.loadError}`);
     await tools.startAll();
   }
 
@@ -246,6 +269,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
+  // The user's model prices (cost per run, cost budget, router): prices.json; memory only in tests.
+  const prices = new PriceStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json"));
+  prices.load();
+  if (prices.loadError) console.error(`[core] Prices not loaded: ${prices.loadError}`);
+  // Agent router (P1): routing.json; memory only in tests.
+  const router = new RouterService({ providers, agents, nativeProfile: improve.nativeSettings, prices: prices.get, file: opts.db || cfg.dataDir === ":memory:" ? null : routingFile(cfg.dataDir) });
+  router.load();
   const agentsConfig: { path: string; error?: string } = { path: cfg.agentsConfigPath };
   const loadedAgents: ReturnType<typeof loadAgentsConfig> = opts.agents || opts.db ? { agents: [] } : loadAgentsConfig(cfg.agentsConfigPath);
   if (loadedAgents.error) {
@@ -259,7 +289,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     T3_CORE_TOKEN: cfg.cliToken,
     ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
   });
-  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers()]);
+  const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers(), ...extensions.agentServers()]);
   const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
@@ -315,7 +345,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
   const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents } });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
@@ -325,6 +355,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
   hub = new Hub({
     store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
+    onToken: (t) => masker.add(t),
     relay: () => relay,
     port: () => hubListener?.port ?? 0,
     nativeModel: () => {
@@ -355,7 +386,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
   corePort = server.port;
 
@@ -378,6 +409,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices,
     token: cfg.token,
     cliToken: cfg.cliToken,
+    masker,
+    router,
+    extensions,
     store,
     providers,
     tools,

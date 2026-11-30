@@ -1,0 +1,48 @@
+/**
+ * Error texts the Core sends are English (they also go to logs, the CLI and agents). The UI shows
+ * the common ones in the UI language by pattern; values (names, ids, paths) are kept as sent.
+ * A message with no pattern is shown as the Core wrote it. Terms stay in English per GLOSSARY.md.
+ */
+import type { Lang } from "./index";
+
+type Rule = [RegExp, (m: RegExpExecArray) => string];
+
+const VI: Rule[] = [
+  [/^Project not found$/, () => "Không tìm thấy project."],
+  [/^Conversation not found$/, () => "Không tìm thấy cuộc chat."],
+  [/^Knowledge base not found$/, () => "Không tìm thấy knowledge base."],
+  [/^Memory not found$/, () => "Không tìm thấy memory."],
+  [/^Pipeline not found$/, () => "Không tìm thấy pipeline."],
+  [/^Device not found$/, () => "Không tìm thấy thiết bị."],
+  [/^Unknown provider account: (.+)$/, (m) => `Không có tài khoản nhà cung cấp ${m[1]}.`],
+  [/^Unknown agent: (.+)$/, (m) => `Không có agent ${m[1]}.`],
+  [/^Unknown process agent/, () => "Không có process agent này."],
+  [/^(?:The project has no folder|No project folder is set)\. Set one in the project settings\.$/, () => "Project chưa có thư mục. Hãy chọn thư mục trong cài đặt project."],
+  [/^No Revit window is connected\./, () => "Chưa có cửa sổ Revit nào kết nối. Hãy mở model trong Revit có nạp add-in T3Lab."],
+  [/^Revit did not answer: (.+)$/, (m) => `Revit không trả lời: ${m[1]}`],
+  [/^Only the desktop app can call (.+)$/, (m) => `Chỉ ứng dụng trên máy tính mới làm được việc này (${m[1]}).`],
+  [/^This device may not call (\S+)\./, (m) => `Thiết bị này không được phép làm việc này (${m[1]}). Hãy đổi quyền trong Settings → Devices trên máy tính.`],
+  [/^This device was revoked/, () => "Thiết bị này đã bị thu hồi quyền. Hãy ghép nối lại từ máy tính."],
+  [/^The CLI token cannot call (.+)$/, (m) => `Token CLI không gọi được ${m[1]}.`],
+  [/^No model is set up\./, () => "Chưa chọn model. Hãy chọn model trong một chat trên máy tính trước."],
+  [/^clientRequestId (\S+) was already used for a different (\S+) request$/, (m) => `Mã yêu cầu ${m[1]} đã được dùng cho một yêu cầu ${m[2]} khác.`],
+  [/^"(.+)" is already used by another tool server\. Choose another id\.$/, (m) => `"${m[1]}" đã được dùng cho một tool server khác. Hãy chọn id khác.`],
+  [/^No extension (.+)$/, (m) => `Không có tiện ích ${m[1]}.`],
+  [/^It did not answer within (\d+) s\./, (m) => `Server không trả lời trong ${m[1]} giây. Kiểm tra lệnh có khởi động MCP server qua stdio, hoặc URL có phải MCP server (và Revit hay AutoCAD đang mở nếu server cần).`],
+  [/^"(.+)" is not an agent to route to/, (m) => `"${m[1]}" không phải agent để định tuyến; hãy chọn model cho agent native.`],
+  [/^Unknown routing eval: (.+)$/, (m) => `Không tìm thấy lần so sánh ${m[1]}.`],
+  [/^No eval cases match$/, () => "Không có ca eval nào phù hợp."],
+  [/^The draft is larger than (\S+) MB and was not saved$/, (m) => `Bản nháp lớn hơn ${m[1]} MB nên không được lưu.`],
+  [/^Attachments are not available$/, () => "Không đính kèm được ở đây."],
+  [/^(.+) (?:is|are) not available(?: in this (?:setup|installation))?$/, (m) => `Chức năng này không dùng được ở đây (${m[1]}).`],
+];
+
+/** The Core's English error in the UI language, or as sent when no pattern matches. */
+export function translateCoreError(message: string, lang: Lang): string {
+  if (lang !== "vi") return message;
+  for (const [re, fmt] of VI) {
+    const m = re.exec(message.trim());
+    if (m) return fmt(m);
+  }
+  return message;
+}

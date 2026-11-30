@@ -1,6 +1,7 @@
 import { EPHEMERAL_EVENT_TYPES, type BusEvent, type NewEvent } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "./store.js";
+import type { SecretMasker } from "../security/masker.js";
 
 export type Listener = (event: BusEvent) => void;
 
@@ -12,9 +13,11 @@ export class EventBus {
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly global = new Set<Listener>();
 
-  constructor(private readonly store: Store) {}
+  /** Masks known secrets in every payload before it is stored or delivered (P2). */
+  constructor(private readonly store: Store, private readonly masker?: SecretMasker) {}
 
-  publish<P>(e: NewEvent<P>): BusEvent<P> {
+  publish<P>(input: NewEvent<P>): BusEvent<P> {
+    const e: NewEvent<P> = this.masker ? { ...input, payload: this.masker.maskDeep(input.payload) } : input;
     const event: BusEvent<P> = EPHEMERAL_EVENT_TYPES.has(e.type)
       ? { ...e, id: ulid(), seq: this.store.lastSeq(e.conversationId), ts: new Date().toISOString() }
       : this.store.append(e);

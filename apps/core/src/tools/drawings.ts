@@ -1,6 +1,6 @@
 import type { DrawingRef, DrawingSheet, ToolServerInfo } from "@t3lab/protocol";
 import type { DrawingIndex } from "../drawings/index.js";
-import { findText, pageLines } from "../drawings/sheets.js";
+import { findText, pageLines, readTitleBlockFields, TITLE_BLOCK_FIELDS } from "../drawings/sheets.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 const MAX_PAGE_TEXT = 20_000;
@@ -71,6 +71,13 @@ export class DrawingsServer implements ToolServer {
         risk: "read",
       },
       {
+        name: "register",
+        title: "Drawing register",
+        description: "Drawing register of a PDF set (or of every set when path is left out): one row per sheet with number, title, revision and the other title block fields found on the sheet (project, client, scale, date, drawn / checked / approved by, status, paper size). Fields whose label is not on the sheet stay empty. Add format csv for a CSV table.",
+        inputSchema: { type: "object", properties: { path, format: { type: "string", enum: ["table", "csv"] } }, required: [], additionalProperties: false },
+        risk: "read",
+      },
+      {
         name: "page_text",
         title: "Read sheet text",
         description: "All text on one sheet, line by line from top to bottom. Give the sheet number or the page.",
@@ -133,6 +140,26 @@ export class DrawingsServer implements ToolServer {
         const left = open.set.sheets.filter((s) => s.text === "none").length;
         const refs = pages.map((n) => ({ path: open.set.path, page: n, label: sheetLabel(open.set.sheets[n - 1], n) }));
         return ok([`Read ${pages.length} page${pages.length === 1 ? "" : "s"} of ${open.set.path} with OCR.${left ? ` ${left} scanned pages left.` : ""}`, "page | text lines | time", ...done, "Sheet numbers and names were read again; use drawings.sheets to see them."].join("\n"), refs);
+      }
+      if (name === "register") {
+        const paths = a.path ? [a.path] : (await this.index.list(root, ctx.signal)).slice(0, MAX_SETS_SEARCHED).map((f) => f.path);
+        if (!paths.length) return ok("No PDF files in the project folder.");
+        const rows: string[][] = [];
+        const refs: DrawingRef[] = [];
+        for (const p of paths) {
+          if (ctx.signal?.aborted) break;
+          const { set, pages } = await this.index.open(root, p);
+          set.sheets.forEach((sh, i) => {
+            const f = readTitleBlockFields(pages[i]!);
+            rows.push([set.path, String(sh.page), sh.number ?? f.number ?? "", sh.name ?? f.name ?? "", sh.revision ?? f.revision ?? "", ...TITLE_BLOCK_FIELDS.map((k) => k === "size" ? f.size ?? paperSize(sh.width, sh.height) : f[k] ?? "")]);
+            refs.push({ path: set.path, page: sh.page, label: sheetLabel(sh, sh.page) });
+          });
+        }
+        const head = ["set", "page", "number", "title", "revision", ...TITLE_BLOCK_FIELDS];
+        const csv = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+        if ((a as { format?: string }).format === "csv") return ok([head, ...rows].map((r) => r.map(csv).join(",")).join("\n"), refs);
+        const scans = rows.filter((r) => !r[2] && !r[3]).length;
+        return ok([`${rows.length} sheet${rows.length === 1 ? "" : "s"} in ${paths.length} set${paths.length === 1 ? "" : "s"}${scans ? `; ${scans} without a number or title (scans: run drawings.ocr first)` : ""}`, head.join(" | "), ...rows.map((r) => r.map((v) => cell(v) || "-").join(" | "))].join("\n"), refs);
       }
       if (name === "page_text") {
         if (!a.path) return fail("path is required");

@@ -6,6 +6,9 @@
 import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
+import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
+import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
+import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
@@ -65,6 +68,24 @@ export const KnowledgeSettingsSchema = z.object({
   groundedDefault: z.boolean(),
 });
 
+const RouteTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("native"), accountId: z.string().min(1).max(200), model: z.string().min(1).max(300), label: z.string().max(200).optional(), local: z.boolean().optional() }),
+  z.object({ kind: z.literal("agent"), agentId: z.string().min(1).max(100), label: z.string().max(200).optional() }),
+]);
+const RoutingTableSchema = z.object({
+  routes: z.record(z.enum(["naming", "revit", "search", "sheets", "files", "knowledge", "other"]), RouteTargetSchema),
+  fallback: RouteTargetSchema.optional(),
+});
+
+/**
+ * Optional idempotency key (docs/review-opencode-harnessrouter.md P3). A client that resends a
+ * request after a reconnect or a double click with the same key gets the first result back; the
+ * action does not run twice. Keys live for 10 minutes in the Core, across connections.
+ */
+export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
+/** Methods that take `clientRequestId`. */
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "batch.start"]);
+
 export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
@@ -77,6 +98,7 @@ export const RequestSchemas = {
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
   "chat.send": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     /** The agent that answers; the native agent when left out. */
     agentId: z.string().min(1).max(100).optional(),
@@ -130,6 +152,7 @@ export const RequestSchemas = {
    * action: UI, and devices with send. accountId / model: the chat's model, for native steps without their own.
    */
   "pipeline.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     pipelineId: z.string().optional(),
     steps: z.array(PipelineStepSchema).min(1).max(HUB2_DEFAULTS.pipelineMaxSteps).optional(),
@@ -139,6 +162,7 @@ export const RequestSchemas = {
   }),
   /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI, and devices with send. */
   "parallel.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.parallelMin).max(HUB2_DEFAULTS.parallelMax),
     judgeId: z.string().min(1).max(100),
@@ -243,6 +267,11 @@ export const RequestSchemas = {
   "knowledge.addSources": z.object({ kbId: z.string(), paths: z.array(z.string().min(1).max(1000)).min(1).max(200) }),
   /** Reads the sources again: new and changed files are indexed, unchanged ones skipped (unless force), gone ones removed. */
   "knowledge.reindex": z.object({ kbId: z.string(), force: z.boolean().optional() }),
+  /**
+   * Reads the open Revit model (read only) and adds it to a knowledge base as one Markdown file in
+   * the project folder (T3Lab/Revit export/<model>.md). Run again to refresh. UI token only.
+   */
+  "knowledge.importRevit": z.object({ kbId: z.string(), document: z.string().max(1000).optional() }),
   /** Removes one document; it is not read again on re-index. */
   "knowledge.removeDocument": z.object({ kbId: z.string(), documentId: z.string() }),
   "knowledge.delete": z.object({ kbId: z.string() }),
@@ -317,13 +346,13 @@ export const RequestSchemas = {
   /** Both sides of one item, for the diff. UI only. */
   "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
   /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
-  "changeset.apply": z.object({ changeSetId: z.string() }),
+  "changeset.apply": z.object({ changeSetId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
   /** Leaves one staged item out of Apply, or puts it back. UI only. */
   "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
   /** Restores the file as it was before an external agent wrote it. UI only. */
-  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
   "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
   "changeset.settings": z.object({}),
@@ -337,6 +366,7 @@ export const RequestSchemas = {
    * paired device with send (from a saved or recent configuration only); never the CLI token.
    */
   "batch.start": z.object({
+    clientRequestId: ClientRequestIdSchema,
     id: z.string().optional(),
     title: z.string().trim().min(1).max(200).optional(),
     folder: z.string().max(1000).optional(),
@@ -409,6 +439,33 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /** The user's model prices (per million tokens): run cost, the cost budget and the router. UI token only. */
+  "prices.get": z.object({}),
+  "prices.set": z.object({ table: PriceTableSchema }),
+  /** Extensions: MCP servers for Revit, AutoCAD and other tools, added in the app. UI token only (they run programs). */
+  "extensions.list": z.object({}),
+  /** Reads a pasted Claude Desktop / Cursor / VS Code config or a command line. Runs nothing. */
+  "extensions.parse": z.object({ text: z.string().max(100_000) }),
+  /** Starts the server once, lists its tools and stops it. Nothing is saved. */
+  "extensions.test": z.object({ extension: ExtensionInputSchema }),
+  /** Saves and starts it; replaces an extension with the same id. */
+  "extensions.save": z.object({ extension: ExtensionInputSchema }),
+  "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
+  "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
+  /** Agent router (P1): the routing table and the latest comparison. UI token only. */
+  "routing.get": z.object({}),
+  /** Runs the BIM eval cases on 1 to 6 targets and proposes a table; returns at once, poll routing.eval. */
+  "routing.evaluate": z.object({ targets: z.array(RouteTargetSchema).min(1).max(6), caseIds: z.array(z.string()).max(50).optional() }),
+  "routing.eval": z.object({ id: z.string() }),
+  "routing.cancel": z.object({ id: z.string() }),
+  /** Saves the table the user accepted (the proposal, or edited). */
+  "routing.apply": z.object({ table: RoutingTableSchema }),
+  /**
+   * Draft journal (docs/review-opencode-harnessrouter.md P4): the composer draft is kept in the
+   * Core so a crash or a frozen Revit does not lose it. UI token only. `draft: null` clears it.
+   */
+  "draft.get": z.object({ key: z.string().min(1).max(100) }),
+  "draft.save": z.object({ key: z.string().min(1).max(100), draft: z.record(z.string(), z.unknown()).nullable() }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -542,7 +599,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };
-  "chat.send": { runId: string; messageId: string };
+  "chat.send": { runId: string; messageId: string; route?: RouteDecision };
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
@@ -662,6 +719,22 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "knowledge.importRevit": { path: string; title: string; categories: number; elements: number; truncated: boolean };
+  "prices.get": PriceTable;
+  "prices.set": PriceTable;
+  "extensions.list": Extension[];
+  "extensions.parse": ParsedSnippet;
+  "extensions.test": ExtensionTestResult;
+  "extensions.save": Extension;
+  "extensions.remove": { ok: true };
+  "extensions.restart": Extension;
+  "routing.get": { table: RoutingTable; latest?: RoutingEval };
+  "routing.evaluate": RoutingEval;
+  "routing.eval": RoutingEval;
+  "routing.cancel": RoutingEval;
+  "routing.apply": RoutingTable;
+  "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
+  "draft.save": { ok: true };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];

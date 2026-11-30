@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -17,6 +17,7 @@ import { RunSummaryCard } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
+import { UiBlockView } from "./UiBlocks";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
@@ -187,9 +188,12 @@ export function ChatView() {
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
   const [agentId, setAgentId] = useState("native");
+  const [routerOn, setRouterOn] = useState(false);
   const agent = agents.find((a) => a.id === agentId);
+  /** "Auto" (P1): the router picks a model or agent per message; the chat's model is the fallback. */
+  const auto = agentId === AUTO_AGENT_ID;
   /** The native agent uses the provider and model picked here; an external agent brings its own. */
-  const usesModel = !agent || agent.caps.choosesModel;
+  const usesModel = auto || !agent || agent.caps.choosesModel;
   const [sendError, setSendError] = useState<string>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
@@ -603,6 +607,8 @@ export function ChatView() {
   useEffect(() => {
     // Only agents that can answer now; the rest are turned on in Connections.
     core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind === "native" || x.status === "ready"))).catch(() => {});
+    // "Auto" is offered once the user has accepted a routing table (P1).
+    core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);
 
   const send = async () => {
@@ -876,7 +882,10 @@ export function ChatView() {
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : "a-text"}>
                 {m.role === "assistant" && !m.streaming && m.text ? (
-                  <AnswerText text={m.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />
+                  // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
+                  splitAnswer(m.text).map((part, i) => part.kind === "block"
+                    ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
+                    : <AnswerText key={i} text={part.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />)
                 ) : (
                   m.text
                 )}
@@ -1028,11 +1037,12 @@ export function ChatView() {
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
               placeholder={t("chat.promptPh")} />
             <div className="foot">
-              {agents.length > 1 && (
-                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={agent?.description}>
+              {(agents.length > 1 || routerOn) && (
+                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={auto ? t("route.autoNote") : agent?.description}>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
+                  {routerOn && <option value={AUTO_AGENT_ID}>{t("route.auto")}</option>}
                 </select>
               )}
               {usesModel && (

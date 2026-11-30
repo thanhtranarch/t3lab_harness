@@ -16,7 +16,18 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 | UI | `apps/desktop/src` | React + Vite on the design tokens: chat with streaming, reasoning, token counts and stop; tool call rows with "open sheet" buttons and an approval card; image, PDF and text attachments, `/` commands and `@` mentions of project files and knowledge documents; project picker with instructions and folder; Drawings view (PDF sheet viewer); Knowledge view (knowledge bases, documents, embedding model, chunk table, test search); Memory view and "Remember this" on messages; context meter and Context Inspector in the chat; change bars and change set review with a text diff, and a Revit review table (element, category, parameter, before → after, warnings) with Select in Revit, one per Revit document; a Batch view (folder, task, progress, report table, review, Apply, CSV export); Apply to a copy, checks after Apply and Export issues (CSV, PDF, BCF) in the review panels; Settings → Permissions (mode, rules, why per tool) and checks in the project settings; a run summary card with a timeline after each run; a "waiting, N ahead" line and request timing under each answer; Connections view with providers, tool servers and tools; a Models view (local IFC viewer, Autodesk Docs browser and the APS Viewer, clash import) and Connections → Autodesk (APS sign-in with PKCE); Settings → Devices and an installable web app for paired phones and browsers (see "Phone and installable app"); other views are placeholders |
 | Shell | `apps/desktop/src-tauri` | Tauri 2: starts the Core, passes its port and token to the UI, stores keys in Windows Credential Manager, per-user NSIS installer config |
 
-Not built yet: Revit write tools, one-click MCP install (only connecting T3Lab's own servers once installed), embeddings and hybrid search (keyword search works), code signing. See the roadmap in `docs/architecture.md` section 12.2.
+Not done yet: code signing, and tests on a real Windows PC with Revit and AutoCAD (installer, add-ins, Revit change sets, batch runs on workshared models), live enterprise cloud accounts and APS / ACC. Open v2 work: Builder HTTP and script tools, group chat, A2A, IT deployment (MSI, policy file). See the roadmap in `docs/architecture.md` section 12.2.
+
+## Extensions: add MCP servers for Revit and AutoCAD
+
+**Connections → Extensions** adds any MCP server (a community Revit or AutoCAD server, or your own) without editing `mcp.json` or restarting:
+
+1. Pick **Revit**, **AutoCAD** or **Other** (guessed from the name and command).
+2. **Paste config**: the JSON from the server's README for Claude Desktop / Cursor (`"mcpServers"`) or VS Code (`"servers"`), or a command line such as `uvx some-revit-mcp==1.0.0`. Or fill **Command** from a template (Python script, uvx, npx, .exe).
+3. **Test** starts the server once and lists its tools. Read-only tools are ticked to run without asking; untick or tick others.
+4. **Add** saves it in `extensions.json` in the data folder and starts it now. External agents (Claude Code, Codex) get it too.
+
+HTTP servers work too: give a URL (and headers such as `Authorization`) instead of a command; the app tries Streamable HTTP, then SSE. Header and environment values are masked in chats. External agents get stdio extensions only. Only the desktop app can add, test or remove extensions (they run programs): never a phone or the CLI token.
 
 ## Run it
 
@@ -49,7 +60,7 @@ To try tools without a key: open the project settings (gear icon), set a project
 - **Settings → Language:** English, Tiếng Việt or Follow the system. It applies at once, without a reload. The Core keeps it for you in `ui.json` in the data folder (and the browser remembers it for the first paint). A paired phone picks its own language in its **Device** tab; that choice stays in the phone's browser.
 - **Agent answers in:** Same as my message (default), Vietnamese or English. This is separate from the UI language: Vietnamese or English adds one line to the Assistant's harness instructions; the UI language never changes what the agent answers in. External agents are not changed.
 - Terms that BIM teams use in English (Revit, model, agent, change set, pipeline, token, MCP, BCF, IFC, ACC…) stay in English; actions are in Vietnamese (Áp dụng, Bỏ, Duyệt, Hủy, Dừng). The word list is `apps/desktop/src/i18n/GLOSSARY.md`; the strings are `apps/desktop/src/i18n/en.ts` (source) and `vi.ts`.
-- Not translated yet: error texts the Core sends (shown as they come) and text that goes to the model.
+- Core error texts: the common ones are shown in Vietnamese (`apps/desktop/src/i18n/coreErrors.ts`); others, permission reasons and text that goes to the model stay English.
 
 ## Agent CLI (optional, saves tokens)
 

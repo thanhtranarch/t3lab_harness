@@ -15,6 +15,10 @@ import {
   type ModelResponsePayload,
   type RunFailedPayload,
   type ToolSpec,
+  UI_BLOCKS_INSTRUCTIONS,
+  costOf,
+  formatCost,
+  priceFor,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
@@ -136,7 +140,9 @@ export class NativeAgent implements AgentRuntime {
     // "Answer only from sources": its rules go first in the harness instructions.
     // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
     const answerIn = this.answerLanguage();
-    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", answerIn ?? ""].filter((x) => x.trim());
+    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view.
+    const blocks = specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, answerIn ?? ""].filter((x) => x.trim());
     const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
     const history = async () => {
       if (ctx.context) {
@@ -268,6 +274,8 @@ export class NativeAgent implements AgentRuntime {
           } else if (ev.type === "usage") {
             usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
             g.spend(ev.inputTokens + ev.outputTokens);
+            const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
+            if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
           } else if (ev.type === "finish") {
             finishReason = ev.reason;
           } else if (ev.type === "error") {
@@ -293,6 +301,11 @@ export class NativeAgent implements AgentRuntime {
       }
       if (failed || ctx.signal.aborted || calls.length === 0) break;
 
+      if (lim.budgetCost && g.cost > lim.budgetCost) {
+        const cur = lim.prices?.currency ?? "USD";
+        g.stop("budget", `Stopped: the run cost about ${formatCost(g.cost, cur, "en-US")}, more than the budget of ${formatCost(lim.budgetCost, cur, "en-US")} (from your model prices).${lim.budgetNote ? ` ${lim.budgetNote}` : ""}`);
+        break;
+      }
       if (lim.budgetTokens && g.spent > lim.budgetTokens) {
         g.stop("budget", `Stopped: the run used ${g.spent} tokens, more than the budget of ${lim.budgetTokens}.${lim.budgetNote ? ` ${lim.budgetNote}` : ""}`);
         break;
