@@ -393,6 +393,15 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
 - **Revit add-in**: see the next section. When a connected add-in reports an older version
   than the app, Settings says "Revit add-in is older than the app, restart Revit after updating".
 
+## Per-machine MSI (IT)
+
+`release.yml` passes `msi: "true"` to the Windows action: after every NSIS step it builds a
+per-machine MSI with `src-tauri/tauri.msi.conf.json` (WiX, fixed upgrade code, no updater artifacts,
+no update address), installs it with `msiexec /qn`, smoke-tests the Core and the machine policy
+(`scripts/smoke-policy.mjs`) and uninstalls it. The MSI is the `release-msi` workflow artifact; it
+is not uploaded to the web host or listed in `latest.json`. Signed like the installer when signing
+is set up. CI (`ci.yml`) does not build it. IT guide: [it-deployment.md](it-deployment.md).
+
 ## Revit add-in
 
 The installer ships the add-in for Revit 2024–2027 in `revit-addin\` (one folder of DLLs per year,

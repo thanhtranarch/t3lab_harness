@@ -27,7 +27,27 @@ export class ProviderRegistry {
     return !!a && a.kind !== "mock" && isLocalWhere(a.where);
   });
 
+  /** The IT policy's cloudProviders check; undefined allows every account. */
+  private allowed?: (a: ProviderAccount) => boolean;
+  /** Accounts the policy kept out, by id. */
+  readonly blocked = new Set<string>();
+
+  /** Sets the IT policy check and drops the accounts it does not allow. Later adds of such accounts are skipped. */
+  setPolicy(allowed: (a: ProviderAccount) => boolean): void {
+    this.allowed = allowed;
+    for (const e of [...this.entries.values()]) {
+      if (!allowed(e.account)) {
+        this.entries.delete(e.account.id);
+        this.blocked.add(e.account.id);
+      }
+    }
+  }
+
   add(account: ProviderAccount, adapter: ProviderAdapter, consentKey = account.id): void {
+    if (this.allowed && !this.allowed(account)) {
+      this.blocked.add(account.id);
+      return;
+    }
     this.entries.set(account.id, { account, adapter, consentKey });
   }
 

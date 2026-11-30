@@ -325,7 +325,7 @@ export class Hub implements HubLink {
 
   /** Checks an agent for a task of this run: known, no Google sign-in, no cycle, switched on, ready, and a model when it needs one. */
   private target(run: RunInfo, agentId: string, override?: ModelChoice): Target | string {
-    const all = this.o.runner.agents.get(agentId)?.descriptor;
+    const all = this.o.runner.agents.descriptor(agentId);
     if (!all) return `Unknown agent "${agentId}". Call agents_list to see who can take a task.`;
     if (all.googleLogin) return `${all.name} signs in with a Google account and is never given work by other agents.`;
     if (run.chain.includes(agentId)) return `${[...run.chain, agentId].join(" → ")} would be a cycle. Agents cannot hand a task back up their own chain.`;
@@ -678,7 +678,7 @@ export class Hub implements HubLink {
 
   /** Checks an agent the user picked, before a run starts (no chain yet). */
   private checkPicked(agentId: string, what: string): AgentDescriptor {
-    const d = this.o.runner.agents.get(agentId)?.descriptor;
+    const d = this.o.runner.agents.descriptor(agentId);
     if (!d) throw new SendError("not_found", `Unknown agent: ${agentId}`);
     if (d.googleLogin) throw new SendError("bad_request", `${d.name} signs in with a Google account: Google's terms do not allow other software to give it work (${what}).`);
     if (!this.delegatable(d)) throw new SendError("bad_request", `${d.name} has "Can be delegated to" turned off (Connections → Agents).`);

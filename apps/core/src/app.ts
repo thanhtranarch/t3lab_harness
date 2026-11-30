@@ -69,6 +69,8 @@ import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { A2aAgent, A2aAgentStore, takeA2aSecrets } from "./agents/a2a.js";
+import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
+import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
 
@@ -94,6 +96,8 @@ export interface Core {
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
   fallback: FallbackStore;
+  /** The IT policy in force (docs/it-deployment.md). */
+  policy: OrgPolicy;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
   close(): Promise<void>;
@@ -133,6 +137,8 @@ export interface CoreOptions {
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
   /** User skills folder (tests); default <data>/skills. */
   skillsDir?: string | null;
+  /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
+  policy?: ItPolicy | ItPolicyState;
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -142,6 +148,8 @@ export function toAcpMcp(servers: McpServerConfig[]) {
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
 export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promise<Core> {
+  // The IT policy first: it decides what the rest may start (docs/it-deployment.md).
+  const policy = new OrgPolicy(opts.policy ?? (opts.db || cfg.dataDir === ":memory:" ? undefined : loadItPolicy({ machine: cfg.policyFile, user: userPolicyPath(cfg.dataDir) })));
   const db = openDatabase(opts.db ?? cfg.dataDir);
   const store = new Store(db);
   if (store.listProjects().length === 0) store.createProject("General", "");
@@ -154,6 +162,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
   const a2aSecrets = masker.wrap(opts.secrets ?? takeA2aSecrets());
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
+  // Cloud accounts the policy does not allow are never added (cloudProviders).
+  providers.setPolicy((a) => policy.account(a));
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
@@ -196,6 +206,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
   const catalog = new McpCatalog({
     tools,
+    allowed: (id) => policy.catalogEntry(id),
     file: opts.catalog?.file !== undefined ? opts.catalog.file : opts.db ? null : join(cfg.dataDir, "mcp-catalog.json"),
     ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
     ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
@@ -251,7 +262,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(revitServer);
     // The AutoCAD plug-in connects to the same pipe and says hello with app "AutoCAD" (6.7).
     tools.add(new AutocadServer(bridge));
-    const mcp = loadMcpConfig(cfg.mcpConfigPath);
+    // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
+    const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
     mcpForAgents = mcp.servers;
     if (mcp.error) {
       mcpConfig.error = mcp.error;
@@ -259,19 +271,22 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     for (const s of mcp.servers) tools.add(new McpStdioServer(s));
     catalog.addSaved();
-    extensions.load();
+    if (policy.extensions()) extensions.load();
     if (extensions.loadError) console.error(`[core] Extensions not loaded: ${extensions.loadError}`);
     await tools.startAll();
   }
 
   // Tool permissions (9.3): rules and modes in permissions.json, the IT policy hook in policy.json (memory only in tests).
-  const permissions = new PermissionEngine(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json"), policyFile: join(cfg.dataDir, "policy.json") });
+  // maxMode comes from the IT policy (machine file, else <data>/policy.json; a broken file counts as Read-only).
+  const permissions = new PermissionEngine({ ...(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json") }), policy: policy.permissionPolicy() });
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
+  // externalAgents (IT policy): agents it does not allow are listed as managed and never run.
+  agents.setPolicy((id) => policy.agent(id));
   // The user's model prices (cost per run, cost budget, router): prices.json; memory only in tests.
   const prices = new PriceStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json"));
   prices.load();
@@ -286,14 +301,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
   }
   let corePort = 0; // known once the server listens
-  const agentEnv = (): Record<string, string> => ({
+  const agentEnv = (): Record<string, string> =>
     // Agents reach the harness tools through the t3lab CLI with the CLI token: it can call tools, never approve them.
-    T3_CORE_PORT: String(corePort),
-    T3_CORE_TOKEN: cfg.cliToken,
-    ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
-  });
+    // cliAccess "off" (IT policy): agents get neither the token nor the CLI.
+    policy.cli()
+      ? {
+          T3_CORE_PORT: String(corePort),
+          T3_CORE_TOKEN: cfg.cliToken,
+          ...(cfg.cliDir ? { PATH: `${cfg.cliDir}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}` } : {}),
+        }
+      : {};
   const agentMcp = () => toAcpMcp([...mcpForAgents, ...catalog.agentServers(), ...extensions.agentServers()]);
-  const agentGuide = () => (cfg.cliDir ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
+  const agentGuide = () => (cfg.cliDir && policy.cli() ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
   if (!opts.agents && !opts.db) {
@@ -346,6 +365,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
+  fallback.cloudAllowed = policy.cloudFallback();
   const consents = new ConsentBroker();
   // PDFs kept for native input (7.3): <data>/blobs, memory only in tests.
   const blobs = new BlobStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "blobs"));
@@ -395,6 +415,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    policy,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports });
   corePort = server.port;
 
@@ -402,13 +423,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // readable by this user only and removed on exit. Agents the harness starts get
   // T3_CORE_PORT / T3_CORE_TOKEN in their environment instead and need no file.
   let discoveryFile: string | undefined;
-  if (cfg.cliAccess && !opts.db) {
+  const cliOn = cfg.cliAccess && policy.cli();
+  if (cfg.cliAccess && !cliOn) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
+  if (cliOn && !opts.db) {
     mkdirSync(cfg.dataDir, { recursive: true });
     discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
     writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
     chmodSync(discoveryFile, 0o600);
   }
-  cli.enabled = cfg.cliAccess;
+  cli.enabled = cliOn;
   if (discoveryFile) cli.discoveryFile = discoveryFile;
 
   return {
@@ -428,6 +451,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     hubPort: hubListener.port,
     fallback,
     scanTables,
+    policy,
     close: async () => {
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();

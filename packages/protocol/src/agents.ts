@@ -32,6 +32,8 @@ export interface AgentDescriptor {
   source?: "builtin" | "known" | "config";
   /** The user's switch (external agents are off until turned on). */
   enabled?: boolean;
+  /** Turned off by the IT policy (externalAgents); the switch cannot turn it on. */
+  managed?: boolean;
   /** Where the program was found; none when it is not installed. */
   program?: string;
   /** How to install it, in plain text (we never install vendor programs). */

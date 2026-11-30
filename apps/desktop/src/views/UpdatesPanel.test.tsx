@@ -139,4 +139,20 @@ describe("Settings → Updates", () => {
     expect(formatChecked(null)).toBe("Never");
     expect(formatChecked(1000, 1000 + 20_000)).toMatch(/^Just now/);
   });
+
+  it("IT policy: updates off shows the managed note and keeps the controls off", () => {
+    const html = render({ phase: "idle", info: info({ enabled: false, endpoint: null, disabledReason: "Turned off by your organization's policy.", managed: true }) }, { policy: { policy: { updates: "off", contact: "IT, ext. 12" }, source: "machine", managed: true } });
+    expect(html).toContain("Managed by your organization");
+    expect(html).toContain("In-app updates are turned off");
+    expect(html).toContain("Questions: IT, ext. 12");
+    expect(html).not.toContain("Updates are off:");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
+  });
+
+  it("IT policy: one channel only locks the channel switch", () => {
+    const html = render({ phase: "idle", info: info({ managed: true, channelLocked: true }) }, { policy: { policy: { updates: "stable" }, source: "machine", managed: true } });
+    expect(html).toContain("Only the Stable channel is allowed.");
+    expect(html).toMatch(/aria-pressed="true" disabled=""/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
+  });
 });
