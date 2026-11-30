@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Agent wizard.** Builder → Agents makes named agents step by step: a provider account and a model from its live list, the reasoning level, instructions, which tools it may use (all, picked servers or tools, read tools only) and which knowledge bases its search may read, plus an optional turn limit, then a test with a sample message. Each agent is in the chat's agent list and can be delegated to, run in pipelines and parallel runs and picked by the router. The Core holds it to its lists: other tools are not offered and a call to one is refused; knowledge search reads only the chosen bases. Saved in `agent-presets.json`; made and changed at the PC only.
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

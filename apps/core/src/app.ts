@@ -68,8 +68,9 @@ import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
+import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
-import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
 
@@ -367,6 +368,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
+  // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
+  const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
+  if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
+  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage) });
+  for (const p of presetStore.all()) if (!agents.get(p.id)) agents.add(makePreset(p));
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
@@ -408,7 +414,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     policy,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, checks, reports });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

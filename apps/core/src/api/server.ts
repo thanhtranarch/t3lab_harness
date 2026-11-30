@@ -11,6 +11,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  presetIdFor, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type RpcError, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
@@ -56,6 +57,7 @@ import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import { ProcessJsonAgent, type ProcessAgentOptions, type ProcessAgentStore } from "../agents/process.js";
+import { PresetAgent, type AgentPresetStore } from "../agents/presets.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
 
@@ -139,6 +141,8 @@ export interface ServerDeps {
   fallback?: FallbackStore;
   /** Process (JSON) agents added in the app (5.5). UI token only. */
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
+  /** Agent presets made in Builder → Agents (agent-presets.json). UI token only; a device may chat with them. */
+  presets?: { store: AgentPresetStore; make: (p: AgentPreset) => PresetAgent; agents: AgentRegistry };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
   checks?: ChecksStore;
   /** Issue report export (CSV / PDF / BCF). Also for a device with the read scope. */
@@ -183,6 +187,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
+  "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
 ]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
@@ -201,6 +207,12 @@ class RpcFailure extends Error {
 }
 
 /** Constant-time compare so the token cannot be guessed byte by byte. */
+/** The agent preset store, or an internal error when this Core has none. */
+function presetsOf(d: ServerDeps): NonNullable<ServerDeps["presets"]> {
+  if (!d.presets) throw new RpcFailure("internal", "Agent presets are not available");
+  return d.presets;
+}
+
 function sameToken(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -773,6 +785,57 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           pa.store.remove(id);
           pa.agents.remove(id);
           return { ok: true };
+        }
+        case "agentPresets.list":
+          return presetsOf(d).store.all();
+        case "agentPresets.save": {
+          const ps = presetsOf(d);
+          const q = RequestSchemas["agentPresets.save"].parse(raw);
+          const given = q.preset;
+          if (!d.providers.account(given.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${given.accountId}`);
+          if (given.id && !ps.store.get(given.id)) throw new RpcFailure("not_found", `Unknown agent preset: ${given.id}`);
+          const id = given.id ?? presetIdFor(given.name, (x) => !!ps.agents.get(x) || !!ps.store.get(x));
+          const have = ps.agents.get(id);
+          if (have && !(have instanceof PresetAgent)) throw new RpcFailure("bad_request", `The id "${id}" is already used by another agent`);
+          // Running chats with the old settings end; the next message starts with the new ones.
+          if (have) await d.runner.closeSessions(id);
+          const preset = ps.store.save({ ...given, id });
+          ps.agents.remove(id);
+          const agent = ps.make(preset);
+          ps.agents.add(agent);
+          return { preset, agent: d.hub?.describe(ps.agents.describe(agent.descriptor)) ?? ps.agents.describe(agent.descriptor) };
+        }
+        case "agentPresets.remove": {
+          const ps = presetsOf(d);
+          const id = (p as unknown as { id: string }).id;
+          if (!ps.store.get(id)) throw new RpcFailure("not_found", `Unknown agent preset: ${id}`);
+          await d.runner.closeSessions(id);
+          ps.store.remove(id);
+          ps.agents.remove(id);
+          return { ok: true };
+        }
+        case "agentPresets.test": {
+          const ps = presetsOf(d);
+          const q = RequestSchemas["agentPresets.test"].parse(raw);
+          const preset = ps.store.get(q.id);
+          if (!preset) throw new RpcFailure("not_found", `Unknown agent preset: ${q.id}`);
+          if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          const conv = d.store.createConversation(`Test: ${preset.name}`, q.projectId ?? null);
+          // Reads only, without the Hub: a test never writes, delegates or waits for an answer from the user.
+          let run: ReturnType<Runner["send"]>;
+          try {
+            run = d.runner.send({ conversationId: conv.id, agentId: preset.id, text: q.text, readOnly: true });
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+          await run.done;
+          const evs = d.store.runEvents(run.runId);
+          const end = evs.find((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled");
+          const answer = evs.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).filter(Boolean).at(-1) ?? "";
+          const toolsUsed = evs.filter((e) => e.type === "tool.call").map((e) => (e.payload as ToolCallPayload).toolId);
+          const status = end?.type === "run.failed" ? "failed" : end?.type === "run.cancelled" ? "cancelled" : "finished";
+          return { conversationId: conv.id, runId: run.runId, status, answer, toolsUsed, ...(end?.type === "run.failed" ? { error: (end.payload as RunFailedPayload).message } : {}) };
         }
         case "agents.processConfig": {
           const cfg = d.processAgents?.store.get((p as unknown as { id: string }).id);

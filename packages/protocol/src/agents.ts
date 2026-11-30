@@ -28,8 +28,8 @@ export interface AgentDescriptor {
   /** ready: can take a message now. unavailable: installed but off, missing or failing (see detail). */
   status: "ready" | "unavailable";
   detail?: string;
-  /** builtin: the native agent. known: pre-filled entry for a program we know. config: from agents.json. */
-  source?: "builtin" | "known" | "config";
+  /** builtin: the native agent. known: pre-filled entry for a program we know. config: from agents.json. preset: made in Builder → Agents. */
+  source?: "builtin" | "known" | "config" | "preset";
   /** The user's switch (external agents are off until turned on). */
   enabled?: boolean;
   /** Turned off by the IT policy (externalAgents); the switch cannot turn it on. */

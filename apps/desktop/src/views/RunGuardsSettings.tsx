@@ -39,7 +39,7 @@ export function RunGuardsSettings() {
       setDefaults(r.defaults);
     }).catch((e: Error) => setStatus({ ok: false, text: e.message }));
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind !== "native"))).catch(() => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id !== "native"))).catch(() => {});
   }, [core]);
 
   if (!draft) return status ? <p className="hint err" role="alert">{status.text}</p> : <p className="t3-faint hint">{t("guards.loading")}</p>;

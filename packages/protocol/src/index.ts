@@ -28,6 +28,7 @@ export * from "./fallback.js";
 export * from "./graph.js";
 export * from "./sequence.js";
 export * from "./processAgent.js";
+export * from "./agentPresets.js";
 export * from "./permissions.js";
 export * from "./checks.js";
 export * from "./issueReport.js";

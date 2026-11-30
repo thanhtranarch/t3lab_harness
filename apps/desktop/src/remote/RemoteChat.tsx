@@ -96,7 +96,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   // The lists for the picker: read-only, never keys or server addresses.
   useEffect(() => {
     if (!canSend) return;
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind === "native" || x.status === "ready")), () => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id === "native" || x.status === "ready")), () => {});
     core.call("providers.list", {}).then(setAccounts, () => {});
   }, [core, canSend]);
 

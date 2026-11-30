@@ -695,6 +695,24 @@ body:has(.remote-pair) { overflow: auto; }
 .pipeline-step { display: grid; grid-template-columns: 70px 180px 1fr auto; gap: 8px; align-items: start; }
 .pipeline-step .hub-model { grid-column: 2 / 4; }
 .pipeline-step-actions { display: flex; gap: 2px; }
+/* Builder → Agents: the agent wizard. */
+.builder-tabs { margin-top: var(--t3-sp-4); }
+.preset-wizard { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-4); }
+.preset-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.preset-steps button[aria-current="step"] { background: var(--t3-surface-2); color: var(--t3-text); }
+.preset-step { display: grid; gap: var(--t3-sp-3); }
+.preset-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--t3-sp-3); }
+.preset-narrow { max-width: 320px; }
+.preset-choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.preset-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.preset-server { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.preset-tools label { display: inline-flex; align-items: center; gap: 6px; }
+.preset-result { padding: var(--t3-sp-4); display: grid; gap: 6px; }
+.preset-answer { margin: 0; white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .preset-row { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .pipeline-step { grid-template-columns: minmax(0, 1fr) auto; }
   .pipeline-step > .t3-label { grid-column: 1; grid-row: 1; align-self: center; }

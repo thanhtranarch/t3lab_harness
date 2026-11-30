@@ -86,6 +86,12 @@ export interface TurnContext {
    * (7.4). Missing when the Core has no context engine: use history().
    */
   context?(opts: ContextRequest): Promise<ChatMessage[]>;
+  /**
+   * The harness tools this run may offer to its model: every tool, less what the agent's tool
+   * list (an agent preset) or the run (a wizard test: reads only) leaves out. Missing: all tools.
+   * The Runner also refuses a call to a tool outside it, so a model cannot call around the list.
+   */
+  tools?(): ToolSpec[];
   /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
   runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
   /**
@@ -126,8 +132,23 @@ export interface AgentSession {
   alive?(): boolean;
 }
 
+/**
+ * What an agent may reach (agent presets, Builder → Agents). The Runner applies it to every run
+ * of the agent: the tools offered to the model, the tool calls it runs and knowledge search.
+ */
+export interface AgentScope {
+  /** Whether the agent may use this harness tool. */
+  allowsTool(tool: { id: string; server: string; risk: ToolRisk }): boolean;
+  /** Knowledge bases its knowledge search may read; undefined: every base of the chat's project. */
+  knowledgeBases?: string[];
+}
+
 export interface AgentRuntime {
   readonly descriptor: AgentDescriptor;
+  /** Limits on tools and knowledge (agent presets); none: everything. */
+  readonly scope?: AgentScope;
+  /** The account and model the agent always runs with (agent presets; caps.choosesModel is false). */
+  readonly fixedModel?: { accountId: string; model: string };
   /** The per-agent switch (external agents). */
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
   /** Passive health check (external agents). */
@@ -147,9 +168,14 @@ export class AgentRegistry {
     this.allowed = allowed;
   }
 
-  /** Why the IT policy does not allow this agent, or undefined when it may run. */
+  /**
+   * Why the IT policy does not allow this agent, or undefined when it may run. Native agents
+   * (the built-in one and agent presets) are not external agents: the policy's provider rules
+   * apply to their accounts instead.
+   */
   blocked(id: string): string | undefined {
-    return id !== NATIVE_AGENT_ID && this.allowed && !this.allowed(id) ? POLICY_OFF_MESSAGE : undefined;
+    if (id === NATIVE_AGENT_ID || this.agents.get(id)?.descriptor.kind === "native") return undefined;
+    return this.allowed && !this.allowed(id) ? POLICY_OFF_MESSAGE : undefined;
   }
 
   /** The agent's descriptor with the policy applied, or undefined when there is no such agent. */

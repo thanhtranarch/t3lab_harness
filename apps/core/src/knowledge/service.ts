@@ -886,9 +886,10 @@ export class KnowledgeService {
    *    the score floor; without rerank, drop meaning-only hits far below the best similarity;
    * then the bases' lists are fused by rank. The cut-off and floors are reported as `dropped`.
    */
-  async retrieve(projectId: string, question: string, opts: SearchOptions & { signal?: AbortSignal } = {}): Promise<KnowledgeRetrieval> {
+  async retrieve(projectId: string, question: string, opts: SearchOptions & { signal?: AbortSignal; kbIds?: string[] } = {}): Promise<KnowledgeRetrieval> {
     const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 10)), 50);
-    const bases = (this.db.prepare("SELECT * FROM kb WHERE project_id = ? ORDER BY created_at").all(projectId) as unknown as KbRow[]).filter((b) => !opts.kbId || b.id === opts.kbId);
+    // kbIds: only these bases (an agent preset's knowledge list); an empty list reads none.
+    const bases = (this.db.prepare("SELECT * FROM kb WHERE project_id = ? ORDER BY created_at").all(projectId) as unknown as KbRow[]).filter((b) => (!opts.kbId || b.id === opts.kbId) && (!opts.kbIds || opts.kbIds.includes(b.id)));
     const out: KnowledgeRetrieval = { hits: [], queries: [], dropped: { belowScore: 0, belowCutoff: 0 }, hybrid: false, notes: [] };
     if (!bases.length || !question.trim()) return out;
     const g = this.glossary();
