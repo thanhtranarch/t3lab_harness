@@ -101,6 +101,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs, the AutoCAD plug-in and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
+  "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

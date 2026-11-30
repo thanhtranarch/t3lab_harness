@@ -32,6 +32,7 @@ import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
+import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
 import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
 import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
@@ -565,6 +566,17 @@ export const RequestSchemas = {
   "agents.removeProcess": z.object({ id: z.string().min(1).max(40) }),
   /** The process agent's saved settings, for the edit form. UI only. */
   "agents.processConfig": z.object({ id: z.string().min(1).max(40) }),
+  /** Agent presets made in Builder → Agents (agent-presets.json). UI only. */
+  "agentPresets.list": z.object({}),
+  /** Adds (no id) or replaces a preset; it is listed by agents.list at once. UI only. */
+  "agentPresets.save": z.object({ preset: AgentPresetSchema }),
+  /** Removes a preset; its running sessions end. UI only. */
+  "agentPresets.remove": z.object({ id: z.string().min(1).max(60) }),
+  /**
+   * Runs a saved preset once on a sample message in a new chat (of the project, if given) and
+   * waits for the answer. Only its read tools are offered (no Hub), so a test never writes. UI only.
+   */
+  "agentPresets.test": z.object({ id: z.string().min(1).max(60), text: z.string().trim().min(1).max(4000), projectId: z.string().optional() }),
   /** Fetches a remote agent's A2A Agent Card (the user pressed Test). Sends no key and no message. UI only. */
   "agents.testA2a": z.object({ url: z.string().min(1).max(2000) }),
   /** Adds a remote A2A agent: fetches its card again and saves it off (a2a-agents.json). The key stays in memory; the desktop app also puts it in the keychain. UI only. */
@@ -634,6 +646,10 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Use
   "agents.saveProcess": AgentDescriptor;
   "agents.removeProcess": { ok: boolean };
   "agents.processConfig": ProcessAgentConfig;
+  "agentPresets.list": AgentPreset[];
+  "agentPresets.save": { preset: AgentPreset; agent: AgentDescriptor };
+  "agentPresets.remove": { ok: boolean };
+  "agentPresets.test": AgentPresetTestResult;
   "agents.testA2a": A2aCardTest;
   "agents.saveA2a": AgentDescriptor;
   "agents.setA2aKey": AgentDescriptor;

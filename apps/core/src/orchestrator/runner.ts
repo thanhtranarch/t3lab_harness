@@ -24,12 +24,14 @@ import {
   type ToolCallPayload,
   type ToolResultPayload,
   type KnowledgeToolResult,
+  type ToolInfo,
+  type ToolSpec,
   type A2aPublishMode,
   remoteCallVerdict,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
-import { AgentRegistry, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
+import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
@@ -71,6 +73,8 @@ export interface SendInput {
   preamble?: string;
   /** Internal (Hub 2): extra run.started fields. */
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+  /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
+  readOnly?: boolean;
 }
 
 /** A chat a remote A2A caller runs (9.8). */
@@ -172,6 +176,13 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
+/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. */
+export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  if (!scope && !readOnly) return {};
+  const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+  return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
 /** Title of the per-project chat where CLI tool calls are recorded. */
 export const CLI_CHAT = "Agent CLI";
 
@@ -228,6 +239,10 @@ export interface RunInfo {
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
+  /** The tools this run may use (an agent preset's list, a read-only test); undefined: all. Checked on every call. */
+  allowTool?: (tool: ToolInfo) => boolean;
+  /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
+  knowledgeBases?: string[];
 }
 
 /** Where one tool call runs: its own run, and the chat that approves it. */
@@ -340,6 +355,8 @@ export class Runner {
     if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
     if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    // An agent preset runs with its own account and model; they are recorded like a chosen one.
+    if (agent.fixedModel) input = { ...input, accountId: agent.fixedModel.accountId, model: agent.fixedModel.model };
     if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
     const conv = this.store.getConversation(input.conversationId);
     if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
@@ -390,6 +407,7 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
+      ...runScope(agent.scope, input.readOnly),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -427,6 +445,7 @@ export class Runner {
             signal: ac.signal,
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
+            ...(info.allowTool ? { tools: () => this.toolSpecs(info) } : {}),
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
@@ -591,6 +610,11 @@ export class Runner {
       const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write" } });
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
+    // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
+    if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk } });
+      return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
+    }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     // Revit write tools always stage (also for CLI calls and with file staging off): the
@@ -658,7 +682,8 @@ export class Runner {
       const changes = this.changes;
       const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) }, autocadStaging: { stage: (doc: RevitDocumentRef, rows: AutocadRow[]) => changes.stageAutocad(writeTo, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
+      const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx, ...kb }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
@@ -666,6 +691,12 @@ export class Runner {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  /** The tools a scoped run may offer to its model. */
+  private toolSpecs(run: RunInfo): ToolSpec[] {
+    const all = this.tools?.list() ?? [];
+    return all.filter((t) => !run.allowTool || run.allowTool(t)).map((t) => ({ name: t.id, description: t.description || t.title || t.name, inputSchema: t.inputSchema }));
   }
 
   /** The run and the runs above it: waiting for the user pauses all their wall clocks. */

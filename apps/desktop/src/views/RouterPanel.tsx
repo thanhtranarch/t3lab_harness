@@ -30,7 +30,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
   }, [core]);
   useEffect(() => {
     void load().catch(() => {});
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind !== "native" && x.status === "ready"))).catch(() => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id !== "native" && x.status === "ready"))).catch(() => {});
   }, [core, load]);
   useEffect(() => {
     if (!accountId && accounts[0]) setAccountId(accounts[0].id);

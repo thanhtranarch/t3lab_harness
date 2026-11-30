@@ -609,7 +609,7 @@ export function ChatView() {
 
   useEffect(() => {
     // Only agents that can answer now; the rest are turned on in Connections.
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind === "native" || x.status === "ready"))).catch(() => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id === "native" || x.status === "ready"))).catch(() => {});
     // "Auto" is offered once the user has accepted a routing table (P1).
     core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);

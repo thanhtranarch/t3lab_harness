@@ -8,7 +8,7 @@ import type { MessageKey } from "../i18n";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { useT } from "../i18n";
 
-const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config" };
+const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
 
 /** The notice (and any warning) the user reads and accepts before an agent's first use. */
 function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; onDone: (a: AgentDescriptor) => void; onCancel: () => void }) {
