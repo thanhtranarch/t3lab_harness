@@ -2548,34 +2548,90 @@ tokens cannot read or edit them.
 Be honest: strong sandboxing of arbitrary processes without admin rights is limited on
 Windows. We use layers:
 
-1. **Process control:** every child (MCP server, agent, worker) runs in a **Job Object** — it is
-   killed with the app, and has memory/process-count limits.
+1. **Process control:** the plan is a **Job Object** for every child (MCP server, agent, worker),
+   so it dies with the app and has memory and process-count limits. **Built only for Builder
+   script tools** (below). MCP servers, ACP agents and the knowledge worker are not in a Job
+   Object yet; the Core stops them when it shuts down (see the step 5 row in 12.2).
 2. **Clean environment:** children get a minimal environment; only their own secrets.
 3. **Folder scope:** built-in file tools and ACP file requests are limited to the project
    folder (after resolving symlinks and `..`).
 4. **Supply chain:** pinned versions and hashes, a reviewed catalogue with trust levels,
    lifecycle scripts disabled where possible, clear "community" warning.
 5. **Network label:** the catalogue states if a server needs the internet; shown to the user.
-   (We cannot enforce per-process network blocking without admin.)
-6. **Later (v2):** try AppContainer / low-integrity processes for script tools created in the
-   Tool Builder. Not built and not tested on Windows: nothing below is an AppContainer.
+   (We cannot enforce per-process network blocking on Windows without admin.)
 
-   **What a Builder script tool has now** (`apps/core/src/tools/userToolRun.ts`):
-   - **Asks every time** (risk `execute`) unless the user adds an explicit rule; the Builder RPCs
-     that make and test tools are UI token only.
-   - **Time and output limits:** the time limit kills the whole process tree (process group on
-     macOS and Linux, `taskkill /T` on Windows), also on Stop; stdout over the limit stops it.
-   - **Memory cap (Node only):** Node scripts start with `--max-old-space-size=1024`, so a runaway
-     allocation ends with "heap out of memory" instead of filling the PC's memory. Python scripts
-     (through uv) have no memory cap yet, and native memory of either runtime is not capped.
-   - **Clean environment:** only a short list of system variables (PATH, HOME, TEMP and the like),
-     the uv settings, the tool's own variables and the keys it names. A tool's variables and keys
-     may not use those base names (refused when saving).
-   - **Working folder:** the project folder (or a temporary folder for a test without a project);
-     the script itself is written to its own temporary folder and removed after the run.
-   - **Not isolated:** the script runs as the user, with the user's rights on files, the registry
-     and the network. It can read and write outside the project folder and call any address; no
-     Job Object limits apply to it yet.
+#### Builder script tools
+
+Code: `apps/core/src/tools/scriptSandbox.ts` (the plan per OS), `userToolRun.ts` (the run) and
+`apps/desktop/src-tauri/src/sandbox.rs` (the Windows Job Object runner). Each script tool has
+`sandbox` settings in its definition, with safe defaults: **memory 1024 MB** (64–16384),
+**CPU time 60 s** (1–3600) and **network `none`** (or `allowed`). The Builder shows them in the
+tool editor, and every test run lists what was enforced and what was not, and which limit
+stopped it.
+
+**On every OS:**
+
+- **Asks every time** (risk `execute`) unless the user adds an explicit rule; the Builder RPCs
+  that make and test tools are UI token only.
+- **Fresh folder:** each run gets a new empty temporary folder as its working folder and TEMP /
+  TMP / TMPDIR; the script file is written there, and the folder is deleted after the run. The
+  project folder is not used and not passed. The only input is the JSON on stdin.
+- **Clean environment:** only a short list of system variables (PATH, HOME, TEMP and the like),
+  the uv settings, the tool's own variables and the keys it names. A tool's variables and keys
+  may not use those base names (refused when saving).
+- **Time and output limits:** the time limit kills the whole process tree (process group on
+  macOS and Linux, `taskkill /T` and the Job Object on Windows), also on Stop; stdout over the
+  limit stops it.
+- **Node heap:** Node scripts start with `--max-old-space-size=<memory MB>`.
+
+**What is enforced, per OS:**
+
+| | Windows (installed app) | Linux | macOS |
+|---|---|---|---|
+| Mechanism | Job Object, made by the Shell's exe started as `--t3-sandbox-run` (no admin) | `ulimit` in `/bin/sh` before `exec`; **bubblewrap** when installed and able to make user namespaces | `ulimit`; `sandbox-exec` when network is `none` |
+| Memory | **Enforced**, all processes of the script together (`JobMemoryLimit`, committed memory): allocations fail beyond it | **Enforced** per process (`RLIMIT_DATA`): Node and Python get an out-of-memory error | **Not enforced** (the kernel ignores `RLIMIT_DATA`); only Node's heap cap |
+| CPU time | **Enforced**, user time of all processes together (`PerJobUserTimeLimit`); the runner ends the job and reports it | **Enforced** per process (`RLIMIT_CPU`: SIGXCPU, SIGKILL 2 s later) | **Enforced** per process (`RLIMIT_CPU`) |
+| Processes | **At most 64 at once** (`ActiveProcessLimit`); none can break away from the job; all are killed when the job closes (kill on close), also when the runner is killed | Not capped. The process group is killed when the script ends; with bubblewrap the script has its own PID namespace and dies with the runner | Not capped. The process group is killed when the script ends |
+| Network `none` | **Not enforced.** No per-process firewall without admin; an AppContainer was not built (see below) | **Enforced with bubblewrap** (new network namespace: no network at all, not even this PC). Without bubblewrap: not enforced | **Enforced** with `sandbox-exec` (`(deny network*)`) |
+| Files | **Not limited.** The script runs as the user and can read and change the user's files | **With bubblewrap:** the system read-only, the home folder, `/tmp` and `/run` (D-Bus, keyring sockets) hidden, writes only in the run's folder; uv's folders read-only. Without bubblewrap: not limited | **Not limited** |
+| Other | UI limits: no clipboard, no other programs' windows (USER handles), no desktop, display or system settings, no global atoms, no log off; no Windows Error Reporting dialog | With bubblewrap: own IPC, UTS and cgroup namespaces, new session (no terminal injection) | |
+
+**Python with network `none` or limited files** (bubblewrap, or `sandbox-exec`): the bundled uv
+runs *before* the script and *outside* the sandbox, with the proxy and certificate settings of
+the Core's environment: `uv sync --script` for a script with a `# /// script` block (its
+packages), else `uv python find` / `uv python install`. The script then runs with that Python
+directly, inside the sandbox; uv itself is not sandboxed and the script cannot change uv's
+folders. Elsewhere Python runs through `uv run --no-project`, and the limits cover uv and Python.
+
+**How the limit is reported:** the Windows runner writes `T3_SANDBOX_LIMIT memory|cpu|processes`
+as its last stderr line (from the job's completion port messages); on Linux and macOS the Core
+reads SIGXCPU (or exit code 152 when uv passes it on) and the out-of-memory messages of Node and
+Python. The run fails with error `memory`, `cpu` or `processes` and a plain message.
+
+**Without the Shell** (a Core started by hand on Windows, e.g. `node main.mjs`), there is no
+runner: only Node's heap cap applies, and the test result says "Sandbox: none".
+
+**Tested and not tested:**
+
+- Run on Linux (a dev container with bubblewrap 0.9.0 and uv 0.11; the bubblewrap tests skip where it cannot make namespaces): runaway memory and CPU of Node and
+  Python stopped, with and without bubblewrap; no network, the home folder hidden, no writes
+  outside the run's folder; a script's leftover child killed with its process group
+  (`apps/core/test/scriptSandbox.test.ts`).
+- Checked, not run: the Windows and macOS plans (exact command lines and reports, same test
+  file), and the Job Object settings and argument parser in Rust (`cargo test`, every OS). The
+  runner itself (`sandbox::imp`) is type-checked for `x86_64-pc-windows-gnu` (as its own crate) but **has not been
+  run on Windows**: memory, CPU and process limits, kill on close and the completion port
+  messages still need a test on a Windows PC. macOS `sandbox-exec` has not been run.
+
+**Not built, and why:**
+
+- **AppContainer / low-integrity token** (would block the network and most file writes on
+  Windows without admin). Not built: it needs Windows to test, and the bundled Node, uv, Python
+  and the data folder would need ACLs for the container (or a low-integrity label) for the
+  script to start at all. Until then, network `none` is a statement of intent on Windows, and
+  the editor says so.
+- **A total memory or process cap on Linux** (cgroups need systemd-run or root);
+  `RLIMIT_NPROC` counts every process of the user, so it is not used.
 
 ### 9.5 Prompt injection and data leaks
 
@@ -2914,7 +2970,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
 | Chat history and skill drafts | Chat searches saved message text in the selected project using local SQLite FTS5 and opens the matching message. The index includes existing messages and excludes attachments, reasoning and tool results. Search is desktop-only. A completed assistant reply can open an editable draft in Skills. Saving requires a user action, checks for shortcut collisions and uses the existing `$` skill flow. **Not done** — agent-initiated skill updates and automatic recall across conversations. |
 | Desktop startup | Separate desktop and paired-device entry points, one catalogue per startup, and lazy loading for secondary screens, diagrams and the PDF renderer. The benchmark checks all JavaScript needed to reach desktop Chat. **Not done** — cold-start measurements from installed Windows and macOS releases. |
-| v2: Builder HTTP and script tools | `packages/protocol/src/userTools.ts` and `apps/core/src/tools/userTools.ts`, `userToolRun.ts`. Builder → Tools makes two kinds of tool, kept in `user-tools.json` in the data folder and served by the built-in tool server `user` (`user__<id>` for the model, `user.<id>` for the CLI and MCP). **HTTP tool:** title, description, JSON input schema, method, URL, header and body templates with `{{input.x}}` and `{{secret.NAME}}` (URL and form values percent-encoded, JSON values escaped inside strings and written as JSON values outside, line breaks in headers refused), time limit, largest response, optional JSON pointer. Only http and https; the host must be written out, so the input cannot change where a request goes; the Core's own API, Hub and LAN ports on this PC are refused, also after a redirect (at most 5, checked one by one): the host is resolved and every address checked (loopback, 0.0.0.0, `::`, the PC's own addresses, IPv4-mapped IPv6 normalised), and the request connects only to the checked addresses (pinned, no DNS rebinding). A redirect to another origin drops Authorization, Proxy-Authorization, Cookie and every header whose template uses a key; a body with a key is never sent to another origin (the run fails). Risk `network`: asks and may be allowed by a rule; the CLI may call it, but each CLI call asks (`cliAsk`). **Script tool:** Python (bundled uv, `uv run --no-project`, Python and cache in `<data>/runtimes`) or Node (the Core's own Node, ES module) with the input as JSON on stdin and the answer on stdout; time limit and output cap; runs in the project folder with a clean environment (a short list of system variables, its own variables and only the keys it names); the process tree is killed on stop and at the time limit. Risk `execute`: asks every time unless the user adds an explicit rule. **Keys** are named by the tool and never written to `user-tools.json`: the desktop saves each in Windows Credential Manager as `T3_TOOL_KEY_<TOOL>__<NAME>` and the Shell passes the ones listed in `user-tools.json` to the Core at start (`secrets.rs`); in the browser they stay in the Core's memory. The SecretMasker learns every key. **Test** runs the form's tool once with sample input (request and response or stdout and stderr, time, what the model gets; keys masked); Save, Delete, on / off. RPCs `userTools.*` are UI token only (`USER_ONLY_METHODS`, `DEVICE_NEVER_METHODS`). **Not done:** the agent wizard (named native agent presets with model, instructions, allowed tools and knowledge bases); per-project tools in `<project>/.t3lab/tools/`; an AppContainer or low-integrity sandbox for script tools (9.4: a script runs as the user; only Node scripts have a memory cap); the approval card shows the tool's arguments, not the full URL it will call; tests on a Windows PC (taskkill of the tree, uv Python download) |
+| v2: Builder HTTP and script tools | `packages/protocol/src/userTools.ts` and `apps/core/src/tools/userTools.ts`, `userToolRun.ts`. Builder → Tools makes two kinds of tool, kept in `user-tools.json` in the data folder and served by the built-in tool server `user` (`user__<id>` for the model, `user.<id>` for the CLI and MCP). **HTTP tool:** title, description, JSON input schema, method, URL, header and body templates with `{{input.x}}` and `{{secret.NAME}}` (URL and form values percent-encoded, JSON values escaped inside strings and written as JSON values outside, line breaks in headers refused), time limit, largest response, optional JSON pointer. Only http and https; the host must be written out, so the input cannot change where a request goes; the Core's own API, Hub and LAN ports on this PC are refused, also after a redirect (at most 5, checked one by one): the host is resolved and every address checked (loopback, 0.0.0.0, `::`, the PC's own addresses, IPv4-mapped IPv6 normalised), and the request connects only to the checked addresses (pinned, no DNS rebinding). A redirect to another origin drops Authorization, Proxy-Authorization, Cookie and every header whose template uses a key; a body with a key is never sent to another origin (the run fails). Risk `network`: asks and may be allowed by a rule; the CLI may call it, but each CLI call asks (`cliAsk`). **Script tool:** Python (bundled uv, Python and cache in `<data>/runtimes`) or Node (the Core's own Node, ES module) with the input as JSON on stdin and the answer on stdout; time limit and output cap; runs in a fresh temporary folder (not the project folder) with a clean environment (a short list of system variables, its own variables and only the keys it names); the process tree is killed on stop and at the time limit. **Sandbox (9.4):** `sandbox` settings per tool (memory MB, CPU seconds, network `none` / `allowed`; defaults 1024, 60, none) shown in the editor; Windows: a Job Object through the Shell's exe (`--t3-sandbox-run`, `src-tauri/src/sandbox.rs`) caps memory and CPU of all its processes together, at most 64 processes, kill on close, no breakaway, no clipboard; Linux: `RLIMIT_CPU` / `RLIMIT_DATA` per process, and with bubblewrap no network, the home folder hidden and writes only in the run's folder; macOS: `RLIMIT_CPU`, `sandbox-exec` without network. Python gets the same caps as Node. Each test lists what was enforced and which limit stopped it. Risk `execute`: asks every time unless the user adds an explicit rule. **Keys** are named by the tool and never written to `user-tools.json`: the desktop saves each in Windows Credential Manager as `T3_TOOL_KEY_<TOOL>__<NAME>` and the Shell passes the ones listed in `user-tools.json` to the Core at start (`secrets.rs`); in the browser they stay in the Core's memory. The SecretMasker learns every key. **Test** runs the form's tool once with sample input (request and response or stdout and stderr, time, what the model gets; keys masked); Save, Delete, on / off. RPCs `userTools.*` are UI token only (`USER_ONLY_METHODS`, `DEVICE_NEVER_METHODS`). **Not done:** the agent wizard (named native agent presets with model, instructions, allowed tools and knowledge bases); per-project tools in `<project>/.t3lab/tools/`; an AppContainer or low-integrity sandbox for script tools (9.4: on Windows the network and files are not limited; the script runs as the user); the Job Object runner has not been run on a Windows PC (type-checked and its settings unit-tested only); the approval card shows the tool's arguments, not the full URL it will call; tests on a Windows PC (taskkill of the tree, uv Python download) |
 | v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
@@ -3069,7 +3125,9 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.
-- Stronger sandbox for script tools, optional team sync. IT deployment (MSI, policy file that can
+- Stronger sandbox for script tools: built (9.4: Job Object on Windows, rlimits and bubblewrap on
+  Linux, per-tool memory, CPU and network settings); still open: AppContainer or low-integrity on
+  Windows for network and files, and a run on a Windows PC. Optional team sync. IT deployment (MSI, policy file that can
   cap permission modes and turn off remote clients, external agents and CLI access) is DONE, see
   the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).
 - macOS/Linux builds (without Autodesk desktop bridges).

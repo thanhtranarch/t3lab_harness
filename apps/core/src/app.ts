@@ -260,7 +260,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     blockedPorts: () => [corePort, hubListener?.port ?? 0, server?.lan()?.port ?? 0].filter((p) => p > 0),
     uv: cfg.uvPath,
     runtimesDir: memoryOnly ? undefined : join(cfg.dataDir, "runtimes"),
-    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+    // Windows: the Shell's exe runs each script in a Job Object (docs/architecture.md 9.4).
+    isolation: { helper: process.env.T3_SANDBOX_HELPER || undefined },
   });
   userTools.load();
   if (userTools.loadError) console.error(`[core] Builder tools: ${userTools.loadError}`);

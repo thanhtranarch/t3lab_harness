@@ -1090,6 +1090,9 @@ body:has(.remote-pair) { overflow: auto; }
 .utool-key .t3-input { width: auto; min-width: 220px; }
 .utool-test { display: grid; gap: var(--t3-sp-3); }
 .utool-result { display: grid; gap: var(--t3-sp-2); }
+.utool-sandbox-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.utool-sandbox-fields .ext-row { flex-wrap: wrap; align-items: flex-end; }
+.utool-sandbox { margin: 0; padding-left: var(--t3-sp-5); display: grid; gap: var(--t3-sp-1); }
 .utool-pre { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Settings → Model prices */

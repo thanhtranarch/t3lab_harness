@@ -5,12 +5,31 @@
  * Test runs the form's tool once with sample input. Keys go to the OS keychain (desktop) or the
  * Core's memory (browser); never into the tool file.
  */
-import { USER_TOOL_BODY_TYPES, USER_TOOL_HTTP_METHODS, USER_TOOL_RUNTIMES, sampleInput, userToolKeyRef, type Project, type UserTool, type UserToolTestResult } from "@t3lab/protocol";
+import { USER_TOOL_BODY_TYPES, USER_TOOL_HTTP_METHODS, USER_TOOL_NETWORK, USER_TOOL_RUNTIMES, USER_TOOL_SANDBOX, sampleInput, userToolKeyRef, type UserTool, type UserToolSandboxGuard, type UserToolSandboxReport, type UserToolTestResult } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { keychain } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { SCRIPT_STARTERS, defToForm, emptyForm, formToInput, parseObject, splitNames, toToolId, type ToolForm } from "../core/userTools";
-import { useT } from "../i18n";
+import { useT, type MessageKey } from "../i18n";
+
+const GUARD_KEY: Record<UserToolSandboxGuard, MessageKey> = {
+  heap: "utool.guardHeap", memory: "utool.guardMemory", cpu: "utool.guardCpu", processes: "utool.guardProcesses",
+  network: "utool.guardNetwork", files: "utool.guardFiles", clipboard: "utool.guardClipboard",
+};
+
+/** What isolated a script run: the mechanisms, what they enforced and what they did not. */
+function SandboxReport({ s }: { s: UserToolSandboxReport }) {
+  const t = useT();
+  const list = (gs: UserToolSandboxGuard[]) => gs.map((g) => t(GUARD_KEY[g])).join(", ");
+  return (
+    <ul className="utool-sandbox t3-faint hint">
+      <li>{s.via.length ? t("utool.isolation", { via: s.via.join(" + ") }) : t("utool.isolationNone")}</li>
+      {s.enforced.length > 0 && <li>{t("utool.enforced", { list: list(s.enforced) })}</li>}
+      {s.notEnforced.length > 0 && <li>{t("utool.notEnforced", { list: list(s.notEnforced) })}</li>}
+      {s.hit && <li className="err">{t("utool.limitHit", { limit: t(GUARD_KEY[s.hit]) })}</li>}
+    </ul>
+  );
+}
 
 function KeyField({ toolId, name, set, onSaved }: { toolId: string; name: string; set: boolean; onSaved: (isSet: boolean) => void }) {
   const t = useT();
@@ -74,6 +93,7 @@ export function TestResult({ r }: { r: UserToolTestResult }) {
       {r.script && (
         <>
           <span className="t3-label">{t("utool.ran", { command: r.script.command, code: r.script.exitCode ?? "–" })}</span>
+          {r.script.sandbox && <SandboxReport s={r.script.sandbox} />}
           <span className="t3-label">stdout</span>
           <pre className="t3-data utool-pre">{r.script.stdout || " "}</pre>
           {r.script.stderr && (<><span className="t3-label">stderr</span><pre className="t3-data utool-pre">{r.script.stderr}</pre></>)}
@@ -85,7 +105,7 @@ export function TestResult({ r }: { r: UserToolTestResult }) {
   );
 }
 
-export function ToolEditor({ initial, saved, python, projects, onDone }: { initial: ToolForm; saved?: UserTool; python: boolean; projects: Project[]; onDone: (reload: boolean) => void }) {
+export function ToolEditor({ initial, saved, python, onDone }: { initial: ToolForm; saved?: UserTool; python: boolean; onDone: (reload: boolean) => void }) {
   const t = useT();
   const core = useCore();
   const [f, setF] = useState(initial);
@@ -93,8 +113,6 @@ export function ToolEditor({ initial, saved, python, projects, onDone }: { initi
     const s = parseObject(initial.schema);
     return JSON.stringify(s.ok ? sampleInput(s.value) : {}, null, 2);
   });
-  // Default: a temporary folder; a project is picked only on purpose (and only one with a folder is listed).
-  const [projectId, setProjectId] = useState("");
   const [result, setResult] = useState<UserToolTestResult>();
   const [busy, setBusy] = useState<"test" | "save">();
   const [error, setError] = useState<string>();
@@ -118,7 +136,7 @@ export function ToolEditor({ initial, saved, python, projects, onDone }: { initi
         const input = parseObject(sample);
         if (!input.ok) throw new Error(t("utool.badSample", { error: input.error }));
         setResult(undefined);
-        setResult(await core.call("userTools.test", { tool: built.tool, input: input.value, ...(f.kind === "script" && projectId ? { projectId } : {}) }));
+        setResult(await core.call("userTools.test", { tool: built.tool, input: input.value }));
       } else {
         // A new tool must not replace a saved one with the same id (and take over its keys).
         await core.call("userTools.save", { tool: built.tool, ...(saved ? {} : { create: true }) });
@@ -189,6 +207,22 @@ export function ToolEditor({ initial, saved, python, projects, onDone }: { initi
             <span className="t3-faint hint">{f.runtime === "python" ? t("utool.scriptHintPy") : t("utool.scriptHintNode")}</span></label>
           <label className="t3-field"><span className="t3-label">{t("utool.env")}</span>
             <textarea className="t3-textarea t3-data" rows={2} spellCheck={false} value={f.env} onChange={(e) => set({ env: e.target.value })} placeholder="UNITS=metric" /></label>
+          <fieldset className="t3-field ext-wide utool-sandbox-fields">
+            <legend className="t3-label">{t("utool.sandbox")}</legend>
+            <div className="ext-row">
+              <label className="t3-field"><span className="t3-label">{t("utool.memoryMb")}</span>
+                <input className="t3-input t3-data" inputMode="numeric" value={f.memoryMb} onChange={(e) => set({ memoryMb: e.target.value })}
+                  aria-describedby="utool-sandbox-hint" placeholder={String(USER_TOOL_SANDBOX.memoryMb.default)} /></label>
+              <label className="t3-field"><span className="t3-label">{t("utool.cpuS")}</span>
+                <input className="t3-input t3-data" inputMode="numeric" value={f.cpuS} onChange={(e) => set({ cpuS: e.target.value })}
+                  aria-describedby="utool-sandbox-hint" placeholder={String(USER_TOOL_SANDBOX.cpuSeconds.default)} /></label>
+              <label className="t3-field"><span className="t3-label">{t("utool.network")}</span>
+                <select className="t3-select" value={f.network} onChange={(e) => set({ network: e.target.value as ToolForm["network"] })}>
+                  {USER_TOOL_NETWORK.map((n) => <option key={n} value={n}>{n === "none" ? t("utool.networkNone") : t("utool.networkAllowed")}</option>)}
+                </select></label>
+            </div>
+            <span id="utool-sandbox-hint" className="t3-faint hint">{t("utool.sandboxHint", { processes: USER_TOOL_SANDBOX.processes })}</span>
+          </fieldset>
         </div>
       )}
 
@@ -212,13 +246,6 @@ export function ToolEditor({ initial, saved, python, projects, onDone }: { initi
       <div className="utool-test">
         <label className="t3-field"><span className="t3-label">{t("utool.sample")}</span>
           <textarea className="t3-textarea t3-data utool-code" rows={4} spellCheck={false} value={sample} onChange={(e) => setSample(e.target.value)} /></label>
-        {f.kind === "script" && (
-          <label className="t3-field"><span className="t3-label">{t("utool.runIn")}</span>
-            <select className="t3-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              <option value="">{t("utool.tempFolder")}</option>
-              {projects.filter((p) => p.rootFolder).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>
-        )}
         {result && <TestResult r={result} />}
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
@@ -236,14 +263,12 @@ export function UserToolsPanel() {
   const core = useCore();
   const [tools, setTools] = useState<UserTool[]>([]);
   const [python, setPython] = useState(true);
-  const [projects, setProjects] = useState<Project[]>([]);
   const [editing, setEditing] = useState<{ form: ToolForm; saved?: UserTool }>();
   const [error, setError] = useState<string>();
   const load = useCallback(() => core.call("userTools.list", {}).then((r) => { setTools(r.tools); setPython(r.python); }, (e: Error) => setError(e.message)), [core]);
   useEffect(() => {
     void load();
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core, load]);
+  }, [load]);
   const act = (fn: () => Promise<unknown>) => {
     setError(undefined);
     void fn().then(load, (e: Error) => setError(e.message));
@@ -280,7 +305,7 @@ export function UserToolsPanel() {
         </table>
       )}
       {editing ? (
-        <ToolEditor key={editing.saved?.def.id ?? "new"} initial={editing.form} {...(editing.saved ? { saved: editing.saved } : {})} python={python} projects={projects}
+        <ToolEditor key={editing.saved?.def.id ?? "new"} initial={editing.form} {...(editing.saved ? { saved: editing.saved } : {})} python={python}
           onDone={(reload) => { setEditing(undefined); if (reload) void load(); }} />
       ) : (
         <div className="ext-row">

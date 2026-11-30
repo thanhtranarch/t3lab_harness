@@ -208,6 +208,11 @@ impl CoreProcess {
             }
             cmd.env("T3_DATA_DIR", dir);
         }
+        // Builder script tools run through this exe in a Job Object (sandbox.rs, docs/architecture.md 9.4).
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            cmd.env("T3_SANDBOX_HELPER", exe);
+        }
         // stderr is piped into core.log: a GUI program has no console to inherit.
         cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
