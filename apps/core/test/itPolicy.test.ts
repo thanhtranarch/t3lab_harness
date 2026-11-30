@@ -264,6 +264,16 @@ describe("cliAccess", () => {
   });
 });
 
+describe("remote agents (A2A)", () => {
+  it("externalAgents off: no Agent Card is fetched and no remote agent is added", async () => {
+    const c = await boot({ externalAgents: "off" });
+    const s = await ui(c);
+    await expect(s.call("agents.testA2a", { url: "https://agent.example.com" })).rejects.toMatchObject(OFF);
+    await expect(s.call("agents.saveA2a", { url: "https://agent.example.com", auth: { kind: "none" } })).rejects.toMatchObject(OFF);
+    s.ws.close();
+  });
+});
+
 describe("extensions", () => {
   it("off: no test, save or restart; the list can still be read", async () => {
     const c = await boot({ extensions: "off" });

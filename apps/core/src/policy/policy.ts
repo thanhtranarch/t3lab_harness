@@ -96,6 +96,10 @@ export class OrgPolicy {
   agent(id: string): boolean {
     return policyAllowsAgent(this.policy, id);
   }
+  /** externalAgents is not "off": some external agent may run, so new remote agents may be added (an allow-list still decides which run). */
+  someExternalAgent(): boolean {
+    return this.policy.externalAgents !== "off";
+  }
   catalogEntry(id: string): boolean {
     return policyAllowsCatalogEntry(this.policy, id);
   }

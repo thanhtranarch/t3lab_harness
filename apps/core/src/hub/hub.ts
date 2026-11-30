@@ -253,10 +253,14 @@ export class Hub implements HubLink {
 
   /* ── "Can be delegated to" ── */
 
-  /** Default: on for the native agent and ACP agents; never for a Google sign-in. */
+  /**
+   * Default: on for the native agent and ACP agents; off for remote (A2A) agents, whose work
+   * leaves this PC, until the user turns it on; never for a Google sign-in.
+   */
   delegatable(d: AgentDescriptor): boolean {
     if (d.googleLogin) return false;
-    return this.o.state ? this.o.state.delegatable(d.id, true) : (this.delegatableMem.get(d.id) ?? true);
+    const fallback = d.kind !== "remote";
+    return this.o.state ? this.o.state.delegatable(d.id, fallback) : (this.delegatableMem.get(d.id) ?? fallback);
   }
 
   describe(d: AgentDescriptor): AgentDescriptor {
