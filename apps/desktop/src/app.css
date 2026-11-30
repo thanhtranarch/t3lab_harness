@@ -712,6 +712,14 @@ body:has(.remote-pair) { overflow: auto; }
 .preset-server { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .preset-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .preset-tools label { display: inline-flex; align-items: center; gap: 6px; }
+/* Auto model: pool picker (agent wizard, router panel), answer votes, savings. */
+.auto-pool { display: grid; gap: var(--t3-sp-3); }
+.auto-pool-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.auto-pool-accounts > li { display: grid; gap: var(--t3-sp-2); }
+.auto-section { margin-top: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
+.auto-savings { margin: 0; padding-left: 18px; display: grid; gap: var(--t3-sp-2); }
+.msg-meta .vote { display: inline-flex; gap: 2px; }
+.msg-meta .vote button[aria-pressed="true"] { color: var(--t3-text); background: var(--t3-surface-2); }
 .preset-result { padding: var(--t3-sp-4); display: grid; gap: 6px; }
 .preset-answer { margin: 0; white-space: pre-wrap; }
 @media (max-width: 760px) {

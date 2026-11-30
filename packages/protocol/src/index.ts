@@ -47,5 +47,6 @@ export * from "./extensions.js";
 export * from "./pricing.js";
 export * from "./userTools.js";
 export * from "./itPolicy.js";
+export * from "./autoModel.js";
 export * from "./network.js";
 export * from "./team.js";

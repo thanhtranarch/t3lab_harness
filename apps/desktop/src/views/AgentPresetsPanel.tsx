@@ -5,8 +5,9 @@
  * lists each one in agents.list (the chat's agent picker, the Hub, pipelines, the router) and
  * enforces the tool and knowledge lists; this form only edits them.
  */
-import { AgentPresetSchema, presetAllowsTool, type AgentPreset, type AgentPresetInput, type AgentPresetTestResult, type KnowledgeBase, type ModelInfo, type Project, type ProviderAccount, type ReasoningLevel, type ToolInfo, type ToolServerInfo } from "@t3lab/protocol";
+import { AgentPresetSchema, ModelPoolSchema, presetAllowsTool, presetModelMode, type AgentPreset, type AgentPresetInput, type AgentPresetTestResult, type KnowledgeBase, type ModelInfo, type ModelPool, type Project, type ProviderAccount, type ReasoningLevel, type ToolInfo, type ToolServerInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { PoolPicker, useModelLists, type ModelLists } from "./AutoPool";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
@@ -19,20 +20,25 @@ const STEP_LABEL: Record<WizardStep, MessageKey> = {
 const REASONING: Record<ReasoningLevel, MessageKey> = { off: "apreset.reasonOff", low: "apreset.reasonLow", medium: "apreset.reasonMedium", high: "apreset.reasonHigh" };
 
 /** The form's draft: a preset as the Core takes it, with every list filled in. */
-export type Draft = Required<Pick<AgentPresetInput, "name" | "description" | "accountId" | "model" | "reasoning" | "instructions">> & {
+export type Draft = Required<Pick<AgentPresetInput, "name" | "description" | "reasoning" | "instructions">> & {
   id?: string;
+  /** Auto (the default for a new agent): a model of the pool per message. Fixed: accountId + model. */
+  modelMode: "auto" | "fixed";
+  accountId: string;
+  model: string;
+  pool: ModelPool;
   tools: { mode: "all" | "only"; servers: string[]; tools: string[]; readOnly: boolean };
   knowledge: { mode: "all" | "only"; kbIds: string[] };
   maxSteps?: number;
 };
 
 export const emptyDraft = (accountId = ""): Draft => ({
-  name: "", description: "", accountId, model: "", reasoning: "off", instructions: "",
+  name: "", description: "", modelMode: "auto", accountId, model: "", pool: ModelPoolSchema.parse({}), reasoning: "off", instructions: "",
   tools: { mode: "all", servers: [], tools: [], readOnly: false }, knowledge: { mode: "all", kbIds: [] },
 });
 
 export const draftOf = (p: AgentPreset): Draft => ({
-  id: p.id, name: p.name, description: p.description, accountId: p.accountId, model: p.model, reasoning: p.reasoning, instructions: p.instructions,
+  id: p.id, name: p.name, description: p.description, modelMode: presetModelMode(p), accountId: p.accountId ?? "", model: p.model ?? "", pool: p.pool ?? ModelPoolSchema.parse({}), reasoning: p.reasoning, instructions: p.instructions,
   tools: { ...p.tools, servers: [...p.tools.servers], tools: [...p.tools.tools] }, knowledge: { mode: p.knowledge.mode, kbIds: [...p.knowledge.kbIds] },
   ...(p.maxSteps ? { maxSteps: p.maxSteps } : {}),
 });
@@ -40,8 +46,16 @@ export const draftOf = (p: AgentPreset): Draft => ({
 const toggle = (xs: string[], x: string) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
 
 /** Step 1: name, description, provider account, a model from that provider's live list, reasoning. */
-export function ModelStep({ draft, set, accounts, models, modelsError }: { draft: Draft; set: (p: Partial<Draft>) => void; accounts: ProviderAccount[]; models: ModelInfo[] | undefined; modelsError?: string }) {
+export function ModelStep({ draft, set, accounts, models, modelsError, lists = {} }: { draft: Draft; set: (p: Partial<Draft>) => void; accounts: ProviderAccount[]; models: ModelInfo[] | undefined; modelsError?: string; lists?: ModelLists }) {
   const t = useT();
+  const reasoningField = (
+    <label className="t3-field">
+      <span className="t3-label">{t("apreset.reasoning")}</span>
+      <select className="t3-select" value={draft.reasoning} onChange={(e) => set({ reasoning: e.target.value as ReasoningLevel })}>
+        {(Object.keys(REASONING) as ReasoningLevel[]).map((r) => <option key={r} value={r}>{t(REASONING[r])}</option>)}
+      </select>
+    </label>
+  );
   return (
     <div className="preset-step">
       <label className="t3-field">
@@ -52,6 +66,19 @@ export function ModelStep({ draft, set, accounts, models, modelsError }: { draft
         <span className="t3-label">{t("apreset.description")}</span>
         <input className="t3-input" maxLength={300} value={draft.description} placeholder={t("apreset.descriptionPh")} onChange={(e) => set({ description: e.target.value })} />
       </label>
+      <fieldset className="preset-choice">
+        <legend className="t3-label">{t("auto.modelMode")}</legend>
+        <label><input type="radio" name="preset-model-mode" checked={draft.modelMode === "auto"} onChange={() => set({ modelMode: "auto" })} /> {t("auto.modeAuto")}</label>
+        <label><input type="radio" name="preset-model-mode" checked={draft.modelMode === "fixed"} onChange={() => set({ modelMode: "fixed" })} /> {t("auto.modeFixed")}</label>
+      </fieldset>
+      {draft.modelMode === "auto" ? (
+        <>
+          <p className="t3-faint hint">{t("auto.modeAutoHint")}</p>
+          <PoolPicker pool={draft.pool} set={(pool) => set({ pool })} accounts={accounts} lists={lists} name="preset-pool" />
+          <div className="preset-narrow">{reasoningField}</div>
+        </>
+      ) : (
+      <>
       <div className="preset-row">
         <label className="t3-field">
           <span className="t3-label">{t("apreset.provider")}</span>
@@ -70,15 +97,12 @@ export function ModelStep({ draft, set, accounts, models, modelsError }: { draft
             {models?.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}
           </select>
         </label>
-        <label className="t3-field">
-          <span className="t3-label">{t("apreset.reasoning")}</span>
-          <select className="t3-select" value={draft.reasoning} onChange={(e) => set({ reasoning: e.target.value as ReasoningLevel })}>
-            {(Object.keys(REASONING) as ReasoningLevel[]).map((r) => <option key={r} value={r}>{t(REASONING[r])}</option>)}
-          </select>
-        </label>
+        {reasoningField}
       </div>
       {modelsError && <p className="hint err" role="alert">{modelsError}</p>}
       <p className="t3-faint hint">{t("apreset.fixedNote")}</p>
+      </>
+      )}
     </div>
   );
 }
@@ -289,11 +313,12 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
   useEffect(() => {
     setModels(undefined);
     setModelsError(undefined);
-    if (!draft.accountId) return;
+    if (!draft.accountId || draft.modelMode !== "fixed") return;
     let current = true;
     core.call("provider.models", { accountId: draft.accountId }).then((m) => { if (current) setModels(m); }, (e: Error) => { if (current) setModelsError(e.message); });
     return () => { current = false; };
-  }, [core, draft.accountId]);
+  }, [core, draft.accountId, draft.modelMode]);
+  const lists = useModelLists(accounts, draft.modelMode === "auto");
   useEffect(() => {
     setBases(undefined);
     if (!kbProject) return setBases([]);
@@ -302,13 +327,16 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
     return () => { current = false; };
   }, [core, kbProject]);
 
-  const modelOk = !!draft.name.trim() && !!draft.accountId && !!draft.model;
+  const modelOk = !!draft.name.trim() && (draft.modelMode === "auto" ? draft.pool.models.length > 0 : !!draft.accountId && !!draft.model);
   const at = WIZARD_STEPS.indexOf(step);
   const save = async () => {
     setError(undefined);
     if (!draft.name.trim()) return setError(t("apreset.needName"));
-    if (!draft.accountId || !draft.model) return setError(t("apreset.needModel"));
-    const parsed = AgentPresetSchema.safeParse({ ...draft, name: draft.name.trim(), description: draft.description.trim() });
+    if (draft.modelMode === "fixed" && (!draft.accountId || !draft.model)) return setError(t("apreset.needModel"));
+    if (draft.modelMode === "auto" && !draft.pool.models.length) return setError(t("auto.needPool"));
+    const { accountId, model, pool, ...rest } = draft;
+    const input = draft.modelMode === "auto" ? { ...rest, pool } : { ...rest, accountId, model };
+    const parsed = AgentPresetSchema.safeParse({ ...input, name: draft.name.trim(), description: draft.description.trim() });
     if (!parsed.success) return setError(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
     setSaving(true);
     try {
@@ -327,7 +355,7 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
   return (
     <div className="t3-card preset-wizard">
       <WizardSteps step={step} onStep={setStep} canLeaveModel={modelOk} />
-      {step === "model" && <ModelStep draft={draft} set={set} accounts={accounts} models={models} {...(modelsError ? { modelsError } : {})} />}
+      {step === "model" && <ModelStep draft={draft} set={set} accounts={accounts} models={models} lists={lists} {...(modelsError ? { modelsError } : {})} />}
       {step === "instructions" && <InstructionsStep draft={draft} set={set} {...(baseMaxSteps ? { baseMaxSteps } : {})} />}
       {step === "tools" && <ToolsStep draft={draft} set={set} tools={tools} servers={servers} />}
       {step === "knowledge" && <KnowledgeStep draft={draft} set={set} projects={projects} projectId={kbProject} onProject={setKbProject} bases={bases} />}
@@ -352,7 +380,7 @@ export function PresetSummary({ p, account }: { p: AgentPreset; account?: string
   const kb = p.knowledge.mode === "all" ? t("apreset.sumAllKb") : t("apreset.sumSomeKb", { n: p.knowledge.kbIds.length });
   return (
     <span className="t3-faint t3-data">
-      {p.model}{account ? ` · ${account}` : ""} · {tools}{p.tools.readOnly ? ` (${t("apreset.sumReadOnly")})` : ""} · {kb}
+      {presetModelMode(p) === "auto" ? t("auto.presetSummary", { count: p.pool?.models.length ?? 0 }) : `${p.model ?? ""}${account ? ` · ${account}` : ""}`} · {tools}{p.tools.readOnly ? ` (${t("apreset.sumReadOnly")})` : ""} · {kb}
     </span>
   );
 }
@@ -369,7 +397,7 @@ export function AgentPresetsPanel() {
     void load();
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
   }, [core, load]);
-  const accountLabel = (id: string) => accounts.find((a) => a.id === id)?.label;
+  const accountLabel = (id: string | undefined) => accounts.find((a) => a.id === id)?.label;
   return (
     <section className="hub2-panel" aria-label={t("apreset.title")}>
       <h2 className="t3-title">{t("apreset.title")}</h2>

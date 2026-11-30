@@ -6,7 +6,7 @@
  */
 import type { RunGuards } from "../orchestrator/guards.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, ModelPool, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
 export interface ContextRequest {
@@ -51,6 +51,8 @@ export interface AgentPrompt {
    * from cited passages; external agents get the rule as text, which they may not follow.
    */
   grounded?: boolean;
+  /** Auto model: the pool to pick this message's model from (the native agent; accountId and model are then not set). */
+  autoPool?: ModelPool;
 }
 
 export interface EmitInput<P = unknown> {
@@ -149,6 +151,8 @@ export interface AgentRuntime {
   readonly scope?: AgentScope;
   /** The account and model the agent always runs with (agent presets; caps.choosesModel is false). */
   readonly fixedModel?: { accountId: string; model: string };
+  /** The pool an Auto agent preset picks its model from per message (caps.choosesModel is false). */
+  readonly autoPool?: ModelPool;
   /** The per-agent switch (external agents). */
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
   /** Passive health check (external agents). */

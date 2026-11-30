@@ -1,5 +1,6 @@
 import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
+import type { AutoModelService } from "../agents/autoModel.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import { UserToolError, type UserToolStore } from "../tools/userTools.js";
 import type { PriceStore } from "../pricing/store.js";
@@ -11,7 +12,7 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
-  presetIdFor, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
+  presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
@@ -120,6 +121,8 @@ export interface ServerDeps {
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The agent router (P1). */
   router?: RouterService;
+  /** Auto model (the owner's request of 2026-11-30): pools, learning, stats. */
+  autoModel?: AutoModelService;
   /** MCP servers added in the app. */
   extensions?: ExtensionStore;
   /** HTTP and script tools made in Builder. UI token only. */
@@ -196,6 +199,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "draft.get", "draft.save",
   // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
+  // Auto model: the Assistant's pool, savers, stats and answer votes.
+  "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
   // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
@@ -760,6 +765,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             delete q.agentId;
             if (route?.target.kind === "agent") q.agentId = route.target.agentId;
             else if (route?.target.kind === "native") Object.assign(q, { accountId: route.target.accountId, model: route.target.model });
+            // A route names its own target; Auto model is for the chat's own Assistant.
+            if (route) delete q.autoModel;
           }
           // Mentions are resolved and checked here, in the Core: a path outside the project folder is refused.
           let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
@@ -919,7 +926,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const ps = presetsOf(d);
           const q = RequestSchemas["agentPresets.save"].parse(raw);
           const given = q.preset;
-          if (!d.providers.account(given.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${given.accountId}`);
+          // Every account the preset names (its model, or its Auto pool) must be connected.
+          for (const accountId of presetModelMode(given) === "auto" ? (given.pool?.models ?? []).map((m) => m.accountId) : [given.accountId ?? ""]) {
+            if (!d.providers.account(accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${accountId}`);
+          }
           if (given.id && !ps.store.get(given.id)) throw new RpcFailure("not_found", `Unknown agent preset: ${given.id}`);
           const id = given.id ?? presetIdFor(given.name, (x) => !!ps.agents.get(x) || !!ps.store.get(x));
           const have = ps.agents.get(id);
@@ -1581,6 +1591,23 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (err instanceof ExtensionError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
+        }
+        case "autoModel.get":
+        case "autoModel.set":
+        case "autoModel.stats":
+        case "autoModel.feedback": {
+          if (!d.autoModel) throw new RpcFailure("internal", "Auto model is not available");
+          if (method === "autoModel.get") return d.autoModel.settings();
+          if (method === "autoModel.stats") return d.autoModel.stats();
+          if (method === "autoModel.set") {
+            const q = RequestSchemas["autoModel.set"].parse(raw);
+            for (const m of q.settings.assistant.models) if (!d.providers.account(m.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${m.accountId}`);
+            return d.autoModel.set(q.settings);
+          }
+          const q = RequestSchemas["autoModel.feedback"].parse(raw);
+          const ok = d.autoModel.feedback(q.runId, q.vote);
+          if (!ok) throw new RpcFailure("not_found", "That answer is not known to Auto (only answers of the built-in Assistant and agent presets can be rated)");
+          return { ok, vote: q.vote };
         }
         case "userTools.list":
         case "userTools.save":

@@ -17,11 +17,11 @@ describe("agent wizard (Builder → Agents)", () => {
 
   it("the model step shows only the models the provider listed", () => {
     const models: ModelInfo[] = [{ id: "live-1", displayName: "Live model one", contextWindow: 1, maxOutput: 1, caps: { ...NO_CAPS }, source: "api" }];
-    const html = renderToStaticMarkup(<ModelStep draft={{ ...emptyDraft("acc"), name: "Checker" }} set={noop} accounts={[{ id: "acc", kind: "mock", label: "Office server", credential: "none" }]} models={models} />);
+    const html = renderToStaticMarkup(<ModelStep draft={{ ...emptyDraft("acc"), modelMode: "fixed", name: "Checker" }} set={noop} accounts={[{ id: "acc", kind: "mock", label: "Office server", credential: "none" }]} models={models} />);
     expect(html).toContain('<option value="live-1">Live model one</option>');
     expect(html).toContain("Office server");
     expect(html.match(/<option value="[^"]*"/g)!.filter((o) => o.includes("live")).length).toBe(1);
-    const none = renderToStaticMarkup(<ModelStep draft={emptyDraft("")} set={noop} accounts={[]} models={undefined} />);
+    const none = renderToStaticMarkup(<ModelStep draft={{ ...emptyDraft(""), modelMode: "fixed" }} set={noop} accounts={[]} models={undefined} />);
     expect(none).toMatch(/<select class="t3-select" disabled=""/);
   });
 

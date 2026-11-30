@@ -1,5 +1,6 @@
 import { checkLine, ROUND_ROBIN, type GroupEndReason, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
 import { formatDuration, formatNumber, t, type MessageKey } from "../i18n";
+import { switchReasonLabel } from "../i18n/labels";
 
 /** "350 ms", "2.4 s", "3 min 05 s". */
 export function fmtDuration(ms: number): string {
@@ -79,6 +80,8 @@ export function summaryRows(s: RunSummary): SummaryRow[] {
   for (const o of s.orchestrations) rows.push({ label: o.kind === "pipeline" ? t("run.pipeline") : o.kind === "group" ? t("run.group") : t("run.parallel"), value: orchestrationLine(o) });
   if (s.handoff?.in) rows.push({ label: t("run.continuedFrom"), value: t("run.fromHandoff", { name: s.handoff.in.fromLabel }) });
   if (s.handoff?.out) rows.push({ label: t("run.handedTo"), value: s.handoff.out.toLabel });
+  // Auto model: the model picked for the message, then each switch to a stronger one and why.
+  if (s.switches?.length) rows.push({ label: t("auto.summaryModels"), value: s.switches.map((w) => (w.fromLabel ? `${w.toLabel} (${switchReasonLabel(w.reason)})` : w.toLabel)).join(" → ") });
   // Fallback server (4.5): which account answered instead, and why.
   for (const f of s.fallbacks ?? []) {
     const why = f.reason === "unreachable" ? t("run.fbNoAnswer") : f.reason === "queue_wait" ? t("run.fbQueue") : t("run.fbError");

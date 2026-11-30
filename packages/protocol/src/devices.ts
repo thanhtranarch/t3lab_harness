@@ -105,6 +105,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Auto model settings, stats and answer votes: at the PC only.
+  "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

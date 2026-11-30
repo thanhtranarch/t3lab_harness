@@ -12,6 +12,7 @@ import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPaylo
 import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { ModelFallbackPayload } from "./fallback.js";
+import { SWITCH_REASON_LABEL, type ModelSwitchedPayload, type ModelSwitchReason } from "./autoModel.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
@@ -131,6 +132,20 @@ export interface RunSummary {
   handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
   /** Requests that moved to a fallback account before they started (4.5), in order. */
   fallbacks: RunFallback[];
+  /** Auto model: the pick for the message, then each switch to a stronger model, in order. */
+  switches: RunModelSwitch[];
+}
+
+/** One model.switched of the run. */
+export interface RunModelSwitch {
+  /** Missing for the pick. */
+  fromLabel?: string;
+  toLabel: string;
+  toModel: string;
+  reason: ModelSwitchReason;
+  detail: string;
+  atMs: number;
+  summarised?: { tokensBefore: number; tokensAfter: number };
 }
 
 /** One model.fallback of the run. */
@@ -275,6 +290,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   /** Group chats: the moderator agent's id. */
   const groupMod = new Map<string, string>();
   const fallbacks: RunFallback[] = [];
+  const switches: RunModelSwitch[] = [];
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -574,6 +590,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         timeline.push({ lane: "model", label: `Fallback: ${p.from.label} to ${p.to.label}`, startMs: at, endMs: at, status: "error" });
         break;
       }
+      case "model.switched": {
+        const p = e.payload as ModelSwitchedPayload;
+        const at = rel(e.ts);
+        switches.push({ ...(p.from ? { fromLabel: p.from.label } : {}), toLabel: p.to.label, toModel: p.to.model, reason: p.reason, detail: p.detail, atMs: at, ...(p.summarised ? { summarised: p.summarised } : {}) });
+        if (p.from) timeline.push({ lane: "model", label: `Switched to ${p.to.label}: ${SWITCH_REASON_LABEL[p.reason]}`, startMs: at, endMs: at, status: "error" });
+        break;
+      }
       case "agent.handoff": {
         const p = e.payload as AgentHandoffPayload;
         handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
@@ -732,6 +755,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     orchestrations: [...orchestrations.values()],
     ...(handoff ? { handoff } : {}),
     fallbacks,
+    switches,
   };
 }
 

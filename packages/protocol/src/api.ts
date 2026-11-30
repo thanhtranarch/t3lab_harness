@@ -45,6 +45,7 @@ import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 import type { ItPolicyState } from "./itPolicy.js";
+import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
 
@@ -119,6 +120,8 @@ export const RequestSchemas = {
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
     /** "Answer only from sources": the native agent searches first and answers from cited passages only; external agents get the rule as text. */
     grounded: z.boolean().optional(),
+    /** Auto model (the native agent): the Core picks a model of the Assistant's pool per message; accountId and model are not needed. */
+    autoModel: z.boolean().optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
@@ -507,6 +510,13 @@ export const RequestSchemas = {
   "routing.cancel": z.object({ id: z.string() }),
   /** Saves the table the user accepted (the proposal, or edited). */
   "routing.apply": z.object({ table: RoutingTableSchema }),
+  /** Auto model: the Assistant's pool, the token savers, escalation and learning settings. UI token only. */
+  "autoModel.get": z.object({}),
+  "autoModel.set": z.object({ settings: AutoModelSettingsSchema }),
+  /** What Auto runs used and saved, and what real runs taught per tag and model. UI token only. */
+  "autoModel.stats": z.object({}),
+  /** Thumbs up / down on an answer (null takes the vote back); it teaches the router's per-tag scores. UI token only. */
+  "autoModel.feedback": z.object({ runId: z.string().min(1).max(100), vote: z.enum(["up", "down"]).nullable() }),
   /**
    * Draft journal (docs/review-opencode-harnessrouter.md P4): the composer draft is kept in the
    * Core so a crash or a frozen Revit does not lose it. UI token only. `draft: null` clears it.
@@ -822,6 +832,10 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "routing.eval": RoutingEval;
   "routing.cancel": RoutingEval;
   "routing.apply": RoutingTable;
+  "autoModel.get": AutoModelSettings;
+  "autoModel.set": AutoModelSettings;
+  "autoModel.stats": { stats: AutoModelStats; learned: LearnedRow[]; evalRows: number };
+  "autoModel.feedback": { ok: boolean; vote: "up" | "down" | null };
   "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
   "draft.save": { ok: true };
   "context.setSettings": ContextSettings;

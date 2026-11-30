@@ -1,4 +1,4 @@
-import { AUTO_AGENT_ID, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -31,6 +31,10 @@ const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ defau
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";
+/** The provider picker's "Auto" entry: not an account, the Core picks the model per message. */
+const AUTO_MODEL_ACCOUNT = "__auto__";
+/** Answers of our own models (the Assistant, agent presets) can be rated: the vote teaches the router. */
+const rateable = (s: RunSummary | undefined): boolean => !!s && s.status === "finished" && (s.actor.kind === "model" || !!s.agentId?.startsWith("preset-"));
 
 /** Events after which the context estimate is asked for again. */
 const CONTEXT_EVENTS = new Set(["message.created", "tool.result", "tool.error", "run.finished", "run.failed", "run.cancelled", "context.compacted", "memory.write"]);
@@ -196,6 +200,21 @@ export function ChatView() {
   const auto = agentId === AUTO_AGENT_ID;
   /** The native agent uses the provider and model picked here; an external agent brings its own. */
   const usesModel = auto || !agent || agent.caps.choosesModel;
+  /** Auto model: the Core picks a model of the Assistant's pool per message (the provider picker's first entry). */
+  const autoModel = usesModel && accountId === AUTO_MODEL_ACCOUNT;
+  /** Models in the Assistant's Auto pool; with some, Auto is the default. */
+  const [autoPoolSize, setAutoPoolSize] = useState(0);
+  /** Thumbs up / down per run (they teach the router's scores). */
+  const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
+  const vote = (runId: string, v: "up" | "down") => {
+    const next = votes[runId] === v ? null : v;
+    core.call("autoModel.feedback", { runId, vote: next }).then(() => setVotes((x) => {
+      const y = { ...x };
+      if (next) y[runId] = next;
+      else delete y[runId];
+      return y;
+    })).catch(() => {});
+  };
   const [sendError, setSendError] = useState<string>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
@@ -461,12 +480,14 @@ export function ChatView() {
 
   const preferred = useRef<{ accountId: string; model: string }>();
   useEffect(() => {
-    Promise.all([core.call("providers.list", {}), core.call("improve.profile", {}).catch(() => undefined)]).then(([a, prof]) => {
+    Promise.all([core.call("providers.list", {}), core.call("improve.profile", {}).catch(() => undefined), core.call("autoModel.get", {}).catch(() => undefined)]).then(([a, prof, autoSet]) => {
       setAccounts(a);
-      // The agent profile (Improve view) names the default; else a provider with a key; else the offline mock.
+      const pool = autoSet?.assistant.models.length ?? 0;
+      setAutoPoolSize(pool);
+      // Auto when the Assistant has an Auto pool; else the agent profile (Improve view) names the default; else a provider with a key; else the offline mock.
       const p = prof?.current?.profile;
       if (p && a.some((x) => x.id === p.accountId)) preferred.current = { accountId: p.accountId, model: p.model };
-      setAccountId((cur) => cur || preferred.current?.accountId || (a.find((x) => x.credential === "env" || x.credential === "keychain") ?? a.find((x) => x.kind === "mock") ?? a[0])?.id || "");
+      setAccountId((cur) => cur || (pool ? AUTO_MODEL_ACCOUNT : "") || preferred.current?.accountId || (a.find((x) => x.credential === "env" || x.credential === "keychain") ?? a.find((x) => x.kind === "mock") ?? a[0])?.id || "");
     }).catch(() => {});
   }, [core]);
 
@@ -476,6 +497,7 @@ export function ChatView() {
     setModels([]);
     setModel("");
     setModelError(undefined);
+    if (accountId === AUTO_MODEL_ACCOUNT) return;
     core.call("provider.models", { accountId }).then((m) => {
       setModels(m);
       const want = preferred.current?.accountId === accountId ? preferred.current.model : undefined;
@@ -637,7 +659,7 @@ export function ChatView() {
       return;
     }
     const body = text.trim() || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
-    if (!body || (usesModel && !model) || (agent && agent.status !== "ready") || thread.activeRun) return;
+    if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
     if (!conv) {
       const c = await core.call("conversation.create", projectId ? { projectId } : {});
@@ -654,7 +676,7 @@ export function ChatView() {
         conversationId: conv,
         text: body,
         ...(agentId !== "native" ? { agentId } : {}),
-        ...(usesModel ? { accountId, model, ...(reasoning ? { reasoning } : {}) } : {}),
+        ...(autoModel ? { autoModel: true } : usesModel ? { accountId, model, ...(reasoning ? { reasoning } : {}) } : {}),
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
         ...(grounded ? { grounded: true } : {}),
@@ -676,7 +698,7 @@ export function ChatView() {
     await core.subscribe(c.id);
     return c.id;
   };
-  const chatModel = () => (accountId && model ? { accountId, model } : {});
+  const chatModel = () => (accountId && model && !autoModel ? { accountId, model } : {});
   const runPipeline = async (pipelineId: string, task: string) => {
     await core.call("pipeline.run", { conversationId: await chatForRun(), pipelineId, task, ...chatModel() });
     setHubDialog(undefined);
@@ -939,6 +961,12 @@ export function ChatView() {
                       app.setView("skills");
                     }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
                   )}
+                  {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
+                    <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
+                    </span>
+                  )}
                 </div>
               )}
               {remembering === m.id && (
@@ -1071,17 +1099,22 @@ export function ChatView() {
               )}
               {usesModel && (
                 <>
-                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)} title={autoModel ? t("auto.pickerTitle") : undefined}>
+                    <option value={AUTO_MODEL_ACCOUNT}>{autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty")}</option>
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>{a.label}</option>
                     ))}
                   </select>
-                  <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-                    {models.length === 0 && <option value="">{modelError ? t("chat.notReachable") : t("chat.loadingModels")}</option>}
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>{m.displayName}</option>
-                    ))}
-                  </select>
+                  {autoModel ? (
+                    <span className="t3-faint hint agent-note">{autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp")}</span>
+                  ) : (
+                    <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                      {models.length === 0 && <option value="">{modelError ? t("chat.notReachable") : t("chat.loadingModels")}</option>}
+                      {models.map((m) => (
+                        <option key={m.id} value={m.id}>{m.displayName}</option>
+                      ))}
+                    </select>
+                  )}
                 </>
               )}
               {current && thread.messages.length > 0 && (
@@ -1118,7 +1151,7 @@ export function ChatView() {
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
             </div>
           </div>

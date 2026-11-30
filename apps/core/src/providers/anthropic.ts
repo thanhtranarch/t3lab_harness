@@ -18,6 +18,8 @@ export interface AnthropicAdapterOptions {
    * when a safety classifier declines a request. Turned off per model if the API rejects it.
    */
   refusalFallback?: "default" | "off";
+  /** Top-level automatic prompt caching; on unless false. */
+  promptCache?: boolean;
 }
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -184,6 +186,11 @@ export class AnthropicAdapter implements ProviderAdapter {
           }
         : {}),
       ...(withFallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
+      // Prompt caching (Auto model token savers): the API's top-level automatic caching puts the
+      // breakpoint on the last cacheable block, so tools, system and the history so far are read
+      // from the cache on the next turn of a tool loop (usage.cache_read_input_tokens). Prefixes
+      // below the model's minimum are simply not cached. Not sent on Vertex (messagesOnly).
+      ...(!this.opts.messagesOnly && this.opts.promptCache !== false ? { cache_control: { type: "ephemeral" as const } } : {}),
     };
   }
 
@@ -218,7 +225,8 @@ export class AnthropicAdapter implements ProviderAdapter {
     for await (const ev of stream) {
       switch (ev.type) {
         case "message_start":
-          inputTokens = ev.message.usage.input_tokens ?? 0;
+          // With prompt caching, input_tokens leaves out cache writes and reads: writes are billed input, so they count here; reads are reported apart.
+          inputTokens = (ev.message.usage.input_tokens ?? 0) + (ev.message.usage.cache_creation_input_tokens ?? 0);
           cachedTokens = ev.message.usage.cache_read_input_tokens ?? 0;
           yield { type: "start", responseId: ev.message.id };
           break;
