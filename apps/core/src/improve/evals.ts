@@ -1,3 +1,4 @@
+import type { AgentRegistry } from "../agents/runtime.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +70,8 @@ const denyWrites = {
 
 export interface EvalDeps {
   providers: ProviderRegistry;
+  /** External agents, for router comparisons (P1); the native agent needs none. */
+  agents?: AgentRegistry;
   /** Shared, so the sample set is read once per eval run. */
   drawings?: DrawingIndex;
 }
@@ -77,7 +80,7 @@ export interface EvalDeps {
  * Runs one case with a profile in a throw-away chat on a fresh copy of the sample
  * project, and scores the final answer. Nothing touches the user's data.
  */
-export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal): Promise<EvalCaseResult> {
+export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal, agentId?: string): Promise<EvalCaseResult> {
   const root = mkdtempSync(join(tmpdir(), "t3-eval-"));
   const t0 = Date.now();
   // Grounded cases ("Answer only from sources"): the specs are a keyword knowledge base.
@@ -91,7 +94,7 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(deps.drawings ?? new DrawingIndex()));
     const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
-    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background" });
+    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background", ...(agentId && deps.agents ? { agents: deps.agents } : {}) });
     const project = store.createProject("Eval sample", "", root);
     if (c.grounded) {
       kb = new KnowledgeService(db, store, deps.drawings);
@@ -100,7 +103,10 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
       await kb.idle();
     }
     const conv = store.createConversation("Eval", project.id);
-    const run = runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt, ...(c.grounded ? { grounded: true } : {}) });
+    // An external agent (router comparison) works in the same throw-away project folder.
+    const run = agentId
+      ? runner.send({ conversationId: conv.id, agentId, text: c.prompt, ...(c.grounded ? { grounded: true } : {}) })
+      : runner.send({ conversationId: conv.id, accountId: profile.accountId, model: profile.model, text: c.prompt, ...(c.grounded ? { grounded: true } : {}) });
     const stop = () => runner.cancel(run.runId);
     signal?.addEventListener("abort", stop, { once: true });
     await run.done;

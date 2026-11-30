@@ -1,4 +1,5 @@
-import { CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, type RouteDecision } from "@t3lab/protocol";
+import type { RouterService } from "../routing/service.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -101,6 +102,8 @@ export interface ServerDeps {
   devices?: DeviceStore;
   /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The agent router (P1). */
+  router?: RouterService;
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
   /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
@@ -155,6 +158,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "conversation.search",
   // The composer draft journal (P4): the desktop's own draft.
   "draft.get", "draft.save",
+  // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
+  "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -586,6 +591,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
           const conv = d.store.getConversation(q.conversationId);
           if (!conv) throw new RpcFailure("not_found", "Conversation not found");
+          // Agent router (P1): "auto" picks a target from the routing table; without a route the chat's own model answers.
+          let route: RouteDecision | undefined;
+          if (q.agentId === AUTO_AGENT_ID) {
+            route = d.router?.route(q.text, q.grounded);
+            delete q.agentId;
+            if (route?.target.kind === "agent") q.agentId = route.target.agentId;
+            else if (route?.target.kind === "native") Object.assign(q, { accountId: route.target.accountId, model: route.target.model });
+          }
           // Mentions are resolved and checked here, in the Core: a path outside the project folder is refused.
           let attachments: Awaited<ReturnType<Composer["resolveAll"]>> | undefined;
           if (refs?.length) {
@@ -600,8 +613,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
           }
           try {
-            const { runId, messageId } = d.runner.send({ ...(q as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
-            return { runId, messageId };
+            const { clientRequestId: _key, ...sendInput } = q;
+            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
+            return { runId, messageId, ...(route ? { route } : {}) };
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -1225,6 +1239,25 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "routing.get":
+        case "routing.evaluate":
+        case "routing.eval":
+        case "routing.cancel":
+        case "routing.apply": {
+          if (!d.router) throw new RpcFailure("internal", "The agent router is not available");
+          try {
+            if (method === "routing.get") return d.router.get();
+            if (method === "routing.evaluate") {
+              const q = RequestSchemas["routing.evaluate"].parse(raw);
+              return d.router.evaluate(q.targets, q.caseIds);
+            }
+            if (method === "routing.eval") return d.router.eval(RequestSchemas["routing.eval"].parse(raw).id);
+            if (method === "routing.cancel") return d.router.cancel(RequestSchemas["routing.cancel"].parse(raw).id);
+            return d.router.apply(RequestSchemas["routing.apply"].parse(raw).table);
+          } catch (err) {
+            throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+          }
+        }
         case "draft.get":
           return d.store.getDraft(RequestSchemas["draft.get"].parse(raw).key);
         case "draft.save": {

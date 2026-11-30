@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
+import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
@@ -63,6 +64,15 @@ export const KnowledgeSettingsSchema = z.object({
   vectorCutoff: z.number().min(0).max(1),
   rewrite: z.object({ glossary: z.boolean(), llm: z.boolean() }),
   groundedDefault: z.boolean(),
+});
+
+const RouteTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("native"), accountId: z.string().min(1).max(200), model: z.string().min(1).max(300), label: z.string().max(200).optional(), local: z.boolean().optional() }),
+  z.object({ kind: z.literal("agent"), agentId: z.string().min(1).max(100), label: z.string().max(200).optional() }),
+]);
+const RoutingTableSchema = z.object({
+  routes: z.record(z.enum(["naming", "revit", "search", "sheets", "files", "knowledge", "other"]), RouteTargetSchema),
+  fallback: RouteTargetSchema.optional(),
 });
 
 /**
@@ -422,6 +432,14 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /** Agent router (P1): the routing table and the latest comparison. UI token only. */
+  "routing.get": z.object({}),
+  /** Runs the BIM eval cases on 1 to 6 targets and proposes a table; returns at once, poll routing.eval. */
+  "routing.evaluate": z.object({ targets: z.array(RouteTargetSchema).min(1).max(6), caseIds: z.array(z.string()).max(50).optional() }),
+  "routing.eval": z.object({ id: z.string() }),
+  "routing.cancel": z.object({ id: z.string() }),
+  /** Saves the table the user accepted (the proposal, or edited). */
+  "routing.apply": z.object({ table: RoutingTableSchema }),
   /**
    * Draft journal (docs/review-opencode-harnessrouter.md P4): the composer draft is kept in the
    * Core so a crash or a frozen Revit does not lose it. UI token only. `draft: null` clears it.
@@ -561,7 +579,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };
-  "chat.send": { runId: string; messageId: string };
+  "chat.send": { runId: string; messageId: string; route?: RouteDecision };
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
@@ -681,6 +699,11 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "routing.get": { table: RoutingTable; latest?: RoutingEval };
+  "routing.evaluate": RoutingEval;
+  "routing.eval": RoutingEval;
+  "routing.cancel": RoutingEval;
+  "routing.apply": RoutingTable;
   "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
   "draft.save": { ok: true };
   "context.setSettings": ContextSettings;
