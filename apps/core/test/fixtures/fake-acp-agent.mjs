@@ -65,6 +65,31 @@ const app = acp
       else await say("I cannot decide.");
       return { stopReason: "end_turn" };
     }
+    if (text.includes("Reply with one line: NEXT:")) {
+      // A group chat's moderator: "mod=a,b,DONE" in the task lists its answers by turn ("bad" is not
+      // a usable answer); past the end of the list it says DONE.
+      const turn = Number(/Turns so far: (\d+)/.exec(text)?.[1] ?? 0);
+      const plan = /\bmod=([\w,-]+)/.exec(text)?.[1]?.split(",") ?? [];
+      const next = plan[turn];
+      await say(!next ? "NEXT: DONE" : next === "bad" ? "I think the second agent should talk now." : `NEXT: ${next}`);
+      return { stopReason: "end_turn" };
+    }
+    if (text.includes("of a group chat in T3Lab Harness")) {
+      // A group chat speaker: says its turn and the last turn of the transcript it saw
+      // (a native speaker's echo quotes the transcript, so count turn numbers, not lines).
+      const turn = /^Turn (\d+) of at most/m.exec(text)?.[1] ?? "?";
+      const seen = Math.max(0, ...[...text.matchAll(/^Turn (\d+), /gm)].map((m) => Number(m[1])));
+      if (text.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
+      if (text.includes(`hold-${me}`)) {
+        await say("Working");
+        await new Promise((r) => (cancelled = r));
+        return { stopReason: "cancelled" };
+      }
+      // "slow-<id>": takes a moment, so a test can write to the group chat during the turn.
+      if (text.includes(`slow-${me} `)) await new Promise((r) => setTimeout(r, 1500));
+      await say(`[${me}] turn ${turn}, saw ${seen}`);
+      return { stopReason: "end_turn" };
+    }
     if (text.includes("of the pipeline") && text.includes("pipe-write")) {
       await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "pw1", title: "Write step.md", kind: "edit", status: "pending", rawInput: { path: "step.md" } });
       const answer = await client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId: "pw1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
