@@ -34,6 +34,7 @@ import { VectorMaps } from "./knowledge/vectorMap.js";
 import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
 import { ScanTables } from "./tables/scan.js";
+import { PageReader } from "./drawings/vision.js";
 import { ImproveService } from "./improve/service.js";
 import { RouterService, routingFile } from "./routing/service.js";
 import { ExtensionStore } from "./tools/extensions.js";
@@ -112,6 +113,8 @@ export interface Core {
   policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
+  /** Vision OCR of whole pages and title blocks with the page reader model (2.7, 8.1). */
+  pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
   close(): Promise<void>;
@@ -228,6 +231,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   drawings.onOcrPage = (open, r) => scanTables.ingest(open, r);
   kb.scanTables = scanTables;
+  // Vision OCR of pages and title blocks (2.7 step 3): the page reader model, its consent and the cache in <data>/vision-ocr.
+  const pageReader = new PageReader({
+    drawings, worker: knowledge, providers, ...(opts.db ? {} : { dir: join(cfg.dataDir, "vision-ocr") }),
+    guards: () => guards.get(),
+    prices: () => prices.get(),
+    onChanged: (projectId, path) => void kb.refreshPath(projectId, path),
+  });
   // The vector map and query probe (8.4), cached by the vector set's hash in <data>/vecmap.
   const vectorMaps = new VectorMaps({ db, kb, worker: knowledge, cacheDir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-vecmap-${process.pid}` : "vecmap") });
   let tools = opts.tools;
@@ -308,7 +318,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if ((builtTools || opts.userTools) && policy.userTools()) userTools.attach(tools);
   if (builtTools) {
     tools.add(new FilesServer());
-    tools.add(new DrawingsServer(drawings));
+    tools.add(new DrawingsServer(drawings, { reader: pageReader, projectOf: (root) => store.listProjects().find((p) => p.rootFolder === root)?.id }));
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
     tools.add(new IfcServer(formats));
@@ -486,7 +496,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     policy, network,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
@@ -578,6 +588,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     hubPort: hubListener.port,
     fallback,
     scanTables,
+    pageReader,
     policy,
     network,
     ...(policyWatcher ? { policyWatcher } : {}),

@@ -70,6 +70,9 @@ describe("network privacy", () => {
     await call("aps.setClient", { clientId: "NetworkTestClientId" });
     for (const m of ["aps.browse", "aps.viewerToken"]) await call(m, { kind: "hubs" }).catch(() => {});
     await call("clash.sets", { projectId: ((await call("project.list")) as { id: string }[])[0]!.id });
+    // The page reader (vision OCR) is listed as a network tool and sends nothing until the user turns it on.
+    expect(tools.find((t) => t.id === "drawings__read_page")?.risk).toBe("network");
+    expect(await call("drawings.vision.settings", { projectId: ((await call("project.list")) as { id: string }[])[0]!.id })).toMatchObject({ settings: { reader: null, enabled: false } });
     const conv = (await call("conversation.create")) as { id: string };
     await call("events.subscribe", { conversationId: conv.id });
     expect(((await call("agents.list")) as { id: string; status: string }[]).find((a) => a.id === "a2a-remote-0001")?.status).toBe("ready");

@@ -39,6 +39,7 @@ export * from "./autocad.js";
 export * from "./skills.js";
 export * from "./limits.js";
 export * from "./scanTables.js";
+export * from "./pageReader.js";
 export * from "./ui.js";
 export * from "./cloudProviders.js";
 export * from "./routing.js";

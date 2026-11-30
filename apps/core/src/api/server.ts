@@ -38,6 +38,8 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
+import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
 import type { ApsData } from "../aps/dm.js";
 import { serveViewerPage } from "../aps/viewerPage.js";
@@ -95,6 +97,8 @@ export interface ServerDeps {
   kb: KnowledgeService;
   /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
   scanTables?: ScanTables;
+  /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
+  pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
   vectorMaps?: VectorMaps;
   improve: ImproveService;
@@ -203,6 +207,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "knowledge.importRevit",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
+  // The page reader model (vision OCR of pages and title blocks): its consent and runs send page images.
+  "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
@@ -635,6 +641,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
+      if (isPageReaderRpc(method)) {
+        try {
+          return await pageReaderRpc({ store: d.store, ...(d.pageReader ? { pageReader: d.pageReader } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof PageReaderError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
           throw err;
         }
       }
