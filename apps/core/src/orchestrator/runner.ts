@@ -124,7 +124,7 @@ export interface RunnerOptions {
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
 export class SendError extends Error {
-  constructor(readonly code: "not_found" | "bad_request", message: string) {
+  constructor(readonly code: "not_found" | "bad_request" | "forbidden", message: string) {
     super(message);
   }
 }
@@ -313,7 +313,8 @@ export class Runner {
     const agentId = input.agentId ?? NATIVE_AGENT_ID;
     const agent = this.agents.get(agentId);
     if (!agent) throw new SendError("not_found", `Unknown agent: ${agentId}`);
-    const d: AgentDescriptor = agent.descriptor;
+    const d: AgentDescriptor = this.agents.describe(agent.descriptor);
+    if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
     if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
     if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);

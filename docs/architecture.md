@@ -2499,8 +2499,15 @@ annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); A
 same way. The approval card offers Allow once / Allow for this chat / Always allow in this project /
 Deny; the two "remember" answers store `prompt` rules and are not offered for destructive and execute
 tools; a phone's "in this project" counts as Allow once. Every tool call records the verdict and the
-reason in `tool.call` (`permission`), and the approval event carries the reason. `policy.json` in the
-data folder (`maxMode`) caps the modes: the hook for the v2 IT policy; a broken file counts as Read-only.
+reason in `tool.call` (`permission`), and the approval event carries the reason. The **IT policy**
+(v2, built; docs/it-deployment.md) caps the modes with `maxMode`: the machine-wide
+`%ProgramData%\T3Lab\policy.json` (`T3_POLICY_FILE` for tests) wins over the older per-user
+`policy.json` in the data folder. The same file can turn off remote clients, the LAN listener,
+external agents (or allow a list), CLI access, extensions, the MCP catalogue (or a list), cloud
+providers (or a list), cloud fallback and in-app updates, and carries a `contact` text. Schema:
+`ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict). A broken file fails closed: everything
+it can turn off is off and the mode is Read-only (the v1 rule "a broken file counts as Read-only",
+widened).
 Rules and modes are UI-token RPCs only (`permissions.*`, `USER_ONLY_METHODS`); the CLI token and device
 tokens cannot read or edit them.
 
@@ -2593,7 +2600,7 @@ N", and the first answer to a permission request wins. What is missing is **auth
 | Approval limits | A device may answer every permission request. Applying a **Revit** change set from a device is allowed since the owner's decision of 2026-11-27 (it was refused before): it is the same reviewed apply as at the PC, one item in Revit's Undo list, and it is written to the audit trail. A per-device "allow destructive" switch is not built. |
 | Audit | `device_audit` keeps `device.paired`, `device.revoked`, `device.renamed`, `device.scopes`, `device.expired` and every device action (method, ids, decision; never prompt text), shown in Settings → Devices. Chat events do not yet carry the device id. |
 | PWA | `manifest.webmanifest` (icons from the T3Lab mark, colours from the tokens, `display: standalone`) and a small service worker that caches only Vite's hashed files and the app page, never the API, the socket or project data. It is registered only in a secure context: localhost (Chrome/Edge "Install app") and https through Tailscale. |
-| Company control | Policy switch "remote clients" (default **off**), later in the IT policy file (v2). |
+| Company control | **Built (v2):** `remoteClients: "off"` in the IT policy file refuses pairing, device tokens (pair, ticket, socket, PDF route), the LAN listener and `tailscale serve`; `lanListener: "off"` keeps only the LAN listener off (docs/it-deployment.md). |
 
 Security effects to tell the user and IT:
 
@@ -2633,8 +2640,15 @@ Security effects to tell the user and IT:
   them without asking (`/SD IDYES`); the uninstall step of an update (`$UpdateMode = 1`) never
   removes them. Compiled with makensis `-WX` in `scripts/test/nsis-hooks.test.mjs`; not yet clicked
   through on Windows.
-- MSI is **not** used: per-user MSI is possible but harder, and MSI is mostly useful for IT
-  deployment, which is a v2 topic (see 10.4).
+- The per-user NSIS installer stays the default. **For IT (v2, built in CI, not yet installed on a
+  real company PC):** a per-machine **MSI** from Tauri's WiX template (`InstallScope="perMachine"`,
+  `C:\Program Files\T3Lab Harness\`), with the same bundled Node, Core, CLI and add-in builds:
+  `tauri.msi.conf.json` (target `msi`, fixed `upgradeCode`, no updater artifacts and an empty update
+  address, so an MSI install never runs the per-user updater). `release.yml` builds it after the
+  NSIS steps (`msi: "true"` on the shared Windows action), installs it with `msiexec /qn`, smoke-tests
+  the Core and the machine policy and uninstalls it; the MSI is the `release-msi` workflow artifact.
+  The MSI does not install the Revit / AutoCAD add-ins (no WiX custom action); IT lays them out per
+  machine with `install.mjs layout` or users install them in the app (docs/it-deployment.md).
 
 ### 10.2 Auto-update
 
@@ -2730,10 +2744,12 @@ Security effects to tell the user and IT:
 - **AppLocker / WDAC / "Smart App Control"** may block executables that run from
   `%LOCALAPPDATA%`, including the Python and Node that we download. We cannot bypass this and
   should not try. Provide: (a) a clear error with the blocked path, (b) a one-page IT guide with
-  the publisher name and the folders to allow, (c) later, an MSI for IT-managed machine-wide
-  install.
+  the publisher name and the folders to allow (**built:** docs/it-deployment.md), (c) an MSI for
+  IT-managed machine-wide install (**built**, 10.1), and the IT policy file (9.3).
 - **Proxy and TLS inspection:** support system proxy, manual proxy, and a custom root
-  certificate for downloads and API calls.
+  certificate for downloads and API calls. Not built yet; docs/it-deployment.md section 7 lists
+  the environment variables to try (`NODE_EXTRA_CA_CERTS`, uv's `SSL_CERT_FILE` / `UV_NATIVE_TLS`),
+  marked [VERIFY].
 - **Antivirus:** unpacking many small files (Python packages) is slow and sometimes flagged.
   Prefer few large files, signed binaries, and stable paths.
 
@@ -2899,6 +2915,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Secret masking, idempotency, draft journal (review P2–P4) | **P2:** `SecretMasker` per Core learns every secret it reads (provider and cloud keys through the wrapped `SecretSource`, custom server keys, the UI, CLI and Hub tokens; values under 8 characters are skipped) and the bus masks event payloads before they are stored or sent, so exports, replay and phones never see them. **P3:** optional `clientRequestId` on `chat.send`, `changeset.apply` / `undo`, `pipeline.run`, `parallel.run` and `batch.start`; the Core keeps results 10 minutes per caller across connections, shares a request in flight, refuses the same key with other parameters and forgets failures; the desktop and phone client add a key and resend once with it when the socket drops before the answer. **P4:** `draft.get` / `draft.save` (UI token only, `draft` table, migration 11) keep the composer draft (text, chips, images up to 6 MB) half a second after each change and give it back at the next start. **Not done:** masking of a secret split across two streamed deltas (the stored message is masked), drafts per chat and on phones. |
 | Generative BIM UI blocks (review P5) | `packages/protocol/src/uiBlocks.ts`: a fenced `t3ui` block with one JSON object — `elements` (Revit ids with Select in Revit through the read tool `revit.select`), `sheets` (Open sheet in the viewer), `table`, `steps` — validated with zod; `splitAnswer` keeps invalid blocks as text. The native agent gets one instruction line about the format only when Revit or drawing tools are present. **Not done:** diagrams as blocks (Mermaid stays an export), blocks from external agents are drawn but they are not told the format. |
 | Extensions: MCP servers for Revit, AutoCAD and others, added in the app | `packages/protocol/src/extensions.ts`: `parseMcpSnippet` reads Claude Desktop / Cursor (`mcpServers`), VS Code (`servers`, also under `mcp`), this app's `mcp.json`, one server object or a command line (quoted Windows paths kept); trailing commas tolerated; `url` entries (with `headers`) become URL extensions, entries without a command or URL are reported; `guessHost` (Revit / AutoCAD / other) and `toExtensionId`. `apps/core/src/tools/extensions.ts`: `ExtensionStore` in `extensions.json` (mode 600), `extensions.test` starts the server once under a throw-away id with a 30 s limit and lists tools with their risk, `extensions.save` adds and starts it at once (ids used by `mcp.json` or the catalogue are refused), `restart`, `remove`; external agents get extensions in ACP session/new. All `extensions.*` RPCs are UI token only and in `DEVICE_NEVER_METHODS`. `McpStdioServer.stop()` now also closes a transport whose handshake never finished. UI: Connections → Extensions (host, paste or command form with templates, test, tick tools that run without asking, add anyway for servers that need Revit open; list with status, restart, edit, remove). URL extensions (added later): MCP over Streamable HTTP with an SSE fallback, with headers; header and env values go to the secret masker; external agents get stdio extensions only. **Not done:** a curated list of community Revit / AutoCAD servers with pinned versions (they can be added as signed catalogue files, 6.2). |
+| v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta) and `contact`. Read once at start from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, proxy settings, a policy field for the in-app add-in install, and reading the policy again without a restart. The policy is a guard for normal use, not a lock against a local administrator |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -3004,8 +3021,9 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.
-- Stronger sandbox for script tools, IT deployment (MSI, policy file that can cap permission
-  modes and turn off remote clients, external agents and CLI access), optional team sync.
+- Stronger sandbox for script tools, optional team sync. IT deployment (MSI, policy file that can
+  cap permission modes and turn off remote clients, external agents and CLI access) is DONE, see
+  the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).
 - macOS/Linux builds (without Autodesk desktop bridges).
 
 ---

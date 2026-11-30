@@ -4,6 +4,8 @@ import { useCore } from "../core/useCore";
 import { formatDate, type MessageKey, useT, t } from "../i18n";
 import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
 import { QrCode } from "./QrCode";
+import { PolicyNote } from "./PolicyNote";
+import { usePolicy } from "../core/policy";
 
 type Route = "this-pc" | "lan" | "tailscale";
 
@@ -129,6 +131,10 @@ export function DevicesSettings() {
   const [lanHost, setLanHost] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
+  /** The IT policy (docs/it-deployment.md): remote clients or the LAN listener may be off. */
+  const policy = usePolicy();
+  const remoteOff = policy?.policy.remoteClients === "off";
+  const lanOff = remoteOff || policy?.policy.lanListener === "off";
 
   const refresh = useCallback(() => {
     core.call("remote.status", {}).then(setStatus, () => {});
@@ -182,6 +188,7 @@ export function DevicesSettings() {
       <p className="t3-muted lead">
         {t("dev.lead")}
       </p>
+      <PolicyNote state={policy} show={lanOff}>{remoteOff ? t("policy.devicesOff") : t("policy.lanOff")}</PolicyNote>
 
       <div className="device-pair t3-card">
         {pairing && link ? (
@@ -207,7 +214,7 @@ export function DevicesSettings() {
         ) : (
           <div className="device-pair-text">
             <p className="t3-muted">{t("dev.codeHint")}</p>
-            <button className="t3-btn t3-btn--primary" onClick={() => void startPairing()}>
+            <button className="t3-btn t3-btn--primary" disabled={remoteOff} onClick={() => void startPairing()}>
               {t("dev.pair")}
             </button>
           </div>
@@ -268,7 +275,7 @@ export function DevicesSettings() {
               ) : (
                 <>
                   <p><span className="t3-status t3-status--ring">{t("common.off")}</span></p>
-                  <button className="t3-btn t3-btn--sm" onClick={() => setLanAsk(true)}>{t("dev.turnOn")}</button>
+                  <button className="t3-btn t3-btn--sm" disabled={lanOff} onClick={() => setLanAsk(true)}>{t("dev.turnOn")}</button>
                 </>
               )}
               {lan?.error && <p className="hint err" role="alert">{lan.error}</p>}
@@ -288,7 +295,7 @@ export function DevicesSettings() {
                   <pre className="t3-data device-cmd">{ts.command}</pre>
                   {ts.url && <p><span className="t3-status t3-status--ok">{t("dev.served")}</span> <span className="t3-data">{ts.url}</span></p>}
                   <div className="perm-actions">
-                    <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleServe", {}))}>{t("dev.runServe")}</button>
+                    <button className="t3-btn t3-btn--sm" disabled={busy || remoteOff} onClick={() => void act(() => core.call("remote.tailscaleServe", {}))}>{t("dev.runServe")}</button>
                     {ts.url && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleStop", {}))}>{t("dev.stopServe")}</button>}
                   </div>
                   {ts.output && <pre className="t3-data device-cmd t3-muted">{ts.output}</pre>}

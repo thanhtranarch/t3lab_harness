@@ -43,3 +43,4 @@ export * from "./uiBlocks.js";
 export * from "./extensions.js";
 export * from "./pricing.js";
 export * from "./userTools.js";
+export * from "./itPolicy.js";

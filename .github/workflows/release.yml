@@ -157,6 +157,8 @@ jobs:
           signing-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           addin-dir: addin-builds
           autocad-dir: autocad-builds
+          # The per-machine MSI for IT (docs/it-deployment.md): built after the NSIS steps, installed with msiexec and removed again.
+          msi: "true"
           # Authenticode, optional (docs/release.md "Code signing"): a PFX certificate or Azure Trusted Signing.
           windows-certificate: ${{ secrets.WINDOWS_CERTIFICATE }}
           windows-certificate-password: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
@@ -204,6 +206,12 @@ jobs:
             t3lab-revit-addin-*.zip
             t3lab-autocad-plugin.zip
             T3Lab-Harness-*-offline-win-x64.zip
+          if-no-files-found: error
+      # The MSI is for IT only: a workflow artifact, not on the download page or in latest.json.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-msi
+          path: ${{ steps.build.outputs.msi-path }}
           if-no-files-found: error
 
   publish:

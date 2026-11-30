@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { KeyObject } from "node:crypto";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import type { McpCatalogFileInfo, McpCatalogItem, McpCatalogSources } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type McpCatalogFileInfo, type McpCatalogItem, type McpCatalogSources } from "@t3lab/protocol";
 import { z } from "zod";
 import { CatalogFileSchema, T3LAB_CATALOG, builtinPackages, isPackageEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry } from "./catalogEntries.js";
 import { CATALOG_PUBLIC_KEYS, keyId, publicKeyFrom, sha256, verifyCatalog } from "./catalogSign.js";
@@ -87,6 +87,8 @@ const runStep: StepRunner = (step, env) =>
 
 export interface McpCatalogOptions {
   tools: ToolHost;
+  /** The IT policy's mcpCatalog check: entries it does not allow are not started or connected. */
+  allowed?: (id: string) => boolean;
   /** mcp-catalog.json in the data folder; null keeps choices in memory (tests). */
   file: string | null;
   env?: NodeJS.ProcessEnv;
@@ -263,7 +265,10 @@ export class McpCatalog {
   }
 
   list(): McpCatalogItem[] {
-    return this.all().map((e) => this.item(e));
+    return this.all().map((e) => {
+      const item = this.item(e);
+      return this.o.allowed && !this.o.allowed(e.id) ? { ...item, managed: true, detail: POLICY_OFF_MESSAGE } : item;
+    });
   }
 
   /** Servers to hand to external agents in session/new (mcp.json servers are passed separately). */
@@ -275,7 +280,7 @@ export class McpCatalog {
     const out: McpServerConfig[] = [];
     for (const [id, saved] of this.connected) {
       const e = this.entry(id);
-      if (!e || !this.supported(e) || this.inMcpJson(id)) continue;
+      if (!e || !this.supported(e) || this.inMcpJson(id) || (this.o.allowed && !this.o.allowed(id))) continue;
       const cfg = isPackageEntry(e) ? this.packageConfig(e, saved.projectId).cfg : this.config(e, this.resolve(e, saved.bridgePath));
       if (cfg) out.push(cfg);
     }

@@ -102,7 +102,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                   {c && <div className="t3-data t3-faint">{c === "checking" ? t("upd.checking") : c.version ?? c.error}</div>}
                 </td>
                 <td>
-                  <span className={`t3-status ${a.status === "ready" ? "t3-status--ok" : isOn(a) ? "t3-status--warn" : "t3-status--ring"}`}>{a.status === "ready" ? t("conn.ready") : a.detail ?? t("agents.unavailable")}</span>
+                  <span className={`t3-status ${a.status === "ready" ? "t3-status--ok" : isOn(a) ? "t3-status--warn" : "t3-status--ring"}`}>{a.status === "ready" ? t("conn.ready") : a.managed ? t("policy.agentManaged") : a.detail ?? t("agents.unavailable")}</span>
                 </td>
                 <td>
                   <button type="button" className="t3-switch" role="switch" aria-checked={!!a.delegatable} aria-label={t("agents.canDeleg", { name: a.name })}
@@ -112,7 +112,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                 </td>
                 <td className="agent-actions">
                   {external && a.program && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => check(a.id)} disabled={c === "checking"}>{t("agents.checkVersion")}</button>}
-                  {external && <button className="t3-btn t3-btn--sm" onClick={() => toggle(a)}>{isOn(a) ? t("dev.turnOff") : t("agents.turnOn")}</button>}
+                  {external && <button className="t3-btn t3-btn--sm" disabled={!!a.managed && !isOn(a)} title={a.managed ? t("policy.agentManaged") : undefined} onClick={() => toggle(a)}>{isOn(a) ? t("dev.turnOff") : t("agents.turnOn")}</button>}
                   {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: a.id }).then(setProcForm, (e: Error) => setError(e.message))}>{t("common.edit")}</button>}
                   {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: a.id }).then(() => setAgents((xs) => xs.filter((x) => x.id !== a.id)), (e: Error) => setError(e.message))}>{t("common.remove")}</button>}
                 </td>

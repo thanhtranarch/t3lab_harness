@@ -36,6 +36,8 @@ import type { ProviderRegistry } from "./registry.js";
 export class FallbackStore {
   private data: FallbackSettings = structuredClone(EMPTY_FALLBACK);
   loadError: string | undefined;
+  /** False when the IT policy turned cloud fallback off: cloud accounts in a list are skipped. */
+  cloudAllowed = true;
 
   constructor(private readonly file?: string) {
     if (!file || !existsSync(file)) return;
@@ -163,7 +165,8 @@ export interface FallbackChatOptions {
  */
 export async function* chatWithFallback(o: FallbackChatOptions): AsyncGenerator<StreamEvent> {
   const entry = o.store.entry(o.primary.accountId);
-  const plan: FallbackTarget[] = [o.primary, ...(entry?.list ?? []).filter((t) => o.registry.get(t.accountId))];
+  // With cloud fallback off (IT policy), only local servers can take over.
+  const plan: FallbackTarget[] = [o.primary, ...(entry?.list ?? []).filter((t) => o.registry.get(t.accountId) && (o.store.cloudAllowed || isLocalWhere(o.registry.account(t.accountId)?.where)))];
   let refusedCloud = false;
   let last: { reason: FallbackReason; detail: string; event?: StreamEvent } | undefined;
   for (let i = 0; i < plan.length; i++) {
