@@ -10,7 +10,7 @@
 - Every UI string goes into apps/desktop/src/i18n/en.ts AND vi.ts (follow i18n/GLOSSARY.md).
 
 ## Repo
-- pnpm workspace: packages/protocol (shared types), apps/core (Node Core), apps/cli (t3lab CLI for external agents), apps/revit-addin (C# Revit add-in, built in CI per Revit year), apps/desktop (React UI + Tauri shell in src-tauri), evals/bim (offline BIM eval set).
+- pnpm workspace: packages/protocol (shared types), apps/core (Node Core), apps/cli (t3lab CLI for external agents), (the Revit and AutoCAD add-ins live in thanhtranarch/t3lab_mcp-revit and t3lab_mcp-cad; packages/protocol/src/addins.lock.json pins their releases), apps/desktop (React UI + Tauri shell in src-tauri), evals/bim (offline BIM eval set).
 - The plan and status are in docs/architecture.md (section 12, "v1" and "v2", and the status table). Read the sections a task links to before coding.
 - Before tests or typecheck, build the protocol package: pnpm --filter @t3lab/protocol build.
 - Checks that must pass before a PR: pnpm typecheck, pnpm test, and cargo test in apps/desktop/src-tauri.

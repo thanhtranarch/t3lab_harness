@@ -2,8 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { batchIssues, compressGuid, expandGuid, ifcGuidFromUniqueId, isIfcGuid, issuesCsv, summarizeRun, type Actor, type BatchRun, type BusEvent, type CheckDef, type ReportFile, type RevitChangeItem } from "@t3lab/protocol";
-import { afterEach, describe, expect, it } from "vitest";
-import { HostBridge } from "../src/bridge/hostBridge.js";
+import { describe, expect, it } from "vitest";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
 import { ChangeSets } from "../src/changesets/changesets.js";
@@ -16,8 +15,6 @@ import { readPdfText } from "../src/drawings/pdf.js";
 import { ReportService } from "../src/reports/reports.js";
 import { IssueStore } from "../src/issues/store.js";
 import { readZip } from "../src/reports/zip.js";
-import { RevitServer } from "../src/tools/revit.js";
-import { fakeRevitApp, until, type FakeDoc } from "./fakeRevit.js";
 
 const AGENT: Actor = { kind: "agent", id: "native", label: "Model" };
 const RUN = "run_1";
@@ -113,107 +110,38 @@ describe("apply to a copy: files", () => {
 /* ---------- Revit ---------- */
 
 const UID = "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b";
-const model = () => ({
-  1001: { category: "Walls", name: "Basic Wall", uniqueId: UID, params: { Comments: { value: null }, Mark: { value: "W1" } } },
-  1002: { category: "Walls", name: "Basic Wall", ifcGuid: "2GQr2XAwz2MuCrN8ARBKq7", params: { Comments: { value: "x" }, Mark: { value: "W2", warning: "Elements have duplicate Mark values." } } },
-  2001: { category: "Sheets", name: "Sheet", params: { "Sheet Number": { value: "A101" }, "Sheet Name": { value: "Plan" } } },
-  2002: { category: "Sheets", name: "Sheet", params: { "Sheet Number": { value: "bad" }, "Sheet Name": { value: "Sections" } } },
-});
-const DOCS = (): FakeDoc[] => [
-  { title: "A", path: "C:\\P\\A.rvt", active: true, elements: model(), warnings: [{ text: "Room is not enclosed", count: 2 }] },
-  { title: "B", path: "C:\\P\\B.rvt", elements: model() },
-  { title: "W", path: "C:\\P\\W.rvt", workshared: true, elements: model() },
-  { title: "WD", path: "C:\\P\\WD.rvt", workshared: true, detached: true, elements: model() },
-  { title: "M", path: "C:\\P\\M.rvt", modified: true, elements: model() },
-];
-const REVIT_CHECKS: CheckDef[] = [
-  { id: "warn", name: "Warnings do not grow", enabled: true, kind: "revit_warnings", maxNew: 0 },
-  { id: "sheets", name: "Sheet numbers", enabled: true, kind: "revit_naming", target: "sheets", field: "number", pattern: "^[A-Z]\\d{3}$", scope: "document" },
-  { id: "filled", name: "Walls have Mark and Comments", enabled: true, kind: "revit_parameters", categories: ["Walls"], parameters: ["Mark", "Comments"], scope: "changed" },
-];
 
-let bridge: HostBridge;
-afterEach(() => bridge?.stop());
-
-async function revitSetup() {
-  bridge = new HostBridge(join(mkdtempSync(join(tmpdir(), "t3-rc-")), "b.sock"), { timeoutMs: 2000 });
-  await bridge.start();
-  const revit = await fakeRevitApp(bridge.path, { docs: DOCS() });
-  await until(() => bridge.sessions().length === 1);
+/**
+ * A Revit change set as the earlier in-repo add-in staged it (sets made before the add-in moved to
+ * its own repository). Its rows can still be read, exported and discarded; Apply is refused.
+ */
+function revitSetup() {
   const root = mkdtempSync(join(tmpdir(), "t3-rcp-"));
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const project = store.createProject("P", "", root);
   const conv = store.createConversation("C", project.id);
-  const checks = new ChecksStore(null);
-  checks.set(project.id, REVIT_CHECKS);
-  const changes = new ChangeSets({ dir: null, bus, rootFor: () => root, revit: bridge, checks, projectFor: () => project.id });
-  const server = new RevitServer(bridge);
-  const events: BusEvent[] = [];
-  bus.subscribe(conv.id, (e) => events.push(e));
-  const stage = async (args: Record<string, unknown>) => {
-    const out = await server.call("set_parameters", args, { conversationId: conv.id, rootFolder: root, revitStaging: { stage: (doc, rows) => changes.stageRevit(conv.id, doc, rows, AGENT, RUN) } });
-    expect(out.isError, out.text).toBe(false);
-    return changes.list(conv.id).find((x) => x.state === "open" && x.document?.title === (args.document ?? "A"))!;
+  const changes = new ChangeSets({ dir: null, bus, rootFor: () => root, projectFor: () => project.id });
+  const doc = { title: "A", path: "C:\\P\\A.rvt", version: "2026" };
+  const stage = (rows: { id: number; parameter: string; before: string | null; after: string; uniqueId?: string; ifcGuid?: string }[]) => {
+    changes.stageRevit(conv.id, doc, rows.map((r) => ({
+      op: { kind: "setParameter" as const, elementId: r.id, parameter: r.parameter, value: r.after }, elementId: r.id, category: "Walls", elementName: "Basic Wall",
+      parameter: r.parameter, before: r.before, after: r.after, beforeRaw: r.before, warnings: [], ...(r.uniqueId ? { uniqueId: r.uniqueId } : {}), ...(r.ifcGuid ? { ifcGuid: r.ifcGuid } : {}),
+    })), AGENT, RUN);
+    return changes.list(conv.id).find((x) => x.state === "open" && x.target === "revit")!;
   };
-  return { revit, changes, conv, events, stage, root, project };
+  return { changes, conv, stage, root, project };
 }
 
-describe("checks after a Revit change set", () => {
-  it("warnings before / after, naming over the document, parameters on the changed elements, with element ids and IFC GUIDs", async () => {
-    const s = await revitSetup();
-    await s.stage({ ids: [1001], parameter: "Comments", value: "Checked" });
-    const set = await s.stage({ changes: [{ id: 1002, parameter: "Mark", value: "" }] });
-    const done = await s.changes.apply(set.id);
-    expect(done.state).toBe("applied");
-    const by = Object.fromEntries(done.checks!.map((c) => [c.checkId, c]));
-    expect(by.warn).toMatchObject({ status: "failed", before: 2, after: 3, message: "1 new Revit warning (2 → 3)" });
-    expect(by.sheets).toMatchObject({ status: "failed", failed: 1, checked: 2, failures: [{ elementId: 2002, category: "Sheets", message: 'Sheet number "bad" does not match ^[A-Z]\\d{3}$' }] });
-    expect(by.filled).toMatchObject({ status: "failed", checked: 2, failures: [{ elementId: 1002, message: "Empty: Mark", ifcGuid: "2GQr2XAwz2MuCrN8ARBKq7" }] });
-    // The add-in was asked for the changed elements only, and for the whole document for the naming rule.
-    const asks = s.revit.seen.filter((x) => x.method === "elements.values").map((x) => x.params);
-    expect(asks).toEqual([
-      { document: "C:\\P\\A.rvt", categories: ["OST_Sheets"], parameters: [] },
-      { document: "C:\\P\\A.rvt", categories: ["Walls"], parameters: ["Mark", "Comments"], ids: [1001, 1002] },
-    ]);
-    expect(s.revit.methods().filter((m) => m === "warnings.list")).toHaveLength(2);
-    const sum = summarizeRun(s.events, { runId: RUN, latest: s.changes.list(s.conv.id) })!;
-    const ids = sum.checks.flatMap((c) => (c.kind === "changeset" ? c.result.failures.map((f) => f.elementId) : []));
-    expect(ids).toEqual([2002, 1002]);
-    expect(sum.checks.find((c) => c.kind === "changeset")).toMatchObject({ name: "A.rvt" });
-  });
-});
-
-describe("apply to a copy: Revit", () => {
-  it("saves a copy with the changes and closes it; the open document is unchanged", async () => {
-    const s = await revitSetup();
-    const set = await s.stage({ ids: [1001, 1002], parameter: "Comments", value: "Copy", document: "B" });
-    const done = await s.changes.applyToCopy(set.id);
-    const path = join(s.root, "_t3lab-copies", set.id, "B.rvt");
-    expect(done).toMatchObject({ state: "applied-to-copy", copy: { path } });
-    expect(done.note).toMatch(/open document is unchanged/);
-    expect(done.items.map((i) => (i as RevitChangeItem).status)).toEqual(["copied", "copied"]);
-    const b = s.revit.docs.find((d) => d.title === "B")!;
-    expect(b.elements[1001]!.params.Comments!.value).toBeNull();
-    expect(s.revit.saved).toMatchObject([{ from: "C:\\P\\B.rvt", mode: "applyToCopy", to: path }]);
-    expect(s.revit.saved[0]!.elements[1001]!.params.Comments!.value).toBe("Copy");
-    // Its checks read the copy before it closed.
-    const call = s.revit.seen.find((x) => x.method === "changes.applyToCopy")!.params;
-    expect(call).toMatchObject({ document: "C:\\P\\B.rvt", warnings: true, inspect: [{ key: "sheets" }, { key: "filled", ids: [1001, 1002] }] });
-    expect(done.checks!.map((c) => [c.checkId, c.status])).toEqual([["warn", "passed"], ["sheets", "failed"], ["filled", "passed"]]);
-    expect(s.revit.methods()).not.toContain("changes.apply");
-  });
-
-  it("refuses workshared (unless detached), unsaved changes; a folder the user picks", async () => {
-    const s = await revitSetup();
-    const w = await s.stage({ ids: [1001], parameter: "Comments", value: "x", document: "W" });
-    await expect(s.changes.applyToCopy(w.id)).rejects.toThrow(/workshared.*Detach from Central.*open document was not changed/s);
-    expect(s.changes.get(w.id).state).toBe("open");
-    const m = await s.stage({ ids: [1001], parameter: "Comments", value: "x", document: "M" });
-    await expect(s.changes.applyToCopy(m.id)).rejects.toThrow(/unsaved changes/);
-    const wd = await s.stage({ ids: [1001], parameter: "Comments", value: "x", document: "WD" });
-    const ok = await s.changes.applyToCopy(wd.id, "D:\\Copies");
-    expect(ok.copy?.path).toBe("D:\\Copies\\WD.rvt");
+describe("Revit change sets staged by the earlier add-in", () => {
+  it("cannot be applied or applied to a copy any more: a clear message, nothing changes, and they can be discarded", async () => {
+    const s = revitSetup();
+    const set = s.stage([{ id: 1001, parameter: "Comments", before: null, after: "Checked", uniqueId: UID }]);
+    await expect(s.changes.apply(set.id)).rejects.toThrow(/Revit change sets can no longer be applied.*no dry run or batch apply.*Nothing was changed/);
+    await expect(s.changes.applyToCopy(set.id)).rejects.toThrow(/can no longer be applied/);
+    expect(s.changes.get(set.id).state).toBe("open");
+    await expect(s.changes.select(set.id)).rejects.toThrow(/Revit is not available here/);
+    expect((await s.changes.discard(set.id)).state).toBe("discarded");
   });
 });
 
@@ -277,25 +205,23 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
     expect(ifcGuidFromUniqueId("not-a-unique-id")).toBeUndefined();
   });
 
-  it("a Revit change set with check failures as CSV, PDF and a BCF 2.1 zip", async () => {
-    const s = await revitSetup();
-    await s.stage({ ids: [1001], parameter: "Comments", value: "Kiểm tra → Đã xong" });
-    const set = await s.stage({ changes: [{ id: 1002, parameter: "Mark", value: "" }] });
-    await s.changes.apply(set.id);
+  it("a Revit change set as CSV, PDF and a BCF 2.1 zip", async () => {
+    const s = revitSetup();
+    s.stage([{ id: 1001, parameter: "Comments", before: null, after: "Kiểm tra → Đã xong", uniqueId: UID }]);
+    const set = s.stage([{ id: 1002, parameter: "Mark", before: "W2", after: "", ifcGuid: "2GQr2XAwz2MuCrN8ARBKq7" }]);
     const dir = mkdtempSync(join(tmpdir(), "t3-rep-"));
     const reports = new ReportService({ dir, changes: s.changes, author: "Tester" });
     const file = (r: ReportFile) => Buffer.from(r.base64, "base64");
 
     const csv = reports.export({ kind: "changeset", id: set.id }, "csv");
-    expect(csv).toMatchObject({ mime: "text/csv;charset=utf-8", issues: 5 });
+    expect(csv).toMatchObject({ mime: "text/csv;charset=utf-8", issues: 2 });
     expect(csv.name).toMatch(/^Change_set_A.rvt-\d{4}-\d{2}-\d{2}\.csv$/);
     const text = file(csv).toString("utf8");
     expect(text.startsWith("\uFEFF#,Title,Status,Type,Where,Element id,IFC GUID")).toBe(true);
     const lines = text.trim().split("\r\n");
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("Walls 1001: Comments (empty) → Kiểm tra → Đã xong");
-    expect(lines.find((l) => l.includes("Empty: Mark"))).toContain("2GQr2XAwz2MuCrN8ARBKq7");
-    expect(lines.find((l) => l.includes("Sheet numbers"))).toContain(",2002,");
+    expect(lines.find((l) => l.includes("Mark"))).toContain("2GQr2XAwz2MuCrN8ARBKq7");
     expect(readFileSync(csv.file!, "utf8")).toBe(text);
 
     const pdf = file(reports.export({ kind: "changeset", id: set.id }, "pdf"));
@@ -310,7 +236,6 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
     // The text layer (pdf.js) has the full text, Vietnamese marks and the arrow included.
     const pdfText = (await readPdfText(new Uint8Array(pdf))).pages.map((pg) => pg.items.map((it) => it.str).join(" ")).join("\n");
     expect(pdfText).toContain("Change set: A.rvt");
-    expect(pdfText).toContain("Walls have Mark and Comments");
     expect(pdfText).toContain("Kiểm tra -> Đã xong"); // Noto Sans has no arrows
     expect(p).not.toMatch(/without their accents/);
 
@@ -319,7 +244,7 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
     const proj = parseXml(bcf.get("project.bcfp")!.toString("utf8"));
     sequence(proj, [["Project", 0, 1], ["ExtensionSchema", 1, 1]]);
     const topics = [...bcf.keys()].filter((k) => k.endsWith("/markup.bcf")).map((k) => k.split("/")[0]!);
-    expect(topics).toHaveLength(5);
+    expect(topics).toHaveLength(2);
     expect([...bcf.keys()].sort()).toEqual(["bcf.version", "project.bcfp", ...topics.flatMap((t) => [`${t}/markup.bcf`, `${t}/viewpoint.bcfv`])].sort());
     let withIfc = 0;
     for (const t of topics) {
@@ -356,8 +281,8 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
       // No snapshot: there is no image.
       expect(bcf.has(`${t}/snapshot.png`)).toBe(false);
     }
-    // 1001 (from its UniqueId) twice: the change and nothing else; 1002 (IfcGUID parameter): the change and the check.
-    expect(withIfc).toBe(3);
+    // 1001 (from its UniqueId) and 1002 (IfcGUID parameter).
+    expect(withIfc).toBe(2);
     expect(guidFrom("a")).toBe(guidFrom("a"));
   });
 

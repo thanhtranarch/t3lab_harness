@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ThreadOrchestration } from "../core/thread";
 import { RemoteApprovalsView } from "../remote/RemoteApprovals";
 import { PermissionCard } from "./PermissionCard";
-import { HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, usableAgents } from "./Hub2Parts";
+import { GroupDialog, groupRequestOk, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, usableAgents } from "./Hub2Parts";
 
 const noop = () => {};
 const anoop = async () => {};
@@ -69,6 +69,41 @@ describe("Hub 2 cards", () => {
     const par = renderToStaticMarkup(<ParallelDialog agents={agents} initialTask="check" onRun={anoop} onCancel={noop} />);
     expect(par).toContain("Agents (2 to 4)");
     expect(par).not.toContain("OFF");
+    const grp = renderToStaticMarkup(<GroupDialog agents={agents} initialTask="discuss" onRun={anoop} onCancel={noop} />);
+    for (const t of ["Agents (2 to 5)", "Round-robin (take turns)", "Turns at most", 'value="8"', ">FAKE<", "discuss"]) expect(grp).toContain(t);
+    expect(grp).not.toContain("GEMINI-CLI");
+    expect(grp).not.toContain("OFF");
+  });
+
+  it("group chat: the dialog's check, and the card with its turns, a round-robin fallback and why it ended", () => {
+    const ok = { agentIds: ["a", "b"], moderator: "round-robin", task: "walls", maxTurns: 8 };
+    expect(groupRequestOk(ok)).toBe(true);
+    expect(groupRequestOk({ ...ok, agentIds: ["a"] })).toBe(false);
+    expect(groupRequestOk({ ...ok, agentIds: ["a", "b", "c", "d", "e", "f"] })).toBe(false);
+    expect(groupRequestOk({ ...ok, agentIds: ["a", "a"] })).toBe(false);
+    expect(groupRequestOk({ ...ok, task: "  " })).toBe(false);
+    expect(groupRequestOk({ ...ok, maxTurns: 21 })).toBe(false);
+    expect(groupRequestOk({ ...ok, maxTurns: 0 })).toBe(false);
+    const o: ThreadOrchestration = {
+      id: "o3", kind: "group", name: "Group chat", task: "discuss the walls", by: "user", status: "finished", moderator: "Second Agent", maxTurns: 6, reason: "done",
+      parts: [
+        { index: 0, agentId: "a", label: "Fake Agent", status: "finished", text: "Walls are EI 60.", childConversationId: "ca", pick: { by: "moderator" } },
+        { index: 1, agentId: "n", label: "Assistant", status: "finished", text: "Agreed.", childConversationId: "cn", pick: { by: "fallback", note: "The moderator gave no answer." } },
+      ],
+    };
+    const html = renderToStaticMarkup(<OrchestrationCardView o={o} onOpenChat={noop} />);
+    for (const t of ["orch-steps", "Group chat", "Moderator: Second Agent · at most 6 turns", "Turn 1", "Turn 2", "Walls are EI 60.", 'title="The moderator gave no answer."', ">round-robin<", "the moderator said the task is done", "Open its chat"]) expect(html).toContain(t);
+    const running = renderToStaticMarkup(<OrchestrationCardView o={{ ...o, status: "running", parts: [], moderator: "round-robin" }} onOpenChat={noop} />);
+    expect(running).toContain("Moderator: Round-robin (take turns)");
+    expect(running).toContain("Picking who speaks next…");
+    expect(running).toContain("You can write to the group below");
+    // What the user wrote: shown after the turns that had started when it was sent.
+    const said = renderToStaticMarkup(<OrchestrationCardView o={{ ...o, said: [{ messageId: "m1", text: "Check the stairs too.", afterTurns: 1 }, { messageId: "m0", text: "Hello all.", afterTurns: 0 }] }} onOpenChat={noop} />);
+    expect(said).toContain("orch-part--user");
+    const order = ["Hello all.", "Walls are EI 60.", "Check the stairs too.", "Agreed."].map((x) => said.indexOf(x));
+    expect(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1]!))).toBe(true);
+    expect(said.match(/You wrote/g)).toHaveLength(2);
+    expect(said).not.toContain("You can write to the group below");
   });
 });
 

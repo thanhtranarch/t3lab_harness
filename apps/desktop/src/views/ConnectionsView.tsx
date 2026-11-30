@@ -4,6 +4,7 @@ import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parse
 import { useCallback, useEffect, useState } from "react";
 import { BimEvalBadges } from "./BimEvalBadges";
 import { AgentsPanel } from "./AgentsPanel";
+import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
@@ -12,8 +13,7 @@ import { ExtensionsPanel } from "./ExtensionsPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
-import { RevitAddinPanel } from "./RevitAddinPanel";
-import { AutocadAddinPanel } from "./AutocadAddinPanel";
+import { HostAddinsPanel } from "./HostAddinsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
@@ -245,11 +245,12 @@ export function ConnectionsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
     core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
   }, [core]);
+  // Again when the IT policy changes while the page is open: accounts, servers and the CLI state follow it.
   useEffect(() => {
     core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
     loadTools();
     core.call("core.info", {}).then(setInfo).catch(() => {});
-  }, [core, loadTools]);
+  }, [core, loadTools, policy]);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));
@@ -353,17 +354,15 @@ export function ConnectionsView() {
       </PolicyNote>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
 
+      <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
+      <PublishAgentsPanel />
+
       <h2 className="t3-title section">Autodesk</h2>
-      <h3 className="t3-label subsection">{t("conn.revitAddin")}</h3>
+      <h3 className="t3-label subsection" id="addins">{t("conn.hostAddins")}</h3>
       <p className="t3-muted lead">
-        {t("conn.revitLead")}
+        {t("conn.hostLead")}
       </p>
-      <RevitAddinPanel />
-      <h3 className="t3-label subsection">{t("conn.acadPlugin")}</h3>
-      <p className="t3-muted lead">
-        {t("conn.acadLead")}
-      </p>
-      <AutocadAddinPanel />
+      <HostAddinsPanel />
 
       <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
       <p className="t3-muted lead">

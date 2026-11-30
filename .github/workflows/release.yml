@@ -20,10 +20,13 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Runners: set the repository variables WINDOWS_RUNNER / LINUX_RUNNER (Settings -> Secrets and variables ->
+# Actions -> Variables) to a self-hosted runner's label to run these jobs on your own machine; unset = GitHub-hosted.
+# docs/release.md "Self-hosted runner".
 jobs:
   check:
     name: Check version, key and address
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       version: ${{ steps.v.outputs.version }}
       update_url: ${{ steps.v.outputs.update_url }}
@@ -74,78 +77,16 @@ jobs:
           name: release-notes
           path: release-notes.md
 
-  revit-addin:
-    name: Revit add-in (Revit ${{ matrix.revit }})
-    needs: check
-    runs-on: windows-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        revit: ["2024", "2025", "2026", "2027"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - name: Build against the Revit ${{ matrix.revit }} API reference assemblies
-        run: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=${{ matrix.revit }}
-      # Signed (when signing is set up) and zipped in the windows job, before the installer is built.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-addin-build-${{ matrix.revit }}
-          path: |
-            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll
-            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.deps.json
-          if-no-files-found: error
-
-  autocad-addin:
-    name: AutoCAD plug-in (AutoCAD ${{ matrix.autocad }})
-    needs: check
-    # Autodesk's AutoCAD.NET reference packages are compile-time only, so Linux builds it.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        autocad: ["2024", "2025", "2026", "2027"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - name: Bridge logic tests
-        if: matrix.autocad == '2026'
-        run: dotnet run --project apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests
-      - name: Build against the AutoCAD ${{ matrix.autocad }} .NET API reference assemblies
-        run: dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=${{ matrix.autocad }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-autocad-build-${{ matrix.autocad }}
-          path: |
-            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.dll
-            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.Core.dll
-          if-no-files-found: error
-
   windows:
-    name: Signed installer, portable zip, add-in zips and offline pack
-    # The add-ins go inside the installer (installed per user by the NSIS hook), so they are built first.
-    needs: [check, revit-addin, autocad-addin]
-    runs-on: windows-latest
+    name: Signed installer, portable zip and offline pack
+    # The Revit and AutoCAD add-ins are not built here: they come from their own repos
+    # (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad); the app installs the release pinned in addins.lock.json.
+    needs: [check]
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     outputs:
       signing: ${{ steps.build.outputs.signing-mode }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-addin-build-*
-          path: addin-builds
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-autocad-build-*
-          path: autocad-builds
       - name: Release config (updater artifacts and the update address)
         shell: pwsh
         run: node scripts/release-check.mjs --tag "v${{ needs.check.outputs.version }}" --update-url "${{ needs.check.outputs.update_url }}" --write-config apps/desktop/src-tauri/tauri.release.conf.json
@@ -155,8 +96,6 @@ jobs:
           release-config: src-tauri/tauri.release.conf.json
           signing-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           signing-key-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          addin-dir: addin-builds
-          autocad-dir: autocad-builds
           # The per-machine MSI for IT (docs/it-deployment.md): built after the NSIS steps, installed with msiexec and removed again.
           msi: "true"
           # Authenticode, optional (docs/release.md "Code signing"): a PFX certificate or Azure Trusted Signing.
@@ -174,7 +113,7 @@ jobs:
         run: |
           $sig = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig | Select-Object -First 1
           if (-not $sig) { throw "No .sig next to the installer: the updater artifacts were not signed." }
-      # Offline pack (docs/release.md "Offline pack"): installer + .sig, add-in zips and the knowledge
+      # Offline pack (docs/release.md "Offline pack"): installer + .sig and the knowledge
       # worker's files (uv cache of uv.lock, private Python, multilingual-e5-small, MIT), with
       # SHA256SUMS.txt signed by the updater key. The app checks all of it before it runs anything.
       - name: Offline pack, knowledge worker files (uv cache, Python, e5 model)
@@ -189,8 +128,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force offline-in | Out-Null
           Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe, apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig offline-in
-          Copy-Item t3lab-revit-addin-*.zip offline-in
-          if (Test-Path t3lab-autocad-plugin.zip) { Copy-Item t3lab-autocad-plugin.zip offline-in }
           $pack = node scripts/offline-pack.mjs --version $env:VERSION --in offline-in --knowledge offline-knowledge --out offline
           if ($LASTEXITCODE -ne 0) { throw "offline-pack failed" }
           pnpm --filter @t3lab/desktop tauri signer sign "$((Resolve-Path $pack).Path)/SHA256SUMS.txt"
@@ -203,8 +140,6 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
             T3Lab-Harness-portable-win-x64.zip
-            t3lab-revit-addin-*.zip
-            t3lab-autocad-plugin.zip
             T3Lab-Harness-*-offline-win-x64.zip
           if-no-files-found: error
       # The MSI is for IT only: a workflow artifact, not on the download page or in latest.json.
@@ -217,7 +152,7 @@ jobs:
   publish:
     name: latest.json, download page and upload
     needs: [check, windows]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
       CHANNEL: ${{ needs.check.outputs.channel }}

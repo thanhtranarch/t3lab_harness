@@ -1,10 +1,10 @@
 name: Windows build
 description: >
-  Builds the per-user NSIS installer and the portable zip of T3Lab Harness on windows-latest, with
-  the Revit add-in inside (installed per user by the NSIS hook), optionally Authenticode-signed;
-  then installs it silently for the current user, smoke-tests the installed Core and checks that the
-  add-in was installed and is removed again by the uninstaller. Shared by ci.yml and release.yml.
-  The caller checks out the repo and downloads the add-in builds first (addin-dir).
+  Builds the per-user NSIS installer and the portable zip of T3Lab Harness on windows-latest
+  (or a self-hosted Windows runner, docs/release.md "Self-hosted runner"),
+  optionally Authenticode-signed; then installs it silently for the current user, smoke-tests the
+  installed Core and uninstalls it. Shared by ci.yml and release.yml. The Revit and AutoCAD add-ins
+  are not part of the build: the app installs them from their own repos (addins.lock.json).
 inputs:
   release-config:
     description: Extra `tauri build --config` file (path relative to apps/desktop), for example the release overlay from scripts/release-check.mjs
@@ -16,14 +16,6 @@ inputs:
     default: ""
   signing-key-password:
     description: TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-    required: false
-    default: ""
-  addin-dir:
-    description: Folder with one folder per Revit year (name ending in the year) holding the add-in build (T3Lab.Revit.dll, deps). Empty = no add-in in the installer (a warning says so).
-    required: false
-    default: ""
-  autocad-dir:
-    description: Folder with one folder per AutoCAD year (name ending in the year) holding the plug-in build (T3Lab.AutoCAD.dll, T3Lab.AutoCAD.Core.dll). Empty = no AutoCAD plug-in in the installer (a warning says so).
     required: false
     default: ""
   windows-certificate:
@@ -126,39 +118,10 @@ runs:
       if: steps.sign.outputs.mode == 'trusted-signing'
       shell: pwsh
       run: cargo install artifact-signing-cli --version 0.12.0 --locked
-    - name: Sign the Revit add-in DLLs before packaging
-      if: steps.sign.outputs.mode != 'unsigned' && inputs.addin-dir != ''
-      shell: pwsh
-      env:
-        WINDOWS_CERTIFICATE: ${{ inputs.windows-certificate }}
-        WINDOWS_CERTIFICATE_PASSWORD: ${{ inputs.windows-certificate-password }}
-        WINDOWS_TIMESTAMP_URL: ${{ inputs.windows-timestamp-url }}
-        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
-        AZURE_CLIENT_SECRET: ${{ inputs.azure-client-secret }}
-        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
-        T3LAB_ARTIFACT_SIGNING_ENDPOINT: ${{ inputs.artifact-signing-endpoint }}
-        T3LAB_ARTIFACT_SIGNING_ACCOUNT: ${{ inputs.artifact-signing-account }}
-        T3LAB_ARTIFACT_SIGNING_PROFILE: ${{ inputs.artifact-signing-profile }}
-        ADDIN_DIR: ${{ inputs.addin-dir }}
-        AUTOCAD_DIR: ${{ inputs.autocad-dir }}
-      run: |
-        $dlls = @(Get-ChildItem $env:ADDIN_DIR -Recurse -Filter T3Lab.Revit.dll | ForEach-Object { $_.FullName })
-        if (-not $dlls) { throw "No T3Lab.Revit.dll under $env:ADDIN_DIR" }
-        if ($env:AUTOCAD_DIR) { $dlls += @(Get-ChildItem $env:AUTOCAD_DIR -Recurse -Filter T3Lab.AutoCAD*.dll | ForEach-Object { $_.FullName }) }
-        node scripts/signing.mjs sign @dlls
-    # Bundled Core + CLI, the pinned Node runtime (SHA-256 checked) and the Revit add-in with its installer command
+    # Bundled Core + CLI and the pinned Node runtime (SHA-256 checked)
     - name: Package resources
       shell: pwsh
-      env:
-        ADDIN_DIR: ${{ inputs.addin-dir }}
-        AUTOCAD_DIR: ${{ inputs.autocad-dir }}
-      run: |
-        $extra = @()
-        if ($env:ADDIN_DIR) { $extra = @("--addin-dir", $env:ADDIN_DIR, "--require-addin") }
-        else { Write-Host "::warning::No add-in builds were given (addin-dir): the installer ships without the Revit add-in." }
-        if ($env:AUTOCAD_DIR) { $extra += @("--autocad-dir", $env:AUTOCAD_DIR) }
-        else { Write-Host "::warning::No AutoCAD plug-in builds were given (autocad-dir): the installer ships without the AutoCAD plug-in." }
-        pnpm package:resources --target win-x64 @extra
+      run: pnpm package:resources --target win-x64
     - name: Smoke-test the packaged Core and CLI with the bundled Node
       shell: pwsh
       run: node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node.exe apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
@@ -195,7 +158,7 @@ runs:
       if: steps.sign.outputs.mode != 'unsigned'
       shell: pwsh
       run: |
-        $files = @(Get-Item apps/desktop/src-tauri/target/release/t3lab-harness.exe) + @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe) + @(Get-ChildItem apps/desktop/src-tauri/resources/revit-addin -Recurse -Filter *.dll)
+        $files = @(Get-Item apps/desktop/src-tauri/target/release/t3lab-harness.exe) + @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
         $bad = $files | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne "Valid" }
         $files | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; Write-Host "$($s.Status)  $($s.SignerCertificate.Subject)  $($_.Name)" }
         if ($bad) { throw "Not signed: $($bad.Name -join ', ')" }
@@ -208,32 +171,13 @@ runs:
         Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir
         New-Item "$dir/portable.flag" -ItemType File | Out-Null
         Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip
-    - name: Revit add-in zips (the per-user layout, for a manual install)
+    - name: Install silently for the current user, smoke-test the Core, uninstall
       shell: pwsh
       run: |
-        $res = "apps/desktop/src-tauri/resources/revit-addin"
-        $years = (Get-Content "$res/addin.json" | ConvertFrom-Json).years
-        foreach ($y in $years) {
-          $out = "addin-zip/$y"
-          node "$res/install.mjs" layout --year $y --out $out
-          if ($LASTEXITCODE -ne 0) { throw "layout failed for $y" }
-          Compress-Archive -Path "$out/*" -DestinationPath "t3lab-revit-addin-$y.zip"
-        }
-    - name: AutoCAD plug-in zip (the bundle for %APPDATA%\Autodesk\ApplicationPlugins, manual install)
-      shell: pwsh
-      run: |
-        $res = "apps/desktop/src-tauri/resources/autocad-addin"
-        if (-not (Get-Content "$res/addin.json" | ConvertFrom-Json).years) { Write-Host "No AutoCAD plug-in build: no zip."; exit 0 }
-        node "$res/install.mjs" layout --out acad-zip
-        if ($LASTEXITCODE -ne 0) { throw "AutoCAD plug-in layout failed" }
-        Compress-Archive -Path "acad-zip/*" -DestinationPath "t3lab-autocad-plugin.zip"
-    - name: Install silently for the current user, smoke-test the Core, check the add-in, uninstall
-      shell: pwsh
-      run: |
-        # The runner has no Revit: an empty per-user add-ins folder for 2026 stands in for it.
-        $addins = Join-Path $env:APPDATA "Autodesk\Revit\Addins"
-        New-Item -ItemType Directory -Force "$addins\2026" | Out-Null
-        Set-Content "$addins\2026\Other.addin" "<RevitAddIns/>"
+        # A self-hosted runner is not a fresh machine: this step installs the app for the runner's user and
+        # uninstalls it again, so it refuses to replace an existing install (docs/release.md "Self-hosted runner").
+        $existing = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
+        if ($existing) { throw "T3Lab Harness is already installed for this user ($($existing[0].FullName)); this step would replace and then uninstall it. Run the runner as a separate Windows user." }
         $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
         Start-Process $setup.FullName -ArgumentList "/S" -Wait
         $roots = Get-ChildItem "$env:LOCALAPPDATA", "$env:LOCALAPPDATA/Programs" -Directory -Filter "T3Lab Harness*" -ErrorAction SilentlyContinue
@@ -242,23 +186,10 @@ runs:
         $app = Split-Path (Split-Path $node.FullName)
         Write-Host "Installed to $app"
         node scripts/smoke-core.mjs $node.FullName "$app/core/main.mjs" "$app/cli/t3lab.mjs"
-        $years = (Get-Content "$app/revit-addin/addin.json" | ConvertFrom-Json).years
-        if ($years -contains "2026") {
-          $manifest = "$addins\2026\T3Lab.Revit.addin"
-          if (-not (Test-Path $manifest)) { throw "The installer hook did not install the add-in into $addins\2026" }
-          $asm = ([xml](Get-Content $manifest)).RevitAddIns.AddIn.Assembly
-          if (-not (Test-Path "$addins\2026\$asm")) { throw "The manifest points to $asm, which is missing" }
-          if (Test-Path "$addins\2025") { throw "The hook created a folder for Revit 2025, which is not installed" }
-          Write-Host "Add-in installed: $asm"
-          $uninstaller = Join-Path $app "uninstall.exe"
-          Start-Process $uninstaller -ArgumentList "/S", "_?=$app" -Wait
-          if (Test-Path $manifest) { throw "The uninstaller left $manifest" }
-          if (Test-Path "$addins\2026\T3Lab") { throw "The uninstaller left $addins\2026\T3Lab" }
-          if (-not (Test-Path "$addins\2026\Other.addin")) { throw "The uninstaller removed another add-in's file" }
-          Write-Host "Uninstall removed only our add-in files."
-        } else {
-          Write-Host "::warning::This build has no Revit 2026 add-in; the installer hook was not checked."
-        }
+        if ($LASTEXITCODE -ne 0) { throw "The Core smoke test failed" }
+        Start-Process (Join-Path $app "uninstall.exe") -ArgumentList "/S", "_?=$app" -Wait
+        if (Test-Path (Join-Path $app "core/main.mjs")) { throw "The uninstaller left $app" }
+        Write-Host "Installed, smoke-tested and removed."
     # ── Per-machine MSI for IT (docs/it-deployment.md), only when asked. Last, so the portable zip and
     # the NSIS install test above keep the NSIS build's exe. The MSI overlay empties the update address:
     # an MSI install never runs the per-user NSIS updater; IT deploys each new MSI. ──
@@ -296,6 +227,7 @@ runs:
       env:
         MSI: ${{ steps.msi.outputs.path }}
       run: |
+        if (Test-Path (Join-Path $env:ProgramFiles "T3Lab Harness")) { throw "T3Lab Harness is already installed for all users in Program Files; this step would replace and then uninstall it. Use a machine without the MSI install." }
         $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
         $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$env:MSI`"", "/qn", "/norestart", "/l*v", "`"$log`"" -Wait -PassThru
         if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw "msiexec /i failed with $($p.ExitCode)" }
@@ -308,6 +240,8 @@ runs:
         if ($LASTEXITCODE -ne 0) { throw "The Core smoke test failed" }
         # The machine-wide IT policy: the installed Core must read it from %ProgramData%\T3Lab.
         $dir = Join-Path $env:ProgramData "T3Lab"
+        # Never delete a real machine policy (a self-hosted runner is not a fresh machine).
+        if (Test-Path $dir) { throw "$dir already exists on this machine; this check would overwrite and then delete it. Use a machine without a T3Lab machine policy." }
         New-Item -ItemType Directory -Force $dir | Out-Null
         Set-Content -Path "$dir\policy.json" -Value '{ "remoteClients": "off", "contact": "CI" }' -Encoding utf8
         try { node scripts/smoke-policy.mjs $node.FullName "$res/core/main.mjs" "$dir\policy.json"; $code = $LASTEXITCODE }

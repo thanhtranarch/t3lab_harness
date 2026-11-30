@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { HostBridge } from "../src/bridge/hostBridge.js";
+import { pinnedSnapshotServer } from "../src/hosts/snapshot.js";
 import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { loadConfig } from "../src/config.js";
 import { DrawingIndex } from "../src/drawings/index.js";
@@ -32,7 +32,6 @@ import { CustomServers } from "../src/providers/servers.js";
 import { classifyHost } from "@t3lab/protocol";
 import { DrawingsServer } from "../src/tools/drawings.js";
 import { ToolHost } from "../src/tools/host.js";
-import { RevitServer } from "../src/tools/revit.js";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const setDir = join(repo, "evals", "bim");
@@ -59,7 +58,7 @@ const { values: o } = parseArgs({
 /** The real tool schemas the tool-use items offer (nothing is connected or run). */
 function toolSpecs() {
   const host = new ToolHost();
-  host.add(new RevitServer(new HostBridge("t3lab-eval-unused")));
+  host.add(pinnedSnapshotServer("revit"));
   host.add(new DrawingsServer(new DrawingIndex()));
   return host.specs();
 }

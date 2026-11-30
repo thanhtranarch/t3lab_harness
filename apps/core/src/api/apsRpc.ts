@@ -128,13 +128,20 @@ export async function apsRpc(d: ApsRpcDeps, method: Method, raw: unknown, signal
       const sides = q.side === "both" ? [c.a, c.b] : [q.side === "a" ? c.a : c.b];
       const ids = sides.flatMap((e) => (e.elementId !== undefined ? [e.elementId] : []));
       if (!ids.length) throw new ClashError("bad_request", "This clash has no Revit ElementId. Export the Navisworks report with the Element ID property, or show it in the IFC viewer by GlobalId.");
-      const tool = d.tools.find("revit__select");
-      if (!tool) throw new ClashError("bad_request", "Revit is not connected.");
-      // The existing bridge tool: changes only the selection, never the model.
-      const out = await d.tools.call("revit__select", { ids, zoom: true }, { conversationId: "", rootFolder: null, signal, actorLabel: "You" });
+      const tool = d.tools.find("revit__set_selection");
+      if (!tool) throw new ClashError("bad_request", "Revit is not running with the T3Lab Revit MCP add-in. Open Revit, or install the add-in in Connections → Revit and AutoCAD add-ins.");
+      // The add-in's set_selection: changes only the selection (and the view), never the model.
+      const out = await d.tools.call("revit__set_selection", { element_ids: ids, zoom: true }, { conversationId: "", rootFolder: null, signal, actorLabel: "You" });
       if (out.isError) throw new ClashError("bad_request", out.text);
-      const m = /Not found: ([\d, ]+)/.exec(out.text);
-      const missing = m ? m[1]!.split(",").map((x) => Number(x.trim())).filter(Number.isFinite) : [];
+      // It answers JSON; ids it could not find may be listed as "missing" or "not_found".
+      let missing: number[] = [];
+      try {
+        const j = JSON.parse(out.text) as { missing?: unknown; not_found?: unknown };
+        const list = Array.isArray(j.missing) ? j.missing : Array.isArray(j.not_found) ? j.not_found : [];
+        missing = list.map(Number).filter(Number.isFinite);
+      } catch {
+        // plain text: nothing to count
+      }
       return { selected: ids.length - missing.length, missing, noIds: sides.length - ids.length } satisfies Results["clash.showInRevit"];
     }
     case "issues.list": {

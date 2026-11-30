@@ -1,7 +1,9 @@
 import { BedrockClient, ListFoundationModelsCommand, paginateListInferenceProfiles, type FoundationModelSummary } from "@aws-sdk/client-bedrock";
 import { BedrockRuntimeClient, ConverseStreamCommand, type ContentBlock, type Message } from "@aws-sdk/client-bedrock-runtime";
 import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { errorEvent, isAbort } from "./errors.js";
+import { nodeNetwork } from "../net/proxy.js";
 
 interface Options {
   region: string;
@@ -66,13 +68,36 @@ function modelInfo(id: string, displayName: string, model: FoundationModelSummar
 /** Claude on Bedrock, using the signed control plane and the native Converse stream. */
 export class BedrockAdapter implements ProviderAdapter {
   readonly kind = "bedrock";
-  private readonly control: BedrockClient;
-  private readonly runtime: BedrockRuntimeClient;
+  private made?: { generation: number; control: BedrockClient; runtime: BedrockRuntimeClient };
 
-  constructor(options: Options) {
-    const config = { region: options.region, credentials: options.credentials, maxAttempts: 1 };
-    this.control = new BedrockClient({ ...config, ...(options.endpoint ? { endpoint: options.endpoint } : {}) });
-    this.runtime = new BedrockRuntimeClient({ ...config, ...(options.runtimeEndpoint ? { endpoint: options.runtimeEndpoint } : {}) });
+  constructor(private readonly options: Options) {}
+
+  /**
+   * The AWS SDK uses node:https, not fetch, so Settings → Network reaches it through agents: with a
+   * proxy or an extra root certificate in force the clients use HTTP/1.1 with the Core's tunnel
+   * agents; otherwise the SDK's own handler. New clients when the settings change.
+   */
+  private clients(): { control: BedrockClient; runtime: BedrockRuntimeClient } {
+    const net = nodeNetwork();
+    const generation = net?.generation ?? 0;
+    if (this.made?.generation === generation) return this.made;
+    const { options } = this;
+    const requestHandler = net?.customized() ? new NodeHttpHandler({ httpAgent: net.agents.httpAgent, httpsAgent: net.agents.httpsAgent }) : undefined;
+    const config = { region: options.region, credentials: options.credentials, maxAttempts: 1, ...(requestHandler ? { requestHandler } : {}) };
+    this.made = {
+      generation,
+      control: new BedrockClient({ ...config, ...(options.endpoint ? { endpoint: options.endpoint } : {}) }),
+      runtime: new BedrockRuntimeClient({ ...config, ...(options.runtimeEndpoint ? { endpoint: options.runtimeEndpoint } : {}) }),
+    };
+    return this.made;
+  }
+
+  private get control(): BedrockClient {
+    return this.clients().control;
+  }
+
+  private get runtime(): BedrockRuntimeClient {
+    return this.clients().runtime;
   }
 
   async listModels(): Promise<ModelInfo[]> {

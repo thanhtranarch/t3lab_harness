@@ -203,14 +203,14 @@ describe("device scopes (allow-list per method)", () => {
   const all = Object.keys(RequestSchemas) as Method[];
   /** What "a paired phone may run everything" (2026-11-27) added, per scope. */
   const NEW_SEND: Method[] = [
-    "agents.list", "providers.list", "provider.models", "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    "agents.list", "providers.list", "provider.models", "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel", "composer.suggest", "composer.resolve", "knowledge.search", "knowledge.chunks", "drawings.open",
   ];
   const NEW_APPROVE: Method[] = ["changeset.select", "memory.update", "memory.delete", "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard"];
 
   it("the never-list is refused to every scope: settings, keys, accounts, tool servers, the catalogue, guards, Improve, pairing, updater, add-in, memory and pipeline editing, knowledge management", () => {
     for (const m of DEVICE_NEVER_METHODS) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
-    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "revitAddin.install", "mcpCatalog.connect", "mcpCatalog.install", "autocadAddin.install", "skills.save", "skills.delete"] as Method[]) {
+    for (const m of ["memory.create", "pipeline.save", "pipeline.delete", "knowledge.addSources", "knowledge.setEmbedding", "knowledge.setSettings", "improve.apply", "guards.set", "provider.addServer", "devices.pairStart", "hostAddins.install", "mcpCatalog.connect", "mcpCatalog.install", "skills.save", "skills.delete"] as Method[]) {
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
     }
     // No method is both allowed and on the never-list.
@@ -267,7 +267,7 @@ describe("device scopes (allow-list per method)", () => {
     await cli.open;
     const params: Partial<Record<Method, unknown>> = {
       "provider.models": { accountId: "mock" }, "pipeline.run": { conversationId: conv.id, steps: [{ agentId: "native", instruction: "x" }], task: "t", accountId: "mock", model: "mock-echo" },
-      "parallel.run": { conversationId: conv.id, agentIds: ["native", "other"], judgeId: "native", task: "t" }, "chat.handoff": { conversationId: conv.id, agentId: "nobody" },
+      "parallel.run": { conversationId: conv.id, agentIds: ["native", "other"], judgeId: "native", task: "t" }, "group.run": { conversationId: conv.id, agentIds: ["native", "other"], moderator: "round-robin", task: "t" }, "group.say": { conversationId: conv.id, text: "hi" }, "chat.handoff": { conversationId: conv.id, agentId: "nobody" },
       "batch.get": { id: "none" }, "batch.start": { id: "none" }, "batch.cancel": { id: "none" }, "batch.exclude": { id: "none", path: "x", excluded: true }, "batch.apply": { id: "none", save: { mode: "inPlace" } }, "batch.discard": { id: "none" },
       "composer.suggest": { projectId: project.id, query: "no" }, "composer.resolve": { projectId: project.id, attachments: [{ kind: "file", path: "notes.txt" }] },
       "knowledge.search": { projectId: project.id, query: "corridor" }, "knowledge.chunks": { kbId: "none", documentId: "none" }, "drawings.open": { projectId: project.id, path: "none.pdf" },
@@ -296,7 +296,7 @@ describe("device scopes (allow-list per method)", () => {
     const phone = await deviceSocket(token, "127.0.0.1", c.port);
     expect(await phone.call("device.self")).toEqual({ id: device.id, name: "Test phone", scopes: ["read", "approve", "send"] });
     expect(Array.isArray(await phone.call("conversation.list"))).toBe(true);
-    for (const m of ["core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "provider.addServer", "memory.create", "pipeline.save", "knowledge.addSources", "revitAddin.install", "revitAddin.uninstall"]) {
+    for (const m of ["core.info", "guards.set", "devices.list", "remote.setLan", "tools.call", "provider.addServer", "memory.create", "pipeline.save", "knowledge.addSources", "hostAddins.install", "hostAddins.uninstall"]) {
       await expect(phone.call(m, {}), m).rejects.toMatchObject({ code: "forbidden" });
     }
     // Taking away "send" closes the socket; the next connection may not send.

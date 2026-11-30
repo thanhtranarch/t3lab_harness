@@ -36,7 +36,7 @@ function fakePc() {
   const bin = join(root, "bin");
   mkdirSync(appData, { recursive: true });
   mkdirSync(bin, { recursive: true });
-  const revitBridge = join(appData, "T3LabRevitMCP", "bridge.py");
+  const revitBridge = join(appData, "T3LabRevit", "bridge.py");
   const cadBridge = join(appData, "T3LabCAD", "bridge.py");
   const put = (file: string) => {
     mkdirSync(join(file, ".."), { recursive: true });
@@ -78,13 +78,17 @@ describe("MCP catalogue detection (passive)", () => {
     expect(byId(c.list(), "t3lab-revit-mcp")).toMatchObject({ state: "not-installed", bridgePath: pc.revitBridge, detail: expect.stringMatching(/Bridge not found/) });
     pc.put(pc.revitBridge);
     expect(byId(c.list(), "t3lab-revit-mcp")).toMatchObject({ state: "not-installed", detail: expect.stringMatching(/no Python/) });
-    const embedded = fakePython(join(pc.appData, "T3LabRevitMCP", "python", "python.exe"));
+    const embedded = fakePython(join(pc.appData, "T3LabRevit", "python", "python.exe"));
     expect(byId(c.list(), "t3lab-revit-mcp")).toMatchObject({ state: "ready", python: embedded, toolCount: 0 });
-    // AutoCAD has no embedded Python: it uses py -3 from PATH.
+    // AutoCAD has no Python of its own: it uses the Revit add-in's private one when there is one, else py -3 from PATH.
     pc.put(pc.cadBridge);
-    expect(byId(c.list(), "t3lab-autocad").state).toBe("not-installed");
-    fakePython(join(pc.bin, "py.exe"));
-    expect(byId(c.list(), "t3lab-autocad")).toMatchObject({ state: "ready", python: `${join(pc.bin, "py.exe")} -3` });
+    expect(byId(c.list(), "t3lab-autocad")).toMatchObject({ state: "ready", python: embedded });
+    const alone = fakePc();
+    const c2 = new McpCatalog({ tools: host(), file: null, env: alone.env, platform: "win32" });
+    alone.put(alone.cadBridge);
+    expect(byId(c2.list(), "t3lab-autocad").state).toBe("not-installed");
+    fakePython(join(alone.bin, "py.exe"));
+    expect(byId(c2.list(), "t3lab-autocad")).toMatchObject({ state: "ready", python: `${join(alone.bin, "py.exe")} -3` });
   });
 
   it("prefers the embedded Python for Revit and puts Store aliases last on PATH", () => {
@@ -109,7 +113,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   function readyPc() {
     const pc = fakePc();
     pc.put(pc.revitBridge);
-    const python = fakePython(join(pc.appData, "T3LabRevitMCP", "python", "python.exe"));
+    const python = fakePython(join(pc.appData, "T3LabRevit", "python", "python.exe"));
     return { ...pc, python };
   }
 
@@ -178,7 +182,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   it("does not save a server that fails to start", async () => {
     const pc = fakePc();
     pc.put(pc.revitBridge);
-    const broken = join(pc.appData, "T3LabRevitMCP", "python", "python.exe");
+    const broken = join(pc.appData, "T3LabRevit", "python", "python.exe");
     mkdirSync(join(broken, ".."), { recursive: true });
     writeFileSync(broken, "#!/bin/sh\nexit 3\n");
     chmodSync(broken, 0o755);
@@ -245,7 +249,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
   it("lists, connects and disconnects for the UI token; the CLI token is refused", async () => {
     const pc = fakePc();
     pc.put(pc.revitBridge);
-    fakePython(join(pc.appData, "T3LabRevitMCP", "python", "python.exe"));
+    fakePython(join(pc.appData, "T3LabRevit", "python", "python.exe"));
     core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools: new ToolHost(), catalog: { env: pc.env, platform: "win32", file: pc.file } });
     const ui = client(core.port, "ui-token");
     const cli = client(core.port, "cli-token");

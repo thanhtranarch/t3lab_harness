@@ -3,9 +3,9 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, 
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
-import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, type ThreadState, type ThreadTool } from "../core/thread";
+import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
-import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
+import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
@@ -184,6 +184,8 @@ export function ChatView() {
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
   const replayThread = useMemo(() => (replay ? shownEvents.filter((e) => e.conversationId === current).reduce(reduceThread, emptyThread) : undefined), [replay, shownEvents, current]);
   const thread = replayThread ?? liveThread;
+  /** A group chat running in this chat: the composer writes to it (group.say). */
+  const groupRun = replay ? undefined : runningGroup(thread);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [accountId, setAccountId] = useState<string>("");
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -229,8 +231,8 @@ export function ChatView() {
   /** The message whose "Remember this" form is open; COMPOSER_MEMORY for /remember. */
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
-  /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "handoff"; task?: string }>();
+  /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string }>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
   const [source, setSource] = useState<KnowledgeCitation>();
@@ -391,6 +393,7 @@ export function ChatView() {
         return setShowHelp(true);
       case "pipeline":
       case "parallel":
+      case "group":
       case "handoff":
         clear();
         if (command.name === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
@@ -639,6 +642,22 @@ export function ChatView() {
     const atts = draft.attachments;
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
     if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
+    // A group chat runs here: what the user writes goes to it (group.say), before its next turn.
+    if (groupRun && current) {
+      const said = text.trim();
+      if (!said) return;
+      if (images.length || atts.length) return setComposerNote({ text: t("chat.groupTextOnly"), error: true });
+      setDraft(() => ({ text: "", images: [], attachments: [] }));
+      setSendError(undefined);
+      setComposerNote(undefined);
+      try {
+        await core.call("group.say", { conversationId: current, text: said });
+      } catch (err) {
+        setDraft((d) => ({ ...d, text: d.text || said }));
+        setSendError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     const body = text.trim() || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
@@ -686,6 +705,10 @@ export function ChatView() {
   };
   const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
     await core.call("parallel.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
+    setHubDialog(undefined);
+  };
+  const runGroup = async (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => {
+    await core.call("group.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
     setHubDialog(undefined);
   };
   const handOff = async (to: string, note: string) => {
@@ -1012,6 +1035,7 @@ export function ChatView() {
           {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
@@ -1063,7 +1087,7 @@ export function ChatView() {
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder={t("chat.promptPh")} />
+              placeholder={groupRun ? t("chat.groupSayPh") : t("chat.promptPh")} />
             <div className="foot">
               {(agents.length > 1 || routerOn) && (
                 <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={auto ? t("route.autoNote") : agent?.description}>
@@ -1127,7 +1151,7 @@ export function ChatView() {
               {thread.activeRun ? (
                 <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={(!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
             </div>
           </div>

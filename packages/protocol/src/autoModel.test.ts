@@ -133,6 +133,18 @@ describe("auto model: token savers", () => {
     expect(narrowTools(all, prof("Please open the weather report"))).toBeUndefined();
   });
 
+  it("offers the Revit and AutoCAD add-ins' tools for their tasks, not only through more_tools", () => {
+    const all = tools(["files__read", "revit__query_elements", "revit__set_parameter", "autocad__list_layers", "autocad__run_command", "drawings__search", "knowledge__search", "mcp1__weather"]);
+    const hosts = (text: string) => narrowTools(all, prof(text))!.map((t) => t.name).filter((n) => n.startsWith("revit__") || n.startsWith("autocad__"));
+    const both = ["revit__query_elements", "revit__set_parameter", "autocad__list_layers", "autocad__run_command"];
+    expect(hosts("List the walls on level 2 in Revit")).toEqual(both);
+    expect(hosts("Check the naming rule of these views")).toEqual(both);
+    expect(hosts("Where is door D-104?")).toEqual(both);
+    expect(hosts("Which sheets are in the drawing set?")).toEqual(both);
+    // A message the rules do not tag, such as the layers in AutoCAD, gets every tool.
+    expect(narrowTools(all, prof("Count the layers in AutoCAD"))).toBeUndefined();
+  });
+
   it("cuts long tool results the same way every time, with a pointer to read on", () => {
     const long = "x".repeat(10_000);
     const ms: ChatMessage[] = [

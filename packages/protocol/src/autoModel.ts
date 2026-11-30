@@ -388,10 +388,11 @@ export const READ_RESULT_SPEC: ToolSpec = {
  * always ask for the rest (harness__more_tools), and the Runner's own allow list still applies.
  */
 export const TAG_TOOL_SERVERS: Record<RouteTag, readonly string[] | "all"> = {
-  naming: ["knowledge", "revit", "files"],
-  revit: ["revit", "knowledge", "tables"],
-  search: ["drawings", "knowledge", "files", "revit"],
-  sheets: ["drawings", "files", "revit"],
+  // "revit" and "autocad" are the external add-ins' tool servers (revit__*, autocad__*, apps/core/src/hosts).
+  naming: ["knowledge", "revit", "autocad", "files"],
+  revit: ["revit", "autocad", "knowledge", "tables"],
+  search: ["drawings", "knowledge", "files", "revit", "autocad"],
+  sheets: ["drawings", "files", "revit", "autocad"],
   files: ["files", "knowledge", "drawings"],
   knowledge: ["knowledge"],
   other: "all",

@@ -1,44 +1,45 @@
 /**
  * "A paired phone may run everything" (docs/architecture.md 9.7, the owner's decision of
- * 2026-11-27): with a device token, apply a Revit change set (fake add-in), accept and reject
- * memory proposals, run a pipeline, a parallel run and a handoff, and start, follow and apply
- * batches. The per-call checks on top of the scopes are tested here too.
+ * 2026-11-27): a Revit write tool of an agent runs in the (fake, external) add-in after the user
+ * allows it; with a device token, accept and reject memory proposals, run a pipeline, a parallel
+ * run and a handoff; batches are refused (the external add-in has no batch methods). The per-call
+ * checks on top of the scopes are tested here too.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { batchCopyFolder, type BatchRun, type BusEvent, type ChangeSet, type Device, type Memory, type MemoryProposedPayload, type PermissionRequestedPayload, type ServerMessage } from "@t3lab/protocol";
+import { type BatchRun, type BusEvent, type Device, type Memory, type MemoryProposedPayload, type PermissionRequestedPayload, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpAgent } from "../src/agents/acp.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { startCore, type Core } from "../src/app.js";
-import { HostBridge } from "../src/bridge/hostBridge.js";
+import { HostClient } from "../src/hosts/client.js";
+import { HostToolServer } from "../src/hosts/tools.js";
 import { loadConfig } from "../src/config.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
-import { RevitServer } from "../src/tools/revit.js";
-import { fakeRevitApp, until as untilTrue, type FakeElement } from "./fakeRevit.js";
+import { fakeAddin, freePorts, type FakeAddin } from "./fakeHostAddin.js";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.url));
 
 let core: Core | undefined;
-let bridge: HostBridge | undefined;
+let addin: FakeAddin | undefined;
 afterEach(async () => {
   await core?.close();
   core = undefined;
-  bridge?.stop();
-  bridge = undefined;
+  await addin?.close();
+  addin = undefined;
 });
 
-const walls = (): Record<number, FakeElement> => ({
-  1001: { category: "Walls", name: "Basic Wall: Ext 300", params: { Comments: { value: null }, Mark: { value: "W1" } } },
-  1002: { category: "Walls", name: "Basic Wall: Ext 300", params: { Comments: { value: "old" }, Mark: { value: "W2" } } },
-});
+const REVIT_TOOLS = [
+  { name: "query_elements", description: "Find elements", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  { name: "set_parameter", description: "Set parameter values", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, values: { type: "object" } } }, annotations: { readOnlyHint: false } },
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(f: () => T | undefined | false, ms = 20_000): Promise<T> {
@@ -94,21 +95,19 @@ async function boot() {
   const models = join(dir, "models");
   mkdirSync(models);
   for (const n of ["A.rvt", "B.rvt"]) writeFileSync(join(models, n), "");
-  bridge = new HostBridge(join(dir, "b.sock"), { timeoutMs: 3000 });
-  await bridge.start();
-  const app = await fakeRevitApp(bridge.path, {
-    docs: [{ title: "Riverside-ARC", path: "D:\\Projects\\Riverside-ARC.rvt", active: true, elements: walls() }],
-    files: { [join(models, "A.rvt")]: { format: "2025", elements: walls() }, [join(models, "B.rvt")]: { format: "2025", elements: walls() } },
-  });
-  await untilTrue(() => bridge!.sessions().length === 1);
+  const ports = await freePorts(1);
+  const app = await fakeAddin(ports.min, { tools: REVIT_TOOLS, activeDocument: "Riverside-ARC", onCall: (name, args) => ({ tool: name, changed: (args.element_ids as unknown[] | undefined)?.length ?? 0 }) });
+  addin = app;
+  const revit = new HostToolServer(new HostClient("revit", { ports, tokenFile: null }));
+  await revit.refresh();
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none", where: "this-pc" }, new MockAdapter());
   providers.add({ id: "lan", kind: "openai-compatible", label: "Office GPU", credential: "none", where: "lan", baseUrl: "http://10.0.0.9:8000/v1?key=secret", custom: true, keyRef: "OFFICE_KEY" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  tools.add(new RevitServer(bridge));
+  tools.add(revit);
   const agents = new AgentRegistry().add(new AcpAgent({ id: "fake", name: "Fake Agent", command: process.execPath, args: [fake], env: { FAKE_NAME: "fake" }, enabled: true }, { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, bridge, hubTools: true, hubRelay: null });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: null });
   const ui = connect(core.port, "token=ui-token");
   await ui.open;
   const root = join(dir, "project");
@@ -129,31 +128,29 @@ const ended = (c: Core, runId: string) => c.store.runEvents(runId).find((e) => e
 const auditMethods = async (ui: ReturnType<typeof connect>) => (await ui.call<{ detail?: { method?: string } }[]>("devices.audit")).flatMap((a) => (a.detail?.method ? [a.detail.method] : []));
 
 describe("a phone runs everything (9.7)", () => {
-  it("applies a Revit change set staged in a chat, after leaving one row out; selects in Revit", async () => {
+  it("an agent's Revit write runs in the add-in only after the user allows it at the PC; a phone cannot call tools", async () => {
     const { core: c, ui, phone, app, project, conv } = await boot();
-    // An agent stages two changes through the CLI token; the user allows the write at the PC.
     await ui.call("approvals.subscribe");
+    const asked: string[] = [];
     ui.ws.on("message", (raw) => {
       const m = JSON.parse(String(raw)) as ServerMessage;
-      if ("type" in m && m.type === "approval" && m.event.type === "permission.requested") void ui.call("permission.respond", { requestId: (m.event.payload as PermissionRequestedPayload).requestId, decision: "allow_once" });
+      if ("type" in m && m.type === "approval" && m.event.type === "permission.requested") {
+        const p = m.event.payload as PermissionRequestedPayload;
+        asked.push(p.toolId);
+        void ui.call("permission.respond", { requestId: p.requestId, decision: "allow_once" });
+      }
     });
     const cli = connect(c.port, "token=cli-token");
     await cli.open;
-    const staged = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit.set_parameters", args: { ids: [1001, 1002], parameter: "Comments", value: "Checked" }, projectId: project.id, conversationId: conv.id, client: "claude-code" });
-    expect(staged.isError, staged.text).toBe(false);
-
-    const [cs] = await phone.call<ChangeSet[]>("changeset.list", { conversationId: conv.id });
-    expect(cs).toMatchObject({ target: "revit", state: "open" });
-    const second = cs!.items[1]!;
-    await phone.call("changeset.exclude", { changeSetId: cs!.id, itemId: second.id, excluded: true });
-    expect((await phone.call<{ selected: number }>("changeset.select", { changeSetId: cs!.id })).selected).toBeGreaterThan(0);
-    const applied = await phone.call<ChangeSet>("changeset.apply", { changeSetId: cs!.id });
-    expect(applied.state).toBe("applied");
-    expect(applied.items.map((i) => i.status)).toEqual(["applied", "discarded"]);
-    expect(app.seen.some((s) => s.method === "changes.apply")).toBe(true);
-    expect(await auditMethods(ui)).toEqual(expect.arrayContaining(["changeset.exclude", "changeset.select", "changeset.apply"]));
-    // The CLI token still applies nothing.
-    await expect(cli.call("changeset.apply", { changeSetId: cs!.id })).rejects.toMatchObject({ code: "forbidden" });
+    const read = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__query_elements", args: { categories: ["Walls"] }, projectId: project.id, conversationId: conv.id, client: "claude-code" });
+    expect(read.isError, read.text).toBe(false);
+    expect(asked).toEqual([]);
+    const wrote = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__set_parameter", args: { element_ids: [1001, 1002], values: { Comments: "Checked" } }, projectId: project.id, conversationId: conv.id, client: "claude-code" });
+    expect(wrote.isError, wrote.text).toBe(false);
+    expect(JSON.parse(wrote.text)).toEqual({ tool: "set_parameter", changed: 2 });
+    expect(asked).toEqual(["revit__set_parameter"]);
+    expect(app.calls.filter((x) => x.method === "tools/call").map((x) => x.params!.name)).toEqual(["query_elements", "set_parameter"]);
+    await expect(phone.call("tools.call", { toolId: "revit__set_parameter", args: {} })).rejects.toMatchObject({ code: "forbidden" });
   }, 30_000);
 
   it("accepts (with an edit) and rejects memory proposals; active memories stay desktop-only", async () => {
@@ -227,45 +224,16 @@ describe("a phone runs everything (9.7)", () => {
     expect(await auditMethods(ui)).toEqual(expect.arrayContaining(["pipeline.run", "parallel.run", "chat.handoff"]));
   }, 90_000);
 
-  it("starts a batch from a recent one, follows it, and applies a write batch to the default copy folder", async () => {
+  it("batches are refused with a clear message (the external add-in has no batch methods); the list stays readable", async () => {
     const { core: c, ui, phone, models } = await boot();
     const files = [join(models, "A.rvt"), join(models, "B.rvt")];
-    // A batch the user made at the PC is the "recent configuration".
-    const first = await ui.call<BatchRun>("batch.start", { folder: models, files, task: { kind: "check", checks: ["counts"] } });
-    const done = await waitBatch(ui, first.id, (b) => b.state === "done");
-    expect(done.files.every((f) => f.status === "done")).toBe(true);
-
-    // The phone sees the list and runs it again over the same files.
-    await phone.call("batch.subscribe");
-    expect((await phone.call<BatchRun[]>("batch.list")).map((b) => b.id)).toContain(first.id);
-    const again = await phone.call<BatchRun>("batch.start", { title: done.title, folder: models, files, task: done.task, options: done.options });
-    expect(again.state).toBe("running");
-    const pushed = await until(() => phone.inbox.find((m) => "type" in m && m.type === "batch" && m.batch.id === again.id && m.batch.state === "done"));
-    expect(pushed).toBeTruthy();
-    expect((await phone.call<BatchRun>("batch.get", { id: again.id })).files.map((f) => f.status)).toEqual(["done", "done"]);
-
-    // A new file or folder is picked at the PC only.
-    writeFileSync(join(models, "C.rvt"), "");
-    await expect(phone.call("batch.start", { files: [join(models, "C.rvt")], task: { kind: "check", checks: ["counts"] } })).rejects.toMatchObject({ code: "forbidden" });
-    await expect(phone.call("batch.start", { folder: tmpdir(), files, task: { kind: "check", checks: ["counts"] } })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(ui.call<BatchRun>("batch.start", { folder: models, files, task: { kind: "check", checks: ["counts"] } })).rejects.toMatchObject({ code: "bad_request", message: expect.stringMatching(/not available with the T3Lab Revit MCP add-in/) });
+    expect(await phone.call<BatchRun[]>("batch.list")).toEqual([]);
     await expect(phone.call("batch.scan", { folder: models })).rejects.toMatchObject({ code: "forbidden" });
-
-    // A write batch in review: leave one file out, then apply to the default copy folder.
-    const w = await ui.call<BatchRun>("batch.start", { folder: models, files, task: { kind: "write", rules: [{ kind: "setParameter", category: "Walls", parameter: "Comments", value: "Batch" }] } });
-    const review = await waitBatch(ui, w.id, (b) => b.state === "review");
-    expect(review.files.every((f) => (f.rows?.length ?? 0) > 0)).toBe(true);
-    await phone.call("batch.exclude", { id: w.id, path: files[1], excluded: true });
-    await expect(phone.call("batch.apply", { id: w.id, save: { mode: "copy", folder: tmpdir() } })).rejects.toMatchObject({ code: "forbidden" });
-    await phone.call("batch.apply", { id: w.id, save: { mode: "copy", folder: batchCopyFolder(review) } });
-    const appliedRun = await waitBatch(ui, w.id, (b) => b.state === "applied");
-    expect(appliedRun.files.map((f) => f.status)).toEqual(["applied", "skipped"]);
-    expect(await auditMethods(ui)).toEqual(expect.arrayContaining(["batch.start", "batch.exclude", "batch.apply"]));
-
-    // The CLI token still starts and applies nothing.
     const cli = connect(c.port, "token=cli-token");
     await cli.open;
-    for (const m of ["batch.start", "batch.apply", "batch.list"]) await expect(cli.call(m, { id: w.id, save: { mode: "inPlace" } }), m).rejects.toMatchObject({ code: "forbidden" });
-  }, 60_000);
+    for (const m of ["batch.start", "batch.apply", "batch.list"]) await expect(cli.call(m, { id: "x", save: { mode: "inPlace" } }), m).rejects.toMatchObject({ code: "forbidden" });
+  }, 30_000);
 
   it("serves a cited sheet to a device with send, never to the CLI token or a device without send", async () => {
     const { core: c, ui, root, project, device } = await boot();
@@ -284,12 +252,3 @@ describe("a phone runs everything (9.7)", () => {
     expect(device.scopes).toContain("send");
   }, 30_000);
 });
-
-async function waitBatch(ui: ReturnType<typeof connect>, id: string, ok: (b: BatchRun) => boolean): Promise<BatchRun> {
-  for (let i = 0; i < 1000; i++) {
-    const b = await ui.call<BatchRun>("batch.get", { id });
-    if (ok(b)) return b;
-    await sleep(20);
-  }
-  throw new Error(`batch ${id} did not reach the state`);
-}

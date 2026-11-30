@@ -46,8 +46,21 @@ function setup(agentCfg = cfg(), opts: { recordDir?: string } = {}, guards: Part
     await r.done;
     return r;
   };
-  return { store, runner, root, conv, send, setAnswer: (a: typeof answer) => (answer = a) };
+  return { store, bus, runner, root, conv, send, setAnswer: (a: typeof answer) => (answer = a) };
 }
+
+/** Resolves on the first bus event of this run that matches: waits on what the test needs, not on a clock. */
+function nextEvent(bus: EventBus, runId: string, match: (e: BusEvent) => boolean): Promise<BusEvent> {
+  return new Promise((resolve) => {
+    const off = bus.subscribeAll((e) => {
+      if (e.runId === runId && match(e)) {
+        off();
+        resolve(e);
+      }
+    });
+  });
+}
+const saidWorking = (e: BusEvent) => e.type === "message.delta" && (e.payload as { text: string }).text === "Working";
 
 const ofRun = (events: BusEvent[], runId: string) => events.filter((e) => e.runId === runId);
 const last = (events: BusEvent[], type: string) => events.filter((e) => e.type === type).at(-1);
@@ -130,9 +143,12 @@ describe("generic ACP client", () => {
   }, 20_000);
 
   it("cancels a turn with session/cancel and closes what was open", async () => {
-    const { store, conv, runner } = setup();
+    const { store, bus, conv, runner } = setup();
     const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "wait" });
-    await new Promise((res) => setTimeout(res, 800));
+    // Stop once the agent is in the turn. A fixed sleep raced the agent's start: under load the
+    // fake agent can take over a second to answer initialize, and a stop before the prompt is a
+    // different path (the next test) that never sends it.
+    await nextEvent(bus, r.runId, saidWorking);
     runner.cancel(r.runId);
     await r.done;
     const ev = ofRun(store.events(conv.id), r.runId);
@@ -263,9 +279,9 @@ describe("external agents in the app (step 6)", () => {
   }, 20_000);
 
   it("the kill switch stops a running turn and ends the session", async () => {
-    const { store, conv, runner } = setup();
+    const { store, bus, conv, runner } = setup();
     const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "wait" });
-    await new Promise((res) => setTimeout(res, 800));
+    await nextEvent(bus, r.runId, saidWorking); // the turn is running, not still starting
     await runner.closeSessions("fake");
     await r.done;
     expect(ofRun(store.events(conv.id), r.runId).at(-1)!.type).toBe("run.cancelled");

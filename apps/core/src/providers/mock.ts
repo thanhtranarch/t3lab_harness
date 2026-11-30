@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, JUDGE_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /**
  * Offline provider for development and tests. It answers by restating the
@@ -46,7 +46,7 @@ export class MockAdapter implements ProviderAdapter {
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
     const tool = (name: string) => req.tools?.find((t) => t.name === name);
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
-    // "set Comments of 1001, 1002 to Checked" stages a Revit change (step 9).
+    // "set Comments of 1001, 1002 to Checked" calls the Revit add-in's set_parameter (it asks first).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
     const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
     // Hub (5.4): "ask me <question>: A or B" asks the user, "ask <agent id> to <task>" delegates, "list agents".
@@ -59,8 +59,11 @@ export class MockAdapter implements ProviderAdapter {
     const handOff = /^hand off to\s+([a-z0-9_-]+)(?::\s*(.+))?$/i.exec(typed);
     const rememberThat = /^remember that\s+(.+)$/i.exec(typed);
     const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
+    // Group chat (v2): "group chat a, b moderated by c: <task>" (without "moderated by": round-robin).
+    const groupChat = /^group chat\s+([a-z0-9_,\s-]+?)(?:\s+moderated by\s+([a-z0-9_-]+))?:\s*(.+)$/i.exec(typed);
     const hub2 = runPipeline && tool("hub__pipeline_run") ? { name: "hub__pipeline_run", args: { pipelineId: runPipeline[1]!, task: runPipeline[2]!.trim() } }
       : askParallel && tool("hub__parallel_judge") ? { name: "hub__parallel_judge", args: { agentIds: askParallel[1]!.split(/[\s,]+/).filter(Boolean), judgeId: askParallel[2]!, task: askParallel[3]!.trim() } }
+      : groupChat && tool("hub__group_chat") ? { name: "hub__group_chat", args: { agentIds: groupChat[1]!.split(/[\s,]+/).filter(Boolean), ...(groupChat[2] ? { moderator: groupChat[2] } : {}), task: groupChat[3]!.trim() } }
       : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
       : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
       : searchMem && tool("hub__memory_search") ? { name: "hub__memory_search", args: { query: searchMem[1]!.trim() } }
@@ -72,10 +75,19 @@ export class MockAdapter implements ProviderAdapter {
       yield* this.say(best ? `CHOICE: ${best.letter}\nREASON: The offline mock picks the longest finished answer, ${best.letter} (${best.label}).` : "CHOICE: none\nREASON: No answer finished.", req);
       return;
     }
+    // A group chat's moderator (v2): the offline mock gives everyone one turn, in order, then says DONE.
+    if (typed.includes(MODERATOR_FORMAT)) {
+      // Only the "Participants (id: name):" block: the transcript can quote lines that look the same.
+      const block = /Participants \(id: name\):\n((?:- [^\n]*(?:\n|$))+)/.exec(typed)?.[1] ?? "";
+      const ids = [...block.matchAll(/^- ([^:\s]+): /gm)].map((m) => m[1]!);
+      const done = Number(/Turns so far: (\d+)/.exec(typed)?.[1] ?? 0);
+      yield* this.say(done >= ids.length || !ids.length ? "NEXT: DONE" : `NEXT: ${ids[done]}`, req);
+      return;
+    }
     const plan = hub2 ?? (askMe && tool("hub__ask_user") ? { name: "hub__ask_user", args: { question: askMe[1]!.trim(), ...(askMe[2] ? { options: askMe[2].split(/\s+or\s+|,\s*/).map((s) => s.trim()).filter(Boolean) } : {}) } }
       : askAgent && askAgent[1]!.toLowerCase() !== "me" && tool("hub__agent_delegate") ? { name: "hub__agent_delegate", args: { agentId: askAgent[1]!, task: askAgent[2]!.trim() } }
       : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
-      : setOf && tool("revit__set_parameters") ? { name: "revit__set_parameters", args: { ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), parameter: setOf[1]!, value: setOf[3]! } }
+      : setOf && tool("revit__set_parameter") ? { name: "revit__set_parameter", args: { element_ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), values: { [setOf[1]!]: setOf[3]! } } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }

@@ -12,13 +12,12 @@ import { openDatabase } from "../src/db/database.js";
 import { HUB_TOOL_DEFS } from "../src/hub/tools.js";
 import { Runner } from "../src/orchestrator/runner.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
-import { HostBridge } from "../src/bridge/hostBridge.js";
 import { DrawingsServer } from "../src/tools/drawings.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 import { KnowledgeServer } from "../src/tools/knowledge.js";
 import { PermissionEngine } from "../src/tools/permissions.js";
-import { RevitServer } from "../src/tools/revit.js";
+import { pinnedSnapshotServer } from "../src/hosts/snapshot.js";
 
 const rule = (r: Partial<PermissionRule> & Pick<PermissionRule, "effect" | "scope">): PermissionRule => ({ id: `r${Math.random().toString(36).slice(2, 8)}`, source: "user", createdAt: "2026-11-27T00:00:00Z", ...r });
 const settings = (rules: PermissionRule[], patch: Partial<PermissionSettings> = {}): PermissionSettings => ({ ...DEFAULT_PERMISSION_SETTINGS, rules, ...patch });
@@ -147,14 +146,14 @@ describe("risk classes on every tool", () => {
     host.add(new FilesServer());
     host.add(new DrawingsServer({} as never));
     host.add(new KnowledgeServer({} as never, {} as never));
-    host.add(new RevitServer(new HostBridge(join(tmpdir(), "none.sock"))));
+    host.add(pinnedSnapshotServer("revit"));
     const all = [...host.list(), ...HUB_TOOL_DEFS.map((t) => ({ ...t, id: `hub__${t.name}`, server: "hub" }))];
     expect(all.length).toBeGreaterThan(25);
     for (const t of all) expect(TOOL_RISKS, t.id).toContain(t.risk);
     const risk = Object.fromEntries(all.map((t) => [t.id, t.risk]));
     expect(risk).toMatchObject({
-      files__read: "read", files__write: "write", revit__set_parameters: "write", revit__rename: "write", revit__elements: "read", drawings__find: "read", knowledge__search: "read",
-      hub__agents_list: "read", hub__agent_delegate: "execute", hub__pipeline_run: "execute", hub__parallel_judge: "execute", hub__handoff: "execute", hub__memory_save: "write", hub__ask_user: "read",
+      files__read: "read", files__write: "write", revit__set_parameter: "write", revit__rename_elements: "write", revit__query_elements: "read", revit__delete_elements: "destructive", revit__send_code_to_revit: "execute", drawings__find: "read", knowledge__search: "read",
+      hub__agents_list: "read", hub__agent_delegate: "execute", hub__pipeline_run: "execute", hub__parallel_judge: "execute", hub__group_chat: "execute", hub__handoff: "execute", hub__memory_save: "write", hub__ask_user: "read",
     });
     for (const t of HUB_TOOL_DEFS.filter((x) => x.risk !== "read")) expect(t.selfApproval, t.name).toBe(true);
   });
