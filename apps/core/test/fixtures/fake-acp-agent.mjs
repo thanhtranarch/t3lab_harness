@@ -22,6 +22,9 @@ async function hubClient(s) {
 
 const sessions = new Map();
 let cancelled = () => {};
+// Listen for session/cancel before telling the client anything: a client that cancels as soon as
+// it sees an update must never find the agent still deaf to the cancel.
+const untilCancelled = () => new Promise((r) => (cancelled = r));
 
 const update = (client, sessionId, u) => client.notify(acp.methods.client.session.update, { sessionId, update: u });
 
@@ -74,8 +77,9 @@ const app = acp
       const prev = /Output of step \d+ \([^)]*\):\n(.*)/.exec(text)?.[1] ?? "";
       if (text.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
       if (text.includes(`hold-${me}`)) {
+        const stop = untilCancelled();
         await say("Working");
-        await new Promise((r) => (cancelled = r));
+        await stop;
         return { stopReason: "cancelled" };
       }
       await say(`[${me}] task=${task} previous=${prev || "-"}`);
@@ -131,18 +135,20 @@ const app = acp
     if (text.includes("quota")) throw new acp.RequestError(-32603, "You have hit your usage limit. Try again at 5pm.");
     if (text.includes("silent")) {
       // Sends nothing at all until it is cancelled (an agent that hangs).
-      await new Promise((r) => (cancelled = r));
+      await untilCancelled();
       return { stopReason: "cancelled" };
     }
     if (text.includes("slowtool")) {
       // Starts an action that never finishes, and sends nothing more until it is cancelled.
+      const stop = untilCancelled();
       await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "b1", title: "Run the full model check", kind: "execute", status: "in_progress", rawInput: { command: "check --all" } });
-      await new Promise((r) => (cancelled = r));
+      await stop;
       return { stopReason: "cancelled" };
     }
     if (text.includes("wait")) {
+      const stop = untilCancelled();
       await say("Working");
-      await new Promise((r) => (cancelled = r));
+      await stop;
       return { stopReason: "cancelled" };
     }
     if (text.includes("image")) {
