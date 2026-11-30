@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENTS, MAX_IMAGES, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
+import { MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
@@ -7,6 +7,7 @@ import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets,
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
+import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
@@ -157,13 +158,22 @@ export function ChatView() {
   const [showStartSidebar, setShowStartSidebar] = useState(false);
   const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
+  const [historyTarget, setHistoryTarget] = useState<{ conversationId: string; messageId: string }>();
+  const historyMessage = useRef<HTMLDivElement>(null);
+  const focusedHistoryTarget = useRef<typeof historyTarget>(undefined);
   const [liveThread, setThread] = useState<ThreadState>(emptyThread);
   /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
   const [tab, setTab] = useState<ChatTab>("chat");
-  /** Replay of a finished run: read-only, it only picks how many events are shown. */
+  /** Replay of a finished run is a read-only selection of events. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
+  const openHistory = (conversationId: string, messageId?: string) => {
+    setHistoryTarget(messageId ? { conversationId, messageId } : undefined);
+    setReplay(null);
+    setTab("chat");
+    setCurrent(conversationId);
+  };
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
@@ -492,8 +502,17 @@ export function ChatView() {
   }, [core, current, refreshConvs]);
 
   useEffect(() => {
+    if (historyTarget?.conversationId === current && tab === "chat" && !replay) {
+      const match = historyMessage.current;
+      if (match && focusedHistoryTarget.current !== historyTarget) {
+        focusedHistoryTarget.current = historyTarget;
+        match.scrollIntoView({ block: "center" });
+        match.focus({ preventScroll: true });
+      }
+      return;
+    }
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [thread.messages, thread.tools]);
+  }, [thread.messages, thread.tools, current, historyTarget, tab, replay]);
 
   // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
   // followed live, so the graph and the sequence show their agents working (5.7). Read only.
@@ -587,6 +606,7 @@ export function ChatView() {
   }, [core]);
 
   const send = async () => {
+    setHistoryTarget(undefined);
     const images = draft.images;
     const atts = draft.attachments;
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
@@ -768,14 +788,7 @@ export function ChatView() {
             <i className="codicon codicon-add" aria-hidden="true" />
           </button>
         </div>
-        <div className="side-body">
-          {convs.length === 0 && <p className="t3-muted side-empty">{t("chat.noChats")}</p>}
-          {convs.map((c) => (
-            <button key={c.id} className="item" aria-current={c.id === current} onClick={() => setCurrent(c.id)}>
-              <span className="item-title">{c.title}</span>
-            </button>
-          ))}
-        </div>
+        <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
       <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}`} aria-label={t("app.railChat")}>
@@ -836,7 +849,8 @@ export function ChatView() {
           ) : (
             <Fragment key={m.id}>
             {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
-            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}>
+            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}
+              {...(historyTarget?.conversationId === current && historyTarget?.messageId === m.id ? { ref: historyMessage, tabIndex: -1 } : {})}>
               {m.role === "assistant" && (
                 <div className="who">
                   <b>{m.who ?? t("common.assistant")}</b>
@@ -886,6 +900,12 @@ export function ChatView() {
                     <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
                       <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
                     </button>
+                  )}
+                  {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
+                      app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
+                      app.setView("skills");
+                    }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
                   )}
                 </div>
               )}

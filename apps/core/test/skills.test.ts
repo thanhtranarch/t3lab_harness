@@ -103,6 +103,14 @@ describe("SkillStore", () => {
     await expect(composer.resolve(null, { kind: "skill", id: "built-in:qa-schedule", args: { schedule: "Door Schedule" } })).resolves.toMatchObject({ name: "QA a schedule" });
     void store;
   });
+
+  it("can create a reviewed skill draft without overwriting a saved shortcut", () => {
+    const { store, project } = setup();
+    const draft = { slug: "door-check", source: "project" as const, projectId: "p1", name: "Draft", body: "Review the schedule." };
+    expect(() => store.save(draft, true)).toThrow(/shortcut already exists/);
+    expect(readFileSync(join(project, ".t3lab", "skills", "door-check.md"), "utf8")).toBe(FILE);
+    expect(store.save({ ...draft, slug: "review-schedule" }, true)).toMatchObject({ id: "project:review-schedule", body: draft.body });
+  });
 });
 
 describe("skills over the API: devices send, only the desktop edits", () => {

@@ -8,7 +8,8 @@
  * are UI-token only). Devices and agents only use them, by sending a message with a skill
  * attachment that the Core resolves here.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { MAX_SKILL_CHARS, SKILL_SLUG, SkillInputSchema, renderSkill, type Skill, type SkillArgument, type SkillInput, type SkillSource } from "@t3lab/protocol";
 import { BUILTIN_SKILLS } from "./builtin.js";
@@ -162,7 +163,7 @@ export class SkillStore {
     }
   }
 
-  save(input: SkillInput): Skill {
+  save(input: SkillInput, createOnly = false): Skill {
     const s = SkillInputSchema.parse(input);
     const dir = s.source === "project" ? this.projectDir(s.projectId) : this.o.userDir;
     if (!dir) throw new SkillError("bad_request", s.source === "project" ? "The project has no folder. Set one in the project settings." : "User skills are not available here.");
@@ -170,9 +171,19 @@ export class SkillStore {
     renderSkill({ name: s.name, body: s.body, arguments: s.arguments.map((a) => ({ ...a, required: false })) }, {});
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${s.slug}.md`);
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, formatSkill({ name: s.name, description: s.description, arguments: s.arguments, ...(s.agent ? { agent: s.agent } : {}), body: s.body }));
-    renameSync(tmp, file);
+    const collision = () => new SkillError("bad_request", "A skill with this shortcut already exists. Choose a different shortcut.");
+    if (createOnly && readdirSync(dir).some((name) => name.toLowerCase() === `${s.slug}.md`)) throw collision();
+    const tmp = join(dir, `.${randomUUID()}.tmp`);
+    try {
+      writeFileSync(tmp, formatSkill(s), { flag: "wx" });
+      if (createOnly) linkSync(tmp, file);
+      else renameSync(tmp, file);
+    } catch (err) {
+      if (createOnly && (err as NodeJS.ErrnoException).code === "EEXIST") throw collision();
+      throw err;
+    } finally {
+      rmSync(tmp, { force: true });
+    }
     return this.get(`${s.source}:${s.slug}`, s.projectId);
   }
 

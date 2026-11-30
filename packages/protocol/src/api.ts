@@ -69,6 +69,7 @@ export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
   "conversation.list": z.object({ projectId: z.string().optional() }),
+  "conversation.search": z.object({ projectId: z.string().min(1).max(100), query: z.string().trim().min(1).max(200) }),
   "project.list": z.object({}),
   "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional() }),
   "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional() }),
@@ -196,7 +197,7 @@ export const RequestSchemas = {
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /** Creates or replaces a user or project skill file. User only. */
-  "skills.save": z.object({ skill: SkillInputSchema }),
+  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional() }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
@@ -496,6 +497,13 @@ export interface Conversation {
   updatedAt: string;
 }
 
+export interface ConversationSearchHit {
+  conversationId: string;
+  title: string;
+  messageId: string;
+  snippet: string;
+}
+
 export interface ProviderAccount {
   id: string;
   kind: ProviderKind;
@@ -527,6 +535,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "agents.processConfig": ProcessAgentConfig;
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
+  "conversation.search": ConversationSearchHit[];
   "project.list": Project[];
   "project.create": Project;
   "project.update": Project;

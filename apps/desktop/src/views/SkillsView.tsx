@@ -1,6 +1,6 @@
-import { renderSkill, type Project, type Skill, type SkillArgument, type SkillSource } from "@t3lab/protocol";
-import { useCallback, useEffect, useState } from "react";
-import { useAppState } from "../core/appState";
+import { MAX_SKILL_CHARS, renderSkill, type Project, type Skill, type SkillArgument, type SkillSource } from "@t3lab/protocol";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAppState, type SkillDraft } from "../core/appState";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
@@ -18,7 +18,7 @@ interface Draft {
 }
 
 const empty: Draft = { slug: "", source: "user", name: "", description: "", agent: "", arguments: [], body: "" };
-const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+const slugOf = (name: string) => name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
 
 /**
  * Skills (Commands screen, docs/architecture.md 11 row 14): reusable instructions picked with `$` in
@@ -27,15 +27,23 @@ const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").
  * examples: copy one to change it. Only this desktop app edits skills; a paired phone can use them.
  */
 export function SkillsView() {
+  const { projectId, skillDraft } = useAppState();
+  return <ProjectSkills key={projectId} projectId={projectId} initial={skillDraft?.projectId === projectId ? skillDraft : undefined} />;
+}
+
+function ProjectSkills({ projectId, initial }: { projectId: string; initial?: SkillDraft }) {
   const t = useT();
   const core = useCore();
-  const { projectId } = useAppState();
+  const { setSkillDraft } = useAppState();
   const [skills, setSkills] = useState<Skill[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState<string>();
-  const [draft, setDraft] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft | undefined>(() => initial && { ...empty, body: initial.body });
+  const [fromChat, setFromChat] = useState(initial);
   const [editingId, setEditingId] = useState<string>();
   const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [testArgs, setTestArgs] = useState<Record<string, string>>({});
 
   const project = projects.find((p) => p.id === projectId);
@@ -44,16 +52,25 @@ export function SkillsView() {
   useEffect(() => void core.call("project.list", {}).then(setProjects).catch(() => {}), [core]);
 
   const current = skills.find((s) => s.id === selected) ?? skills[0];
+  const clearSource = () => {
+    if (!fromChat) return;
+    setSkillDraft(undefined);
+    setFromChat(undefined);
+  };
   const edit = (s?: Skill, copy = false) => {
+    clearSource();
     setError(undefined);
     setEditingId(s && !copy && s.source !== "built-in" ? s.id : undefined);
     setDraft(s ? { slug: s.slug, source: s.source === "project" ? "project" : "user", name: copy ? `${s.name}` : s.name, description: s.description, agent: s.agent ?? "", arguments: s.arguments.map((a) => ({ ...a })), body: s.body } : { ...empty });
   };
   const save = async () => {
-    if (!draft) return;
+    if (!draft || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     setError(undefined);
     try {
       const saved = await core.call("skills.save", {
+        createOnly: !editingId,
         skill: {
           slug: draft.slug || slugOf(draft.name), source: draft.source, ...(draft.source === "project" && projectId ? { projectId } : {}),
           name: draft.name, description: draft.description, ...(draft.agent.trim() ? { agent: draft.agent.trim() } : {}),
@@ -61,11 +78,15 @@ export function SkillsView() {
           body: draft.body,
         },
       });
+      clearSource();
       setDraft(undefined);
       setSelected(saved.id);
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
   const remove = async (s: Skill) => {
@@ -110,7 +131,7 @@ export function SkillsView() {
                 <ul>
                   {list.map((s) => (
                     <li key={s.id}>
-                      <button className="skills-row" aria-current={current?.id === s.id && !draft} onClick={() => { setSelected(s.id); setDraft(undefined); setTestArgs({}); }}>
+                      <button className="skills-row" aria-current={current?.id === s.id && !draft} onClick={() => { clearSource(); setSelected(s.id); setDraft(undefined); setTestArgs({}); }}>
                         <span className="t3-data">${s.slug}</span>
                         <span className="t3-muted">{s.name}</span>
                       </button>
@@ -124,6 +145,7 @@ export function SkillsView() {
         <section className="t3-card skills-detail">
           {draft ? (
             <form className="skills-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+              {fromChat && <p className="t3-muted hint">{t("skills.reviewFromChat")}{fromChat.truncated && ` ${t("skills.draftTruncated", { limit: MAX_SKILL_CHARS })}`}</p>}
               <div className="skills-grid">
                 <label className="t3-field"><span className="t3-label">{t("common.name")}</span><input className="t3-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value, ...(editingId ? {} : { slug: slugOf(e.target.value) }) })} required /></label>
                 <label className="t3-field"><span className="t3-label">{t("skills.pickedAs")}</span><input className="t3-input t3-data" value={`$${draft.slug}`} onChange={(e) => setDraft({ ...draft, slug: slugOf(e.target.value.replace(/^\$/, "")) })} disabled={!!editingId} /></label>
@@ -149,10 +171,10 @@ export function SkillsView() {
                 ))}
                 <div><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setDraft({ ...draft, arguments: [...draft.arguments, { name: "" }] })}>{t("skills.addArg")}</button></div>
               </div>
-              <label className="t3-field"><span className="t3-label">{t("skills.body")}</span><textarea className="t3-textarea skills-body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={12} required /></label>
+              <label className="t3-field"><span className="t3-label">{t("skills.body")}</span><textarea className="t3-textarea skills-body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} maxLength={MAX_SKILL_CHARS} rows={12} required /></label>
               <div className="row-actions">
-                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={!draft.name.trim() || !draft.body.trim()}>{t("skills.saveSkill")}</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={() => setDraft(undefined)}>{t("common.cancel")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={saving || !draft.name.trim() || !draft.body.trim()}>{t("skills.saveSkill")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" disabled={saving} onClick={() => { clearSource(); setDraft(undefined); }}>{t("common.cancel")}</button>
               </div>
             </form>
           ) : current ? (

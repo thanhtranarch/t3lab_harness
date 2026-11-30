@@ -6,6 +6,10 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.
+
+- **Chat history and reusable skills.** Search saved messages within the current project. Open a completed agent reply as an editable skill draft and save it for reuse with `$`.
+
 - **Faster desktop startup.** Load the active language and Chat at startup. Load other screens, diagrams and the PDF renderer when opened. The performance benchmark checks the combined size of the startup scripts.
 
 - **Enterprise model providers.** Connections → Providers adds Claude on Amazon Bedrock and Google Vertex AI, and Azure OpenAI deployments. Models are discovered at runtime. Credentials are stored in Windows Credential Manager in the app or set through environment variables in development. Edits publish a complete, separate credential set. Fallback asks again after the cloud account changes.

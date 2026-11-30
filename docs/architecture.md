@@ -1376,6 +1376,8 @@ Rules:
   the user saves first) and an existing target; a detached model is saved as a new
   central from a temporary copy. The set ends as `applied-to-copy` with `copy.path`; rows as `copied`.
   Workshared "detach and save as new central" of the *open* local model stays out of scope.
+  The run summary uses item IDs recorded by staging and write events to attribute copied rows to
+  their runs. Events saved before this field was added still use timestamp-based attribution.
 - **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
   change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
   `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
@@ -2845,6 +2847,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Chat history and skill drafts | Chat searches saved message text in the selected project using local SQLite FTS5 and opens the matching message. The index includes existing messages and excludes attachments, reasoning and tool results. Search is desktop-only. A completed assistant reply can open an editable draft in Skills. Saving requires a user action, checks for shortcut collisions and uses the existing `$` skill flow. **Not done** — agent-initiated skill updates and automatic recall across conversations. |
 | Desktop startup | Separate desktop and paired-device entry points, one catalogue per startup, and lazy loading for secondary screens, diagrams and the PDF renderer. The benchmark checks all JavaScript needed to reach desktop Chat. **Not done** — cold-start measurements from installed Windows and macOS releases. |
 | v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |

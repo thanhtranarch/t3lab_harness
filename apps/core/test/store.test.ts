@@ -24,6 +24,48 @@ describe("Store", () => {
     const [e] = s.events(c.id);
     expect(e).toMatchObject({ runId: "run_1", to: { id: "mcp:revit/get" }, payload: { args: { level: "L3" } }, meta: { tokensIn: 5 } });
   });
+
+  it("finds saved message text only in the requested project and removes deleted history", () => {
+    const db = openDatabase(":memory:");
+    const s = new Store(db);
+    const project = s.createProject("Tower");
+    const other = s.createProject("Hospital");
+    const c = s.createConversation("Door review", project.id);
+    const hidden = s.createConversation("Other project", other.id);
+    s.append({ conversationId: c.id, type: "message.created", from: sys, payload: { messageId: "m1", role: "assistant", text: "Kiểm tra phòng cháy.", reasoning: [{ text: "private token" }] } });
+    s.append({ conversationId: hidden.id, type: "message.created", from: sys, payload: { messageId: "m2", role: "user", text: "phòng cháy" } });
+    s.append({ conversationId: c.id, type: "tool.result", from: sys, payload: { text: "private token" } });
+    expect(s.searchConversations(project.id, "phong-chay!")).toEqual([{ conversationId: c.id, title: "Door review", messageId: "m1", snippet: "Kiểm tra phòng cháy." }]);
+    expect(s.searchConversations(project.id, "phong OR chay")).toEqual([]);
+    expect(s.searchConversations(project.id, "private token")).toEqual([]);
+    expect(s.searchConversations(project.id, "() *")).toEqual([]);
+    db.prepare("DELETE FROM conversation WHERE id = ?").run(c.id);
+    expect(s.searchConversations(project.id, "phong chay")).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM chat_search").get()).toMatchObject({ count: 1 });
+    db.close();
+  });
+
+  it("backfills saved messages when opening a database from before chat search", () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-chat-search-"));
+    try {
+      const db = openDatabase(dir);
+      db.exec("DROP TRIGGER chat_search_insert; DROP TRIGGER chat_search_delete; DROP TABLE chat_search; UPDATE schema_version SET version = version - 1;");
+      const old = new Store(db);
+      const project = old.createProject("Tower");
+      const c = old.createConversation("Before upgrade", project.id);
+      old.append({ conversationId: c.id, type: "message.created", from: sys, payload: { messageId: "old-1", role: "user", text: "door schedule" } });
+      db.close();
+
+      const upgraded = openDatabase(dir);
+      try {
+        expect(new Store(upgraded).searchConversations(project.id, "schedule")).toMatchObject([{ conversationId: c.id, messageId: "old-1" }]);
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("EventBus", () => {
@@ -41,3 +83,6 @@ describe("EventBus", () => {
     expect(s.events(c.id).map((e) => e.type)).toEqual(["run.started", "run.finished"]);
   });
 });
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";

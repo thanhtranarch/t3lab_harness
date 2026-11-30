@@ -28,6 +28,8 @@ body { overflow: hidden; }
 .side { grid-row: 2; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 16px; }
 .side-body { overflow: auto; padding: 0 8px 12px; }
+.chat-history-search { display: flex; align-items: center; gap: var(--t3-sp-2); padding: 0 8px var(--t3-sp-3); }
+.chat-history-search .t3-input { flex: 1; min-width: 0; }
 .side-empty { padding: 8px; font-size: var(--t3-fs-sm); }
 .item { display: block; width: 100%; min-height: var(--t3-row-height, 32px); padding: 6px 10px; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
 .item:hover { background: var(--t3-surface-2); }
