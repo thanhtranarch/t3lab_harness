@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { join } from "node:path";
 import { AUTOCAD_SERIES, AUTOCAD_YEARS, type AutocadAddinResult, type AutocadAddinStatus, type AutocadYear } from "@t3lab/protocol";
-import { registryHit, type AddinEnv, type AddinFs } from "./install.js";
+import { registryHit, WINDOWS_ONLY_DETAIL, type AddinEnv, type AddinFs } from "./install.js";
 
 export const BUNDLE_DIR = "T3Lab.AutoCAD.bundle";
 export const ACAD_ASSEMBLY = "T3Lab.AutoCAD.dll";
@@ -149,6 +149,8 @@ export interface AutocadInstallerOptions {
   env: AddinEnv;
   fs?: AddinFs;
   autocadRunning?: () => boolean;
+  /** The OS the Core runs on. Anything but win32 reports the plug-in as Windows only and installs nothing. Unset: win32. */
+  platform?: NodeJS.Platform;
 }
 
 export class AutocadInstaller {
@@ -162,7 +164,12 @@ export class AutocadInstaller {
     return r ? join(r, BUNDLE_DIR) : undefined;
   }
 
+  private windowsOnly(): boolean {
+    return (this.o.platform ?? "win32") !== "win32";
+  }
+
   status(): AutocadAddinStatus {
+    if (this.windowsOnly()) return { available: false, state: "no-autocad", years: [], autocadRunning: false, detail: WINDOWS_ONLY_DETAIL, windowsOnly: true };
     const fs = this.fs;
     const b = readAutocadBundle(this.o.bundleDir, fs);
     const dir = this.target();
@@ -190,6 +197,7 @@ export class AutocadInstaller {
 
   /** Installs or repairs for the AutoCAD years found (or `years`). */
   install(years?: string[]): AutocadAddinResult {
+    if (this.windowsOnly()) return { action: "skipped", years: [], restartAutocad: false, detail: WINDOWS_ONLY_DETAIL, status: this.status() };
     const fs = this.fs;
     const b = readAutocadBundle(this.o.bundleDir, fs);
     const dir = this.target();
@@ -234,6 +242,7 @@ export class AutocadInstaller {
   }
 
   uninstall(): AutocadAddinResult {
+    if (this.windowsOnly()) return { action: "skipped", years: [], restartAutocad: false, detail: WINDOWS_ONLY_DETAIL, status: this.status() };
     const fs = this.fs;
     const dir = this.target();
     if (!dir || !fs.existsSync(dir)) return { action: "skipped", years: [], restartAutocad: false, detail: "Nothing to remove.", status: this.status() };

@@ -15,7 +15,7 @@ import { AutocadInstaller, describeAutocad } from "./autocadInstall.js";
 import { addinEnvFrom } from "./install.js";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { bundle: { type: "string" }, years: { type: "string" }, out: { type: "string" } } });
-const installer = new AutocadInstaller({ bundleDir: values.bundle ?? dirname(fileURLToPath(import.meta.url)), env: addinEnvFrom(process.env) });
+const installer = new AutocadInstaller({ bundleDir: values.bundle ?? dirname(fileURLToPath(import.meta.url)), env: addinEnvFrom(process.env), platform: process.platform });
 const cmd = positionals[0] ?? "status";
 if (cmd === "status") console.log(JSON.stringify(installer.status(), null, 2));
 else if (cmd === "layout") {

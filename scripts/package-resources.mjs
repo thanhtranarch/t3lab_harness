@@ -22,6 +22,9 @@
  * AutoCAD builds come from --autocad-dir (one folder per AutoCAD year, the name ending in the year),
  * else apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/<year>.
  *
+ * On Linux and macOS (--target linux-x64 or darwin-arm64) the Autodesk add-ins are Windows only: revit-addin/
+ * and autocad-addin/ hold only addin.json (no years) and install.mjs, and the Core reports them as "Windows only".
+ *
  * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node] [--addin-dir dir] [--require-addin] [--autocad-dir dir]
  */
 import { execFileSync } from "node:child_process";
@@ -163,7 +166,7 @@ const yearDirs = (year) => {
   return [join(addinSrc, "dist", year), join(addinSrc, "bin", "Release", year)];
 };
 const addinYears = [];
-for (const year of REVIT_YEARS) {
+for (const year of isWin ? REVIT_YEARS : []) {
   const src = yearDirs(year).find((d) => existsSync(join(d, "T3Lab.Revit.dll")));
   if (!src) continue;
   mkdirSync(join(addinOut, year), { recursive: true });
@@ -174,7 +177,7 @@ for (const year of REVIT_YEARS) {
   addinYears.push(year);
 }
 const missingYears = REVIT_YEARS.filter((y) => !addinYears.includes(y));
-if (missingYears.length) {
+if (missingYears.length && isWin) {
   const msg = `No Revit add-in build for ${missingYears.join(", ")}${values["addin-dir"] ? ` in ${values["addin-dir"]}` : ""}: the installer ships without ${missingYears.length === REVIT_YEARS.length ? "the add-in" : "those years"}. Build it first: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=<year>`;
   if (values["require-addin"]) throw new Error(msg);
   console.warn(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `Warning: ${msg}`);
@@ -196,14 +199,14 @@ const acadDirs = (year) => {
   return [join(acadSrc, "src", "T3Lab.AutoCAD", "bin", "Release", year)];
 };
 const acadYears = [];
-for (const year of AUTOCAD_YEARS) {
+for (const year of isWin ? AUTOCAD_YEARS : []) {
   const src = acadDirs(year).find((d) => existsSync(join(d, "T3Lab.AutoCAD.dll")));
   if (!src) continue;
   mkdirSync(join(acadOut, year), { recursive: true });
   for (const f of ["T3Lab.AutoCAD.dll", "T3Lab.AutoCAD.Core.dll"]) if (existsSync(join(src, f))) copyFileSync(join(src, f), join(acadOut, year, f));
   acadYears.push(year);
 }
-if (acadYears.length < AUTOCAD_YEARS.length) {
+if (acadYears.length < AUTOCAD_YEARS.length && isWin) {
   const msg = `No AutoCAD plug-in build for ${AUTOCAD_YEARS.filter((y) => !acadYears.includes(y)).join(", ")}: the installer ships without ${acadYears.length ? "those years" : "the plug-in"}. Build it: dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=<year>`;
   console.warn(process.env.GITHUB_ACTIONS ? `::warning::${msg}` : `Warning: ${msg}`);
 }

@@ -13,6 +13,19 @@ export const WINDOWS_TARGET = "windows-x86_64";
 export const REVIT_YEARS = ["2024", "2025", "2026", "2027"];
 export const AUTOCAD_YEARS = ["2024", "2025", "2026", "2027"];
 
+/**
+ * The Linux and macOS files (.github/workflows/release-unix.yml), without the Autodesk add-ins.
+ * `platforms`: the tauri-plugin-updater keys the file serves (it tries `<os>-<arch>-<installer>`, then
+ * `<os>-<arch>`); empty for a file the updater never installs (the .dmg is for a first install).
+ * The AppImage and the .deb each update themselves; the .app updates from its .app.tar.gz.
+ */
+export const UNIX_KINDS = [
+  { kind: "appimage", name: "appimage", platforms: ["linux-x86_64-appimage", "linux-x86_64"], label: "Linux AppImage (x86_64)", note: "Any recent x86_64 distribution: chmod +x, then run. Updates itself from Settings → Updates." },
+  { kind: "deb", name: "deb", platforms: ["linux-x86_64-deb"], label: "Linux .deb (Debian, Ubuntu, x86_64)", note: "sudo apt install ./<file>. Updates from Settings → Updates (asks for your password)." },
+  { kind: "dmg", name: "dmg", platforms: [], label: "macOS (Apple silicon)", note: "Open, drag T3Lab Harness to Applications. Updates itself from Settings → Updates." },
+  { kind: "macos-update", name: "macUpdate", platforms: ["darwin-aarch64-app", "darwin-aarch64"], label: "macOS update package (Apple silicon)", note: "What the macOS app downloads to update itself; not needed for a first install." },
+];
+
 // ── Channels ──────────────────────────────────────────────────────────────────
 
 /**
@@ -203,6 +216,10 @@ export function releaseFileNames(version) {
     addin: (year) => `T3Lab-Revit-Addin-${version}-Revit${year}.zip`,
     autocad: `T3Lab-AutoCAD-Plugin-${version}.zip`,
     offline: `T3Lab-Harness-${version}-offline-win-x64.zip`,
+    appimage: `T3Lab-Harness-${version}-linux-x86_64.AppImage`,
+    deb: `T3Lab-Harness-${version}-linux-amd64.deb`,
+    dmg: `T3Lab-Harness-${version}-macos-arm64.dmg`,
+    macUpdate: `T3Lab-Harness-${version}-macos-arm64.app.tar.gz`,
   };
 }
 
@@ -224,8 +241,12 @@ function checkBase(baseUrl) {
  * latest.json for tauri-plugin-updater (static format), plus fields our UI reads:
  * `page` (download page), `installer` and `portable` (URL and SHA-256), `addins`.
  * Layout on the host: <base>/latest.json, <base>/index.html, <base>/<version>/<files>.
+ *
+ * `unix`: [{ kind (UNIX_KINDS), file, sha256, signature? }] from the Linux and macOS builds. A file with
+ * an updater signature is added under each of its updater keys in `platforms`; every file is listed in
+ * `downloads` with its SHA-256, which the Shell shows for that platform. The Windows entries stay as they are.
  */
-export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [], autocad, offline, channel = "stable" }) {
+export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [], autocad, offline, channel = "stable", unix = [] }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   checkBase(baseUrl);
   if (!installer?.file || !installer.sha256) throw new Error("The installer is missing");
@@ -234,11 +255,22 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
   const date = new Date(pubDate);
   if (Number.isNaN(date.getTime())) throw new Error(`Bad pub_date: ${pubDate}`);
   const installerUrl = joinUrl(baseUrl, version, installer.file);
+  const platforms = { [WINDOWS_TARGET]: { signature, url: installerUrl } };
+  const downloads = unix.map((u) => {
+    const k = UNIX_KINDS.find((x) => x.kind === u.kind);
+    if (!k) throw new Error(`Unknown Linux/macOS file kind ${u.kind}`);
+    if (!u.file || !u.sha256) throw new Error(`The ${u.kind} file is missing`);
+    const url = joinUrl(baseUrl, version, u.file);
+    const sig = String(u.signature ?? "").trim();
+    if (k.platforms.length && !sig) throw new Error(`The ${u.kind} file has no updater signature (.sig). Was TAURI_SIGNING_PRIVATE_KEY set?`);
+    for (const p of k.platforms) platforms[p] = { signature: sig, url };
+    return { kind: u.kind, url, sha256: u.sha256 };
+  });
   return {
     version,
     notes: notes ?? "",
     pub_date: date.toISOString().replace(/\.\d{3}Z$/, "Z"),
-    platforms: { [WINDOWS_TARGET]: { signature, url: installerUrl } },
+    platforms,
     ...(channel === "beta" ? { channel: "beta" } : {}),
     page: [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
     installer: { url: installerUrl, sha256: installer.sha256 },
@@ -246,6 +278,7 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
     addins: addins.map((a) => ({ revit: a.revit, url: joinUrl(baseUrl, version, a.file), sha256: a.sha256 })),
     ...(autocad ? { autocad: { url: joinUrl(baseUrl, version, autocad.file), sha256: autocad.sha256 } } : {}),
     ...(offline ? { offline: { url: joinUrl(baseUrl, version, offline.file), sha256: offline.sha256 } } : {}),
+    ...(downloads.length ? { downloads } : {}),
   };
 }
 
@@ -267,7 +300,10 @@ function size(bytes) {
  * A static download page in T3 Lattice styling (tokens inlined, no external requests).
  * `files`: [{ label, file, url, sha256, bytes, note }].
  */
-export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false, channel = "stable" }) {
+export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false, channel = "stable", unixKinds = [], macSigned = false }) {
+  const linux = unixKinds.some((k) => k === "appimage" || k === "deb");
+  const mac = unixKinds.includes("dmg");
+  const oses = ["Windows", ...(mac ? ["macOS"] : []), ...(linux ? ["Linux"] : [])].join(" · ");
   const rows = files
     .map(
       (f) => `      <tr>
@@ -309,7 +345,7 @@ ul { padding-left: var(--t3-sp-7); }
 </head>
 <body>
 <main>
-  <div class="label">T3Lab Harness · Windows · ${channel === "beta" ? "beta" : "stable"}</div>${
+  <div class="label">T3Lab Harness · ${oses} · ${channel === "beta" ? "beta" : "stable"}</div>${
     channel === "beta" ? '\n  <p class="muted">This is a beta: try it on one PC first. Settings → Updates → Beta gets these builds; switching back to Stable keeps this version until a newer stable one comes out.</p>' : ""
   }
   <h1>Version ${esc(version)}</h1>
@@ -331,7 +367,15 @@ ${rows}
     }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
     <li>The installer also installs the T3Lab Revit add-in for you, for every Revit 2024–2027 it finds (no admin rights). If Revit is open, restart it afterwards. The portable build installs it from Settings → Connections → <b>Install / repair add-in</b>.</li>
-    <li>The add-in zips are for a manual install only: close Revit, unzip into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span>, start Revit again.</li>
+    <li>The add-in zips are for a manual install only: close Revit, unzip into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span>, start Revit again.</li>${
+      mac
+        ? `\n    <li>macOS (Apple silicon, macOS 11 or later): ${macSigned ? "the app is signed and notarized by T3Lab." : 'the app is not notarized yet, so macOS says it cannot check it. After checking the SHA-256 (<span class="data">shasum -a 256 &lt;file&gt;</span>), open it once with right-click → <b>Open</b>, or run <span class="data">xattr -dr com.apple.quarantine "/Applications/T3Lab Harness.app"</span>.'} The Revit and AutoCAD add-ins are Windows only.</li>`
+        : ""
+    }${
+      linux
+        ? '\n    <li>Linux (x86_64): the AppImage runs from any folder (<span class="data">chmod +x</span> it first); the .deb installs for the whole system. Keys are kept in the Secret Service (GNOME Keyring or KWallet). The Revit and AutoCAD add-ins are Windows only.</li>'
+        : ""
+    }
   </ul>
   <h2>What is new</h2>
   <pre>${esc(notes || "See CHANGELOG.md.").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</pre>

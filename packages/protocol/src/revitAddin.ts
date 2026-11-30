@@ -35,6 +35,8 @@ export interface RevitAddinStatus {
   revitRunning: boolean;
   /** Why nothing can be installed, when `available` is false or APPDATA is missing. */
   detail?: string;
+  /** The Core runs on macOS or Linux: Revit (and so the add-in) is Windows only. */
+  windowsOnly?: boolean;
 }
 
 export interface RevitAddinChange {

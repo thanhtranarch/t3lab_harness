@@ -165,6 +165,20 @@ fn str_at<'a>(v: &'a serde_json::Value, path: &[&str]) -> Option<String> {
     cur.as_str().map(str::to_string)
 }
 
+/// The SHA-256 of the file this platform downloads. Windows: `installer.sha256`. Linux and macOS: the
+/// `downloads` entry with the same URL (scripts/release-lib.mjs), never the Windows installer's sum.
+pub fn download_sha256(raw: &serde_json::Value, download_url: &str, windows: bool) -> Option<String> {
+    if windows {
+        return str_at(raw, &["installer", "sha256"]);
+    }
+    raw.get("downloads")?.as_array()?.iter().find(|d| d.get("url").and_then(|u| u.as_str()) == Some(download_url)).and_then(|d| str_at(d, &["sha256"]))
+}
+
+/// The portable zip is the Windows build's; other platforms get no portable link.
+pub fn portable_field(raw: &serde_json::Value, key: &str, windows: bool) -> Option<String> {
+    if windows { str_at(raw, &["portable", key]) } else { None }
+}
+
 pub fn load_settings(file: &Path) -> UpdateSettings {
     std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
@@ -308,10 +322,10 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
                     notes: u.body.clone(),
                     date: u.date.map(|d| d.to_string()),
                     page_url: str_at(&u.raw_json, &["page"]),
-                    portable_url: str_at(&u.raw_json, &["portable", "url"]),
-                    portable_sha256: str_at(&u.raw_json, &["portable", "sha256"]),
+                    portable_url: portable_field(&u.raw_json, "url", cfg!(windows)),
+                    portable_sha256: portable_field(&u.raw_json, "sha256", cfg!(windows)),
                     installer_url: Some(u.download_url.to_string()),
-                    installer_sha256: str_at(&u.raw_json, &["installer", "sha256"]),
+                    installer_sha256: download_sha256(&u.raw_json, u.download_url.as_str(), cfg!(windows)),
                     checked_ms,
                 },
                 None => CheckResult {
@@ -598,5 +612,25 @@ mod tests {
         assert_eq!(str_at(&raw, &["portable", "url"]).as_deref(), Some("https://dl.example.test/0.2.0/p.zip"));
         assert_eq!(str_at(&raw, &["page"]).as_deref(), Some("https://dl.example.test/index.html"));
         assert_eq!(str_at(&raw, &["installer", "sha256"]), None);
+    }
+
+    #[test]
+    fn each_platform_shows_the_sha256_of_its_own_file() {
+        let raw = json!({
+            "installer": { "url": "https://dl.example.test/0.2.0/s.exe", "sha256": "win" },
+            "portable": { "url": "https://dl.example.test/0.2.0/p.zip", "sha256": "zip" },
+            "downloads": [
+                { "kind": "appimage", "url": "https://dl.example.test/0.2.0/a.AppImage", "sha256": "appimage" },
+                { "kind": "macos-update", "url": "https://dl.example.test/0.2.0/m.app.tar.gz", "sha256": "mac" }
+            ]
+        });
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/s.exe", true).as_deref(), Some("win"));
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/a.AppImage", false).as_deref(), Some("appimage"));
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/m.app.tar.gz", false).as_deref(), Some("mac"));
+        // Never the Windows installer's sum on another platform, also not for an older latest.json.
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/other", false), None);
+        assert_eq!(download_sha256(&json!({ "installer": { "sha256": "win" } }), "x", false), None);
+        assert_eq!(portable_field(&raw, "url", true).as_deref(), Some("https://dl.example.test/0.2.0/p.zip"));
+        assert_eq!(portable_field(&raw, "url", false), None);
     }
 }

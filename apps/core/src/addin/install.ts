@@ -363,7 +363,12 @@ export interface AddinInstallerOptions {
   fs?: AddinFs;
   /** Revit is running; by default Revit.exe in the process list. The Core adds connected add-ins. */
   revitRunning?: () => boolean;
+  /** The OS the Core runs on. Anything but win32 reports the add-in as Windows only and installs nothing. Unset: win32. */
+  platform?: NodeJS.Platform;
 }
+
+/** The text the Core gives for an Autodesk add-in on macOS or Linux. */
+export const WINDOWS_ONLY_DETAIL = "Windows only: Revit and AutoCAD for Windows run on Windows, so this add-in cannot be installed on macOS or Linux.";
 
 /** Status, install and uninstall over every Revit year the bundle has. */
 export class AddinInstaller {
@@ -385,7 +390,12 @@ export class AddinInstaller {
     }
   }
 
+  private windowsOnly(): boolean {
+    return (this.o.platform ?? "win32") !== "win32";
+  }
+
   status(): RevitAddinStatus {
+    if (this.windowsOnly()) return { available: false, years: [], revitRunning: false, detail: WINDOWS_ONLY_DETAIL, windowsOnly: true };
     const b = this.bundle();
     const root = addinsRoot(this.o.env);
     const available = !("error" in b);
@@ -413,6 +423,7 @@ export class AddinInstaller {
 
   /** Installs for every Revit year found (or the given years, e.g. for a test). */
   install(years?: string[]): RevitAddinResult {
+    if (this.windowsOnly()) return { changes: [], restartRevit: false, status: this.status() };
     const b = this.bundle();
     const root = addinsRoot(this.o.env);
     if ("error" in b || !root) return { changes: [], restartRevit: false, status: this.status() };
@@ -427,6 +438,7 @@ export class AddinInstaller {
 
   /** Removes our files from every year folder under the add-ins folder. */
   uninstall(): RevitAddinResult {
+    if (this.windowsOnly()) return { changes: [], restartRevit: false, status: this.status() };
     const root = addinsRoot(this.o.env);
     const changes: RevitAddinChange[] = [];
     if (root && isDir(this.fs, root)) {

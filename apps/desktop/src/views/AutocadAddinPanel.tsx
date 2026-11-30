@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { WindowsOnly } from "./RevitAddinPanel";
 
 const STATE: Record<AutocadAddinStatus["state"], [string, MessageKey]> = {
   current: ["t3-status--ok", "settings.installed"],
@@ -60,6 +61,7 @@ export function AutocadAddinPanel() {
   };
 
   if (!status) return error ? <div className="run-error notice" role="alert">{error}</div> : null;
+  if (status.windowsOnly) return <WindowsOnly />;
   const [cls, labelKey] = STATE[status.state];
   const label = t(labelKey);
   const hosts = server?.hosts?.filter((h) => h.app === "AutoCAD") ?? [];

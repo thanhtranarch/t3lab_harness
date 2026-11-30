@@ -11,20 +11,23 @@
  * Input (searched recursively in --in): the NSIS `*-setup.exe` with its `.sig` (from
  * TAURI_SIGNING_PRIVATE_KEY), `T3Lab-Harness-portable-win-x64.zip`, `t3lab-revit-addin-<year>.zip`,
  * optionally `t3lab-autocad-plugin.zip` and the offline pack `T3Lab-Harness-<v>-offline-win-x64.zip`.
+ * Optionally the Linux and macOS files from release-unix.yml under their final names
+ * (releaseFileNames: the AppImage, the .deb, the .dmg and the macOS .app.tar.gz), each updater package with its `.sig`.
  *
  * Usage: node scripts/release-manifest.mjs --version 0.2.0 --base-url https://dl.example.com/harness \
  *          --in artifacts --out site [--notes-file notes.md] [--pub-date 2026-11-27T10:00:00Z] [--signing unsigned|pfx|trusted-signing]
  *          [--channel stable|beta]   (default: from the version; a pre-release can never go to stable)
+ *          [--mac-signing notarized|unsigned]
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { buildLatestJson, channelLayout, channelOf, downloadPage, notesFromChangelog, releaseFileNames, REVIT_YEARS, sha256, sha256Sums, versionFromTag } from "./release-lib.mjs";
+import { buildLatestJson, channelLayout, channelOf, downloadPage, notesFromChangelog, releaseFileNames, REVIT_YEARS, sha256, sha256Sums, UNIX_KINDS, versionFromTag } from "./release-lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({
-  options: { version: { type: "string" }, "base-url": { type: "string" }, in: { type: "string" }, out: { type: "string" }, "notes-file": { type: "string" }, "pub-date": { type: "string" }, signing: { type: "string" }, channel: { type: "string" } },
+  options: { version: { type: "string" }, "base-url": { type: "string" }, in: { type: "string" }, out: { type: "string" }, "notes-file": { type: "string" }, "pub-date": { type: "string" }, signing: { type: "string" }, channel: { type: "string" }, "mac-signing": { type: "string" } },
 });
 
 function walk(dir) {
@@ -72,17 +75,25 @@ try {
   if (missing.length) console.warn(`No Revit add-in zip for ${missing.join(", ")}; the release goes out without them.`);
   const autocad = autocadPath ? put(autocadPath, names.autocad) : undefined;
   const offline = offlinePath ? put(offlinePath, names.offline) : undefined;
+  // Linux and macOS (optional): each file under its final name; an updater package needs its .sig.
+  const unix = UNIX_KINDS.flatMap((k) => {
+    const path = files.find((f) => basename(f) === names[k.name]);
+    if (!path) return [];
+    const sig = `${path}.sig`;
+    if (k.platforms.length && !existsSync(sig)) throw new Error(`No updater signature next to ${basename(path)}. Set TAURI_SIGNING_PRIVATE_KEY for the Linux/macOS build.`);
+    return [{ kind: k.kind, label: k.label, note: k.note, ...put(path, names[k.name]), ...(k.platforms.length ? { signature: readFileSync(sig, "utf8").trim() } : {}) }];
+  });
 
   let notes = values["notes-file"] && existsSync(values["notes-file"]) ? readFileSync(values["notes-file"], "utf8").trim() : "";
   if (!notes && existsSync(join(root, "CHANGELOG.md"))) notes = notesFromChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8"), version);
   const pubDate = values["pub-date"] ?? new Date().toISOString();
 
-  const latest = buildLatestJson({ version, notes, pubDate, baseUrl: base, installer, portable, addins, channel, ...(autocad ? { autocad } : {}), ...(offline ? { offline } : {}) });
+  const latest = buildLatestJson({ version, notes, pubDate, baseUrl: base, installer, portable, addins, channel, ...(autocad ? { autocad } : {}), ...(offline ? { offline } : {}), unix });
   const latestText = JSON.stringify(latest, null, 2) + "\n";
   writeFileSync(join(vdir, "latest.json"), latestText);
   mkdirSync(dirname(join(out, layout.latest)), { recursive: true });
   writeFileSync(join(out, layout.latest), latestText);
-  writeFileSync(join(vdir, "SHA256SUMS.txt"), sha256Sums([installer, portable, ...addins, ...(autocad ? [autocad] : []), ...(offline ? [offline] : [])]));
+  writeFileSync(join(vdir, "SHA256SUMS.txt"), sha256Sums([installer, portable, ...addins, ...(autocad ? [autocad] : []), ...(offline ? [offline] : []), ...unix]));
 
   const tokensCss = readFileSync(join(root, "design/design-system/tokens.css"), "utf8");
   const rows = [
@@ -91,9 +102,10 @@ try {
     ...addins.map((a, i) => ({ label: `Revit ${a.revit} add-in`, file: a.file, url: latest.addins[i].url, sha256: a.sha256, bytes: a.bytes, note: `Manual install only (the installer does it for you): unzip into %APPDATA%\\Autodesk\\Revit\\Addins\\${a.revit}\\ with Revit closed.` })),
     ...(autocad ? [{ label: "AutoCAD plug-in (2024–2027)", file: autocad.file, url: latest.autocad.url, sha256: autocad.sha256, bytes: autocad.bytes, note: "Manual install only (the installer does it for you): unzip into %APPDATA%\\Autodesk\\ApplicationPlugins\\ with AutoCAD closed." }] : []),
     ...(offline ? [{ label: "Offline pack", file: offline.file, url: latest.offline.url, sha256: offline.sha256, bytes: offline.bytes, note: "For offices without internet: installer, add-ins and the OCR / embedding files. In the app: Settings → Updates → Install from offline pack." }] : []),
+    ...unix.map((u, i) => ({ label: u.label, file: u.file, url: latest.downloads[i].url, sha256: u.sha256, bytes: u.bytes, note: u.note })),
   ];
   mkdirSync(dirname(join(out, layout.page)), { recursive: true });
-  writeFileSync(join(out, layout.page), downloadPage({ version, pubDate, notes, files: rows, tokensCss, channel, signed: values.signing === "pfx" || values.signing === "trusted-signing" }));
+  writeFileSync(join(out, layout.page), downloadPage({ version, pubDate, notes, files: rows, tokensCss, channel, signed: values.signing === "pfx" || values.signing === "trusted-signing", unixKinds: unix.map((u) => u.kind), macSigned: values["mac-signing"] === "notarized" }));
   console.log(`Release ${version} (${channel}) laid out in ${out}:`);
   for (const f of walk(out)) console.log(`  ${f.slice(out.length + 1)}`);
 } catch (err) {

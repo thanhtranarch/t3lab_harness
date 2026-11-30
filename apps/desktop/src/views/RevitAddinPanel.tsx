@@ -23,6 +23,17 @@ const ACTION: Record<RevitAddinChange["action"], MessageKey> = {
   failed: "common.failed",
 };
 
+/** macOS and Linux builds: the Core reports the Autodesk desktop add-ins as Windows only. */
+export function WindowsOnly() {
+  const t = useT();
+  return (
+    <div className="addin-panel">
+      <p><span className="t3-status t3-status--ring">{t("addin.windowsOnly")}</span></p>
+      <p className="t3-muted hint">{t("addin.windowsOnlyHint")}</p>
+    </div>
+  );
+}
+
 /**
  * The T3Lab Revit add-in, per Windows user (docs/architecture.md 6.7). The installer does this on
  * install and update; this panel is for the portable build and for a repair. It only writes our
@@ -56,6 +67,7 @@ export function RevitAddinPanel() {
   };
 
   if (!status) return error ? <div className="run-error notice" role="alert">{error}</div> : null;
+  if (status.windowsOnly) return <WindowsOnly />;
   const canInstall = status.available && !!status.addinsDir && status.years.some((y) => y.revitFound);
   const anyInstalled = status.years.some((y) => y.installed);
   const shown = result?.changes.filter((c) => c.action !== "skipped") ?? [];

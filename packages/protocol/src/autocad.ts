@@ -42,6 +42,8 @@ export interface AutocadAddinStatus {
   years: AutocadAddinYear[];
   autocadRunning: boolean;
   detail?: string;
+  /** The Core runs on macOS or Linux: AutoCAD for Windows (and so the plug-in) is Windows only. */
+  windowsOnly?: boolean;
 }
 
 export interface AutocadAddinResult {

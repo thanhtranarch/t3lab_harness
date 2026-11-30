@@ -16,7 +16,9 @@ import {
   RECORD_FILE,
   type AddinEnv,
   type AddinFs,
+  WINDOWS_ONLY_DETAIL,
 } from "../src/addin/install.js";
+import { AutocadInstaller } from "../src/addin/autocadInstall.js";
 import { startCore, type Core } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 
@@ -230,6 +232,26 @@ describe("add-in uninstall", () => {
   });
 });
 
+describe("macOS and Linux", () => {
+  it("report the Revit and AutoCAD add-ins as Windows only and write nothing", () => {
+    const { root, env, addins } = pc();
+    mkdirSync(join(addins, "2026"), { recursive: true });
+    for (const platform of ["darwin", "linux"] as const) {
+      const inst = new AddinInstaller({ bundleDir: bundle(root, "0.1.0"), env, revitRunning: () => false, platform });
+      expect(inst.status()).toMatchObject({ available: false, windowsOnly: true, years: [], detail: WINDOWS_ONLY_DETAIL });
+      expect(inst.install().changes).toEqual([]);
+      expect(inst.uninstall().changes).toEqual([]);
+      expect(readdirSync(join(addins, "2026"))).toEqual([]);
+      const acad = new AutocadInstaller({ bundleDir: undefined, env, platform });
+      expect(acad.status()).toMatchObject({ available: false, windowsOnly: true, years: [], detail: WINDOWS_ONLY_DETAIL });
+      expect(acad.install().action).toBe("skipped");
+      expect(acad.uninstall().action).toBe("skipped");
+    }
+    // Unset is Windows (the installer hook and the existing tests).
+    expect(new AddinInstaller({ bundleDir: bundle(root, "0.1.0"), env, revitRunning: () => false }).status().windowsOnly).toBeUndefined();
+  });
+});
+
 describe("AddInId", () => {
   it("is the one in the repo's manifest and stays the same for every version and folder", () => {
     expect(readFileSync(repoManifest, "utf8")).toContain(`<AddInId>${ADDIN_ID}</AddInId>`);
@@ -268,7 +290,7 @@ describe("revitAddin RPCs", () => {
     mkdirSync(join(addins, "2026"), { recursive: true });
     core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, {
       db: ":memory:",
-      addin: { bundleDir: bundle(root, "0.1.0"), env: { APPDATA: env.appData! }, revitRunning: () => false },
+      addin: { bundleDir: bundle(root, "0.1.0"), env: { APPDATA: env.appData! }, revitRunning: () => false, platform: "win32" },
     });
     const ui = socket(core.port, "ui-token");
     const cli = socket(core.port, "cli-token");

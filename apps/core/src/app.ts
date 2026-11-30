@@ -125,13 +125,13 @@ export interface CoreOptions {
   /** Hub limits (tests). */
   hub?: { maxDepth?: number; askTimeoutMs?: number };
   /** Revit add-in install (6.7): tests pass a fake APPDATA, bundle and lock behaviour. */
-  addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean };
+  addin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; revitRunning?: () => boolean; platform?: NodeJS.Platform };
   /** APS (v1): tests pass a fake base URL, a fake browser opener and their own secret sink. */
   aps?: Partial<Pick<ApsAuthOptions, "baseUrl" | "openUrl" | "secrets" | "fetch" | "timeoutMs">> & { viewerBase?: string };
   /** Add the APS and clash tools to tools the test passed (they are always added to the built-in tools). */
   apsTools?: boolean;
   /** AutoCAD plug-in install (6.7): tests pass a fake APPDATA and bundle. */
-  autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs };
+  autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs; platform?: NodeJS.Platform };
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
   /** User skills folder (tests); default <data>/skills. */
@@ -393,12 +393,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     env: addinEnvFrom(opts.addin?.env ?? process.env),
     ...(opts.addin?.fs ? { fs: opts.addin.fs } : {}),
     revitRunning: opts.addin?.revitRunning ?? (() => (bridge?.sessions().some((s) => s.app === "Revit") ?? false) || revitProcessRunning()),
+    // macOS and Linux builds (no Autodesk desktop bridges): the panels say "Windows only".
+    platform: opts.addin?.platform ?? process.platform,
   });
   const autocadAddin = new AutocadInstaller({
     bundleDir: opts.autocadAddin?.bundleDir ?? cfg.autocadAddinDir,
     env: addinEnvFrom(opts.autocadAddin?.env ?? opts.addin?.env ?? process.env),
     ...(opts.autocadAddin?.fs ? { fs: opts.autocadAddin.fs } : {}),
     autocadRunning: () => (bridge?.sessions().some((s) => s.app === "AutoCAD") ?? false) || autocadProcessRunning(),
+    platform: opts.autocadAddin?.platform ?? opts.addin?.platform ?? process.platform,
   });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));

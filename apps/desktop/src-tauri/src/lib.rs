@@ -1,5 +1,5 @@
 //! T3Lab Harness shell: starts the Core sidecar, tells the UI where it is,
-//! keeps secrets in the OS keychain (Windows Credential Manager) and checks for updates
+//! keeps secrets in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) and checks for updates
 //! only when the user asks (updates.rs). Logs and the DevTools switch: diagnostics.rs.
 //! See docs/architecture.md sections 3.1 and 9.1.
 

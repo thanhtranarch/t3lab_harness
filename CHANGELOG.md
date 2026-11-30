@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **macOS and Linux builds.** Each release also has a Linux AppImage and .deb (x86_64) and a macOS .dmg for Apple silicon, with the same Core, `t3lab` CLI and knowledge worker, and in-app updates (the AppImage, the .deb and the macOS app each update from Settings → Updates). The Revit add-in and the AutoCAD plug-in are Windows only: Connections → Autodesk says so on macOS and Linux. Keys are kept in the macOS Keychain or the Linux Secret Service. macOS builds are unsigned until the Apple signing secrets are set; see the download page for how to open them.
+
 - **IT deployment.** A machine-wide policy file, `%ProgramData%\T3Lab\policy.json`, can cap the permission mode and turn off (or allow-list) phones and the Wi-Fi listener, external agents, CLI access, extensions, the MCP catalogue, cloud providers, cloud fallback and in-app updates, with a contact text for users. A broken file turns everything off. Settings and Connections show "Managed by your organization". A per-machine MSI for IT is built by the release workflow (`msiexec /i … /qn`). Guide: [docs/it-deployment.md](docs/it-deployment.md).
 
 - **Change set summaries.** Count every item staged by a run after Apply to a copy, including writes published after the item timestamp.

@@ -23,7 +23,7 @@ const { values, positionals } = parseArgs({
 });
 const bundleDir = values.bundle ?? dirname(fileURLToPath(import.meta.url));
 const cmd = positionals[0] ?? "status";
-const installer = new AddinInstaller({ bundleDir, env: addinEnvFrom(process.env) });
+const installer = new AddinInstaller({ bundleDir, env: addinEnvFrom(process.env), platform: process.platform });
 
 if (cmd === "status") {
   console.log(JSON.stringify(installer.status(), null, 2));

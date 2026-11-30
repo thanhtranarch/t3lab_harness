@@ -1974,6 +1974,8 @@ export const vi: Catalogue = {
     removeEvery: "Gỡ add-in khỏi mọi năm Revit",
     removeAddin: "Gỡ add-in",
     checkAgain: "Kiểm tra lại",
+    windowsOnly: "Chỉ có trên Windows",
+    windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
     noRevitFound: "Không tìm thấy Revit 2024–2027 nào cho người dùng Windows này, nên chưa cài gì.",
     nothingRemove: "Không có gì để gỡ.",
     leftover: { other: "{count} file cũ đang được Revit dùng và sẽ bị gỡ lần sau." },

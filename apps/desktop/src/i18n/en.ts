@@ -1973,6 +1973,8 @@ export const en = {
     removeEvery: "Remove the add-in from every Revit year",
     removeAddin: "Remove add-in",
     checkAgain: "Check again",
+    windowsOnly: "Windows only",
+    windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-in. The Autodesk cloud (APS / ACC) connection below works here.",
     noRevitFound: "No Revit 2024–2027 was found for this Windows user, so nothing was installed.",
     nothingRemove: "Nothing to remove.",
     leftover: { one: "{count} old file is in use by Revit and will be removed next time.", other: "{count} old files are in use by Revit and will be removed next time." },
