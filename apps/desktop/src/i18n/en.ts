@@ -2131,6 +2131,8 @@ export const en = {
     failed: "It did not work. The installer said:",
     restart: "{b} to load it. The app never closes it.",
     restartB: "Restart {app}",
+    windowsOnly: "Windows only",
+    windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-ins. The Autodesk cloud (APS / ACC) connection below works here.",
   },
   phone: {
     pairTitle: "Pair with your PC",

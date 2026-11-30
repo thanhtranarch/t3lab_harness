@@ -167,6 +167,7 @@ export class HostAddinInstaller {
       ...(notes.length ? { versionNote: notes.join(" ") } : {}),
       allowed,
       canInstall: win && allowed && !!this.appData(),
+      ...(!win ? { windowsOnly: true } : {}),
       ...(!win ? { detail: `The ${spec.app} add-in installs on Windows only.` } : !allowed ? { detail: "Turned off by your organization's policy." } : !this.appData() ? { detail: "APPDATA is not set." } : {}),
       ...(job ? { job } : {}),
     };

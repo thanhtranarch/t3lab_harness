@@ -11,6 +11,17 @@ type Action = "install" | "check" | "uninstall";
  * (SHA-256 checked) and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now.
  */
+/** macOS and Linux builds: the Core reports the Autodesk desktop add-ins as Windows only. */
+export function WindowsOnly() {
+  const t = useT();
+  return (
+    <div className="addin-panel">
+      <p><span className="t3-status t3-status--ring">{t("hosts.windowsOnly")}</span></p>
+      <p className="t3-muted hint">{t("hosts.windowsOnlyHint")}</p>
+    </div>
+  );
+}
+
 export function HostAddinsPanel() {
   const t = useT();
   const core = useCore();
@@ -47,6 +58,7 @@ export function HostAddinsPanel() {
   };
 
   if (!hosts) return error ? <div className="run-error notice" role="alert">{error}</div> : null;
+  if (hosts.length && hosts.every((h) => h.windowsOnly)) return <WindowsOnly />;
 
   return (
     <div className="addin-panel">

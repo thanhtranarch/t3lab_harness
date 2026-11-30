@@ -153,8 +153,9 @@ describe("offline pack", () => {
     assert.match(wf, /case "\$v" in \*-\*\) echo "channel=beta"/);
     assert.match(wf, /--channel "\$CHANNEL"/);
     assert.match(wf, /sub="beta\/"/);
-    // No action that the workflow did not use before (new ones would have to be pinned to a full SHA).
+    // No action that the workflow did not use before (new ones would have to be pinned to a full SHA). Local
+    // workflows are ours; release-unix.yml uses only actions the Windows build action already uses.
     const used = new Set([...wf.matchAll(/uses:\s*([^\s#@]+)/g)].map((m) => m[1]));
-    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact"]);
+    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "./.github/workflows/release-unix.yml", "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact"]);
   });
 });

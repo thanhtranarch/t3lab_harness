@@ -1,4 +1,5 @@
-//! Secrets live in the OS keychain: Windows Credential Manager on Windows.
+//! Secrets live in the OS keychain: Windows Credential Manager, the macOS Keychain, or the Secret
+//! Service on Linux (GNOME Keyring, KWallet); without a Secret Service on Linux, saving a key fails with a message.
 //! The UI can set or delete a secret and ask whether it exists, but never read it back.
 //! The Core gets the values as environment variables at start. It can save the few names in
 //! CORE_WRITABLE (the APS refresh token, the proxy password of Settings → Network) by printing a `T3_SECRET_SET` line on its stdout, which

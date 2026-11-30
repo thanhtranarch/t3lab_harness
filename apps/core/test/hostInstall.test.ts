@@ -162,7 +162,9 @@ describe("one-click install of the add-ins", () => {
     await expect(p.installer.install("revit")).rejects.toBeInstanceOf(HostInstallError);
     expect(p.seen).toEqual([]);
     const l = setup({ platform: "linux" });
-    expect(await l.installer.statusOf("revit")).toMatchObject({ canInstall: false, detail: "The Revit add-in installs on Windows only." });
+    expect(await l.installer.statusOf("revit")).toMatchObject({ canInstall: false, windowsOnly: true, detail: "The Revit add-in installs on Windows only." });
+    expect((await l.installer.statusOf("autocad")).windowsOnly).toBe(true);
+    expect((await setup().installer.statusOf("revit")).windowsOnly).toBeUndefined();
     await expect(l.installer.install("revit")).rejects.toThrow(/Windows only/);
   });
 

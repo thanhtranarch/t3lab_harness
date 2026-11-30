@@ -15,6 +15,9 @@ summary: README "Download and update".
 - The Revit and AutoCAD add-ins are **not** part of a release: they live in
   thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
   Each Harness version pins one tested release of each in `addins.lock.json` ("Add-in releases" below).
+- The same tag also builds **Linux** (AppImage and .deb, x86_64) and **macOS** (Apple silicon .dmg)
+  without the Autodesk add-ins, in `.github/workflows/release-unix.yml`; see "Linux and macOS" below.
+  These run only for releases, never for pull requests.
 - **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) publishes to the **beta**
   channel only (`<base>/beta/latest.json` and `<base>/beta/index.html`); a plain tag publishes to
   **stable** (`<base>/latest.json`). Never both; a pre-release cannot be forced onto stable.
@@ -37,6 +40,10 @@ summary: README "Download and update".
 <base>/<version>/T3Lab-Harness-<version>-setup-win-x64.exe
 <base>/<version>/T3Lab-Harness-<version>-portable-win-x64.zip
 <base>/<version>/T3Lab-Harness-<version>-offline-win-x64.zip    (offline pack, see below)
+<base>/<version>/T3Lab-Harness-<version>-linux-x86_64.AppImage (+ .sig)   Linux, updates itself
+<base>/<version>/T3Lab-Harness-<version>-linux-amd64.deb (+ .sig)         Debian / Ubuntu
+<base>/<version>/T3Lab-Harness-<version>-macos-arm64.dmg                  macOS, first install
+<base>/<version>/T3Lab-Harness-<version>-macos-arm64.app.tar.gz (+ .sig)  macOS updater package
 <base>/<version>/SHA256SUMS.txt
 <base>/<version>/latest.json          copy, used for a rollback
 ```
@@ -60,6 +67,10 @@ The versioned files never change after upload (cache them forever).
 
 A beta `latest.json` also has `"channel": "beta"`, and its `page` is `<base>/beta/index.html`.
 When present, `offline` gives the URL and SHA-256 of the offline pack.
+With the Linux and macOS files, `platforms` also has `linux-x86_64` and `linux-x86_64-appimage` (the
+AppImage), `linux-x86_64-deb` (the .deb), `darwin-aarch64` and `darwin-aarch64-app` (the
+`.app.tar.gz`), each with its own `.sig`, and `downloads` lists every Linux and macOS file with its
+URL and SHA-256 (the app shows the one of its own file). The Windows fields do not change.
 
 Written by `scripts/release-manifest.mjs` (tests: `scripts/test/release.test.mjs`, `scripts/test/channels.test.mjs`).
 
@@ -302,7 +313,9 @@ What the workflow does:
    (`tauri.release.conf.json`, written by `release-check.mjs --write-config`) and the signing
    config: installer and its `.sig`, portable zip, signature check, silent per-user install, smoke
    test of the installed Core, uninstall; then the per-machine MSI and the offline pack.
-3. **publish** —4. **publish** — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
+3. **unix** (in parallel with the Windows job) — `release-unix.yml`: the Linux AppImage and .deb
+   and the macOS .dmg and updater package, smoke-tested (see "Linux and macOS").
+4. **publish** (after windows and unix) — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
    attaches them as an artifact; uploads the versioned files first, then `index.html` and
    `latest.json` (so `latest.json` never points to a missing file) with the cache headers above;
    reads the public `latest.json` back. The workflow summary says signed or "unsigned:
@@ -504,6 +517,56 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
   this app pins a newer release than the installed one, and "update the add-in" when a running
   add-in is outside the versions this app supports.
 
+## Linux and macOS
+
+Roadmap v2: "macOS/Linux builds (without Autodesk desktop bridges)". `release.yml` calls
+`.github/workflows/release-unix.yml` (job **unix**), so a tag builds every platform and one
+`latest.json` lists them all. CI minutes are scarce, so **pull requests never build Linux or macOS**
+(`ci.yml` stays Windows only); a manual run of "Release (Linux and macOS)" (Actions → Run workflow,
+with a version) builds and smoke-tests the files as workflow artifacts without publishing.
+
+| | Linux | macOS |
+|---|---|---|
+| Runner | `ubuntu-22.04` (glibc 2.35, WebKitGTK 4.1) | `macos-15` (Apple silicon) |
+| Files | `…-linux-x86_64.AppImage`, `…-linux-amd64.deb`, each with an updater `.sig` | `…-macos-arm64.dmg`, `…-macos-arm64.app.tar.gz` + `.sig` |
+| Resources | `package-resources.mjs --target linux-x64`: pinned Node and uv for linux-x64 (`runtime.json`) | `--target darwin-arm64` |
+| Updates | the AppImage replaces itself; the .deb is installed with `pkexec dpkg -i` (password prompt) | the `.app` is replaced from the `.app.tar.gz` |
+| Data | `$XDG_DATA_HOME/t3lab-harness` (`~/.local/share`) | `~/Library/Application Support/T3Lab Harness` |
+| Keys | Secret Service (GNOME Keyring, KWallet) | Keychain |
+| Machine policy | `/etc/t3lab/policy.json` | `/Library/Application Support/T3Lab/policy.json` |
+
+**What each job checks:** the packaged Core and CLI with the bundled Node (`smoke-core.mjs`), then
+the built app itself (`scripts/smoke-app.mjs`): it starts the app (Linux: under `xvfb-run`, the
+installed .deb and the AppImage; macOS: the .app), waits for "Core listening" in the Shell's
+log, asks that Core for `/health`, stops the app and checks that the Core stopped with it. The
+AppImage runs with `APPIMAGE_EXTRACT_AND_RUN=1` (runners have no FUSE); its launcher keeps the
+stop signal to itself, so the script then stops the launcher's process group.
+
+**Not in these builds:** the Revit and AutoCAD add-ins (no build ships them; they run with Revit and
+AutoCAD on Windows, so off Windows `hostAddins.status` answers `windowsOnly` and Connections → Revit
+and AutoCAD add-ins shows "Windows only"), the offline pack and the MSI. **No Intel Mac build:**
+`onnxruntime` and `sentencepiece` in `apps/knowledge-py/uv.lock` have no macOS x86_64 wheel, so the
+knowledge worker could not install there.
+
+**macOS signing and notarization, optional.** Without secrets the job builds an unsigned app,
+says so with a notice, and the download page tells users to open it with right-click → Open.
+With them, the job imports the certificate into a temporary keychain, signs the bundled `node`
+(hardened runtime, `src-tauri/macos/node.entitlements`: JIT, unsigned executable memory, no
+library validation) and `uv`, then Tauri signs and notarizes the app; the job checks it with
+`codesign --verify`, `spctl --assess` and `stapler validate`.
+
+| Name | Where | Value |
+|---|---|---|
+| `APPLE_CERTIFICATE` | **Secret** | base64 of the exported "Developer ID Application" .p12 (`base64 -i cert.p12`) |
+| `APPLE_CERTIFICATE_PASSWORD` | **Secret** | the .p12 password |
+| `APPLE_SIGNING_IDENTITY` | Secret, optional | e.g. `Developer ID Application: T3Lab (TEAMID)`; default: the first such identity in the certificate |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | **Secrets** | notarization with an Apple ID and an app-specific password |
+| or `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` | **Secrets** | notarization with an App Store Connect API key (key id, issuer id, content of the .p8) |
+
+Certificate without notarization secrets: signed, not notarized (Gatekeeper still warns). The
+publish job passes the mode to the download page (`--mac-signing`). The variable names are the ones
+Tauri's macOS signing guide uses (v2.tauri.app/distribute/sign/macos); not run yet.
+
 ## Per-machine MSI (IT)
 
 `release.yml` passes `msi: "true"` to the Windows action: after every NSIS step it builds a
@@ -579,6 +642,11 @@ user's click (docs/architecture.md 6.7):
 
 ## Not done
 
+- **macOS was not built or run yet**: `release-unix.yml`'s macOS job, the .dmg, signing,
+  notarization and the update from one macOS version to the next are untested until the first
+  tagged release or a manual run of the workflow. The Linux build was built and started locally
+  (Ubuntu 24.04, xvfb); the Linux job itself has not run on GitHub yet, nor a real update of an
+  AppImage or a .deb from one version to the next.
 - No delta updates, no download in the background.
 - The offline pack has not been run end to end on a Windows PC without internet; the knowledge
   files rely on uv accepting a copied cache with `UV_OFFLINE=1` [VERIFY on Windows].

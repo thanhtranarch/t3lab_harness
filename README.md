@@ -569,6 +569,15 @@ Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and pu
 - **Offline pack:** for an office without internet, the download page has `T3Lab-Harness-<version>-offline-win-x64.zip` with the installer and the OCR and embedding files (the add-ins: see docs/it-deployment.md). Settings → Updates → **Install from offline pack** takes the folder or the zip, checks the signed file list, every file and the installer's signature, then installs (never an older version) and copies the OCR / embedding files so Connections → OCR engine installs without the internet.
 - Builds without an update address (local builds, CI test builds, the browser build) say "Updates are off" and never call out.
 
+### macOS and Linux
+
+The same release also has builds for **macOS on Apple silicon** (`T3Lab-Harness-<version>-macos-arm64.dmg`, macOS 11 or later) and **Linux x86_64** (`T3Lab-Harness-<version>-linux-x86_64.AppImage` and `T3Lab-Harness-<version>-linux-amd64.deb`, glibc 2.35 or later, for example Ubuntu 22.04+ or Debian 12+). They have the same app, Core, `t3lab` CLI and knowledge worker, but **not the Revit and AutoCAD add-ins**: those run only with Revit and AutoCAD on Windows, so Connections → Revit and AutoCAD add-ins shows **Windows only** for them. The Autodesk cloud connection (APS / ACC) works.
+
+- **macOS:** open the .dmg and drag **T3Lab Harness** to Applications. Until a release is signed and notarized (docs/release.md), macOS says it cannot check the app: open it the first time with right-click → **Open**, or run `xattr -dr com.apple.quarantine "/Applications/T3Lab Harness.app"`. Data: `~/Library/Application Support/T3Lab Harness/`. Keys go to the macOS Keychain.
+- **Linux, AppImage:** `chmod +x T3Lab-Harness-*.AppImage`, then run it from any folder. **.deb:** `sudo apt install ./T3Lab-Harness-*-linux-amd64.deb`; the app is then in the menu. Data: `~/.local/share/t3lab-harness/` (or `$XDG_DATA_HOME`). Keys go to the Secret Service (GNOME Keyring or KWallet); without one, saving a key in the app fails and says so, and you can set keys as environment variables instead.
+- **Updates:** Settings → Updates works as on Windows: the AppImage replaces itself, the .deb installs the new package (it asks for your password), the macOS app replaces itself. The offline pack and the IT MSI are Windows only; the machine policy file is `/Library/Application Support/T3Lab/policy.json` on macOS and `/etc/t3lab/policy.json` on Linux.
+- No Intel Mac build: the knowledge worker's OCR and embedding packages have no macOS x86_64 wheels.
+
 ## Check it
 
 ```bash

@@ -122,6 +122,8 @@ export interface HostAddinStatus {
   canInstall: boolean;
   /** Why install is not possible here, when it is not. */
   detail?: string;
+  /** The Core runs on macOS or Linux: Revit and AutoCAD for Windows (and so the add-ins) are Windows only. */
+  windowsOnly?: boolean;
   /** A job in progress, or the last one. */
   job?: HostAddinJob;
 }

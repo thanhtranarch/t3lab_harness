@@ -149,9 +149,19 @@ jobs:
           path: ${{ steps.build.outputs.msi-path }}
           if-no-files-found: error
 
+  # Linux AppImage/.deb and macOS .dmg without the Autodesk add-ins (release-unix.yml; release runs only).
+  unix:
+    name: Linux and macOS
+    needs: check
+    uses: ./.github/workflows/release-unix.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      update_url: ${{ needs.check.outputs.update_url }}
+    secrets: inherit
+
   publish:
     name: latest.json, download page and upload
-    needs: [check, windows]
+    needs: [check, windows, unix]
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -179,7 +189,7 @@ jobs:
             base="https://downloads.invalid/t3lab-harness"
             echo "::warning::T3LAB_UPLOAD_PUBLIC_BASE_URL is not set: the URLs in latest.json point to $base. Set it before you publish."
           fi
-          node scripts/release-manifest.mjs --version "$VERSION" --channel "$CHANNEL" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md --signing "${SIGNING:-unsigned}"
+          node scripts/release-manifest.mjs --version "$VERSION" --channel "$CHANNEL" --base-url "$base" --in artifacts --out site --notes-file artifacts/release-notes/release-notes.md --signing "${SIGNING:-unsigned}" --mac-signing "${{ needs.unix.outputs.mac-signing }}"
           if [ "$CHANNEL" = "beta" ]; then cat site/beta/latest.json; else cat site/latest.json; fi
           if [ "$SIGNING" = "pfx" ] || [ "$SIGNING" = "trusted-signing" ]; then
             echo "Code signing: **signed** ($SIGNING)." >> "$GITHUB_STEP_SUMMARY"

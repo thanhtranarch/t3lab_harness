@@ -13,6 +13,9 @@
  * The Revit and AutoCAD add-ins are not shipped: the app installs the release of their own repositories
  * pinned in packages/protocol/src/addins.lock.json, on the user's click (docs/architecture.md 6.7).
  *
+ * On Linux and macOS (--target linux-x64 or darwin-arm64) the build is the same without Windows-only parts;
+ * the Core reports the Autodesk add-ins as "Windows only" there.
+ *
  * Usage: node scripts/package-resources.mjs [--target win-x64|linux-x64|darwin-arm64] [--skip-node]
  */
 import { execFileSync } from "node:child_process";

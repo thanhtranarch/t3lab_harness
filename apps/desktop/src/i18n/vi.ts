@@ -2132,6 +2132,8 @@ export const vi: Catalogue = {
     failed: "Không thành công. Bộ cài báo:",
     restart: "{b} để nạp add-in. Ứng dụng không bao giờ tự đóng nó.",
     restartB: "Khởi động lại {app}",
+    windowsOnly: "Chỉ có trên Windows",
+    windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
   },
   phone: {
     pairTitle: "Ghép đôi với máy tính của bạn",
