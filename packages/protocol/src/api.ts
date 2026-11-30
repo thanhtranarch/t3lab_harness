@@ -36,10 +36,7 @@ import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
-
-/** Base64 characters per image (about 3.7 MB of image). The Core's WebSocket frame limit fits MAX_IMAGES of them. */
-export const MAX_IMAGE_BASE64 = 5_000_000;
-export const MAX_IMAGES = 4;
+import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({

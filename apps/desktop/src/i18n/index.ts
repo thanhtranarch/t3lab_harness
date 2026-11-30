@@ -1,6 +1,5 @@
 import { Fragment, createElement, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { en } from "./en";
-import { vi } from "./vi";
+import type { en } from "./en";
 
 /**
  * The UI's message catalogue and language (docs/architecture.md 12.2, "Vietnamese UI").
@@ -30,7 +29,15 @@ export type Catalogue = { [N in keyof En]: { [K in keyof En[N]]: En[N][K] extend
 export type MessageKey = { [N in keyof En & string]: `${N}.${keyof En[N] & string}` }[keyof En & string];
 export type Vars = Record<string, string | number>;
 
-export const CATALOGUES: Record<Lang, Messages> = { en: en as Messages, vi: vi as Messages };
+const catalogues: Partial<Record<Lang, Messages>> = {};
+const loaders: Record<Lang, () => Promise<Messages>> = {
+  en: () => import("./en").then(({ en }) => en),
+  vi: () => import("./vi").then(({ vi }) => vi),
+};
+
+export async function loadLanguage(language: Lang): Promise<void> {
+  if (!catalogues[language]) catalogues[language] = await loaders[language]();
+}
 
 // ---- the language store -------------------------------------------------------------
 
@@ -65,7 +72,9 @@ function savedPref(): LanguagePref {
 
 let pref: LanguagePref = savedPref();
 let lang: Lang = resolveLang(pref);
+let requestedPref = pref;
 const listeners = new Set<() => void>();
+let languageRequest = 0;
 
 function applyDocumentLang() {
   try {
@@ -76,21 +85,27 @@ function applyDocumentLang() {
 }
 applyDocumentLang();
 
-function notify() {
-  const next = resolveLang(pref);
-  if (next === lang) return;
-  lang = next;
-  applyDocumentLang();
-  for (const l of listeners) l();
-}
-
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("languagechange", () => pref === "system" && notify());
+  window.addEventListener("languagechange", () => {
+    if (requestedPref === "system") void setLanguagePref("system", { remember: false }).catch(() => {});
+  });
 }
 
-/** Sets the language (and remembers it in this browser, so the first paint is right before the Core answers). */
-export function setLanguagePref(p: LanguagePref, opts: { remember?: boolean } = {}): void {
+/** Keep the current language visible until the requested catalogue is available. */
+export async function setLanguagePref(p: LanguagePref, opts: { remember?: boolean } = {}): Promise<boolean> {
+  const request = ++languageRequest;
+  requestedPref = p;
+  const next = resolveLang(p);
+  try {
+    if (!catalogues[next]) await loadLanguage(next);
+  } catch (error) {
+    if (request !== languageRequest) return false;
+    requestedPref = pref;
+    throw error;
+  }
+  if (request !== languageRequest) return false;
   pref = p;
+  lang = next;
   if (opts.remember !== false) {
     try {
       globalThis.localStorage?.setItem(STORAGE_KEY, p);
@@ -98,9 +113,9 @@ export function setLanguagePref(p: LanguagePref, opts: { remember?: boolean } = 
       // private mode
     }
   }
-  const before = lang;
-  notify();
-  if (before === lang) for (const l of listeners) l();
+  applyDocumentLang();
+  for (const l of listeners) l();
+  return true;
 }
 
 export const getLanguagePref = (): LanguagePref => pref;
@@ -134,7 +149,7 @@ function lookup(l: Lang, key: string): Leaf | undefined {
   const dot = key.indexOf(".");
   const ns = key.slice(0, dot);
   const k = key.slice(dot + 1);
-  return CATALOGUES[l][ns]?.[k] ?? CATALOGUES.en[ns]?.[k];
+  return catalogues[l]?.[ns]?.[k] ?? catalogues.en?.[ns]?.[k];
 }
 
 function pick(l: Lang, leaf: Leaf, vars?: Record<string, unknown>): string {

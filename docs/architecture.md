@@ -106,6 +106,11 @@ Reasons:
    able to reach the Core when the main window is closed (tray mode). A crash in an agent or
    MCP server must not close the UI.
 
+The frontend loads the desktop or paired-device entry and the preferred catalogue in parallel.
+Desktop Chat is ready first. Other desktop screens, the Chat graph and sequence, and the PDF
+renderer load on demand. The Core benchmark keeps a 120 KB gzip budget for the main UI chunk
+and a 175 KiB gzip budget for the full desktop startup path including the larger of EN and VI.
+
 Honest cost:
 
 - We bundle Node for the Core, so the installer is **not** tiny. Estimate: 90–140 MB
@@ -2840,6 +2845,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | API | WebSocket JSON-RPC on `127.0.0.1` with a new token at each start, zod schemas in `packages/protocol` |
 | Events | SQLite append-only event store, `seq` per conversation, replay with "events after seq N" |
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
+| Desktop startup | Separate desktop and paired-device entry points, one catalogue per startup, and lazy loading for secondary screens, diagrams and the PDF renderer. The benchmark checks all JavaScript needed to reach desktop Chat. **Not done** — cold-start measurements from installed Windows and macOS releases. |
 | v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |

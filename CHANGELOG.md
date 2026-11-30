@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Faster desktop startup.** Load the active language and Chat at startup. Load other screens, diagrams and the PDF renderer when opened. The performance benchmark checks the combined size of the startup scripts.
+
 - **Enterprise model providers.** Connections → Providers adds Claude on Amazon Bedrock and Google Vertex AI, and Azure OpenAI deployments. Models are discovered at runtime. Credentials are stored in Windows Credential Manager in the app or set through environment variables in development. Edits publish a complete, separate credential set. Fallback asks again after the cloud account changes.
 
 - **Fixed: the installed Windows app could show only a black window.** The Shell started the Core on the main thread before the window could draw, and quit without a message if the Core failed. The window now opens at once and the Core starts in the background. WebView2's Local Network Access check, which blocks the page from connecting to the Core on `127.0.0.1`, is turned off for the app's own window, and the window's security policy now allows WebAssembly (the IFC viewer).

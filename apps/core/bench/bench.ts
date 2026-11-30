@@ -40,6 +40,34 @@ const time = async <T>(f: () => Promise<T> | T): Promise<[number, T]> => {
 };
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
+/** Count the files fetched before desktop Chat, including shared chunks and one language. */
+function desktopStartupBytes(dist: string): number {
+  const manifest = JSON.parse(readFileSync(join(dist, ".vite/manifest.json"), "utf8")) as Record<string, {
+    file: string; name?: string; imports?: string[]; dynamicImports?: string[];
+  }>;
+  const entry = manifest["index.html"];
+  const children = entry?.dynamicImports ?? [];
+  const app = children.find((id) => manifest[id]?.name === "App");
+  const bridge = children.find((id) => id.includes("@tauri-apps/api/core.js"));
+  if (!app || !bridge) throw new Error("The desktop entry is missing the App or Tauri bridge in the Vite manifest");
+  const roots = ["index.html", app, bridge];
+
+  function total(lang: "en" | "vi"): number {
+    const files = new Set(["boot.js"]);
+    const visit = (id: string) => {
+      const chunk = manifest[id];
+      if (!chunk) throw new Error(`The Vite manifest is missing ${id}`);
+      if (files.has(chunk.file)) return;
+      files.add(chunk.file);
+      for (const dep of chunk.imports ?? []) visit(dep);
+    };
+    for (const id of [...roots, `src/i18n/${lang}.ts`]) visit(id);
+    return [...files].reduce((sum, file) => sum + gzipSync(readFileSync(join(dist, file))).length, 0);
+  }
+
+  return Math.max(total("en"), total("vi"));
+}
+
 // A 60-sheet A1 set with a realistic amount of text per sheet.
 function bigSet(): Buffer {
   const pages: PdfPage[] = [];
@@ -77,11 +105,15 @@ async function main() {
   for (const c of EVAL_CASES) caseMs.push((await runCase(c, { accountId: "mock", model: "mock-echo", reasoning: "off", instructions: "", maxSteps: 16, toolResultChars: 50_000 }, { providers, drawings })).durationMs);
   results.push({ name: "Harness time per eval case (mock model, median)", value: median(caseMs), unit: "ms", budget: 1500 });
 
-  // 4. UI main chunk, if the UI was built (pnpm build).
-  const assets = join(repo, "apps/desktop/dist/assets");
+  // 4. UI entry and all desktop startup JS, if the UI was built (pnpm build).
+  const dist = join(repo, "apps/desktop/dist");
+  const assets = join(dist, "assets");
   if (existsSync(assets)) {
     const main = readdirSync(assets).filter((f) => /^index-.*\.js$/.test(f)).map((f) => join(assets, f)).sort((a, b) => statSync(b).size - statSync(a).size)[0];
     if (main) results.push({ name: "UI main chunk (gzip)", value: Math.round(gzipSync(readFileSync(main)).length / 1024), unit: "KB", budget: 120 });
+  }
+  if (existsSync(join(dist, ".vite/manifest.json"))) {
+    results.push({ name: "Desktop startup JS (gzip)", value: Math.ceil(desktopStartupBytes(dist) / 1024), unit: "KiB", budget: 175, note: "larger of EN and VI" });
   }
 
   // 5. OCR of one A1 sheet, only when asked and the worker is installed for development.
