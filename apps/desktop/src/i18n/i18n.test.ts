@@ -2,10 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RequestSchemas } from "@t3lab/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { en } from "./en";
 import { vi } from "./vi";
-import { CATALOGUES, formatDate, formatDuration, formatNumber, formatRelative, getLang, makeT, resolveLang, setLanguagePref, t, translate, type MessageKey } from "./index";
+import { formatDate, formatDuration, formatNumber, formatRelative, getLang, loadLanguage, makeT, resolveLang, setLanguagePref, t, translate, type MessageKey, type Messages } from "./index";
 import { localSpanLabel, localSequence } from "./flow";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
@@ -18,7 +18,7 @@ function sources(dir: string): string[] {
   });
 }
 
-const leaf = (ns: string, k: string, l: "en" | "vi") => CATALOGUES[l][ns]?.[k];
+const leaf = (ns: string, k: string) => (en as Messages)[ns]?.[k];
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 afterEach(() => setLanguagePref("en", { remember: false }));
@@ -33,14 +33,14 @@ describe("catalogue", () => {
       // Calls: t("ns.key"), t.rich("ns.key"), tr("ns.key").
       for (const m of text.matchAll(/\b(?:t|tr|t\.rich)\(\s*"([A-Za-z]+)\.([A-Za-z0-9]+)"/g)) {
         used++;
-        if (leaf(m[1]!, m[2]!, "en") === undefined) missing.push(`${f}: ${m[1]}.${m[2]}`);
+        if (leaf(m[1]!, m[2]!) === undefined) missing.push(`${f}: ${m[1]}.${m[2]}`);
       }
       // Keys stored in maps and passed to t() later: "ns.camelKey" where ns is a namespace (typed as
       // MessageKey there, so typecheck also catches them). Lower-case ones are event and RPC names.
       for (const m of text.matchAll(/"([a-z][A-Za-z]+)\.([a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)"/g)) {
         if (!namespaces.has(m[1]!) || `${m[1]}.${m[2]}` in RequestSchemas) continue;
         used++;
-        if (leaf(m[1]!, m[2]!, "en") === undefined) missing.push(`${f}: ${m[1]}.${m[2]}`);
+        if (leaf(m[1]!, m[2]!) === undefined) missing.push(`${f}: ${m[1]}.${m[2]}`);
       }
     }
     expect(missing).toEqual([]);
@@ -74,7 +74,15 @@ describe("catalogue", () => {
   });
 });
 
+it("keeps the latest choice when an earlier catalogue is still loading", async () => {
+  const loading = setLanguagePref("vi", { remember: false });
+  await setLanguagePref("en", { remember: false });
+  await expect(loading).resolves.toBe(false);
+  expect(getLang()).toBe("en");
+});
+
 describe("translate", () => {
+  beforeAll(() => loadLanguage("vi"));
   it("interpolates and picks English plural forms; Vietnamese has one form", () => {
     expect(translate("en", "run.files", { count: 1 })).toBe("1 file");
     expect(translate("en", "run.files", { count: 3 })).toBe("3 files");
@@ -92,19 +100,19 @@ describe("translate", () => {
     expect(node.props.children).toEqual(["Trợ lý", " muốn chạy ", "files.write"]);
   });
 
-  it("switches at once and follows the system language for 'system'", () => {
-    setLanguagePref("vi", { remember: false });
+  it("switches to the loaded language and follows the system language for 'system'", async () => {
+    await setLanguagePref("vi", { remember: false });
     expect(getLang()).toBe("vi");
     expect(t("common.cancel")).toBe("Hủy");
-    setLanguagePref("en", { remember: false });
+    await setLanguagePref("en", { remember: false });
     expect(t("common.cancel")).toBe("Cancel");
     expect(resolveLang("system", "vi")).toBe("vi");
     expect(resolveLang("system", "en")).toBe("en");
     expect(resolveLang("en", "vi")).toBe("en");
   });
 
-  it("protocol labels of the timeline, graph and sequence are shown in Vietnamese", () => {
-    setLanguagePref("vi", { remember: false });
+  it("protocol labels of the timeline, graph and sequence are shown in Vietnamese", async () => {
+    await setLanguagePref("vi", { remember: false });
     expect(localSpanLabel("Turn 2")).toBe("Lượt 2");
     expect(localSpanLabel("Asked Fake Agent")).toBe("Đã hỏi Fake Agent");
     expect(localSpanLabel("Judge chose B (merged). better")).toBe("Giám khảo chọn B (đã gộp). better");
@@ -112,7 +120,7 @@ describe("translate", () => {
     const m = localSequence({ participants: [{ id: "u", alias: "U", label: "You", shape: "actor", kind: "user" }], items: [{ kind: "note", over: ["u"], text: "Consent: send this chat to a cloud account?", full: "", eventId: "e", index: 0, type: "x" }], count: 1 });
     expect(m.participants[0]!.label).toBe("Bạn");
     expect((m.items[0] as { text: string }).text).toBe("Đồng ý: gửi chat này tới một tài khoản đám mây?");
-    setLanguagePref("en", { remember: false });
+    await setLanguagePref("en", { remember: false });
     expect(localSpanLabel("Turn 2")).toBe("Turn 2");
   });
 });

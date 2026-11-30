@@ -14,8 +14,8 @@ describe("start-up error screen", () => {
     expect(html).toContain('role="alert"');
   });
 
-  it("is translated", () => {
-    setLanguagePref("vi", { remember: false });
+  it("is translated", async () => {
+    await setLanguagePref("vi", { remember: false });
     const html = renderToStaticMarkup(<StartupError kind="ui" detail="TypeError: x" />);
     expect(html).toContain("Cửa sổ ứng dụng gặp lỗi");
     expect(html).toContain("Tải lại cửa sổ");

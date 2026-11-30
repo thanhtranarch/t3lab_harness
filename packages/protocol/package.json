@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Shared types and schemas between the T3Lab Harness UI and Core.",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

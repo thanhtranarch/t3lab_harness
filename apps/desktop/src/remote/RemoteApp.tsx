@@ -15,20 +15,32 @@ import { scopeLabel } from "../i18n/labels";
 function PhoneLanguage() {
   const t = useT();
   const pref = useLanguagePref();
+  const [error, setError] = useState<string>();
+  const chooseLanguage = async (language: LanguagePref) => {
+    setError(undefined);
+    try {
+      await setLanguagePref(language);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
   const options: { id: LanguagePref; label: string }[] = [
     { id: "en", label: "English" },
     { id: "vi", label: "Tiếng Việt" },
     { id: "system", label: t("language.system") },
   ];
   return (
-    <div className="lang-options" role="radiogroup" aria-label={t("language.title")}>
-      {options.map((o) => (
-        <label key={o.id} className="lang-option">
-          <input type="radio" name="phone-language" checked={pref === o.id} onChange={() => setLanguagePref(o.id)} />
-          <span>{o.label}</span>
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="lang-options" role="radiogroup" aria-label={t("language.title")}>
+        {options.map((o) => (
+          <label key={o.id} className="lang-option">
+            <input type="radio" name="phone-language" checked={pref === o.id} onChange={() => void chooseLanguage(o.id)} />
+            <span>{o.label}</span>
+          </label>
+        ))}
+      </div>
+      {error && <p className="hint err" role="alert">{error}</p>}
+    </>
   );
 }
 
