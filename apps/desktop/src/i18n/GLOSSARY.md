@@ -53,6 +53,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Handoff, hand off | Chuyển giao |
 | Delegate, delegated | Giao việc, được giao |
 | Parallel + judge | Song song + giám khảo |
+| Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |
 | Context, Context Inspector | Ngữ cảnh, Trình xem ngữ cảnh |

@@ -20,7 +20,7 @@ export const DEVICE_SCOPE_LABEL: Record<DeviceScope, string> = {
 export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
   read: "See conversations, their events, waiting approvals and change sets",
   approve: "Answer permission requests, handoffs, agents' questions and cloud fallback cards; accept memory proposals; apply file and Revit change sets and batch writes",
-  send: "Write prompts, pick the agent and model, run pipelines, parallel runs and batches, hand off a chat, stop a run",
+  send: "Write prompts, pick the agent and model, run pipelines, parallel runs, group chats and batches, hand off a chat, stop a run",
 };
 
 /**
@@ -64,8 +64,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "skills.list",
     // The agent, provider account and model of a chat: read-only lists, never keys or server addresses.
     "agents.list", "providers.list", "provider.models",
-    // Hub: saved pipelines (run, not edit), parallel + judge, handoff.
-    "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    // Hub: saved pipelines (run, not edit), parallel + judge, group chat, handoff.
+    "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
     // Batch runs: start from a saved or recent configuration, follow, stop, read the report.
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel",
     // `/` commands and `@` mentions in the chat's project folder.
