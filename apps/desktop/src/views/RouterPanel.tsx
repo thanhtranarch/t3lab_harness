@@ -1,7 +1,8 @@
-import { ROUTE_TAGS, formatCost, routeKey, routeLabel, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
+import { ROUTE_TAGS, formatCost, routeKey, routeLabel, type AutoModelSettings, type AutoModelStats, type LearnedRow, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { AutoStats, PoolPicker, useModelLists } from "./AutoPool";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -121,7 +122,52 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
         </div>
         {Object.keys(table.routes).length || table.fallback ? <RouteList table={table} label={label} /> : <p className="t3-muted">{t("route.none")}</p>}
       </div>
+
+      <AutoSection accounts={accounts} />
     </section>
+  );
+}
+
+/** Auto model: the Assistant's pool, what real runs taught and what Auto saved. */
+function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
+  const t = useT();
+  const core = useCore();
+  const [settings, setSettings] = useState<AutoModelSettings>();
+  const [stats, setStats] = useState<{ stats: AutoModelStats; learned: LearnedRow[] }>();
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<string>();
+  const [error, setError] = useState<string>();
+  const lists = useModelLists(accounts, editing);
+  useEffect(() => {
+    core.call("autoModel.get", {}).then(setSettings).catch(() => {});
+    core.call("autoModel.stats", {}).then(setStats).catch(() => {});
+  }, [core]);
+  if (!settings) return null;
+  const save = () => {
+    setError(undefined);
+    core.call("autoModel.set", { settings }).then((s) => { setSettings(s); setStatus(t("auto.savedPool")); setEditing(false); }, (e: Error) => setError(e.message));
+  };
+  return (
+    <div className="auto-section">
+      <h3 className="t3-label">{t("auto.title")}</h3>
+      <p className="t3-muted lead">{t("auto.lead")}</p>
+      <div className="ocr-head">
+        <span>{settings.assistant.models.length ? t("auto.assistantPool", { count: settings.assistant.models.length }) : t("auto.assistantPoolEmpty")}</span>
+        {!editing && <button className="t3-btn t3-btn--sm" onClick={() => { setStatus(undefined); setEditing(true); }}>{t("auto.editPool")}</button>}
+      </div>
+      {editing && (
+        <>
+          <PoolPicker pool={settings.assistant} set={(assistant) => setSettings({ ...settings, assistant })} accounts={accounts} lists={lists} name="assistant-pool" />
+          <div className="perm-actions">
+            <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={save}>{t("common.save")}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setEditing(false)}>{t("common.cancel")}</button>
+          </div>
+        </>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      {status && <p className="t3-faint hint" role="status">{status}</p>}
+      {stats && <AutoStats stats={stats.stats} learned={stats.learned} />}
+    </div>
   );
 }
 
