@@ -18,7 +18,7 @@ describe("Managed by your organization", () => {
 
   it("the summary lists every field in force, the file and the reason a file is broken", () => {
     const html = renderToStaticMarkup(<PolicySummary state={state({ policy: { ...LOCKED_POLICY }, error: "Not valid JSON" })} />);
-    for (const text of ["Permission mode: at most Read-only", "Phones and other devices: off", "External agents: off", "t3lab CLI access: off", "Extensions and mcp.json servers: off", "MCP catalogue: off", "Cloud model providers: off", "In-app updates: off", "has an error", "policy.json", "Not valid JSON"]) expect(html).toContain(text);
+    for (const text of ["Permission mode: at most Read-only", "Phones and other devices: off", "External agents: off", "t3lab CLI access: off", "Publishing agents (A2A): off", "Extensions and mcp.json servers: off", "MCP catalogue: off", "Cloud model providers: off", "In-app updates: off", "has an error", "policy.json", "Not valid JSON"]) expect(html).toContain(text);
     expect(html).not.toContain("Fallback to a cloud model");
   });
 

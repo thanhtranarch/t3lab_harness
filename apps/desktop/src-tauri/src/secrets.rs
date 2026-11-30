@@ -8,6 +8,13 @@
 //! the name the Core gives each server (`keyRefFor` in apps/core/src/providers/servers.ts). They
 //! are never written to accounts.json; at start the Shell reads the server ids from that file
 //! and hands each key that exists to the Core as an environment variable.
+//!
+//! Keys of remote A2A agents (docs/architecture.md 5.2) work the same way: `T3_A2A_KEY_<ID>`
+//! (`a2aKeyRef` in packages/protocol/src/a2a.ts), with the ids read from a2a-agents.json.
+//!
+//! Keys of Builder tools are stored as `T3_TOOL_KEY_<TOOL>__<NAME>` (`userToolKeyRef` in
+//! packages/protocol/src/userTools.ts). They are never written to user-tools.json; at start the
+//! Shell reads the tool ids and key names from that file and hands each key that exists to the Core.
 
 use std::path::Path;
 
@@ -31,6 +38,35 @@ const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD"];
 /// Prefix of a custom server's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
 pub const SERVER_KEY_PREFIX: &str = "T3_SERVER_KEY_";
 
+/// Prefix of a remote A2A agent's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
+pub const A2A_KEY_PREFIX: &str = "T3_A2A_KEY_";
+
+/// A name of the form `T3_A2A_KEY_<ID>`.
+pub fn is_a2a_key(name: &str) -> bool {
+    name.strip_prefix(A2A_KEY_PREFIX).is_some_and(|rest| {
+        (1..=64).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// The keychain name of a remote agent's key, as the Core computes it: `a2a-checker-1a2b` → `T3_A2A_KEY_CHECKER_1A2B`.
+pub fn a2a_key_ref(id: &str) -> String {
+    let rest = id.strip_prefix("a2a-").unwrap_or(id);
+    let mapped: String = rest.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    format!("{A2A_KEY_PREFIX}{mapped}")
+}
+
+/// The key names of the remote agents in a2a-agents.json (`{"agents":[{"id":"a2a-..."}]}`). A broken file gives none.
+pub fn a2a_key_names(agents_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(agents_json) else { return vec![] };
+    let Some(list) = v.get("agents").and_then(|s| s.as_array()) else { return vec![] };
+    list.iter()
+        .filter_map(|s| s.get("id")?.as_str())
+        .filter(|id| id.starts_with("a2a-") && id.len() <= 64)
+        .map(a2a_key_ref)
+        .filter(|n| is_a2a_key(n))
+        .collect()
+}
+
 /// A name of the form `T3_SERVER_KEY_<ID>`.
 pub fn is_server_key(name: &str) -> bool {
     name.strip_prefix(SERVER_KEY_PREFIX).is_some_and(|rest| {
@@ -38,11 +74,46 @@ pub fn is_server_key(name: &str) -> bool {
     })
 }
 
-/// A name the keychain may hold: a fixed one, or a custom server's key.
+/// Prefix of a Builder tool's key: `T3_TOOL_KEY_<TOOL>__<NAME>`.
+pub const TOOL_KEY_PREFIX: &str = "T3_TOOL_KEY_";
+
+fn is_tool_part(s: &str, max: usize) -> bool {
+    (1..=max).contains(&s.len())
+        && s.bytes().next().is_some_and(|b| b.is_ascii_uppercase())
+        && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A name of the form `T3_TOOL_KEY_<TOOL>__<NAME>` (tool id upper-cased, both at most 40).
+pub fn is_tool_key(name: &str) -> bool {
+    name.strip_prefix(TOOL_KEY_PREFIX)
+        .and_then(|rest| rest.split_once("__"))
+        .is_some_and(|(tool, key)| is_tool_part(tool, 40) && is_tool_part(key, 40))
+}
+
+/// The key names of the tools in user-tools.json (`{"tools":[{"def":{"id":..,"secrets":[..]}}]}`). A broken file gives none.
+pub fn tool_key_names(user_tools_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(user_tools_json) else { return vec![] };
+    let Some(list) = v.get("tools").and_then(|s| s.as_array()) else { return vec![] };
+    let mut out = vec![];
+    for t in list {
+        let Some(def) = t.get("def") else { continue };
+        let Some(id) = def.get("id").and_then(|x| x.as_str()) else { continue };
+        let Some(secrets) = def.get("secrets").and_then(|x| x.as_array()) else { continue };
+        for name in secrets.iter().filter_map(|x| x.as_str()) {
+            let full = format!("{TOOL_KEY_PREFIX}{}__{name}", id.to_ascii_uppercase());
+            if is_tool_key(&full) {
+                out.push(full);
+            }
+        }
+    }
+    out
+}
+
+/// A name the keychain may hold: a fixed one, a custom server's key, a Builder tool's key or a remote A2A agent's key.
 pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
-        || is_cloud_key(name) || is_server_key(name)
+        || is_cloud_key(name) || is_server_key(name) || is_tool_key(name) || is_a2a_key(name)
 }
 
 fn valid_cloud_ref(value: &str) -> bool {
@@ -223,6 +294,38 @@ mod tests {
         assert_eq!(server_key_names(json), vec!["T3_SERVER_KEY_OFFICE_GPU_1A2B", "T3_SERVER_KEY_LM_STUDIO_00FF"]);
         assert!(server_key_names("not json").is_empty());
         assert!(server_key_names("{\"servers\":3}").is_empty());
+    }
+
+    #[test]
+    fn allows_a2a_keys_by_pattern_and_reads_ids_like_the_core() {
+        assert!(is_allowed("T3_A2A_KEY_CHECKER_1A2B"));
+        assert!(!is_allowed("T3_A2A_KEY_"));
+        assert!(!is_allowed("T3_A2A_KEY_lower"));
+        assert!(!is_allowed(&format!("T3_A2A_KEY_{}", "A".repeat(65))));
+        assert!(!core_writable("T3_A2A_KEY_X"));
+        assert_eq!(a2a_key_ref("a2a-checker-1a2b"), "T3_A2A_KEY_CHECKER_1A2B");
+        let json = r#"{"version":1,"agents":[{"id":"a2a-checker-1a2b"},{"id":"srv-x"},{"name":"no id"},{"id":"a2a-office-ffff"}],"contexts":{}}"#;
+        assert_eq!(a2a_key_names(json), vec!["T3_A2A_KEY_CHECKER_1A2B", "T3_A2A_KEY_OFFICE_FFFF"]);
+        assert!(a2a_key_names("not json").is_empty());
+        assert!(a2a_key_names("{\"agents\":3}").is_empty());
+    }
+
+    #[test]
+    fn allows_tool_keys_by_pattern_only() {
+        assert!(is_allowed("T3_TOOL_KEY_WEATHER__API_KEY"));
+        assert!(is_allowed("T3_TOOL_KEY_MY_TOOL_2__TOKEN"));
+        assert!(!is_allowed("T3_TOOL_KEY_WEATHER"));
+        assert!(!is_allowed("T3_TOOL_KEY___API_KEY"));
+        assert!(!is_allowed("T3_TOOL_KEY_weather__API_KEY"));
+        assert!(!is_allowed("T3_TOOL_KEY_WEATHER__api"));
+        assert!(!is_allowed(&format!("T3_TOOL_KEY_{}__KEY", "A".repeat(41))));
+    }
+
+    #[test]
+    fn computes_tool_key_names_like_the_core() {
+        let json = r#"{"tools":[{"def":{"id":"weather","secrets":["API_KEY","TOKEN"]}},{"def":{"id":"calc","secrets":[]}},{"def":{"id":"bad id","secrets":["X"]}},{"nope":1}]}"#;
+        assert_eq!(tool_key_names(json), vec!["T3_TOOL_KEY_WEATHER__API_KEY", "T3_TOOL_KEY_WEATHER__TOKEN"]);
+        assert!(tool_key_names("not json").is_empty());
     }
 
     #[test]

@@ -2,7 +2,7 @@ import type { BusEvent, Memory, RunSummary, TimelineSpan } from "@t3lab/protocol
 import { describe, expect, it } from "vitest";
 import { COMMANDS, parseCommand } from "./composer";
 import { orchestrationLine, spanRowLabel, summaryRows, timelineRows } from "./runView";
-import { continueRequest, emptyThread, handoffTarget, orchestrationOfCall, pendingProposals, reduceThread } from "./thread";
+import { continueRequest, emptyThread, handoffTarget, orchestrationOfCall, pendingProposals, reduceThread, runningGroup } from "./thread";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -39,6 +39,61 @@ describe("Hub 2 in the chat reducer", () => {
     s = reduceThread(s, ev("pipeline.step", { orchestrationId: "o2", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running" }));
     s = reduceThread(s, ev("pipeline.finished", { orchestrationId: "o2", status: "cancelled", done: 0, text: "", message: "The pipeline was stopped." }));
     expect(s.orchestrations.o2!.parts.map((p) => p.status)).toEqual(["cancelled", "cancelled"]);
+  });
+
+  it("a group chat: a card row, turns added as they start with how the speaker was picked, and why it ended", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("run.started", { agentId: "hub:group", coordinator: "group", accountId: "mock", model: "m" }));
+    s = reduceThread(s, ev("group.started", { orchestrationId: "o3", task: "walls", agents: [{ agentId: "a", label: "A1" }, { agentId: "b", label: "B1" }], moderator: { label: "round-robin" }, maxTurns: 4, by: "user" }));
+    expect(s.messages.map((m) => m.orchestrationId)).toEqual(["o3"]);
+    expect(s.orchestrations.o3).toMatchObject({ kind: "group", parts: [], moderator: "round-robin", maxTurns: 4 });
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running", pick: { by: "round-robin" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "finished", text: "A says", summary: sum, pick: { by: "round-robin" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o3", index: 1, agentId: "b", agentLabel: "B1", childConversationId: "cb", childRunId: "rb", status: "running", pick: { by: "fallback", note: "bad answer" } }));
+    expect(s.orchestrations.o3!.parts.map((p) => [p.index, p.label, p.status, p.pick?.by])).toEqual([[0, "A1", "finished", "round-robin"], [1, "B1", "running", "fallback"]]);
+    s = reduceThread(s, ev("group.finished", { orchestrationId: "o3", status: "cancelled", reason: "cancelled", turns: 1, text: "A says", message: "The group chat was stopped." }));
+    expect(s.orchestrations.o3).toMatchObject({ status: "cancelled", reason: "cancelled", text: "A says" });
+    expect(s.orchestrations.o3!.parts.map((p) => p.status)).toEqual(["finished", "cancelled"]);
+    // Started by an agent's group_chat: under that tool row.
+    let a = reduceThread(emptyThread, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "t9", name: "hub__group_chat", args: {} }] }));
+    a = reduceThread(a, ev("group.started", { orchestrationId: "o4", task: "t", agents: [], moderator: { agentId: "m", label: "Mod" }, maxTurns: 2, by: "agent", callId: "t9" }));
+    expect(orchestrationOfCall(a, "t9")?.kind).toBe("group");
+    expect(a.messages.some((m) => m.orchestrationId)).toBe(false);
+  });
+
+  it("a group chat: what the user wrote is placed after the turns that had started; every moderator run is kept; runningGroup says where the composer writes", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("run.started", { agentId: "hub:group", coordinator: "group", accountId: "mock", model: "m" }));
+    s = reduceThread(s, ev("group.started", { orchestrationId: "o5", task: "walls", agents: [{ agentId: "a", label: "A1" }, { agentId: "b", label: "B1" }], moderator: { agentId: "m", label: "Mod" }, maxTurns: 4, by: "user" }));
+    expect(runningGroup(s)?.id).toBe("o5");
+    const said = ev("group.said", { orchestrationId: "o5", messageId: "u0", text: "Hello all." }, { from: { kind: "user", id: "user" } });
+    s = reduceThread(s, said);
+    s = reduceThread(s, said);
+    s = reduceThread(s, ev("group.moderated", { orchestrationId: "o5", index: 0, childConversationId: "cm0", childRunId: "rm0", status: "finished", pick: { by: "moderator", agentId: "a" } }));
+    s = reduceThread(s, ev("group.turn", { orchestrationId: "o5", index: 0, agentId: "a", agentLabel: "A1", childConversationId: "ca", childRunId: "ra", status: "running", pick: { by: "moderator", moderatorRunId: "rm0", moderatorConversationId: "cm0" } }));
+    s = reduceThread(s, ev("group.said", { orchestrationId: "o5", messageId: "u1", text: "Check the stairs." }));
+    s = reduceThread(s, ev("group.moderated", { orchestrationId: "o5", index: 1, childConversationId: "cm1", childRunId: "rm1", status: "finished", pick: { by: "done" } }));
+    expect(s.orchestrations.o5!.said).toEqual([{ messageId: "u0", text: "Hello all.", afterTurns: 0 }, { messageId: "u1", text: "Check the stairs.", afterTurns: 1 }]);
+    expect(s.orchestrations.o5!.moderators?.map((m) => [m.index, m.childConversationId, m.status])).toEqual([[0, "cm0", "finished"], [1, "cm1", "finished"]]);
+    s = reduceThread(s, ev("group.finished", { orchestrationId: "o5", status: "finished", reason: "done", turns: 1, text: "x" }));
+    expect(runningGroup(s)).toBeUndefined();
+    s = reduceThread(s, ev("run.finished", { finishReason: "stop" }));
+    expect(runningGroup(s)).toBeUndefined();
+    // A group chat in another run (not the active one) is not where the composer writes.
+    let other = reduceThread(emptyThread, ev("run.started", { agentId: "native" }, { runId: "r2" }));
+    other = reduceThread(other, ev("group.started", { orchestrationId: "o6", task: "t", agents: [], moderator: { label: "round-robin" }, maxTurns: 2, by: "user" }, { runId: "r1" }));
+    expect(runningGroup(other)).toBeUndefined();
+  });
+
+  it("a group chat in the run summary rows and the timeline", () => {
+    const o: RunSummary["orchestrations"][number] = { id: "o3", kind: "group", name: "walls", status: "finished", moderator: "round-robin", maxTurns: 8, reason: "done", parts: [{ index: 0, agentId: "a", label: "A1", status: "finished" }, { index: 1, agentId: "b", label: "B1", status: "finished" }] };
+    expect(orchestrationLine(o)).toBe("walls: 2 turns of at most 8, moderator: Round-robin (take turns); the moderator said the task is done");
+    expect(orchestrationLine({ ...o, moderator: "Fake", status: "failed", reason: "guard", message: "Stopped before turn 3." })).toBe("walls: 2 turns of at most 8, moderator: Fake; a run guard stopped it (Stopped before turn 3.)");
+    const spans: TimelineSpan[] = [{ lane: "moderator", label: "Moderator: turn 1", startMs: 0, endMs: 10, status: "ok" }, { lane: "group", label: "Turn 1: A1", startMs: 10, endMs: 50, status: "ok" }];
+    expect(timelineRows(spans).map((r) => r.label)).toEqual(["Moderator", "Group chat turns"]);
+    expect(spans.map(spanRowLabel)).toEqual(["Moderator", "Group chat turns"]);
+    expect(COMMANDS.find((c) => c.name === "group")).toMatchObject({ arg: "<task>" });
+    expect(parseCommand("/group discuss the walls")).toMatchObject({ command: { name: "group" }, arg: "discuss the walls" });
   });
 
   it("a handoff is a note row; a memory proposal is a card that follows the user's accept or reject", () => {

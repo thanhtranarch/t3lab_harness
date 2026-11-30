@@ -117,10 +117,12 @@ Connections update without a restart. What happens per field:
 | `externalAgents` | Sessions of agents no longer allowed end (a running turn is cancelled); they show as managed | They can be used again |
 | `cliAccess` | `core.json` is removed and open CLI connections are cut | `core.json` is written again (when CLI access was asked for) |
 | `extensions` | mcp.json and Extensions servers stop (their settings stay) | mcp.json and `extensions.json` are read again and their servers start |
+| `userTools` | Builder tools are no longer offered to agents and cannot be saved or tested (they stay saved) | They are offered again |
 | `mcpCatalog` | Saved catalogue connections not allowed stop (they stay saved) | They start again |
 | `cloudProviders` | Accounts not allowed are dropped from the list | They come back |
 | `cloudFallback` | Cloud targets are skipped from the next request | Allowed again |
 | `updates` | Read by the app at every update check | Same |
+| `a2aPublish` | Running tasks of A2A callers stop; the Agent Card and every call get HTTP 403 | Published agents answer again if the user's switch is on |
 | `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
 
 A request to a model that is already streaming finishes. Programs that are already running
@@ -138,9 +140,11 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `maxMode` | `"read-only"`, `"ask"`, `"auto-writes"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve writes*; `"read-only"` denies every tool that writes, runs or uses the network. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
+| `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
@@ -158,6 +162,7 @@ Example (a design office with local models only):
   "externalAgents": ["codex"],
   "cliAccess": "off",
   "extensions": "off",
+  "userTools": "off",
   "mcpCatalog": ["t3lab-revit-mcp", "t3lab-autocad"],
   "cloudProviders": "off",
   "updates": "off"

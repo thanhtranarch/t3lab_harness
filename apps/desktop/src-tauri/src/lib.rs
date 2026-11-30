@@ -10,6 +10,7 @@ mod offline;
 mod netcfg;
 mod policy;
 mod updates;
+pub mod sandbox;
 
 use core_process::{CoreEndpoint, CoreProcess};
 use serde::Serialize;

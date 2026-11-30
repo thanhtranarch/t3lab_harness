@@ -37,6 +37,7 @@ import { ScanTables } from "./tables/scan.js";
 import { ImproveService } from "./improve/service.js";
 import { RouterService, routingFile } from "./routing/service.js";
 import { ExtensionStore } from "./tools/extensions.js";
+import { UserToolStore } from "./tools/userTools.js";
 import { PriceStore } from "./pricing/store.js";
 import { AcpAgent } from "./agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "./agents/config.js";
@@ -68,11 +69,14 @@ import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
+import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
+import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
 import type { SecretSink } from "./aps/secretSink.js";
-import { POLICY_OFF_MESSAGE, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
+import { POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.1.0";
 
@@ -89,6 +93,8 @@ export interface Core {
   router: RouterService;
   /** MCP servers added in the app (Connections → Extensions). */
   extensions: ExtensionStore;
+  /** HTTP and script tools made in Builder. */
+  userTools: UserToolStore;
   store: Store;
   providers: ProviderRegistry;
   tools: ToolHost;
@@ -106,6 +112,8 @@ export interface Core {
   policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
   scanTables: ScanTables;
+  /** Agents published over A2A (9.8). */
+  a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
   close(): Promise<void>;
 }
 
@@ -141,6 +149,8 @@ export interface CoreOptions {
   autocadAddin?: { env?: NodeJS.ProcessEnv; bundleDir?: string; fs?: AddinFs };
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
+  /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
+  userTools?: boolean;
   /** User skills folder (tests); default <data>/skills. */
   skillsDir?: string | null;
   /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
@@ -186,6 +196,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (network.loadError) console.error(`[core] ${network.loadError}`);
   await network.apply();
   const secrets = masker.wrap(opts.secrets ?? envSecrets());
+  // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
+  // They can be forgotten when the user clears or replaces a key (agents.setA2aKey).
+  const a2aSource = opts.secrets ?? takeA2aSecrets();
+  const a2aSecrets = forgettable({ get: masker.wrap(a2aSource).get, forget: (n) => (a2aSource as { forget?: (n: string) => void }).forget?.(n) });
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));
@@ -275,6 +289,23 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
     onSecret: (v) => masker.add(v),
   });
+  // Builder tools (HTTP and script): user-tools.json; keys from the keychain (via the Shell) or memory, never the file.
+  const userTools = new UserToolStore({
+    file: memoryOnly ? null : join(cfg.dataDir, "user-tools.json"),
+    secrets,
+    onSecret: (v) => masker.add(v),
+    mask: (v) => masker.maskDeep(v),
+    // A tool may not call the Core's own listeners (API, Hub, LAN), known once they listen.
+    blockedPorts: () => [corePort, hubListener?.port ?? 0, server?.lan()?.port ?? 0].filter((p) => p > 0),
+    uv: cfg.uvPath,
+    runtimesDir: memoryOnly ? undefined : join(cfg.dataDir, "runtimes"),
+    // Windows: the Shell's exe runs each script in a Job Object (docs/architecture.md 9.4).
+    isolation: { helper: process.env.T3_SANDBOX_HELPER || undefined },
+  });
+  userTools.load();
+  if (userTools.loadError) console.error(`[core] Builder tools: ${userTools.loadError}`);
+  // IT policy: "userTools": "off" offers no Builder tools to agents.
+  if ((builtTools || opts.userTools) && policy.userTools()) userTools.attach(tools);
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(drawings));
@@ -361,6 +392,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (processAgents.loadError) console.error(`[core] ${processAgents.loadError}`);
   for (const a of processAgents.all()) if (!agents.get(a.id)) agents.add(new ProcessJsonAgent(a, { state, env: agentEnv, editable: true }));
   const processAgentOpts = { state, env: agentEnv };
+  // Remote A2A agents (5.2): a2a-agents.json; keys from the keychain (through the Shell) or typed for this run. Nothing is fetched at start.
+  const a2aStore = new A2aAgentStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-agents.json"));
+  if (a2aStore.loadError) console.error(`[core] ${a2aStore.loadError}`);
+  const a2aOpts = { store: a2aStore, state, secrets: a2aSecrets, sessionKeys: new Map<string, string>() };
+  for (const a of a2aStore.all()) if (!agents.get(a.id)) agents.add(new A2aAgent(a, a2aOpts));
 
   // Run guard settings (5.6), in guards.json; memory only in tests.
   const guards = new GuardStore(opts.db ? undefined : join(cfg.dataDir, "guards.json"));
@@ -401,6 +437,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get });
   runnerRef = runner;
+  // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
+  const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
+  if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
+  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage) });
+  for (const p of presetStore.all()) if (!agents.get(p.id)) agents.add(makePreset(p));
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
@@ -434,15 +475,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.autocadAddin?.fs ? { fs: opts.autocadAddin.fs } : {}),
     autocadRunning: () => (bridge?.sessions().some((s) => s.app === "AutoCAD") ?? false) || autocadProcessRunning(),
   });
+  // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
+  const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
+  if (a2aPublishStore.loadError) console.error(`[core] ${a2aPublishStore.loadError}`);
+  const a2aHost = new A2aTaskHost({ publish: a2aPublishStore, store, bus, runner, permissions, masker });
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
-  const server: RunningServer = await startServer({
+  let server: RunningServer | undefined;
+  server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, extensions, userTools, prices, ...(bridge ? { revitBridge: bridge } : {}), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, addin, autocadAddin, skills, pipelines, hubSettings,
     policy, network,
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, checks, reports });
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -498,6 +545,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         extensionsLoaded = true;
       }
     }
+    // Builder tools: offered again or taken away (userTools); saved tools stay for when the policy allows them again.
+    if (builtTools || opts.userTools) {
+      if (policy.userTools()) userTools.attach(tools);
+      else if (tools.has(USER_TOOL_SERVER)) await tools.remove(USER_TOOL_SERVER);
+    }
     const cat = await catalog.applyPolicy();
     if (cat.stopped.length || cat.started.length) console.error(`[core] Policy: catalogue servers stopped ${cat.stopped.join(", ") || "none"}, started ${cat.started.join(", ") || "none"}`);
     applyCli();
@@ -517,6 +569,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     masker,
     router,
     extensions,
+    userTools,
     store,
     providers,
     tools,
@@ -528,10 +581,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     policy,
     network,
     ...(policyWatcher ? { policyWatcher } : {}),
+    a2aPublish: { store: a2aPublishStore, host: a2aHost },
     close: async () => {
       policyWatcher?.close();
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();
+      a2aHost.stopWhere(() => true);
       await server.close();
       await runner.closeSessions();
       await hubListener?.close();

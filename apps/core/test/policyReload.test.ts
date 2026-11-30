@@ -343,6 +343,15 @@ describe("each field, on → off and back, in a running Core", () => {
     s.ws.close();
   }, 30_000);
 
+  it("userTools: Builder tools are no longer offered and come back", async () => {
+    const c = await boot({}, { userTools: true });
+    expect(c.tools.has("user")).toBe(true);
+    await c.policy.update({ userTools: "off" });
+    expect(c.tools.has("user")).toBe(false);
+    await c.policy.update({});
+    expect(c.tools.has("user")).toBe(true);
+  });
+
   it("proxy: Settings → Network becomes managed and is the user's again", async () => {
     const c = await boot({});
     const s = await ui(c);

@@ -757,7 +757,7 @@ with measurements, not opinions. Idea from M3 Code's offline evals.
 |---|---|---|
 | **MCP** (Model Context Protocol) | Standard way to give tools/resources/prompts to a model or agent. | All tools. Also how agents call **back** into the Harness (Hub MCP server). |
 | **ACP** (Agent Client Protocol) | JSON-RPC over stdio between a client (editor/app) and a coding agent: sessions, prompts, streaming updates, tool call reports, permission requests. | Wrapping external CLI agents. Gemini CLI speaks ACP itself (`gemini --acp`); Claude Code and Codex CLI have ACP adapters (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`), checked 2026-11-27 (5.5). |
-| **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2: connect to remote agents, and maybe publish Harness agents on the LAN. Not needed on one machine. |
+| **A2A** (Agent2Agent) | HTTP protocol for agents on a network to find each other (Agent Cards) and exchange tasks. | v2, client built: connect to a remote agent by URL as agent kind `remote` (5.5 "Remote agents over A2A"). We speak A2A **1.0** over the JSON-RPC binding (spec read at a2a-protocol.org/latest/specification on 2026-11-30). Server built too: the user can publish the native Assistant as an A2A agent on the LAN, off by default, with caller keys (9.8). Not needed on one machine. |
 | **Internal bus** | Our own event stream inside the Core. | Everything is translated to it. It is the single source for the live view, the sequence diagram, and replay. |
 
 **[DECISION]** One internal event model; adapters translate ACP / MCP / provider streams into
@@ -770,7 +770,7 @@ it. We do not invent a new wire protocol between vendors.
 | **Native agent** | Harness Orchestrator | Provider adapter (API key or local) | "Spec Reader" = model + system prompt + chosen MCP tools + knowledge base |
 | **External agent (ACP)** | Vendor CLI | Vendor's own login or key | Claude Code, Gemini CLI, Codex CLI |
 | **Custom process agent** | User's program | Anything | A Python agent that speaks ACP, or a simple "stdin prompt → stdout JSON lines" contract |
-| **Remote agent (v2)** | Other machine | — | A2A endpoint |
+| **Remote agent (v2)** | Other machine | Its own (we never see it) | An A2A 1.0 endpoint added by URL (`apps/core/src/agents/a2a.ts`, 5.5) |
 
 All four implement one interface inside the Core (`apps/core/src/agents/runtime.ts`, built in
 step 4):
@@ -801,6 +801,12 @@ run: user message, `run.started` (with `agentId` for non-native agents), and exa
 `run.finished` / `run.failed` / `run.cancelled`, also when the agent throws. `chat.send` takes an
 optional `agentId`; `accountId` and `model` are required only for agents with
 `caps.choosesModel` (the native agent). `agents.list` returns the descriptors.
+
+Agent presets (v2 agent wizard, Builder → Agents) are more native agents: each one is a
+`PresetAgent` with its own fixed account and model (`caps.choosesModel` false), instructions, tool
+list and knowledge bases. A runtime may carry an `AgentScope` (`allowsTool`, `knowledgeBases`);
+the Runner turns it into the run's limits, gives the agent `ctx.tools()` with only the allowed
+tools, refuses any other tool call in `runTool`, and passes the knowledge bases to knowledge search.
 
 ### 5.3 Event envelope (the bus message schema)
 
@@ -996,6 +1002,38 @@ key**, or a native agent on the Gemini API.
   without a judge. **Budget split:** each child and the judge get one equal part of what is left
   (`budgetShare`, `RunGuard.childLimits(base, share)`); a child stopped by its share says so in
   the stop message. Events `parallel.started`, `parallel.child`, `parallel.judged`.
+- **Group chat (v2):** `group.run` (UI, `/group`, devices with send; idempotent with
+  `clientRequestId`) or the `group_chat` tool. 2–5 different agents, a moderator
+  (`round-robin`, or an agent) and at most `maxTurns` turns (default 8, at most 20). A
+  coordinator run (`hub:group`). Each turn the moderator picks the speaker: round-robin needs no
+  model; a moderator agent runs as a child run with the participants and the shared transcript
+  and must answer `NEXT: <participant>` or `NEXT: DONE` on its first line (`parseModeratorAnswer`:
+  the participant by id or display name, in any case; markdown, code marks, quotes and trailing
+  punctuation around it are ignored; any other first line, two names or a name two participants
+  share falls back to round-robin for that turn, noted in the event). The speaker runs as a child
+  run that gets the transcript so far, budgeted like a handoff summary (about 2,000 tokens, newest
+  turns kept word for word, older ones left out with a note). Its answer goes to the chat as a
+  `group.turn` event (the card shows each turn) and into the next transcript. **Every moderator
+  call and every turn gets a fresh child chat** (the prompt is its only message, so the
+  transcript budget really caps what a child reads; earlier prompts are never in its history),
+  and the agent's session for that chat is closed when the child ends. **The user can write to
+  a running group chat** (`group.say`, same callers as `group.run`; idempotent; at most 4,000
+  characters, at most 10 waiting): the message is shown at once (`group.said`) and goes into the
+  shared transcript before the next moderator call or turn, as "The user (who started this group
+  chat) wrote"; both prompts tell the agents to take it into account. The composer on the PC and
+  the phone sends to `group.say` while the chat's run is a running group chat (text only).
+  Refused when no group chat runs in the chat. It ends on DONE (after at least one turn), at
+  `maxTurns`, when a guard leaves nothing for the next turn, when a turn does not finish, or on
+  Stop (the tree is cancelled). Every child's tokens and cost count for the run's budget. The
+  chat gets the conversation as the coordinator's answer (with what the user wrote). Events
+  `group.started`, `group.moderated` (every moderator run, the one that said DONE or that a
+  guard stop followed too, with the child's own status and what came of its answer: moderator,
+  done or fallback), `group.turn` (`pick`: round-robin, moderator or fallback, with the
+  moderator's run), `group.said`, `group.finished` (`reason`: done, max_turns, guard, failed,
+  cancelled). Run summary: lanes `group` and `moderator` (every moderator run with its real
+  status; an error span only when the moderator failed or its answer was not usable); graph
+  groups `group`, `member` (one band per participant) and `moderator`; the sequence shows what
+  the user wrote as a message to the group's run.
 - **Handoff (5.6):** `chat.handoff` (UI, "Hand off to…" or `/handoff`) or the `handoff` tool.
   The tool first checks the target, then asks the user with an approval card **every time**
   (`Runner.confirm`; "Allow for this chat" is not remembered for it); only the chat's own run may
@@ -1020,7 +1058,7 @@ key**, or a native agent on the Gemini API.
 - **No database migration:** pipelines and settings are JSON files; everything else is events
   and the existing memory table.
 
-Not built yet: `agent_message`, a router agent, group chat, questions from other chats in the
+Not built yet: `agent_message`, a router agent, questions from other chats in the
 desktop approvals dock, per-agent permission rules inside the Hub, hiding an ACP agent's own
 report of a Hub call, a per-agent-profile delegate model (one global setting only), isolation of
 an external agent's **reads** in a parallel run (its `fs/read_text_file` reads the project folder,
@@ -1115,6 +1153,78 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
 - **The CLI token gains nothing:** none of the new RPCs is in `CLI_METHODS`, and they are in
   `USER_ONLY_METHODS`.
 
+**Built in v2: remote agents over A2A [DECISION]** (code in `apps/core/src/agents/a2a.ts`,
+protocol in `packages/protocol/src/a2a.ts`):
+
+- **Spec and client.** Written against the A2A specification **1.0.0**, read on its official
+  site (a2a-protocol.org/latest/specification, 2026-11-30). A strict client written by hand over
+  `fetch`, no new dependency: the official `@a2a-js/sdk` (1.3.0) was checked and left out because
+  it is about 4.5 MB with `jose` and peer dependencies (Express, gRPC, databases) we do not need.
+  We implement the **JSON-RPC binding** only: `SendMessage`, `SendStreamingMessage` (SSE, each
+  event a JSON-RPC response holding one of `task`, `message`, `statusUpdate`, `artifactUpdate`),
+  `GetTask` and `CancelTask`, PascalCase method names, `A2A-Version: 1.0` on every request,
+  camelCase fields and `TASK_STATE_*` / `ROLE_*` enum names, error codes of spec 5.4. Not
+  implemented: gRPC and HTTP+JSON bindings, push notifications, `SubscribeToTask`, `ListTasks`,
+  the extended Agent Card, card signature checks (a signed card is only shown as signed), A2A
+  extensions, and the older **0.3** wire format (refused with a clear message).
+- **Add.** Connections → Agents → **Add remote agent (A2A)**: an address, **Test** fetches the
+  Agent Card at `/.well-known/agent-card.json` on the address's origin (spec 8.2), or the URL
+  itself when it ends in `.json` ("direct configuration"). It shows name, description, version,
+  provider, skills, streaming, the security schemes in plain words, where the endpoint runs
+  (this PC / office network / cloud, the same `classifyHost` as model servers) and warnings
+  (http on the internet, card and endpoint on different hosts, a sign-in we cannot do, required
+  extensions). The first `JSONRPC` interface of protocol version 1.x in `supportedInterfaces` is
+  used (spec 8.3.2), with its `tenant`. **Add** fetches the card again and saves the summary and
+  the chosen endpoint in `a2a-agents.json`, **turned off**. At start nothing is fetched: the
+  saved endpoint is used, so the destination cannot change without the user adding the agent
+  again. The card fetch never sends a key.
+- **Keys.** `none`, `bearer` (`Authorization: Bearer`) or an API key in a named header (the
+  card's `httpAuthSecurityScheme` bearer and `apiKeySecurityScheme` with location `header`).
+  OAuth 2.0, OpenID Connect, mTLS, basic auth and query or cookie keys are shown as "not
+  supported here". The key is never in `a2a-agents.json`: typed keys stay in the Core's memory
+  (`agents.setA2aKey`), and the desktop app stores them in Windows Credential Manager as
+  `T3_A2A_KEY_<ID>` (secrets.rs allows the pattern; the Shell reads the ids from
+  `a2a-agents.json` and passes each key at start, like custom server keys). The Core takes
+  `T3_A2A_KEY_*` out of its environment at once, so agents and MCP servers it starts never
+  inherit them; the masker learns every key. A key is sent only to the saved endpoint
+  (`redirect: "error"`), and a key to an `http://` address on the internet is refused.
+- **Consent.** Off until the user turns it on and accepts a notice that names the host and
+  where it is, and says that the message, the chat so far (first message) and attachments are
+  sent there, that it runs under its owner's rules, and (for `http://` off this PC) that the text
+  travels unencrypted. It is a cloud or LAN destination chosen by the user per agent; the
+  4.5 local→cloud fallback card does not apply (no model fallback happens here). Settings →
+  Network calls lists every remote agent with its host.
+- **Runs.** `chat.send` with the agent's id. A session per chat keeps the A2A `contextId`
+  (and the `taskId` while the task is `INPUT_REQUIRED` or `AUTH_REQUIRED`) in `a2a-agents.json`,
+  so follow-ups continue the same context, also after a restart; a task the agent no longer
+  knows (`TaskNotFoundError`) starts a new task in the same context once. The first message of a
+  new context carries the chat's last 10 user and assistant texts (at most 8,000 characters; no
+  project instructions, no tool output). Attachments go as text parts; images as `raw` parts
+  only when the card's input modes accept them. With `capabilities.streaming` the client uses
+  `SendStreamingMessage`: artifact text becomes `message.delta`, working-state status messages
+  become `reasoning.delta`; otherwise blocking `SendMessage`. A task still working when the
+  stream closes (or the call returns) is polled with `GetTask` every 1.5 s. The answer is the
+  artifacts' text, plus the status message for input required, failed and rejected, or the
+  direct `Message`. End states: `COMPLETED` and `INPUT_REQUIRED` → `run.finished`; `FAILED` →
+  `agent_error`; `REJECTED` → `refusal`; `AUTH_REQUIRED` → `auth_required`; HTTP 401/403 →
+  `auth_required`; 429 → `usage_limit`; JSON-RPC errors name the A2A error. Guards: the idle
+  limit on the stream, the run's wall clock and Stop, plus the agent's own timeout (default 10
+  minutes, `run_timeout`). Stop or a guard sends `CancelTask` for a running task (best effort,
+  5 s).
+- **Hub.** A remote agent can be a delegation, pipeline or parallel target like any external
+  agent, but **"Can be delegated to" is off by default** for kind `remote` (the work leaves this
+  PC); the user turns it on per agent.
+- **No harness tools.** A remote agent gets no harness tools, asks no approvals here and
+  writes nothing on this PC (its `caps.tools` is false).
+- **RPCs** `agents.testA2a`, `agents.saveA2a`, `agents.setA2aKey`, `agents.removeA2a`: UI token
+  only (`USER_ONLY_METHODS`), never the CLI token or a device.
+- **[VERIFY]** Spec points we read but could not check against a real agent: whether common
+  agents put the answer in artifacts (the spec says SHOULD) or only in status messages or task
+  history (we fall back to the last agent message in `history`); how agents send an error
+  inside an open SSE stream (we accept a JSON-RPC error object as an event); and whether
+  well-known cards under a path prefix are common (we only look at the origin's root; paste the
+  card's own URL otherwise).
+
 #### CLI vs MCP for external agents: token cost and when to use each
 
 An external agent can reach Harness tools (project files, PDF, later Revit and knowledge) in
@@ -1177,7 +1287,7 @@ its messages, plans and tool calls, not every token it sends to its vendor.
 | **Router** | A small model picks the best agent for each user message. | v1 |
 | **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as data (`pipelines.json`), run with `/pipeline` or `pipeline_run`. | done (Hub 2) |
 | **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". Each child stages its writes apart; only the chosen one's stay. | done (Hub 2) |
-| **Group chat** | Agents share one conversation; a moderator decides who speaks next. | v2 |
+| **Group chat** | Agents share one conversation; a moderator decides who speaks next. 2–5 agents; round-robin, or a moderator agent that answers `NEXT: <id or name>` or `NEXT: DONE` (an unusable answer falls back to round-robin for that turn). The user can write to it while it runs (`group.say`). Run with `/group` or `group_chat`. | done (v2) |
 | **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | done (native; across runtimes in Hub 2, see 5.4) |
 
 Each run has guards: max steps, max delegation depth, token/cost budget, wall-clock timeout,
@@ -2452,6 +2562,9 @@ Projection:
   to it. The **LAN listener** (added by the owner's decision, 2026-11-27) is the one exception: off
   by default, turned on by the user in Settings → Devices, bound to one chosen address of the PC
   (never `0.0.0.0`), and only for paired devices. Windows may show a Firewall prompt for it.
+  Published A2A agents (9.8, off by default) answer on the same two listeners under `/a2a/`, with
+  their own caller keys; the UI, CLI and device tokens open nothing there, and a caller key opens
+  nothing else.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -2504,8 +2617,8 @@ reason in `tool.call` (`permission`), and the approval event carries the reason.
 `%ProgramData%\T3Lab\policy.json` (`T3_POLICY_FILE` for tests) wins over the older per-user
 `policy.json` in the data folder. The same file can turn off remote clients, the LAN listener,
 external agents (or allow a list), CLI access, extensions, the MCP catalogue (or a list), cloud
-providers (or a list), cloud fallback and in-app updates, sets the proxy and root certificate
-(10.4), and carries a `contact` text. Schema:
+providers (or a list), cloud fallback, in-app updates and publishing agents over A2A (`a2aPublish`,
+9.8), sets the proxy and root certificate (10.4), and carries a `contact` text. Schema:
 `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict). A broken file fails closed: everything
 it can turn off is off and the mode is Read-only (the v1 rule "a broken file counts as Read-only",
 widened). The Core reads the files again when they change (`PolicyWatcher`: fs.watch on the folder
@@ -2522,17 +2635,90 @@ tokens cannot read or edit them.
 Be honest: strong sandboxing of arbitrary processes without admin rights is limited on
 Windows. We use layers:
 
-1. **Process control:** every child (MCP server, agent, worker) runs in a **Job Object** — it is
-   killed with the app, and has memory/process-count limits.
+1. **Process control:** the plan is a **Job Object** for every child (MCP server, agent, worker),
+   so it dies with the app and has memory and process-count limits. **Built only for Builder
+   script tools** (below). MCP servers, ACP agents and the knowledge worker are not in a Job
+   Object yet; the Core stops them when it shuts down (see the step 5 row in 12.2).
 2. **Clean environment:** children get a minimal environment; only their own secrets.
 3. **Folder scope:** built-in file tools and ACP file requests are limited to the project
    folder (after resolving symlinks and `..`).
 4. **Supply chain:** pinned versions and hashes, a reviewed catalogue with trust levels,
    lifecycle scripts disabled where possible, clear "community" warning.
 5. **Network label:** the catalogue states if a server needs the internet; shown to the user.
-   (We cannot enforce per-process network blocking without admin.)
-6. **Later (v2):** try AppContainer / low-integrity processes for script tools created in the
-   Tool Builder.
+   (We cannot enforce per-process network blocking on Windows without admin.)
+
+#### Builder script tools
+
+Code: `apps/core/src/tools/scriptSandbox.ts` (the plan per OS), `userToolRun.ts` (the run) and
+`apps/desktop/src-tauri/src/sandbox.rs` (the Windows Job Object runner). Each script tool has
+`sandbox` settings in its definition, with safe defaults: **memory 1024 MB** (64–16384),
+**CPU time 60 s** (1–3600) and **network `none`** (or `allowed`). The Builder shows them in the
+tool editor, and every test run lists what was enforced and what was not, and which limit
+stopped it.
+
+**On every OS:**
+
+- **Asks every time** (risk `execute`) unless the user adds an explicit rule; the Builder RPCs
+  that make and test tools are UI token only.
+- **Fresh folder:** each run gets a new empty temporary folder as its working folder and TEMP /
+  TMP / TMPDIR; the script file is written there, and the folder is deleted after the run. The
+  project folder is not used and not passed. The only input is the JSON on stdin.
+- **Clean environment:** only a short list of system variables (PATH, HOME, TEMP and the like),
+  the uv settings, the tool's own variables and the keys it names. A tool's variables and keys
+  may not use those base names (refused when saving).
+- **Time and output limits:** the time limit kills the whole process tree (process group on
+  macOS and Linux, `taskkill /T` and the Job Object on Windows), also on Stop; stdout over the
+  limit stops it.
+- **Node heap:** Node scripts start with `--max-old-space-size=<memory MB>`.
+
+**What is enforced, per OS:**
+
+| | Windows (installed app) | Linux | macOS |
+|---|---|---|---|
+| Mechanism | Job Object, made by the Shell's exe started as `--t3-sandbox-run` (no admin) | `ulimit` in `/bin/sh` before `exec`; **bubblewrap** when installed and able to make user namespaces | `ulimit`; `sandbox-exec` when network is `none` |
+| Memory | **Enforced**, all processes of the script together (`JobMemoryLimit`, committed memory): allocations fail beyond it | **Enforced** per process (`RLIMIT_DATA`): Node and Python get an out-of-memory error | **Not enforced** (the kernel ignores `RLIMIT_DATA`); only Node's heap cap |
+| CPU time | **Enforced**, user time of all processes together (`PerJobUserTimeLimit`); the runner ends the job and reports it | **Enforced** per process (`RLIMIT_CPU`: SIGXCPU, SIGKILL 2 s later) | **Enforced** per process (`RLIMIT_CPU`) |
+| Processes | **At most 64 at once** (`ActiveProcessLimit`); none can break away from the job; all are killed when the job closes (kill on close), also when the runner is killed | Not capped. The process group is killed when the script ends; with bubblewrap the script has its own PID namespace and dies with the runner | Not capped. The process group is killed when the script ends |
+| Network `none` | **Not enforced.** No per-process firewall without admin; an AppContainer was not built (see below) | **Enforced with bubblewrap** (new network namespace: no network at all, not even this PC). Without bubblewrap: not enforced | **Enforced** with `sandbox-exec` (`(deny network*)`) |
+| Files | **Not limited.** The script runs as the user and can read and change the user's files | **With bubblewrap:** the system read-only, the home folder, `/tmp` and `/run` (D-Bus, keyring sockets) hidden, writes only in the run's folder; uv's folders read-only. Without bubblewrap: not limited | **Not limited** |
+| Other | UI limits: no clipboard, no other programs' windows (USER handles), no desktop, display or system settings, no global atoms, no log off; no Windows Error Reporting dialog | With bubblewrap: own IPC, UTS and cgroup namespaces, new session (no terminal injection) | |
+
+**Python with network `none` or limited files** (bubblewrap, or `sandbox-exec`): the bundled uv
+runs *before* the script and *outside* the sandbox, with the proxy and certificate settings of
+the Core's environment: `uv sync --script` for a script with a `# /// script` block (its
+packages), else `uv python find` / `uv python install`. The script then runs with that Python
+directly, inside the sandbox; uv itself is not sandboxed and the script cannot change uv's
+folders. Elsewhere Python runs through `uv run --no-project`, and the limits cover uv and Python.
+
+**How the limit is reported:** the Windows runner writes `T3_SANDBOX_LIMIT memory|cpu|processes`
+as its last stderr line (from the job's completion port messages); on Linux and macOS the Core
+reads SIGXCPU (or exit code 152 when uv passes it on) and the out-of-memory messages of Node and
+Python. The run fails with error `memory`, `cpu` or `processes` and a plain message.
+
+**Without the Shell** (a Core started by hand on Windows, e.g. `node main.mjs`), there is no
+runner: only Node's heap cap applies, and the test result says "Sandbox: none".
+
+**Tested and not tested:**
+
+- Run on Linux (a dev container with bubblewrap 0.9.0 and uv 0.11; the bubblewrap tests skip where it cannot make namespaces): runaway memory and CPU of Node and
+  Python stopped, with and without bubblewrap; no network, the home folder hidden, no writes
+  outside the run's folder; a script's leftover child killed with its process group
+  (`apps/core/test/scriptSandbox.test.ts`).
+- Checked, not run: the Windows and macOS plans (exact command lines and reports, same test
+  file), and the Job Object settings and argument parser in Rust (`cargo test`, every OS). The
+  runner itself (`sandbox::imp`) is type-checked for `x86_64-pc-windows-gnu` (as its own crate) but **has not been
+  run on Windows**: memory, CPU and process limits, kill on close and the completion port
+  messages still need a test on a Windows PC. macOS `sandbox-exec` has not been run.
+
+**Not built, and why:**
+
+- **AppContainer / low-integrity token** (would block the network and most file writes on
+  Windows without admin). Not built: it needs Windows to test, and the bundled Node, uv, Python
+  and the data folder would need ACLs for the container (or a low-integrity label) for the
+  script to start at all. Until then, network `none` is a statement of intent on Windows, and
+  the editor says so.
+- **A total memory or process cap on Linux** (cgroups need systemd-run or root);
+  `RLIMIT_NPROC` counts every process of the user, so it is not used.
 
 ### 9.5 Prompt injection and data leaks
 
@@ -2570,6 +2756,11 @@ written as a promise we can test:
   | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
   | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
+  | Remote agents (A2A, v2) | The Agent Card's address, then the saved JSON-RPC endpoint of that agent | The user presses Test or Add (card only); the user (or, if the user turned on "Can be delegated to", another agent) sends the agent a message after the user turned it on. Nothing at start |
+
+- **Published agents (A2A, 9.8)** receive calls; they make none of their own. A caller's task is a
+  run like a chat, so it calls the model account the user chose for that agent (the row above for
+  prompts). Nothing is served until the user turns publishing on.
 
 - External agent programs (Claude Code, Codex, …) have **their own** telemetry and terms. The
   Harness cannot switch that off; the notice in 4.3 says so.
@@ -2619,6 +2810,42 @@ Security effects to tell the user and IT:
   this feature stays off; nothing else in the Harness depends on it.
 - The LAN listener lets anyone on the same network load the web page (not data). With send
   scope, a paired phone can start runs that call cloud models and write staged changes.
+
+### 9.8 Published agents over A2A (v2) — off by default
+
+The server side of A2A (5.1): the user can let other computers and programs use a Harness agent
+over A2A **1.0**, the same version, binding and card shape the client speaks (`packages/protocol/src/a2a.ts`),
+so a second T3Lab Harness can add a published agent as a remote agent (5.5) and chat with it.
+Code: `packages/protocol/src/a2aPublish.ts`, `apps/core/src/agents/a2aPublish.ts`,
+`apps/core/src/api/a2aRoutes.ts`; UI: Connections → **Publish agents (A2A)**.
+
+**[DECISION]**
+
+| Topic | Design |
+|---|---|
+| What can be published | The native Assistant with a chosen model account and model (from the live model list), a name and a description, a mode and an optional project (its instructions, knowledge and folder; else a project "Remote callers (A2A)" without a folder). Several entries may use different models. External, process and remote agents are not publishable (their own terms and tools); agent presets do not exist yet. At most 20 entries, in `a2a-publish.json`. |
+| Off by default | One switch (`enabled: false` in a new `a2a-publish.json`) and one switch per agent. Nothing is served while it is off: the card and the endpoint answer 404. |
+| Where | The Core's existing listeners, no new port: loopback (programs on this PC), the Wi-Fi / LAN listener when the user turned it on in Settings → Devices (9.7: one chosen address, Host checks against DNS rebinding), and `tailscale serve` (https). Routes: `GET /a2a/<id>/.well-known/agent-card.json`, `GET /.well-known/agent-card.json` (the first published agent), `POST /a2a/<id>/rpc`. Plain http on the LAN, like the phone route: a key and the text can be read on the network; Tailscale gives https. A company certificate is not built. |
+| Agent Card | Spec 4.4: name, description (says whether writes wait for approval), one `JSONRPC` / `1.0` interface at the address the caller used, `capabilities.streaming: true`, no push notifications, one `httpAuthSecurityScheme` bearer scheme (`harnessKey`) required, input `text/plain` and `application/json`, output `text/plain`, one skill. It never names the model, the account or the PC's folders. The card needs no key (spec 8.2). |
+| Methods | `SendMessage` (waits up to 60 s for the task to end, or returns at once with `configuration.returnImmediately`; the caller then polls), `SendStreamingMessage` (SSE: the task, `artifactUpdate` chunks of the answer, status updates for approvals, the final artifact with `lastChunk` and the final status), `GetTask` (with `historyLength`), `CancelTask` (`TaskNotCancelableError` when it has ended). `SubscribeToTask`, `ListTasks` and the extended card answer `UnsupportedOperationError`; push notification methods `PushNotificationNotSupportedError`; the 0.3 names (`message/send`) `MethodNotFoundError`; an `A2A-Version` other than 1.x `VersionNotSupportedError`. File parts are refused (`ContentTypeNotSupportedError`); text and data parts are accepted (data as a JSON block), at most 100,000 characters and a 1 MB body. |
+| Caller keys | Made in the app per caller (a person, a PC or a program): `t3a_` + 32 random bytes, **shown once**; SQLite (migration 12, `a2a_key`) keeps only its SHA-256, the first 10 characters to recognise it, the agents it may call (empty: all), its limits, created, last used and revoked. Sent as `Authorization: Bearer`. A missing, wrong or revoked key gets HTTP 401; a key for another agent 403. **Revoke** works at once and cancels the key's running tasks. The masker learns each key when it is made or used. |
+| Limits | Per key: calls per minute (default 20; HTTP 429 with `Retry-After`) and tasks running at the same time (default 2; then an `InternalError` "too many tasks at once"). One task at a time per context. |
+| Tasks | A task is one run of the agent through the Runner in a chat of its own, titled "A2A · <key name> · <agent name>"; the `contextId` maps to that chat, so a follow-up in the same context continues it. A context and its tasks belong to one key: another key gets `TaskNotFoundError`. Tasks are kept in memory for GetTask (an hour after they end, at most 500); after a restart an unknown `contextId` starts a new chat. The chat is visible in the app like any other, with its approvals. |
+| Permissions | The published agent's mode is **Read-only** (default) or **Ask**; never Auto-approve writes. At run time it is capped by the user's default mode and the IT policy's `maxMode` (`publishMode`). The Runner marks the chat as remote (`setRemoteChat`) and checks every tool call again (`remoteCallVerdict`): reads run as decided (a deny rule still stops them); Hub tools (delegation, pipelines, memories, ask_user, handoff) are denied; in Read-only every other call is denied; in Ask every other call **asks the user at the PC**, even when a stored rule, a change set or a mode would let it run without asking. The approval card names the caller and agent, offers only Allow once / Deny, and no rule is stored from its answer. A staged write (change sets on, the default) is then still only proposed: the file or the Revit model changes when the user presses Apply. While it waits, the task stays `WORKING` with the status message "Waiting for approval at the PC". |
+| Audit | Every call is a row in `a2a_audit` (migration 12, last 5,000 kept): time, key id and name, agent, method, task, outcome (end state, `error`, or `http 401/403/404/405/429` for refusals), input and output tokens of the run, the caller's address, duration, the message length, and an error text through the masker. Never the message text. Connections → Publish agents shows the last 20. |
+| Company control | `a2aPublish: "off"` in the IT policy (docs/it-deployment.md) refuses the switch, serves no card and refuses every call with HTTP 403. `LOCKED_POLICY` has it off. `remoteClients` / `lanListener` off keep the LAN listener off, so published agents are then reachable from this PC only. |
+| RPCs | `a2aPublish.status`, `setEnabled`, `saveAgent`, `removeAgent`, `createKey`, `revokeKey`, `audit`: UI token only (`USER_ONLY_METHODS`) and in `DEVICE_NEVER_METHODS`. |
+
+Security effects to tell the user and IT:
+
+- A published agent runs on this PC with the user's model accounts: every caller's message costs
+  the user tokens and may go to the user's cloud provider. The audit shows who called and the tokens.
+- What the project of a published agent holds (instructions, knowledge, files the read tools can
+  open) can be read by every caller with a key. Read-only stops changes, not reading. Pick the
+  project with that in mind.
+- On the LAN listener the traffic is plain http. Use it on a trusted office network, or Tailscale.
+- Text from a caller is data to the model like any user message; prompt injection by a caller is
+  limited by the mode and the approvals at the PC, not removed.
 
 ---
 
@@ -2883,6 +3110,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Providers | Anthropic (official SDK), OpenAI-compatible (OpenAI, Ollama, LM Studio), Gemini API (API key, plain fetch on v1beta: streaming, tools, images, thought summaries; thought signatures kept and sent back), offline mock. Models are listed from each provider at run time. Streaming, reasoning, token counts, cancel |
 | Chat history and skill drafts | Chat searches saved message text in the selected project using local SQLite FTS5 and opens the matching message. The index includes existing messages and excludes attachments, reasoning and tool results. Search is desktop-only. A completed assistant reply can open an editable draft in Skills. Saving requires a user action, checks for shortcut collisions and uses the existing `$` skill flow. **Not done** — agent-initiated skill updates and automatic recall across conversations. |
 | Desktop startup | Separate desktop and paired-device entry points, one catalogue per startup, and lazy loading for secondary screens, diagrams and the PDF renderer. The benchmark checks all JavaScript needed to reach desktop Chat. **Not done** — cold-start measurements from installed Windows and macOS releases. |
+| v2: Builder HTTP and script tools | `packages/protocol/src/userTools.ts` and `apps/core/src/tools/userTools.ts`, `userToolRun.ts`. Builder → Tools makes two kinds of tool, kept in `user-tools.json` in the data folder and served by the built-in tool server `user` (`user__<id>` for the model, `user.<id>` for the CLI and MCP). **HTTP tool:** title, description, JSON input schema, method, URL, header and body templates with `{{input.x}}` and `{{secret.NAME}}` (URL and form values percent-encoded, JSON values escaped inside strings and written as JSON values outside, line breaks in headers refused), time limit, largest response, optional JSON pointer. Only http and https; the host must be written out, so the input cannot change where a request goes; the Core's own API, Hub and LAN ports on this PC are refused, also after a redirect (at most 5, checked one by one): the host is resolved and every address checked (loopback, 0.0.0.0, `::`, the PC's own addresses, IPv4-mapped IPv6 normalised), and the request connects only to the checked addresses (pinned, no DNS rebinding). A redirect to another origin drops Authorization, Proxy-Authorization, Cookie and every header whose template uses a key; a body with a key is never sent to another origin (the run fails). Risk `network`: asks and may be allowed by a rule; the CLI may call it, but each CLI call asks (`cliAsk`). **Script tool:** Python (bundled uv, Python and cache in `<data>/runtimes`) or Node (the Core's own Node, ES module) with the input as JSON on stdin and the answer on stdout; time limit and output cap; runs in a fresh temporary folder (not the project folder) with a clean environment (a short list of system variables, its own variables and only the keys it names); the process tree is killed on stop and at the time limit. **Sandbox (9.4):** `sandbox` settings per tool (memory MB, CPU seconds, network `none` / `allowed`; defaults 1024, 60, none) shown in the editor; Windows: a Job Object through the Shell's exe (`--t3-sandbox-run`, `src-tauri/src/sandbox.rs`) caps memory and CPU of all its processes together, at most 64 processes, kill on close, no breakaway, no clipboard; Linux: `RLIMIT_CPU` / `RLIMIT_DATA` per process, and with bubblewrap no network, the home folder hidden and writes only in the run's folder; macOS: `RLIMIT_CPU`, `sandbox-exec` without network. Python gets the same caps as Node. Each test lists what was enforced and which limit stopped it. Risk `execute`: asks every time unless the user adds an explicit rule. **Keys** are named by the tool and never written to `user-tools.json`: the desktop saves each in Windows Credential Manager as `T3_TOOL_KEY_<TOOL>__<NAME>` and the Shell passes the ones listed in `user-tools.json` to the Core at start (`secrets.rs`); in the browser they stay in the Core's memory. The SecretMasker learns every key. **Test** runs the form's tool once with sample input (request and response or stdout and stderr, time, what the model gets; keys masked); Save, Delete, on / off. RPCs `userTools.*` are UI token only (`USER_ONLY_METHODS`, `DEVICE_NEVER_METHODS`). **Not done:** per-project tools in `<project>/.t3lab/tools/`; an AppContainer or low-integrity sandbox for script tools (9.4: on Windows the network and files are not limited; the script runs as the user); the Job Object runner has not been run on a Windows PC (type-checked and its settings unit-tested only); the approval card shows the tool's arguments, not the full URL it will call; tests on a Windows PC (taskkill of the tree, uv Python download) |
 | v2: Bedrock, Vertex AI and Azure OpenAI | Runtime discovery, streamed chat, tool calls and usage. Connections → Providers in English and Vietnamese. Dev environment variables and Windows Credential Manager via the Shell, with non-secret settings on disk. Loopback HTTP and HTTP/2 tests cover discovery, authentication and streaming. **Not done:** validation against live enterprise accounts |
 | Agent loop | Native tool loop with a step limit and safe handling of stopped runs |
 | Permissions | Permission engine: `read` runs, `write` asks — allow once / allow for this chat / deny. The full risk classes, stored rules and modes of 9.3 are in the v1 row "risk classes, permission rules, checks, apply to a copy, issue reports" below |
@@ -2915,6 +3143,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | Knowledge 3: rerank, citations, grounded mode, more sources, local embeddings, query rewrite | **Rerank** per knowledge base after the hybrid fusion (top 20): a rerank model from a server's own list on its `/rerank` endpoint (Jina / Cohere v2 / vLLM / llama.cpp shape, TEI's native shape as a fallback; checked against their docs, see 8.3) or the helper chat model scoring short passages in one strict-JSON prompt at background priority; "reranked by <model>" on hits; minimum relevance 0.2 for reranked passages, a 0.75 × best similarity cutoff for meaning-only hits without rerank, both per base, dropped count reported; the pickers say when passages leave this PC. **Citations:** `knowledge.search` (same input; also the Hub's `knowledge_search`) returns passages numbered per run and asks the model to cite `[n]`; the numbered passages go into `tool.result.knowledge`; the chat turns markers into chips with a popover (passage, document, page or cell range, section, Open sheet / Open file / Open page), unknown markers stay text as "unverified citation"; run summary sources keep them. **Only from sources** per chat (composer toggle, stored on the user message; a base can make it the default): grounding rules in the native agent's instructions, a forced search before the first turn, "Not found in the sources." without a model call when nothing passes the floors, "no source" marks on uncited sentences; ACP agents get the rules as text only. Two grounded cases in the BIM eval set. **Sources:** DOCX (heading styles, outline levels, `Điều` / `Chương`, tables with the header repeated) and XLSX (per sheet, Markdown rows with the header repeated, `Sheet!A12:F30` citations) read in the Core without a new package; web pages by address, fetched only on Add or Refresh (robots.txt, 5 redirects, 20 s, 5 MB, readability-style text, address and date kept), listed in Settings → Network calls. **Local embeddings:** multilingual-e5-small (ONNX int8, pinned commit and SHA-256 per file, 118 MB, installed on the user's click into `data/models`) run by the knowledge worker with onnxruntime and `sentencepiece==0.2.3`, with e5's query / passage prefixes; "On this PC (built-in)" in the embedding picker. **Query rewrite:** up to 3 queries (the question, a glossary rewrite with Vietnamese building-code abbreviations and synonyms from `glossary.json` plus the user's `knowledge-glossary.json`, an LLM rewrite at background priority or a variant without diacritics), fused with RRF; shown in the tool result and the chat's tool row. RPCs `knowledge.retrieve` / `setSettings` / `addUrl` / `refreshUrl` / `localModel` / `installLocalModel` / `network`, UI token only (not in `CLI_METHODS`, not in the device scopes). Migration 8 (only adds columns to `kb`, `kb_document`, `kb_chunk`). Tests: rerank with a fake `/rerank` server and a fake LLM, floors, citation numbering and the event map, grounded instructions and the not-found path, DOCX / XLSX fixtures written in the test, web fetch against a local HTTP fixture, glossary and rewrite fusion, the model download against a local fixture (SHA-256 refusal), the network test; desktop marker parsing, chips, unverified markers, sentence check; Python tokenizer, pooling and (with `T3_E5_DIR`) the real model. **Not done:** a local cross-encoder reranker, the reranker through the inference queue, the "no source" check by meaning (it only looks for markers), web pages that need a sign-in or JavaScript, crawling, DOCX images / footnotes / comments, XLSX merged cells and charts, highlighting inside Word / Excel files (Open file shows the document's passages), ACP agents cannot be forced to search or cite, e5 not tested on Windows yet, the default e5 vs. a server model not measured on a Vietnamese test set |
 | Installer installs the Revit add-in; signing; R2 | The installer ships the add-in for 2024–2027 (`resources/revit-addin`: DLLs per year, `addin.json`, `install.mjs`) and installs it per user into `%APPDATA%\Autodesk\Revit\Addins\<year>\` for each Revit year found (NSIS `installerHooks`: post-install installs, pre-uninstall removes, not on an update's uninstall step); the same code in the Core behind Connections → Revit add-in (Install / repair, Remove; `revitAddin.*` user-only RPCs) for the portable build and repair. Versioned folder `T3Lab\<version>\`, side by side when Revit has the DLL locked, "restart Revit", Revit never closed, fixed `AddInId`, uninstall removes only recorded files. CI and release build the add-in before the installer and check on Windows that the hook installs into a stand-in year folder and the uninstaller removes only ours; add-in zips stay as extra downloads. Optional Authenticode signing from secrets (PFX via `certificateThumbprint`, or Azure Trusted Signing via `signCommand` and `artifact-signing-cli`), DLLs signed before packaging, signatures checked, unsigned builds say so in the summary and on the download page. Cloudflare R2 documented step by step as the default host (code stays host-agnostic); upload sets `immutable` on versioned files and `no-cache` on `latest.json` and `index.html`. Tests: install logic (Vitest, temp folders, simulated locked DLL), RPC scopes, signing config (node --test), NSIS hooks compiled with makensis. **Not done:** a signed build, the hook with a real Revit, and a side-by-side update while Revit runs have not run on Windows yet |
 | Hub 2: pipeline, parallel + judge, handoff, memory tools | Hub tools `pipeline_run`, `parallel_judge`, `handoff`, `memory_search`, `memory_save` (MCP and native tool host) and the UI entries `/pipeline`, `/parallel`, `/handoff`, "Hand off to…" and Connections → Agents → Pipelines (editor, Run, delegate model). Pipelines and parallel runs started by the user are coordinator runs (`Runner.coordinate`) with the delegate guards (depth, cycles checked per step, inherited and split budget, Stop for the tree, approvals in the parent chat). Parallel children stage their writes in their own chat (`RunInfo.isolated`); the judge's choice keeps one child's change sets open and discards the others with a note; nothing is applied. Handoff: `agent.handoff` with a budgeted summary from the step 16 compaction code (summary or extract, last 3 turns, open change sets, memories), the next agent continues in the same chat; an agent's handoff asks the user every time. `memory_save` makes proposed memories only (3 per chat run) with an inline Accept / Edit / Reject card; `memory_search` reads the project's and global active memories. Step 18 answers: Hub token per session kept; `question.respond` added to the device approve scope, phone Approvals tab shows questions, handoff confirmations and memory proposals (read-only); depth 2, 10-minute ask timeout and child-chat reuse kept; delegate model setting (`hub.json`). Run summary: orchestrations, handoff, lanes `pipeline` / `parallel` / `judge`. No migration: `pipelines.json`, `hub.json`, events. Not done: see the end of 5.4 |
+| v2: group chat | `group.run` (UI, `/group` and the Group chat dialog on the PC and the phone, devices with send, idempotent) and the Hub tool `group_chat` (execute, self-approving). 2–5 agents (native or external, never a Google sign-in, "Can be delegated to" on), moderator `round-robin` or an agent, `maxTurns` 1–20 (default 8). A coordinator run (`hub:group`); each turn the moderator agent (a child run) answers `NEXT: <id>` or `NEXT: DONE`, parsed strictly with a round-robin fallback; the speaker is a child run that gets the shared transcript (`groupTranscript`, about 2,000 tokens, newest turns first). Stops on DONE, `maxTurns`, guards, a failed turn or Stop. Each moderator call and each turn has a fresh child chat (its session closed after it), so a child reads only the budgeted transcript. The moderator's answer may name a participant by id or display name, with markdown or trailing punctuation around it. The user writes to a running group chat with `group.say` (UI and devices with send, idempotent; the composer on the PC and the phone sends there while the group chat runs): shown at once (`group.said`), in the transcript before the next turn. Children's tokens and now also their cost count for the parent run's budget (every Hub pattern). Events `group.started`, `group.moderated` (every moderator run with its own status), `group.turn`, `group.said`, `group.finished`; the chat card shows each turn and what the user wrote, the run summary has `group` / `moderator` lanes (every moderator run, DONE included, with its real status), the live graph a group chat box with one band per participant and the moderator, the sequence diagram notes for each pick and the user's messages. English and Vietnamese strings. Tests: protocol helpers (lenient moderator parsing, user entries) and summary / graph / sequence, Core with fake ACP agents and the mock (round-robin, fresh chats per turn and the transcript budget, moderator with a bad answer, the user writing during a turn, agent tool, Stop, token and cost guard stops, refusals), desktop reducer, card, dialog and labels. Not done: turns run one at a time (no parallel speakers); the dialog has no per-agent model choice (the RPC takes `models`, as for parallel runs); the user's messages are text only (no attachments) and one sent during the last turn is in the conversation but no agent answers it |
 | Phones run everything | The owner's decision of 2026-11-27 ("a paired phone may run everything"): `DEVICE_SCOPE_METHODS` grew. `send`: agent / provider account / live model picker (lists without program paths, server addresses or key references), `pipeline.list` / `pipeline.run`, `parallel.run`, `chat.handoff`, `batch.start` (saved or recent configuration only) / `list` / `get` / `subscribe` / `cancel`, `composer.suggest` / `resolve` (project folder, no PDF upload), `knowledge.search` / `chunks`, `drawings.open` and the PDF route with the device token. `approve`: Revit change set apply / select / exclude / discard, memory proposal accept (with an edit) / reject (proposals only), batch write exclude / apply (default copy folder or in place) / discard. `DEVICE_NEVER_METHODS` and its test; the CLI token and Hub tokens unchanged; `batch.start` / `batch.apply` left `USER_ONLY_METHODS` (UI token or device). `approvals.subscribe` returns waiting memory proposals. Every new device action is audited. Phone UI at 375 px: model picker sheet, "⋯" sheet (Run pipeline, Run in parallel, Hand off to…), `/` and `@` in the composer, citation chips with the passage and Open sheet (pdf.js loaded on demand), memory proposal cards, Revit change set review as cards per element, batch write review, a Batch entry (list, Start / Run again, progress, report); the device list says once "Phones can now run pipelines, batches and Revit changes". Confirmed defaults: judge merge keeps the base answer's sets; 3 proposals per run, 2,000-token handoff summary, 8 pipeline steps. Server tests (`deviceRun.test.ts`: Revit apply with the fake add-in, memory proposals, pipeline / parallel / handoff, batches, cited sheet), scope tests (`devices.test.ts`), desktop tests (`RemoteParts.test.tsx`), Playwright check (iPhone 13 profile over the LAN listener). **Desktop-only on purpose:** active memory editing, pipeline editing, new batch files and folders, other copy folders, files from the phone, settings and secrets |
 | v1: DXF, IFC and table extraction, vector map and query probe | **Optional parts of the knowledge worker** (2.4): `formats` (ezdxf 1.4.5 MIT, ifcopenshell 0.9.0.post1 LGPL-3.0-or-later in its own process, pdfplumber 0.11.10 MIT) and `umap` (umap-learn 0.6.0 BSD), exact pins in the same `uv.lock` with hashes, installed only when the user ticks them in Connections → Knowledge worker (the panel was "OCR engine"), with the download for this PC and the disk use (`extras.json`, generated from the lock; a test fails without a CPython 3.12 wheel for win_amd64 and manylinux x86_64). `ocr.install` takes the full set of parts. **DXF** and **IFC** are knowledge sources (`kind` dxf / ifc): DXF chunks per layout and layer with title blocks, cited `[A-101.dxf, layout A1, layer A-ANNO]`; IFC chunks per storey and class with a line per element (GlobalId, type, property sets, quantities), cited `[Model.ifc, IfcWall 2O2Fr$t4X7Zf8NOew3FLOH]` when the match is on an element. DWG is refused with a note (DXF export or the AutoCAD plug-in). **Tables** of text-layer PDFs become markdown chunks with the page and the table's box; the document row shows "N tables" and a table view; scanned pages are listed, not guessed. Worker extracts are cached by file hash in `<data>/formats`; progress lines from the worker show as a bar on the document; limits 200 MB DXF, 300 MB IFC, 50,000 elements with properties. **Tools** (risk read, normal rules, no new RPC for the CLI or devices): `dxf.inspect`, `ifc.inspect`, `ifc.query`, `tables.extract` (CSV). **Vector map and query probe** (8.4): `knowledge.vectorMap` and `knowledge.probe` (UI token only); PCA with numpy or UMAP in the worker, k-means clusters, near-duplicates above 0.98, outliers, documents without vectors; cached by a hash of model, chunk ids and vectors in `<data>/vecmap` (no migration); SVG scatter coloured by document, type or cluster, hover passage, click opens the chunk; the probe embeds the query with the base's model, places it (PCA axes in the Core, UMAP `transform` in the worker) and marks the top-k neighbours and the hybrid hits with ranks and scores, with the same data in a table. Tests: worker (DXF, IFC and PDF made in the test with ezdxf, ifcopenshell and reportlab; PCA / UMAP shapes, cache, transform; wheels per platform), Core with a fake worker and, in CI, the real one (`T3_TEST_WORKER=1`), desktop map and probe components, network test. **Not done:** tables on scanned pages, DWG, geometry, lasso select and "exclude chunk" in the map, rerank scores in the probe; Windows run of the worker parts |
 | v1: APS/ACC, model viewer, clash import | **APS sign-in:** OAuth 2.0 PKCE for a public client (the user's own APS app Client ID, no secret), loopback redirect `http://127.0.0.1:<port>/aps/callback` served by the Core only while a sign-in waits (fixed port, default 47390, because APS matches the callback exactly), `state` and Host checks, scopes `data:read viewables:read`; access token in memory, refresh token rotated and saved in the keychain through the Shell's new `T3_SECRET_SET` stdout line (memory only without the Shell), used at the next user action, never at start-up; sign-out revokes both tokens. Endpoints checked against Autodesk's docs (6.7). Every APS call recorded and listed in Settings → Network calls. **Autodesk Docs** (Models → Autodesk Docs): hubs → projects → top folders → contents → versions, folder search, read-only; Download asks with the name, size and target `aps/<file>` and never replaces without a tick (signed S3 URL without a token, 2 GB cap). Agent tools `aps.list`, `aps.search` (read) and `aps.download` (new risk `network`: asks, chat runs only, refused for the CLI before any prompt); RPCs `aps.*` for the UI token, devices may list only. **Model viewer:** local IFC with web-ifc 0.0.79 (MPL-2.0, WASM bundled) and three.js 0.187.0 (MIT) in a lazy chunk: spatial tree with filter, pick in 3D or tree, properties and property sets, select by GlobalId with a camera flight and a red clash sphere; the IFC is served from the project folder with the UI token (`/models/file`). Cloud models in the **APS Viewer 7.131.1** from Autodesk's CDN inside a Core-served frame with its own CSP (the app keeps "no remote scripts"; Tauri adds only `frame-src http://127.0.0.1:*`). **Clash import:** Navisworks XML, HTML (Tabular) best-effort and generic CSV (a small XML reader, no DTD or entities); clash sets as JSON in `data/clashes`; Clashes view with text, status and test filters, group by test, Show in model (IFC by GlobalId), Show in Revit (ElementId through the bridge's `revit.select`), Make issues into the shared `Issue` type (`packages/protocol/src/issues.ts`, JSON in `data/issues`); agent tool `clash.list`. No migration. Tests: PKCE, the sign-in against a fake APS on localhost (state, Host, denied sign-in, wrong verifier), refresh with rotation and the 401 retry, saved sign-in used on demand, sign-out revoke, Data Management listing and search, download with confirm and overwrite, the tools and CLI refusals, the viewer page CSP, the IFC route, the Shell secret line; clash XML / HTML / CSV parsing and clash → issues; the network test with APS RPCs; desktop: the IFC model wrapper on a generated IFC4 file (tree, properties, meshes), the APS Viewer message bridge, the clash view reducer; Rust: the secret line and the UI refusal; a Playwright run with a fake APS (screenshots). **Not done:** a run against real APS and ACC, the real Viewer in the frame (tested with a stub), large IFC files (geometry is streamed once, no web worker), BCF export (the issue export step), select by ElementId in the IFC viewer, IFC from a Revit link |
@@ -2930,7 +3159,10 @@ JSON Schema, which the C# and Python sides use for checks.
 | Secret masking, idempotency, draft journal (review P2–P4) | **P2:** `SecretMasker` per Core learns every secret it reads (provider and cloud keys through the wrapped `SecretSource`, custom server keys, the UI, CLI and Hub tokens; values under 8 characters are skipped) and the bus masks event payloads before they are stored or sent, so exports, replay and phones never see them. **P3:** optional `clientRequestId` on `chat.send`, `changeset.apply` / `undo`, `pipeline.run`, `parallel.run` and `batch.start`; the Core keeps results 10 minutes per caller across connections, shares a request in flight, refuses the same key with other parameters and forgets failures; the desktop and phone client add a key and resend once with it when the socket drops before the answer. **P4:** `draft.get` / `draft.save` (UI token only, `draft` table, migration 11) keep the composer draft (text, chips, images up to 6 MB) half a second after each change and give it back at the next start. **Not done:** masking of a secret split across two streamed deltas (the stored message is masked), drafts per chat and on phones. |
 | Generative BIM UI blocks (review P5) | `packages/protocol/src/uiBlocks.ts`: a fenced `t3ui` block with one JSON object — `elements` (Revit ids with Select in Revit through the read tool `revit.select`), `sheets` (Open sheet in the viewer), `table`, `steps` — validated with zod; `splitAnswer` keeps invalid blocks as text. The native agent gets one instruction line about the format only when Revit or drawing tools are present. **Not done:** diagrams as blocks (Mermaid stays an export), blocks from external agents are drawn but they are not told the format. |
 | Extensions: MCP servers for Revit, AutoCAD and others, added in the app | `packages/protocol/src/extensions.ts`: `parseMcpSnippet` reads Claude Desktop / Cursor (`mcpServers`), VS Code (`servers`, also under `mcp`), this app's `mcp.json`, one server object or a command line (quoted Windows paths kept); trailing commas tolerated; `url` entries (with `headers`) become URL extensions, entries without a command or URL are reported; `guessHost` (Revit / AutoCAD / other) and `toExtensionId`. `apps/core/src/tools/extensions.ts`: `ExtensionStore` in `extensions.json` (mode 600), `extensions.test` starts the server once under a throw-away id with a 30 s limit and lists tools with their risk, `extensions.save` adds and starts it at once (ids used by `mcp.json` or the catalogue are refused), `restart`, `remove`; external agents get extensions in ACP session/new. All `extensions.*` RPCs are UI token only and in `DEVICE_NEVER_METHODS`. `McpStdioServer.stop()` now also closes a transport whose handshake never finished. UI: Connections → Extensions (host, paste or command form with templates, test, tick tools that run without asking, add anyway for servers that need Revit open; list with status, restart, edit, remove). URL extensions (added later): MCP over Streamable HTTP with an SSE fallback, with headers; header and env values go to the secret masker; external agents get stdio extensions only. **Not done:** a curated list of community Revit / AutoCAD servers with pinned versions (they can be added as signed catalogue files, 6.2). |
+| v2: remote agents over A2A (client) | Agent kind `remote` for an A2A **1.0** agent added by URL (5.5 "Remote agents over A2A"): a strict hand-written JSON-RPC client over `fetch` (no new dependency) in `apps/core/src/agents/a2a.ts`, card and data model schemas in `packages/protocol/src/a2a.ts`. Agent Card from `/.well-known/agent-card.json` or a `.json` URL, only on Test / Add; summary (skills, streaming, security schemes, where it runs, warnings) and the first JSONRPC 1.x interface saved in `a2a-agents.json`, so start-up fetches nothing (the network privacy test now starts with a cloud remote agent turned on). Off until the user accepts a notice naming the host. Bearer or header API key: in memory, or Windows Credential Manager as `T3_A2A_KEY_<ID>` passed by the Shell, taken out of the Core's environment, learned by the masker, sent only to the saved endpoint. `SendMessage` or `SendStreamingMessage` (SSE) with deltas and progress, `GetTask` polling, `CancelTask` on Stop and guard stops, `contextId` (and `taskId` while input or auth is required) kept per chat across restarts, the chat so far on the first message, task states and JSON-RPC / HTTP errors mapped to `run.failed` codes, idle / wall clock / own timeout guards. Hub delegation allowed but off by default. UI: Connections → Agents → Add remote agent (A2A) with Test, card summary, key and enable switch; Set key and Remove in the list; Settings → Network calls row; English and Vietnamese. Tests: fake A2A server (`apps/core/test/fakeA2a.ts`, node http) for card fetch, send, stream, polling, cancel, keys, errors, masking and the idle guard; protocol schema tests; UI helper tests; Rust test for the keychain names. Publishing a Harness agent as an A2A server is its own row below. **Not done:** gRPC and HTTP+JSON bindings; the 0.3 wire format; push notifications, `SubscribeToTask`, `ListTasks`, the extended card; OAuth 2.0 / OpenID Connect / mTLS sign-in; card signature checks; files the agent returns are shown as links or sizes, not saved; a live test against a real A2A agent; `cargo test` of the Shell change could not run in the build container (GTK missing), the secrets module tests were run on their own. |
+| v2: publishing agents over A2A (server) | 9.8: the native Assistant published as an A2A **1.0** agent, off by default, on the Core's loopback, LAN and Tailscale routes under `/a2a/<id>/`: Agent Card (bearer key scheme, one JSONRPC 1.0 interface, streaming), `SendMessage`, `SendStreamingMessage` (SSE), `GetTask`, `CancelTask`. Caller keys shown once and kept as SHA-256 (migration 12), revocable (running tasks cancelled), per-key calls per minute and tasks at once. Each task is a run in a chat of its own; Read-only by default, Ask at most, capped by the user's default mode and `maxMode`; in remote chats every non-read tool asks at the PC whatever the rules (Allow once / Deny only, nothing remembered) and Hub tools are denied. Every call audited (key, agent, method, outcome, tokens, address; no text; masked errors). IT policy field `a2aPublish` (also in `policy.rs` and the shared fixtures). UI: Connections → Publish agents (A2A): switch, agents with the card address and Copy, model from the live list, keys with limits and Revoke, the key shown once, last calls; the approval card names the A2A caller; English and Vietnamese. Tests: card parsed by the client's own parser, no key / wrong / revoked key / app tokens refused, Origin and Host checks, send, contexts per key, stream, cancel, task cap, rate limit, revoke and switch-off stop tasks, policy off, a write that waits for approval in Ask (even with an allow rule) and is denied in Read-only, the audit, and the A2A client of the previous row talking to this server end to end (two Cores). **Not done:** https on the LAN (a company certificate), other agents than the native one (agent presets are not published), file parts in and out, `SubscribeToTask` / `ListTasks` / push notifications, tasks kept across a restart, per-key projects, a test with a third-party A2A client. |
 | v2: IT deployment (policy file and MSI) | **Policy file** (docs/it-deployment.md): `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict zod, every field documented) with `maxMode`, `remoteClients`, `lanListener`, `externalAgents` (off or ids), `cliAccess`, `extensions`, `mcpCatalog` (off or ids), `cloudProviders` (off, kinds or account ids), `cloudFallback`, `updates` (off / stable / beta), `proxy` (system or manual, no-proxy list, root certificate file, PC certificate store) and `contact`. Read at start, and again whenever a file changes (`PolicyWatcher`, fs.watch plus a 10 s content compare; every field applied live, on → off and off → on, tested per field in `apps/core/test/policyReload.test.ts`; UI push `{ type: "policy" }`), from `%ProgramData%\T3Lab\policy.json` (macOS `/Library/Application Support/T3Lab`, Linux `/etc/t3lab`; `T3_POLICY_FILE` overrides), which wins over the per-user `policy.json`; a broken file fails closed (`LOCKED_POLICY`: everything off, Read-only). Enforced in the Core (`apps/core/src/policy/policy.ts`): RPC dispatch and the phone routes (pair, ticket, socket, PDF route, LAN listener restore, `tailscale serve`), the CLI token at the socket, `core.json` and the agents' CLI environment, the agent registry (managed agents never start or get delegated to), `extensions.*` and `mcp.json`, the MCP catalogue (connect, install, saved connections), the provider registry (accounts not allowed are never added; `provider.addServer` / `saveCloudSettings` refused), fallback (cloud targets skipped), and the Shell for `updates` (`src-tauri/src/policy.rs`, the same rules, tested against the shared `packages/protocol/fixtures/it-policy-cases.json`). Errors: "Turned off by your organization's policy." (Vietnamese in `coreErrors.ts`). `policy.get` (UI token only). UI: "Managed by your organization" notes with the contact in Settings (summary, Permissions, Devices, Updates) and Connections (providers, fallback, agents, MCP catalogue, extensions, CLI), controls disabled where the policy decides; English and Vietnamese. **MSI:** `tauri.msi.conf.json` (per-machine WiX, fixed upgrade code, no in-app updater), built, installed with `msiexec /qn`, smoke-tested with a machine policy (`scripts/smoke-policy.mjs`) and removed in `release.yml`; config checked against the Tauri 2.12.6 schema in `scripts/test/msi.test.mjs`. **Not done:** a real MSI build and install on Windows (CI is down; nothing ran on `windows-latest` yet), installing the Revit / AutoCAD add-ins from the MSI (documented per-machine layout instead), the MSI on the download page, a policy field for the in-app add-in install, NTLM / Kerberos proxy sign-in and PAC scripts, and a check of the proxy and certificate store on a real domain PC. **Proxy (10.4):** Settings → Network (system / manual proxy, no-proxy, root certificate), applied live to the Core's fetch (undici dispatcher), Bedrock, child programs and the updater; tested with a local proxy in `apps/core/test/proxy.test.ts`. The policy is a guard for normal use, not a lock against a local administrator |
+| v2: agent wizard (Builder → Agents) | `packages/protocol/src/agentPresets.ts`: `AgentPresetSchema` (name, description, provider account + model from the provider's live list, reasoning level, harness instructions, tool list, knowledge bases, optional `maxSteps`), `presetAllowsTool`, `presetIdFor`. `apps/core/src/agents/presets.ts`: `AgentPresetStore` (`agent-presets.json` in the data folder, memory only in tests) and `PresetAgent`, a native agent (`kind: "native"`, `source: "preset"`) that wraps `NativeAgent` with a fixed model. **Decision:** `caps.choosesModel` is false, so the preset always runs with its own model and reasoning level (no per-message override; the chat hides its model picker, the Hub, pipelines and parallel runs give it no model, and `run.started` records its account and model); its instructions replace the Assistant's profile instructions, its turn limit overrides the profile's and the tool-result length is the profile's. Each preset is listed by `agents.list` (chat agent picker, Hub `agents_list` / `agent_delegate`, pipelines, parallel + judge, router targets, per-agent run guards) and is never blocked by the IT policy's `externalAgents` (it is not an external agent; the provider rules apply to its account). **Enforcement in the Core:** an `AgentScope` on the runtime (`allowsTool`, `knowledgeBases`) becomes the run's `allowTool` / `knowledgeBases` in the Runner: `TurnContext.tools()` offers the model only allowed tools, `runTool` refuses a call to any other ("Not allowed: … may not use …", the tool never runs; also for Hub tools of delegated runs), and `knowledge.search` gets `knowledgeBases` in its call context and `KnowledgeService.retrieve` reads only those bases (`kbIds`). Tool lists are "all" (default) or "only" servers and single tool ids, with "read tools only" on top; knowledge is "all of the chat's project" (default) or picked bases. RPCs `agentPresets.list` / `save` / `remove` / `test` are `USER_ONLY_METHODS` and on `DEVICE_NEVER_METHODS`; a phone can still pick a preset in its agent list and chat with it (`agents.list`, `chat.send` in the `send` scope). `agentPresets.test` runs the saved preset once in a new chat ("Test: <name>", in a chosen project) with read tools only and no Hub, and returns the answer, the tools used and the error. UI: Builder gets tabs **Agents** (`AgentPresetsPanel.tsx`: list, edit, remove, and a five-step wizard model → instructions → tools → knowledge → test), **Tools** and **Pipelines**; English and Vietnamese strings (`apreset.*`). Tests: `apps/core/test/agentPresets.test.ts` (a disallowed tool is not offered and a call to it is refused without running; read-only lists; the fixed model, reasoning and instructions; the turn limit; knowledge search limited to the chosen bases or none; store; RPCs and token scopes; delegation through the Hub), `apps/desktop/src/views/AgentPresetsPanel.test.tsx`. **Not done:** a per-message model override for presets; image input is assumed (no check of the chosen model's caps); knowledge bases are picked by id, so a preset moved to another project needs new picks; no export / import of presets, no "publish to project"; the wizard test waits for the whole run (no Stop button in the wizard; Stop it from the test chat); not tried with a real provider on Windows yet |
 
 #### Next steps, in order (each one is one small PR)
 
@@ -3029,14 +3261,16 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
 
 #### v2 — "builder and beyond one machine"
 
-- Builder: pipeline editor and workflow duplication (built). HTTP and script tools and the agent wizard are still open.
-- Group chat orchestration, router agent (DONE as the agent router, see the status table), cost budgets (DONE: model prices and `budgetCost`).
-- A2A for remote agents; share an agent on the LAN.
+- Builder: pipeline editor and workflow duplication (built), HTTP and script tools (built, see the status table), agent wizard (built: named native agent presets with their own model, instructions, tool list and knowledge bases, see the status table row "v2: agent wizard").
+- Group chat orchestration (DONE: `group.run`, `group_chat` and `/group`, see the status table), router agent (DONE as the agent router, see the status table), cost budgets (DONE: model prices and `budgetCost`).
+- A2A for remote agents (DONE as a client for A2A 1.0 over JSON-RPC, see "v2: remote agents over A2A" in the status table and 5.5); share an agent on the LAN (DONE as the A2A server, off by default, with caller keys: "v2: publishing agents over A2A (server)" in the status table and 9.8).
 - Reranker, vision OCR (PARTLY DONE for tables: "Scanned tables: OCR grid + AI vision verification" in the status table and 8.1; whole pages, handwriting and title blocks are still open), title-block extractor (DONE for text and OCR'd sheets: `readTitleBlockFields` reads project, project no, client, scale, date, drawn / checked / approved by, status and paper size with English and Vietnamese labels; the read tool `drawings.register` gives the drawing register of one or every set as a table or CSV; vision reading of title blocks is still open), Revit model export to knowledge (DONE: Knowledge → "Add the open Revit model" / `knowledge.importRevit`, UI token only, reads the open model through the add-in's read methods and writes `T3Lab/Revit export/<model>.md` with document facts, levels, grids, counts per category, the main categories with Mark / Name / Number / Area / Fire Rating / Comments (first 1000 per category), sheets and views; the base indexes it like any file; press again to refresh; not tested in a real Revit yet).
 - Bedrock / Vertex / Azure adapters (implemented, see 4.3 and the status table).
   Live Windows validation remains: save each connection, restart the Core, use **Check connection**
   to load the catalog, then send a chat with a model or deployment from that list.
-- Stronger sandbox for script tools, optional team sync. IT deployment (MSI, policy file that can
+- Stronger sandbox for script tools: built (9.4: Job Object on Windows, rlimits and bubblewrap on
+  Linux, per-tool memory, CPU and network settings); still open: AppContainer or low-integrity on
+  Windows for network and files, and a run on a Windows PC. Optional team sync. IT deployment (MSI, policy file that can
   cap permission modes, turn off remote clients, external agents and CLI access, set the proxy, and
   is applied live when it changes) and proxy / TLS-inspection settings are DONE, see
   the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).

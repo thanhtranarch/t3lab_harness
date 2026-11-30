@@ -2,12 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import {
   parseItPolicy,
+  policyAllowsA2aPublish,
   policyAllowsAgent,
   policyAllowsCatalogEntry,
   policyAllowsCli,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
-  policyAllowsExtensions,
+  policyAllowsExtensions, policyAllowsUserTools,
   policyAllowsLan,
   policyAllowsRemote,
   policyManages,
@@ -144,14 +145,25 @@ export class OrgPolicy {
   lan(): boolean {
     return policyAllowsLan(this.policy);
   }
+  /** Publishing agents over A2A (9.8). */
+  a2aPublish(): boolean {
+    return policyAllowsA2aPublish(this.policy);
+  }
   cli(): boolean {
     return policyAllowsCli(this.policy);
   }
   extensions(): boolean {
     return policyAllowsExtensions(this.policy);
   }
+  userTools(): boolean {
+    return policyAllowsUserTools(this.policy);
+  }
   agent(id: string): boolean {
     return policyAllowsAgent(this.policy, id);
+  }
+  /** externalAgents is not "off": some external agent may run, so new remote agents may be added (an allow-list still decides which run). */
+  someExternalAgent(): boolean {
+    return this.policy.externalAgents !== "off";
   }
   catalogEntry(id: string): boolean {
     return policyAllowsCatalogEntry(this.policy, id);
