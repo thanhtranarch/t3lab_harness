@@ -1,4 +1,6 @@
 import type { AgentRegistry } from "../agents/runtime.js";
+import { RevitServer } from "../tools/revit.js";
+import { sampleRevitBridge } from "./sampleRevit.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +95,8 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     const tools = new ToolHost();
     tools.add(new FilesServer());
     tools.add(new DrawingsServer(deps.drawings ?? new DrawingIndex()));
+    // The sample Revit model: the real Revit tools over an in-process stand-in for the add-in.
+    tools.add(new RevitServer(sampleRevitBridge()));
     const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
     const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background", ...(agentId && deps.agents ? { agents: deps.agents } : {}) });
     const project = store.createProject("Eval sample", "", root);

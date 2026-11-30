@@ -109,7 +109,7 @@ keep Python / recipe tools first, dotnet ALC later.
 
 | Item | State | Where |
 |---|---|---|
-| P1 agent router | Done: per-tag comparison on the BIM evals (native profiles and external agents), proposal, accepted table, `agentId: "auto"` in chat. Open: money cost, Revit eval cases, measured Claude Code / Codex runs | `packages/protocol/src/routing.ts`, `apps/core/src/routing/`, Improve → Agent router |
+| P1 agent router | Done: per-tag comparison on the BIM evals (native profiles and external agents), proposal, accepted table, `agentId: "auto"` in chat. Revit eval cases on a sample model added. Open: money cost, measured Claude Code / Codex runs | `packages/protocol/src/routing.ts`, `apps/core/src/routing/`, Improve → Agent router |
 | P2 secret masking | Done for every stored and delivered event. Open: a secret split across two streamed deltas | `apps/core/src/security/masker.ts`, `bus/bus.ts` |
 | P3 idempotency | Done for send, apply, undo, pipeline, parallel and batch start; desktop and phone resend once with the same key | `apps/core/src/api/idempotency.ts`, `apps/desktop/src/core/client.ts` |
 | P4 draft journal | Done for the desktop composer. Open: per chat, phones | `draft.get` / `draft.save`, `apps/desktop/src/core/draftJournal.ts` |
