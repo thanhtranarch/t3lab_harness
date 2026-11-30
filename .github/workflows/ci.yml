@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # A change to docs only builds nothing (GitHub Actions minutes are limited).
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -82,84 +87,21 @@ jobs:
       - run: cargo test --locked
         working-directory: apps/desktop/src-tauri
 
-  revit-addin:
-    name: Revit add-in (Revit ${{ matrix.revit }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        revit: ["2024", "2025", "2026", "2027"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - name: Build against the Revit ${{ matrix.revit }} API reference assemblies
-        run: dotnet build apps/revit-addin/T3Lab.Revit.csproj -c Release -p:RevitVersion=${{ matrix.revit }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: t3lab-revit-addin-${{ matrix.revit }}
-          path: |
-            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.dll
-            apps/revit-addin/bin/Release/${{ matrix.revit }}/T3Lab.Revit.deps.json
-          if-no-files-found: error
-
-  autocad-addin:
-    name: AutoCAD plug-in (AutoCAD ${{ matrix.autocad }})
-    # Builds against Autodesk's AutoCAD.NET reference packages (nuget.org, compile-time only), so Linux is enough.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        autocad: ["2024", "2025", "2026", "2027"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - name: Bridge logic tests (no AutoCAD needed)
-        if: matrix.autocad == '2026'
-        run: dotnet run --project apps/autocad-addin/tests/T3Lab.AutoCAD.Core.Tests
-      - name: Build against the AutoCAD ${{ matrix.autocad }} .NET API reference assemblies
-        run: dotnet build apps/autocad-addin/src/T3Lab.AutoCAD/T3Lab.AutoCAD.csproj -c Release -p:AutocadVersion=${{ matrix.autocad }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: t3lab-autocad-addin-${{ matrix.autocad }}
-          path: |
-            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.dll
-            apps/autocad-addin/src/T3Lab.AutoCAD/bin/Release/${{ matrix.autocad }}/T3Lab.AutoCAD.Core.dll
-          if-no-files-found: error
-
   shell-windows:
     name: Windows installer and portable zip
-    # The installer ships the add-ins and installs them per user, so they are built first.
-    needs: [revit-addin, autocad-addin]
+    # The Windows build is the most expensive job: only on main and on pull requests that are ready
+    # for review. The Revit and AutoCAD add-ins are not built here: they live in their own repos
+    # (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad) and the app installs their releases.
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: t3lab-revit-addin-*
-          path: addin-builds
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: t3lab-autocad-addin-*
-          path: autocad-builds
       # Same steps as the release build (.github/actions/windows-build), without updater or Authenticode signing.
       - uses: ./.github/actions/windows-build
-        with:
-          addin-dir: addin-builds
-          autocad-dir: autocad-builds
       - uses: actions/upload-artifact@v4
         with:
           name: t3lab-harness-windows
           path: |
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             T3Lab-Harness-portable-win-x64.zip
-            t3lab-revit-addin-*.zip
-            t3lab-autocad-plugin.zip
           if-no-files-found: error

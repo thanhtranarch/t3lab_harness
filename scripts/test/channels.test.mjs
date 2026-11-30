@@ -157,6 +157,6 @@ describe("offline pack", () => {
     assert.match(wf, /sub="beta\/"/);
     // No action that the workflow did not use before (new ones would have to be pinned to a full SHA).
     const used = new Set([...wf.matchAll(/uses:\s*([^\s#@]+)/g)].map((m) => m[1]));
-    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "actions/checkout", "actions/download-artifact", "actions/setup-dotnet", "actions/setup-node", "actions/upload-artifact"]);
+    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact"]);
   });
 });
