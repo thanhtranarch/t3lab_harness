@@ -14,18 +14,27 @@ export const EXTENSION_HOSTS: readonly ExtensionHost[] = ["revit", "autocad", "o
 
 export const EXTENSION_ID = /^[a-zA-Z0-9_-]{1,40}$/;
 
-export const ExtensionInputSchema = z.object({
+/** The fields; ExtensionInputSchema adds the rule "a command or a URL, not both". */
+export const ExtensionBaseSchema = z.object({
   id: z.string().regex(EXTENSION_ID, "Use letters, digits, _ and - only (at most 40)"),
   label: z.string().trim().min(1).max(100),
   host: z.enum(["revit", "autocad", "other"]),
-  command: z.string().trim().min(1).max(1000),
+  /** A program that speaks MCP over stdio. */
+  command: z.string().trim().max(1000).default(""),
+  /** Or a server that speaks MCP over HTTP (Streamable HTTP, or SSE as a fallback). */
+  url: z.string().trim().url().refine((u) => /^https?:\/\//i.test(u), "Only http and https URLs").optional(),
+  /** HTTP headers for a URL server, e.g. Authorization. Masked in chats like other keys. */
+  headers: z.record(z.string().regex(/^[A-Za-z0-9-]{1,100}$/), z.string().max(4000)).default({}),
   args: z.array(z.string().max(2000)).max(50).default([]),
   env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().max(4000)).default({}),
   cwd: z.string().max(1000).optional(),
   /** Tools that run without asking (the user ticked them after the test). */
   readTools: z.array(z.string().max(200)).max(500).default([]),
 });
-export type ExtensionInput = z.infer<typeof ExtensionInputSchema>;
+export const ExtensionInputSchema = ExtensionBaseSchema.refine((e) => !!e.command !== !!e.url, { message: "Give a command or a URL (one of them)", path: ["command"] });
+export type ExtensionInput = z.infer<typeof ExtensionBaseSchema>;
+
+export const isUrlExtension = (e: Pick<ExtensionInput, "url">) => !!e.url;
 
 export interface ExtensionTool {
   name: string;
@@ -78,7 +87,7 @@ type RawServer = { command?: unknown; args?: unknown; env?: unknown; cwd?: unkno
  * - mcp.json of this app: { "servers": [{ "id", "command", ... }] }
  * - one server: { "command", "args" } (named from the command)
  * - a command line: `uvx some-revit-mcp --port 8080`
- * HTTP and SSE servers (a "url") are reported, not added: this app runs MCP servers over stdio.
+ * HTTP and SSE servers (a "url", with optional "headers") become URL extensions.
  */
 export function parseMcpSnippet(text: string): ParsedSnippet {
   const warnings: string[] = [];
@@ -110,8 +119,21 @@ export function parseMcpSnippet(text: string): ParsedSnippet {
   const servers: ExtensionInput[] = [];
   for (const [name, raw] of named) {
     if (raw.disabled === true) continue;
-    if (typeof raw.url === "string" || raw.type === "http" || raw.type === "sse") {
-      warnings.push(`"${name || String(raw.url)}" is an HTTP/SSE server. This app runs MCP servers over stdio: use the server's stdio command, or a stdio bridge such as mcp-remote.`);
+    if (typeof raw.url === "string" && raw.url.trim()) {
+      const url = raw.url.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        warnings.push(`"${name || url}" has a URL that is not http or https.`);
+        continue;
+      }
+      const headers: Record<string, string> = {};
+      const h = (raw as { headers?: unknown }).headers;
+      if (h && typeof h === "object") for (const [k, v] of Object.entries(h)) if (/^[A-Za-z0-9-]{1,100}$/.test(k)) headers[k] = String(v);
+      const label = name || hostOfUrl(url);
+      servers.push({ id: toExtensionId(label), label, host: guessHost(name, url), command: "", url, headers, args: [], env: {}, readTools: [] });
+      continue;
+    }
+    if (raw.type === "http" || raw.type === "sse") {
+      warnings.push(`"${name || "server"}" is an HTTP server without a url.`);
       continue;
     }
     if (typeof raw.command !== "string" || !raw.command.trim()) {
@@ -125,6 +147,14 @@ export function parseMcpSnippet(text: string): ParsedSnippet {
   return { servers, warnings };
 }
 
+function hostOfUrl(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "extension";
+  }
+}
+
 function server(name: string, raw: { command?: unknown; env?: unknown; cwd?: unknown; args?: unknown }, args?: string[]): ExtensionInput {
   const command = String(raw.command);
   const a = args ?? (Array.isArray(raw.args) ? raw.args.map(String) : []);
@@ -135,6 +165,7 @@ function server(name: string, raw: { command?: unknown; env?: unknown; cwd?: unk
     label: name || command,
     host: guessHost(name, command, ...a),
     command,
+    headers: {},
     args: a,
     env,
     ...(typeof raw.cwd === "string" && raw.cwd ? { cwd: raw.cwd } : {}),

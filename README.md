@@ -27,7 +27,7 @@ Not done yet: code signing, and tests on a real Windows PC with Revit and AutoCA
 3. **Test** starts the server once and lists its tools. Read-only tools are ticked to run without asking; untick or tick others.
 4. **Add** saves it in `extensions.json` in the data folder and starts it now. External agents (Claude Code, Codex) get it too.
 
-HTTP/SSE servers are not added (the app runs MCP over stdio); use the server's stdio command or a bridge such as `mcp-remote`. Only the desktop app can add, test or remove extensions (they run programs): never a phone or the CLI token.
+HTTP servers work too: give a URL (and headers such as `Authorization`) instead of a command; the app tries Streamable HTTP, then SSE. Header and environment values are masked in chats. External agents get stdio extensions only. Only the desktop app can add, test or remove extensions (they run programs): never a phone or the CLI token.
 
 ## Run it
 

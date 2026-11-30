@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessHost, parseMcpSnippet, splitCommandLine, toExtensionId } from "./extensions.js";
+import { ExtensionInputSchema, guessHost, parseMcpSnippet, splitCommandLine, toExtensionId } from "./extensions.js";
 
 describe("parseMcpSnippet", () => {
   it("reads a Claude Desktop / Cursor config with several servers", () => {
@@ -27,13 +27,24 @@ describe("parseMcpSnippet", () => {
     expect(parseMcpSnippet('python "C:\\My Tools\\cad bridge.py" --port 8080').servers[0]).toMatchObject({ command: "python", args: ["C:\\My Tools\\cad bridge.py", "--port", "8080"], host: "autocad" });
   });
 
-  it("reports HTTP servers, missing commands and broken JSON instead of guessing", () => {
-    const r = parseMcpSnippet('{"mcpServers":{"remote":{"url":"https://x/mcp"},"bad":{"args":[]}}}');
-    expect(r.servers).toEqual([]);
-    expect(r.warnings.join(" ")).toMatch(/HTTP\/SSE/);
+  it("reads HTTP servers with headers, and reports missing commands and broken JSON instead of guessing", () => {
+    const r = parseMcpSnippet('{"mcpServers":{"revit-http":{"url":"http://127.0.0.1:8080/mcp","headers":{"Authorization":"Bearer abc"}},"bad":{"args":[]},"ftp":{"url":"ftp://x"}}}');
+    expect(r.servers).toEqual([expect.objectContaining({ id: "revit-http", host: "revit", command: "", url: "http://127.0.0.1:8080/mcp", headers: { Authorization: "Bearer abc" } })]);
     expect(r.warnings.join(" ")).toMatch(/no command/);
+    expect(r.warnings.join(" ")).toMatch(/not http or https/);
     expect(parseMcpSnippet("{ nope").warnings[0]).toMatch(/not valid JSON/);
     expect(parseMcpSnippet("  ").servers).toEqual([]);
+  });
+});
+
+describe("ExtensionInputSchema", () => {
+  it("needs a command or a URL, not both", () => {
+    const base = { id: "x", label: "X", host: "other" };
+    expect(ExtensionInputSchema.safeParse({ ...base, command: "a.exe" }).success).toBe(true);
+    expect(ExtensionInputSchema.safeParse({ ...base, url: "http://127.0.0.1:1/mcp" }).success).toBe(true);
+    expect(ExtensionInputSchema.safeParse({ ...base }).success).toBe(false);
+    expect(ExtensionInputSchema.safeParse({ ...base, command: "a", url: "http://h/mcp" }).success).toBe(false);
+    expect(ExtensionInputSchema.safeParse({ ...base, url: "file:///etc/passwd" }).success).toBe(false);
   });
 });
 

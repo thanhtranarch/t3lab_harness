@@ -2198,7 +2198,7 @@ export const vi: Catalogue = {
   },
   ext: {
     title: "Tiện ích mở rộng",
-    lead: "Thêm MCP server cho Revit, AutoCAD hoặc công cụ khác mà không cần sửa mcp.json. Dán cấu hình trong README của server (Claude Desktop, Cursor hoặc VS Code) hoặc lệnh chạy, chạy thử rồi thêm. Server chạy ngay, và agent bên ngoài cũng dùng được.",
+    lead: "Thêm MCP server cho Revit, AutoCAD hoặc công cụ khác mà không cần sửa mcp.json. Dán cấu hình trong README của server (Claude Desktop, Cursor hoặc VS Code) hoặc lệnh chạy hay URL, chạy thử rồi thêm. Server chạy ngay; agent bên ngoài cũng dùng được server stdio.",
     add: "Thêm tiện ích",
     host: "Dùng cho",
     hostRevit: "Revit",
@@ -2216,6 +2216,8 @@ export const vi: Catalogue = {
     args: "Tham số (mỗi dòng một tham số)",
     env: "Biến môi trường (KEY=value mỗi dòng)",
     cwd: "Thư mục làm việc (không bắt buộc)",
+    url: "Hoặc URL (MCP qua HTTP)",
+    headers: "Header (Tên: giá trị mỗi dòng)",
     envNote: "Key trong biến môi trường được lưu trong extensions.json trên máy này, chỉ user Windows của bạn đọc được, và được che trong chat.",
     test: "Chạy thử",
     testing: "Đang chạy thử…",

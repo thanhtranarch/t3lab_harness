@@ -2197,7 +2197,7 @@ export const en = {
   },
   ext: {
     title: "Extensions",
-    lead: "Add MCP servers for Revit, AutoCAD or other tools without editing mcp.json. Paste the config from the server's README (Claude Desktop, Cursor or VS Code) or its command, test it, and add it. It starts at once, and external agents get it too.",
+    lead: "Add MCP servers for Revit, AutoCAD or other tools without editing mcp.json. Paste the config from the server's README (Claude Desktop, Cursor or VS Code) its command or its URL, test it, and add it. It starts at once, and external agents get stdio servers too.",
     add: "Add extension",
     host: "For",
     hostRevit: "Revit",
@@ -2215,6 +2215,8 @@ export const en = {
     args: "Arguments (one per line)",
     env: "Environment (KEY=value per line)",
     cwd: "Working folder (optional)",
+    url: "Or a URL (MCP over HTTP)",
+    headers: "Headers (Name: value per line)",
     envNote: "Keys in the environment stay in extensions.json on this PC, readable by your Windows user only, and are masked in chats.",
     test: "Test",
     testing: "Testing…",

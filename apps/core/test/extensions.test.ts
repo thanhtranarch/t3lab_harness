@@ -1,4 +1,8 @@
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +14,7 @@ import { ToolHost } from "../src/tools/host.js";
 
 const demo = fileURLToPath(new URL("./fixtures/demo-mcp-server.mjs", import.meta.url));
 const input = (patch: Partial<ExtensionInput> = {}): ExtensionInput => ({
-  id: "my-revit", label: "My Revit MCP", host: "revit", command: process.execPath, args: [demo], env: {}, readTools: [], ...patch,
+  id: "my-revit", label: "My Revit MCP", host: "revit", command: process.execPath, args: [demo], env: {}, headers: {}, readTools: [], ...patch,
 });
 
 describe("Extensions", () => {
@@ -64,6 +68,42 @@ describe("Extensions", () => {
     await expect(ext.save(input({ id: "t3lab-revit-mcp" }))).rejects.toThrow(/already used/);
     await expect(ext.remove("nope")).rejects.toThrow(/No extension/);
   });
+
+  it("connects to an MCP server over HTTP, sends its headers and lets the masker learn them", async () => {
+    const seenAuth: (string | undefined)[] = [];
+    const httpServer = createServer(async (req, res) => {
+      seenAuth.push(req.headers.authorization);
+      const mcp = new McpServer({ name: "http-demo", version: "1.0.0" });
+      mcp.registerTool("list_levels", { description: "Levels", inputSchema: {}, annotations: { readOnlyHint: true } }, async () => ({ content: [{ type: "text", text: "Level 1, Level 2" }] }));
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+      res.on("close", () => void transport.close());
+      await mcp.connect(transport);
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      await transport.handleRequest(req, res, body ? JSON.parse(body) : undefined);
+    });
+    await new Promise<void>((r) => httpServer.listen(0, "127.0.0.1", () => r()));
+    const port = (httpServer.address() as AddressInfo).port;
+    const learned: string[] = [];
+    const tools = new ToolHost();
+    const ext = new ExtensionStore({ tools, file: null, reservedIds: () => [], onSecret: (v) => learned.push(v) });
+    try {
+      const http = input({ id: "revit-http", command: "", args: [], url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: "Bearer token-123456789" } });
+      const r = await ext.test(http);
+      expect(r).toMatchObject({ ok: true, tools: [{ name: "list_levels", risk: "read" }] });
+      expect(seenAuth).toContain("Bearer token-123456789");
+      expect(learned).toContain("token-123456789");
+      const saved = await ext.save(http);
+      expect(saved).toMatchObject({ status: "ready", toolCount: 1 });
+      expect(tools.serverInfo().find((s) => s.id === "revit-http")?.kind).toBe("mcp-http");
+      expect((await tools.call("revit-http__list_levels", {}, { conversationId: "c", rootFolder: null })).text).toBe("Level 1, Level 2");
+      // External agents get stdio servers only.
+      expect(ext.agentServers()).toEqual([]);
+      await ext.remove("revit-http");
+    } finally {
+      await new Promise((r) => httpServer.close(r));
+    }
+  }, 20_000);
 
   it("only the desktop app may manage extensions", () => {
     for (const m of ["extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart"] as const) expect(USER_ONLY_METHODS.has(m)).toBe(true);

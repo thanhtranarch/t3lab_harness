@@ -231,6 +231,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools,
     file: memoryOnly ? null : join(cfg.dataDir, "extensions.json"),
     reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
+    onSecret: (v) => masker.add(v),
   });
   if (builtTools) {
     tools.add(new FilesServer());

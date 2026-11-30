@@ -5,7 +5,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { ExtensionInputSchema, type Extension, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
+import { ExtensionBaseSchema, ExtensionInputSchema, type Extension, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
 import { z } from "zod";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
@@ -16,7 +16,7 @@ export class ExtensionError extends Error {
   }
 }
 
-const FileSchema = z.object({ extensions: z.array(ExtensionInputSchema.extend({ addedAt: z.string() })).default([]) });
+const FileSchema = z.object({ extensions: z.array(ExtensionBaseSchema.extend({ addedAt: z.string() }).refine((e) => !!e.command !== !!e.url)).default([]) });
 type Saved = z.infer<typeof FileSchema>["extensions"][number];
 
 export const EXTENSION_TEST_TIMEOUT_MS = 30_000;
@@ -29,6 +29,8 @@ export interface ExtensionStoreOptions {
   reservedIds: () => string[];
   /** Tests make servers that need no real program. */
   makeServer?: (cfg: McpServerConfig) => McpStdioServer;
+  /** Env and header values may hold keys: the Core's masker learns them (P2). */
+  onSecret?: (value: string) => void;
   testTimeoutMs?: number;
 }
 
@@ -37,6 +39,8 @@ export function toServerConfig(e: ExtensionInput): McpServerConfig {
     id: e.id,
     label: e.label,
     command: e.command,
+    ...(e.url ? { url: e.url } : {}),
+    ...(Object.keys(e.headers).length ? { headers: e.headers } : {}),
     ...(e.args.length ? { args: e.args } : {}),
     ...(Object.keys(e.env).length ? { env: e.env } : {}),
     ...(e.cwd ? { cwd: e.cwd } : {}),
@@ -49,6 +53,10 @@ export class ExtensionStore {
   loadError: string | undefined;
 
   constructor(private readonly o: ExtensionStoreOptions) {}
+
+  private learn(e: ExtensionInput): void {
+    for (const v of [...Object.values(e.env), ...Object.values(e.headers)]) this.o.onSecret?.(v.replace(/^Bearer\s+/i, ""));
+  }
 
   private make(cfg: McpServerConfig): McpStdioServer {
     return this.o.makeServer?.(cfg) ?? new McpStdioServer(cfg);
@@ -70,6 +78,7 @@ export class ExtensionStore {
       return;
     }
     const reserved = new Set(this.o.reservedIds());
+    for (const e of this.items) this.learn(e);
     for (const e of this.items) if (!reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(toServerConfig(e)));
   }
 
@@ -83,12 +92,14 @@ export class ExtensionStore {
 
   /** Configs for external agents (ACP session/new), like mcp.json servers. */
   agentServers(): McpServerConfig[] {
-    return this.items.map(toServerConfig);
+    // ACP session/new gets stdio servers; URL servers stay with the native agent for now.
+    return this.items.filter((e) => !e.url).map(toServerConfig);
   }
 
   /** Starts the server once with a throw-away id, lists its tools, stops it. Saves nothing. */
   async test(input: ExtensionInput): Promise<ExtensionTestResult> {
     const e = ExtensionInputSchema.parse(input);
+    this.learn(e);
     const t0 = Date.now();
     const server = this.make({ ...toServerConfig(e), id: `${e.id}-test` });
     const timeout = this.o.testTimeoutMs ?? EXTENSION_TEST_TIMEOUT_MS;
@@ -99,7 +110,7 @@ export class ExtensionStore {
         new Promise<false>((r) => { timer = setTimeout(() => r(false), timeout); }),
       ]);
       const info = server.info();
-      if (!started) return { ok: false, error: `It did not answer within ${Math.round(timeout / 1000)} s. Check that the command starts an MCP server over stdio (and that Revit or AutoCAD is open if it needs it).`, tools: [], durationMs: Date.now() - t0 };
+      if (!started) return { ok: false, error: `It did not answer within ${Math.round(timeout / 1000)} s. Check that the command starts an MCP server over stdio, or that the URL is an MCP server (and that Revit or AutoCAD is open if it needs it).`, tools: [], durationMs: Date.now() - t0 };
       if (info.status !== "ready") return { ok: false, error: info.detail ?? "It did not start.", tools: [], durationMs: Date.now() - t0 };
       const tools = server.listTools().map((t) => ({ name: t.name, description: t.description.slice(0, 300), risk: t.risk }));
       return { ok: true, tools, durationMs: Date.now() - t0 };
@@ -112,6 +123,7 @@ export class ExtensionStore {
   /** Saves it (replacing one with the same id) and starts it now. */
   async save(input: ExtensionInput): Promise<Extension> {
     const e = ExtensionInputSchema.parse(input);
+    this.learn(e);
     const existing = this.items.find((x) => x.id === e.id);
     if (!existing && (this.o.reservedIds().includes(e.id) || this.o.tools.has(e.id))) {
       throw new ExtensionError("bad_request", `"${e.id}" is already used by another tool server. Choose another id.`);

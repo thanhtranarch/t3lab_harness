@@ -17,15 +17,18 @@ interface Form {
   id: string;
   idEdited: boolean;
   command: string;
+  url: string;
+  headers: string;
   args: string;
   env: string;
   cwd: string;
 }
 
-const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", args: "", env: "", cwd: "" };
+const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", url: "", headers: "", args: "", env: "", cwd: "" };
 
 const fromInput = (x: ExtensionInput): Form => ({
-  host: x.host, label: x.label, id: x.id, idEdited: true, command: x.command,
+  host: x.host, label: x.label, id: x.id, idEdited: true, command: x.command, url: x.url ?? "",
+  headers: Object.entries(x.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"),
   args: x.args.join("\n"), env: Object.entries(x.env).map(([k, v]) => `${k}=${v}`).join("\n"), cwd: x.cwd ?? "",
 });
 
@@ -33,6 +36,15 @@ const fromInput = (x: ExtensionInput): Form => ({
 function argsOf(text: string): string[] {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   return lines.length === 1 && /\s/.test(lines[0]!) ? splitCommandLine(lines[0]!) : lines;
+}
+
+function headersOf(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const i = line.indexOf(":");
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
 }
 
 function envOf(text: string): Record<string, string> {
@@ -67,20 +79,23 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
   const refresh = useCallback(() => void core.call("extensions.list", {}).then(setItems).catch(() => {}), [core]);
   useEffect(refresh, [refresh]);
 
+  const useUrl = !!form.url.trim();
   const input = (): ExtensionInput => ({
-    id: form.id || toExtensionId(form.label || form.command),
-    label: form.label.trim() || form.command.trim(),
+    id: form.id || toExtensionId(form.label || form.command || form.url),
+    label: form.label.trim() || form.command.trim() || form.url.trim(),
     host: form.host,
-    command: form.command.trim(),
-    args: argsOf(form.args),
-    env: envOf(form.env),
+    command: useUrl ? "" : form.command.trim(),
+    ...(useUrl ? { url: form.url.trim() } : {}),
+    headers: useUrl ? headersOf(form.headers) : {},
+    args: useUrl ? [] : argsOf(form.args),
+    env: useUrl ? {} : envOf(form.env),
     ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
     readTools: [...read],
   });
   const set = (patch: Partial<Form>) => {
     setForm((f) => {
       const next = { ...f, ...patch };
-      if (!next.idEdited && ("label" in patch || "command" in patch)) next.id = toExtensionId(next.label || next.command);
+      if (!next.idEdited && ("label" in patch || "command" in patch || "url" in patch)) next.id = toExtensionId(next.label || next.command || next.url.replace(/^https?:\/\//, ""));
       return next;
     });
     setTest(undefined);
@@ -131,7 +146,7 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
     refresh();
     onChange();
   });
-  const canTest = !!form.command.trim() && !!(form.label.trim() || form.command.trim());
+  const canTest = !!form.command.trim() !== !!form.url.trim();
 
   return (
     <div className="ext">
@@ -143,7 +158,7 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
               <tr key={x.id}>
                 <td>{t(HOST_LABEL[x.host])}</td>
                 <td>{x.label} <span className="t3-data t3-faint">{x.id}</span></td>
-                <td className="t3-data t3-muted ext-cmd" title={[x.command, ...x.args].join(" ")}>{[x.command, ...x.args].join(" ")}</td>
+                <td className="t3-data t3-muted ext-cmd" title={x.url ?? [x.command, ...x.args].join(" ")}>{x.url ?? [x.command, ...x.args].join(" ")}</td>
                 <td><span className={`t3-status ${STATUS[x.status][0]}`}>{x.detail ?? t(STATUS[x.status][1])}</span></td>
                 <td className="n">{x.toolCount}</td>
                 <td className="ext-actions">
@@ -203,13 +218,19 @@ export function ExtensionsPanel({ onChange }: { onChange: () => void }) {
                 <label className="t3-field"><span className="t3-label">{t("ext.id")}</span>
                   <input className="t3-input t3-data" value={form.id} onChange={(e) => set({ id: e.target.value, idEdited: true })} /></label>
                 <label className="t3-field ext-wide"><span className="t3-label">{t("ext.command")}</span>
-                  <input className="t3-input t3-data" value={form.command} onChange={(e) => set({ command: e.target.value })} placeholder="python" /></label>
-                <label className="t3-field ext-wide"><span className="t3-label">{t("ext.args")}</span>
-                  <textarea className="t3-input t3-data" rows={3} value={form.args} onChange={(e) => set({ args: e.target.value })} placeholder={"C:\\tools\\revit_bridge.py\n--port\n8080"} /></label>
-                <label className="t3-field"><span className="t3-label">{t("ext.env")}</span>
-                  <textarea className="t3-input t3-data" rows={2} value={form.env} onChange={(e) => set({ env: e.target.value })} placeholder="REVIT_PORT=8080" /></label>
-                <label className="t3-field"><span className="t3-label">{t("ext.cwd")}</span>
-                  <input className="t3-input t3-data" value={form.cwd} onChange={(e) => set({ cwd: e.target.value })} /></label>
+                  <input className="t3-input t3-data" value={form.command} disabled={useUrl} onChange={(e) => set({ command: e.target.value })} placeholder="python" /></label>
+                <label className="t3-field ext-wide"><span className="t3-label">{t("ext.url")}</span>
+                  <input className="t3-input t3-data" value={form.url} disabled={!!form.command.trim()} onChange={(e) => set({ url: e.target.value })} placeholder="http://127.0.0.1:8080/mcp" /></label>
+                {useUrl && (
+                  <label className="t3-field ext-wide"><span className="t3-label">{t("ext.headers")}</span>
+                    <textarea className="t3-input t3-data" rows={2} value={form.headers} onChange={(e) => set({ headers: e.target.value })} placeholder="Authorization: Bearer …" /></label>
+                )}
+                {!useUrl && <label className="t3-field ext-wide"><span className="t3-label">{t("ext.args")}</span>
+                  <textarea className="t3-input t3-data" rows={3} value={form.args} onChange={(e) => set({ args: e.target.value })} placeholder={"C:\\tools\\revit_bridge.py\n--port\n8080"} /></label>}
+                {!useUrl && <label className="t3-field"><span className="t3-label">{t("ext.env")}</span>
+                  <textarea className="t3-input t3-data" rows={2} value={form.env} onChange={(e) => set({ env: e.target.value })} placeholder="REVIT_PORT=8080" /></label>}
+                {!useUrl && <label className="t3-field"><span className="t3-label">{t("ext.cwd")}</span>
+                  <input className="t3-input t3-data" value={form.cwd} onChange={(e) => set({ cwd: e.target.value })} /></label>}
               </div>
               <p className="t3-faint hint">{t("ext.envNote")}</p>
 
