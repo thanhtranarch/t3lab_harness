@@ -23,10 +23,14 @@ import {
   type ToolCallPayload,
   type ToolResultPayload,
   type KnowledgeToolResult,
+  type ToolInfo,
+  type ToolSpec,
+  type A2aPublishMode,
+  remoteCallVerdict,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
-import { AgentRegistry, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
+import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
@@ -68,14 +72,25 @@ export interface SendInput {
   preamble?: string;
   /** Internal (Hub 2): extra run.started fields. */
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+  /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
+  readOnly?: boolean;
 }
 
-/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+/** A chat a remote A2A caller runs (9.8). */
+export interface RemoteChat {
+  mode: A2aPublishMode;
+  /** The caller key's name. */
+  caller: string;
+  /** The published agent's name. */
+  agent: string;
+}
+
+/** A pipeline, parallel run or group chat the user started (Hub 2): the run the steps, children and turns belong to. */
 export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
   /** The chat's model: what "same as the parent" means for native children. */
@@ -160,6 +175,13 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
+/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. */
+export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  if (!scope && !readOnly) return {};
+  const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+  return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
 /** Title of the per-project chat where CLI tool calls are recorded. */
 export const CLI_CHAT = "Agent CLI";
 
@@ -211,11 +233,15 @@ export interface RunInfo {
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
-  /** Set for a pipeline or parallel run the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel";
+  /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel" | "group";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
+  /** The tools this run may use (an agent preset's list, a read-only test); undefined: all. Checked on every call. */
+  allowTool?: (tool: ToolInfo) => boolean;
+  /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
+  knowledgeBases?: string[];
 }
 
 /** Where one tool call runs: its own run, and the chat that approves it. */
@@ -261,6 +287,8 @@ export class Runner {
   private readonly consentBy = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
+  /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
+  private readonly remoteChats = new Map<string, RemoteChat>();
 
   constructor(
     private readonly store: Store,
@@ -281,6 +309,16 @@ export class Runner {
     if (!this.agents.get(NATIVE_AGENT_ID)) {
       this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
     }
+  }
+
+  /** Marks a chat as run by a remote A2A caller (9.8), or clears it. */
+  setRemoteChat(conversationId: string, info: RemoteChat | undefined): void {
+    if (info) this.remoteChats.set(conversationId, info);
+    else this.remoteChats.delete(conversationId);
+  }
+
+  remoteChat(conversationId: string): RemoteChat | undefined {
+    return this.remoteChats.get(conversationId);
   }
 
   /** Connects the Hub after both exist. */
@@ -316,6 +354,8 @@ export class Runner {
     if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
     if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    // An agent preset runs with its own account and model; they are recorded like a chosen one.
+    if (agent.fixedModel) input = { ...input, accountId: agent.fixedModel.accountId, model: agent.fixedModel.model };
     if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
     const conv = this.store.getConversation(input.conversationId);
     if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
@@ -366,6 +406,7 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
+      ...runScope(agent.scope, input.readOnly),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -403,6 +444,7 @@ export class Runner {
             signal: ac.signal,
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
+            ...(info.allowTool ? { tools: () => this.toolSpecs(info) } : {}),
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
@@ -514,6 +556,19 @@ export class Runner {
     return { runId, messageId: userMessageId, done };
   }
 
+  /**
+   * Ends one agent's session in one chat, when nothing runs there: for a child chat used once
+   * (a group chat turn), so an external agent's process does not stay open until shutdown.
+   */
+  async closeSession(conversationId: string, agentId: string): Promise<void> {
+    const key = `${conversationId}|${agentId}`;
+    const s = this.sessions.get(key);
+    if (!s || [...this.runInfo.values()].some((r) => r.conversationId === conversationId && r.agentId === agentId)) return;
+    this.sessions.delete(key);
+    this.hub?.revokeSession(conversationId, agentId);
+    await s.then((x) => x.close()).catch(() => {});
+  }
+
   /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
   async closeSessions(agentId?: string): Promise<void> {
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
@@ -554,15 +609,23 @@ export class Runner {
       const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write" } });
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
+    // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
+    if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk } });
+      return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
+    }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     const staged = !!tool.staged && !!this.changes && stage && !!rootFolder;
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
-    const verdict = this.permissions?.decide({
+    const decided = this.permissions?.decide({
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
       ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
     });
+    // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
+    const remote = this.remoteChats.get(home.conversationId);
+    const verdict = remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
@@ -583,7 +646,7 @@ export class Runner {
       if (!this.permissions) {
         return result("This tool changes data and no one is available to approve it.", true, callEv.id);
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
+      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}) }, callEv.id, projectId);
       if (d === "deny") {
         return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
       }
@@ -614,7 +677,8 @@ export class Runner {
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx }), late]);
+      const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
+      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb }), late]);
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
@@ -622,6 +686,12 @@ export class Runner {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  /** The tools a scoped run may offer to its model. */
+  private toolSpecs(run: RunInfo): ToolSpec[] {
+    const all = this.tools?.list() ?? [];
+    return all.filter((t) => !run.allowTool || run.allowTool(t)).map((t) => ({ name: t.id, description: t.description || t.title || t.name, inputSchema: t.inputSchema }));
   }
 
   /** The run and the runs above it: waiting for the user pauses all their wall clocks. */
@@ -654,7 +724,8 @@ export class Runner {
     const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
+    // A remote caller's request is answered once: no rule is stored from it.
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).

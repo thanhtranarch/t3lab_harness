@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, JUDGE_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /**
  * Offline provider for development and tests. It answers by restating the
@@ -59,8 +59,11 @@ export class MockAdapter implements ProviderAdapter {
     const handOff = /^hand off to\s+([a-z0-9_-]+)(?::\s*(.+))?$/i.exec(typed);
     const rememberThat = /^remember that\s+(.+)$/i.exec(typed);
     const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
+    // Group chat (v2): "group chat a, b moderated by c: <task>" (without "moderated by": round-robin).
+    const groupChat = /^group chat\s+([a-z0-9_,\s-]+?)(?:\s+moderated by\s+([a-z0-9_-]+))?:\s*(.+)$/i.exec(typed);
     const hub2 = runPipeline && tool("hub__pipeline_run") ? { name: "hub__pipeline_run", args: { pipelineId: runPipeline[1]!, task: runPipeline[2]!.trim() } }
       : askParallel && tool("hub__parallel_judge") ? { name: "hub__parallel_judge", args: { agentIds: askParallel[1]!.split(/[\s,]+/).filter(Boolean), judgeId: askParallel[2]!, task: askParallel[3]!.trim() } }
+      : groupChat && tool("hub__group_chat") ? { name: "hub__group_chat", args: { agentIds: groupChat[1]!.split(/[\s,]+/).filter(Boolean), ...(groupChat[2] ? { moderator: groupChat[2] } : {}), task: groupChat[3]!.trim() } }
       : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
       : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
       : searchMem && tool("hub__memory_search") ? { name: "hub__memory_search", args: { query: searchMem[1]!.trim() } }
@@ -70,6 +73,15 @@ export class MockAdapter implements ProviderAdapter {
       const answers = [...typed.matchAll(/\nAnswer ([A-D]) \(([^)]*)\):\n([\s\S]*?)(?=\nAnswer [A-D] \(|\nReply with one line)/g)].map((m) => ({ letter: m[1]!, label: m[2]!, text: m[3]!.trim() }));
       const best = answers.filter((a) => !a.text.startsWith("(did not finish")).sort((a, b) => b.text.length - a.text.length)[0];
       yield* this.say(best ? `CHOICE: ${best.letter}\nREASON: The offline mock picks the longest finished answer, ${best.letter} (${best.label}).` : "CHOICE: none\nREASON: No answer finished.", req);
+      return;
+    }
+    // A group chat's moderator (v2): the offline mock gives everyone one turn, in order, then says DONE.
+    if (typed.includes(MODERATOR_FORMAT)) {
+      // Only the "Participants (id: name):" block: the transcript can quote lines that look the same.
+      const block = /Participants \(id: name\):\n((?:- [^\n]*(?:\n|$))+)/.exec(typed)?.[1] ?? "";
+      const ids = [...block.matchAll(/^- ([^:\s]+): /gm)].map((m) => m[1]!);
+      const done = Number(/Turns so far: (\d+)/.exec(typed)?.[1] ?? 0);
+      yield* this.say(done >= ids.length || !ids.length ? "NEXT: DONE" : `NEXT: ${ids[done]}`, req);
       return;
     }
     const plan = hub2 ?? (askMe && tool("hub__ask_user") ? { name: "hub__ask_user", args: { question: askMe[1]!.trim(), ...(askMe[2] ? { options: askMe[2].split(/\s+or\s+|,\s*/).map((s) => s.trim()).filter(Boolean) } : {}) } }

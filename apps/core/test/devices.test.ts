@@ -203,7 +203,7 @@ describe("device scopes (allow-list per method)", () => {
   const all = Object.keys(RequestSchemas) as Method[];
   /** What "a paired phone may run everything" (2026-11-27) added, per scope. */
   const NEW_SEND: Method[] = [
-    "agents.list", "providers.list", "provider.models", "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    "agents.list", "providers.list", "provider.models", "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel", "composer.suggest", "composer.resolve", "knowledge.search", "knowledge.chunks", "drawings.open",
   ];
   const NEW_APPROVE: Method[] = ["changeset.select", "memory.update", "memory.delete", "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard"];
@@ -267,7 +267,7 @@ describe("device scopes (allow-list per method)", () => {
     await cli.open;
     const params: Partial<Record<Method, unknown>> = {
       "provider.models": { accountId: "mock" }, "pipeline.run": { conversationId: conv.id, steps: [{ agentId: "native", instruction: "x" }], task: "t", accountId: "mock", model: "mock-echo" },
-      "parallel.run": { conversationId: conv.id, agentIds: ["native", "other"], judgeId: "native", task: "t" }, "chat.handoff": { conversationId: conv.id, agentId: "nobody" },
+      "parallel.run": { conversationId: conv.id, agentIds: ["native", "other"], judgeId: "native", task: "t" }, "group.run": { conversationId: conv.id, agentIds: ["native", "other"], moderator: "round-robin", task: "t" }, "group.say": { conversationId: conv.id, text: "hi" }, "chat.handoff": { conversationId: conv.id, agentId: "nobody" },
       "batch.get": { id: "none" }, "batch.start": { id: "none" }, "batch.cancel": { id: "none" }, "batch.exclude": { id: "none", path: "x", excluded: true }, "batch.apply": { id: "none", save: { mode: "inPlace" } }, "batch.discard": { id: "none" },
       "composer.suggest": { projectId: project.id, query: "no" }, "composer.resolve": { projectId: project.id, attachments: [{ kind: "file", path: "notes.txt" }] },
       "knowledge.search": { projectId: project.id, query: "corridor" }, "knowledge.chunks": { kbId: "none", documentId: "none" }, "drawings.open": { projectId: project.id, path: "none.pdf" },

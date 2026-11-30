@@ -36,6 +36,8 @@ export interface CallContext {
   runId?: string;
   callEventId?: string;
   callId?: string;
+  /** Knowledge bases knowledge search may read (an agent preset's list); undefined: every base of the project. */
+  knowledgeBases?: string[];
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

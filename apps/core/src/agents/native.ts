@@ -68,6 +68,11 @@ export interface NativeAgentOptions {
   fallback?: FallbackStore;
   /** "Agent answers in" (12.2): one line added to the harness instructions, or none. */
   answerLanguage?: () => string | undefined;
+  /**
+   * The account and model every turn uses, whatever the message names (agent presets). The
+   * reasoning level is then the settings' too.
+   */
+  fixedModel?: { accountId: string; model: string };
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -107,6 +112,7 @@ export class NativeAgent implements AgentRuntime {
   private readonly settings: () => NativeSettings | undefined;
   private readonly fallback: FallbackStore | undefined;
   private readonly answerLanguage: () => string | undefined;
+  private readonly pinnedModel: { accountId: string; model: string } | undefined;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -117,6 +123,7 @@ export class NativeAgent implements AgentRuntime {
     this.settings = opts.settings ?? (() => undefined);
     this.fallback = opts.fallback;
     this.answerLanguage = opts.answerLanguage ?? (() => undefined);
+    this.pinnedModel = opts.fixedModel;
   }
 
   async start(): Promise<AgentSession> {
@@ -124,7 +131,10 @@ export class NativeAgent implements AgentRuntime {
     return { prompt: (input, ctx) => this.turn(input, ctx), close: async () => {} };
   }
 
-  private async turn(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
+  private async turn(given: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
+    // An agent preset always runs with its own model and reasoning level.
+    const fixed = this.pinnedModel;
+    const input: AgentPrompt = fixed ? { ...given, accountId: fixed.accountId, model: fixed.model, reasoning: undefined } : given;
     const adapter = input.accountId ? this.providers.get(input.accountId) : undefined;
     const accountId = input.accountId!;
     if (!adapter || !input.model) return { finishReason: "error", failed: { code: "bad_request", message: "Pick a provider and a model.", retryable: false } };
@@ -132,7 +142,8 @@ export class NativeAgent implements AgentRuntime {
     let usage = { inputTokens: 0, outputTokens: 0 };
     let finishReason = "stop";
     let failed: RunFailedPayload | undefined;
-    const specs = this.tools();
+    // The run's tool list (agent presets, wizard tests) when the Runner gives one.
+    const specs = ctx.tools ? ctx.tools() : this.tools();
     const set = this.settings();
     // A delegated run gets the turns its parent had left (Hub, 5.4).
     const maxSteps = Math.min(set?.maxSteps ?? this.maxSteps, ctx.guards.limits.maxSteps ?? Infinity);

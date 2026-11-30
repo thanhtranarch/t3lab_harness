@@ -14,10 +14,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Runners: set the repository variables WINDOWS_RUNNER / LINUX_RUNNER (Settings -> Secrets and variables ->
+# Actions -> Variables) to a self-hosted runner's label to run these jobs on your own machine; unset = GitHub-hosted.
+# docs/release.md "Self-hosted runner".
 jobs:
   typescript:
     name: Core and UI (typecheck, test, build)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -43,7 +46,7 @@ jobs:
 
   knowledge-worker:
     name: Knowledge worker (Python)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -72,7 +75,7 @@ jobs:
 
   shell-linux:
     name: Shell (Rust tests, Linux)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Tauri system libraries
@@ -93,7 +96,7 @@ jobs:
     # for review. The Revit and AutoCAD add-ins are not built here: they live in their own repos
     # (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad) and the app installs their releases.
     if: github.event_name == 'push' || !github.event.pull_request.draft
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       # Same steps as the release build (.github/actions/windows-build), without updater or Authenticode signing.

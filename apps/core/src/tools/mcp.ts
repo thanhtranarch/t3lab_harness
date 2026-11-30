@@ -1,10 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { mcpToolRisk, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
+import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
 
 export interface McpServerConfig {
   id: string;
@@ -80,7 +81,11 @@ export class McpStdioServer implements ToolServer {
     const transport = new StdioClientTransport({
       command: this.cfg.command,
       ...(this.cfg.args ? { args: this.cfg.args } : {}),
-      ...(this.cfg.env ? { env: { ...(process.env as Record<string, string>), ...this.cfg.env } } : {}),
+      // With env, the whole environment plus the server's own; without, the SDK's short default list.
+      // Either way the proxy and certificate settings in force (Settings → Network) are added.
+      env: this.cfg.env
+        ? { ...withNetworkEnv(process.env as Record<string, string>), ...this.cfg.env }
+        : withNetworkEnv({ ...getDefaultEnvironment(), ...inheritedNetworkEnv(process.env) }),
       ...(this.cfg.cwd ? { cwd: this.cfg.cwd } : {}),
       stderr: "pipe",
     });

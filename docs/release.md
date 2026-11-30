@@ -23,6 +23,9 @@ summary: README "Download and update".
   Installing always needs a click. The portable build shows a download link instead.
 - The repo is private, so updates are **not** served from GitHub Releases. Any static HTTPS host
   works; nothing in the code names a host.
+- Without GitHub's hosted runners: `scripts/build-windows.ps1` builds an unsigned installer on your
+  own PC ("Build without GitHub Actions"), or the workflows run on a self-hosted runner when the
+  `WINDOWS_RUNNER` variable is set ("Self-hosted runner").
 
 ## Files on the web host
 
@@ -307,6 +310,122 @@ What the workflow does:
 
 Pre-release versions (`0.3.0-beta.1`) build the same way; there is no separate beta channel yet,
 so a published pre-release reaches everyone who checks.
+
+## Build without GitHub Actions
+
+When hosted runners are not available (for example a billing problem on the account),
+`scripts/build-windows.ps1` builds the installer on your own Windows PC with the same commands as
+`.github/actions/windows-build`, without signing.
+
+**Prerequisites** (the script checks each one first and says what to install):
+
+- Windows 10 or 11, x64.
+- Node.js 22.13 or later and pnpm 10 (`corepack enable`, or `npm install -g pnpm@10.28.0`).
+- Rust from [rustup.rs](https://rustup.rs) with the MSVC toolchain (`x86_64-pc-windows-msvc`), and
+  the Visual Studio Build Tools with "Desktop development with C++" (the
+  [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)). WebView2 is part of Windows 10/11.
+- Internet: `pnpm install`, the pinned Node and uv that `package:resources` downloads (checked
+  against their SHA-256), Rust crates, and the NSIS / WiX tools that Tauri downloads on first use.
+
+**Run it** from the repo folder:
+
+```powershell
+pwsh -File scripts/build-windows.ps1                       # the installer
+pwsh -File scripts/build-windows.ps1 -Portable             # and the portable zip
+# Windows PowerShell 5.1 (no pwsh): allow the script for this one run
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
+```
+
+| Option | What it adds |
+|---|---|
+| `-Portable` | `T3Lab-Harness-portable-win-x64.zip` in the repo folder (exe, resources, `portable.flag`) |
+| `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last as in CI |
+
+The Revit and AutoCAD add-ins are not built: the app installs the releases pinned in
+`addins.lock.json` ("Add-in releases" below).
+
+Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`,
+`pnpm package:resources --target win-x64`, the smoke test of the packaged Core and CLI
+(`scripts/smoke-core.mjs` with the bundled Node), then `pnpm --filter @t3lab/desktop tauri build
+--config src-tauri/tauri.bundle.conf.json`. At the end it prints the paths of the files it made:
+
+- installer: `apps\desktop\src-tauri\target\release\bundle\nsis\T3Lab Harness_<version>_x64-setup.exe`
+  (the exact name comes from Tauri; the script prints it);
+- with `-Portable`: `T3Lab-Harness-portable-win-x64.zip` in the repo folder;
+- with `-Msi`: `apps\desktop\src-tauri\target\release\bundle\msi\*.msi`.
+
+What differs from a CI or release build:
+
+- **Unsigned.** No Authenticode: Windows shows "Unknown publisher" and SmartScreen warns ("More
+  info" → "Run anyway"). Fine for testing and for your own office; for wider distribution use the
+  signed release build.
+- **No updates.** No update address and no updater signature are built in, so Settings says
+  "Updates are off" and the app never checks. Install the next local build over it by hand (data
+  is kept).
+- **Not installed and tested.** CI also installs the setup silently, smoke-tests the installed Core
+  and checks the uninstaller; the script stops after the build. Run the setup yourself to try it.
+  No offline pack is made.
+- Not run on Windows yet: the script was written against the action and checked only by
+  `scripts/test/build-windows.test.mjs` (the same commands as the action, ASCII only),
+  not executed in PowerShell. [VERIFY on Windows, in pwsh 7 and Windows PowerShell 5.1]
+
+## Self-hosted runner
+
+The workflows can run their jobs on your own PC instead of GitHub's machines, without editing
+YAML. Every job reads its runner from a repository variable:
+
+- Windows jobs (installer): `runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`
+- Linux jobs (TypeScript, knowledge worker, Rust tests, release check and publish):
+  `runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}`
+
+GitHub's context table allows `vars` in `jobs.<job_id>.runs-on` (docs.github.com, "Contexts
+reference", context availability, read 2026-11-30). Unset variables mean GitHub-hosted runners, as
+before.
+
+**Register the runner** (on the PC that will build):
+
+1. GitHub → the repo → **Settings → Actions → Runners → New self-hosted runner**, choose Windows
+   x64, and run the commands shown there in PowerShell (download, `config.cmd --url … --token …`).
+2. When `config.cmd` asks for labels, add one of your own, for example `t3lab-windows`. Every
+   runner also gets `self-hosted`, `Windows` and `X64`.
+3. Run it as a service when asked, under a **separate local Windows user** made for the runner
+   (not your own account, see below), or start `run.cmd` by hand when you want to build.
+4. GitHub → **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+   `WINDOWS_RUNNER` = `t3lab-windows` (one label). Remove the variable to go back to
+   GitHub-hosted runners.
+5. `LINUX_RUNNER` only if you also have a Linux runner (for example Ubuntu, or Ubuntu in WSL 2
+   [VERIFY]): the Linux jobs use `sudo apt-get`, so they need Debian/Ubuntu with sudo without a
+   password. Do not point `LINUX_RUNNER` at the Windows runner. Without it the Linux jobs still
+   wait for GitHub-hosted runners.
+
+**What the PC needs** (hosted runners have it; a self-hosted one does not by default): PowerShell 7
+(`pwsh`, the action's steps use it), Git for Windows with its `bash` on `PATH`
+(`dtolnay/rust-toolchain` runs bash steps and installs rustup if missing), the Visual Studio Build
+Tools with "Desktop development with C++". Node, pnpm and Rust are installed by the
+setup actions. For signed builds: signtool (Windows SDK), and for Azure Trusted Signing also .NET
+and the Azure CLI.
+
+**The PC is not a fresh machine.** The Windows build installs the app silently for the runner's
+user, smoke-tests it and uninstalls it; `release.yml` also installs the MSI for all users and writes
+a test policy to `%ProgramData%\T3Lab`. On a self-hosted runner (`RUNNER_ENVIRONMENT` is
+`self-hosted`) the action therefore:
+
+- stops if T3Lab Harness is already installed for the runner's user, or for all users in Program
+  Files, instead of replacing and then removing it;
+- stops if `%ProgramData%\T3Lab` already exists, instead of overwriting and deleting a real policy.
+
+So: use a separate Windows user for the runner, and do not run `release.yml` on a PC that has the
+T3Lab MSI or a machine policy. The MSI steps need that user to be an administrator
+(`msiexec /qn` per machine); `ci.yml` does not build the MSI.
+
+**Security.** A self-hosted runner runs whatever the workflow says with that user's rights on your
+PC. Use it only with this **private** repo and pull requests from people you trust; never with a
+public repo or forks (GitHub's own advice). Repository secrets (signing keys) are readable by jobs on
+it, so keep the PC and the runner user locked down.
+
+**Billing.** GitHub lists self-hosted runners as free usage. Whether jobs on a self-hosted runner
+still start while the account has a billing lock is not stated in GitHub's billing docs [VERIFY];
+if they do not, use `scripts/build-windows.ps1` above.
 
 ## Roll back
 
