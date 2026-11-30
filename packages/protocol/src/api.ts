@@ -65,6 +65,15 @@ export const KnowledgeSettingsSchema = z.object({
   groundedDefault: z.boolean(),
 });
 
+/**
+ * Optional idempotency key (docs/review-opencode-harnessrouter.md P3). A client that resends a
+ * request after a reconnect or a double click with the same key gets the first result back; the
+ * action does not run twice. Keys live for 10 minutes in the Core, across connections.
+ */
+export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
+/** Methods that take `clientRequestId`. */
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "batch.start"]);
+
 export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
@@ -77,6 +86,7 @@ export const RequestSchemas = {
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
   "chat.send": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     /** The agent that answers; the native agent when left out. */
     agentId: z.string().min(1).max(100).optional(),
@@ -130,6 +140,7 @@ export const RequestSchemas = {
    * action: UI, and devices with send. accountId / model: the chat's model, for native steps without their own.
    */
   "pipeline.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     pipelineId: z.string().optional(),
     steps: z.array(PipelineStepSchema).min(1).max(HUB2_DEFAULTS.pipelineMaxSteps).optional(),
@@ -139,6 +150,7 @@ export const RequestSchemas = {
   }),
   /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI, and devices with send. */
   "parallel.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.parallelMin).max(HUB2_DEFAULTS.parallelMax),
     judgeId: z.string().min(1).max(100),
@@ -317,13 +329,13 @@ export const RequestSchemas = {
   /** Both sides of one item, for the diff. UI only. */
   "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
   /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
-  "changeset.apply": z.object({ changeSetId: z.string() }),
+  "changeset.apply": z.object({ changeSetId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
   /** Leaves one staged item out of Apply, or puts it back. UI only. */
   "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
   /** Restores the file as it was before an external agent wrote it. UI only. */
-  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
   "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
   "changeset.settings": z.object({}),
@@ -337,6 +349,7 @@ export const RequestSchemas = {
    * paired device with send (from a saved or recent configuration only); never the CLI token.
    */
   "batch.start": z.object({
+    clientRequestId: ClientRequestIdSchema,
     id: z.string().optional(),
     title: z.string().trim().min(1).max(200).optional(),
     folder: z.string().max(1000).optional(),

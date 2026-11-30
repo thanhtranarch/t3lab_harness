@@ -1,4 +1,5 @@
-import { CLOUD_PROVIDER_KINDS } from "@t3lab/protocol";
+import { CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS } from "@t3lab/protocol";
+import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
@@ -246,6 +247,8 @@ const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<
 
 /** Local API: WebSocket JSON-RPC + a small HTTP health route, bound to 127.0.0.1 only (section 9.2). */
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
+  /** clientRequestId results, shared by every connection (P3). */
+  const idempotency = new IdempotencyCache();
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
@@ -494,7 +497,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (me) await deviceChecks(method, p as unknown as Record<string, unknown>);
       if (me && method === "chat.send") await fillFromLastRun(p as unknown as { conversationId: string; agentId?: string; accountId?: string; model?: string });
       // chat.send reads its params again; a device's gets the model filled in above.
-      const result = await run(method, p, me && method === "chat.send" ? p : raw);
+      const exec = () => run(method, p, me && method === "chat.send" ? p : raw);
+      const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
+      let result: unknown;
+      try {
+        result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
+      } catch (err) {
+        if (err instanceof IdempotencyConflict) throw new RpcFailure("bad_request", err.message);
+        throw err;
+      }
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
       return result;
     };
