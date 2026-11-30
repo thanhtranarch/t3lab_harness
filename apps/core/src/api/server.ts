@@ -2,6 +2,8 @@ import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, parseMcpSnippe
 import type { RouterService } from "../routing/service.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import type { PriceStore } from "../pricing/store.js";
+import type { HostBridge } from "../bridge/hostBridge.js";
+import { exportRevitModel, revitExportPath, writeRevitExport } from "../knowledge/revitExport.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -110,6 +112,8 @@ export interface ServerDeps {
   extensions?: ExtensionStore;
   /** The user's model prices. */
   prices?: PriceStore;
+  /** The Revit bridge, for exporting the open model to knowledge. */
+  revitBridge?: HostBridge;
   /** The Revit add-in installer (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   addin?: AddinInstaller;
   /** The AutoCAD plug-in installer (6.7). USER_ONLY_METHODS. */
@@ -170,6 +174,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
   // Model prices change what runs may cost and what the router picks.
   "prices.get", "prices.set",
+  // Writes a file into the project folder from the open model.
+  "knowledge.importRevit",
   // Scanned tables: the table reader model (and the consent that page images may leave this PC), stage 1 again, stage 2 runs and cell edits' settings.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
 ]);
@@ -1249,6 +1255,30 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "context.setSettings":
           if (!d.contextSettings) throw new RpcFailure("internal", "Context is not available");
           return d.contextSettings.set((p as unknown as { settings: ContextSettings }).settings);
+        case "knowledge.importRevit": {
+          const q = RequestSchemas["knowledge.importRevit"].parse(raw);
+          if (!d.kb) throw new RpcFailure("internal", "Knowledge is not available");
+          let kb;
+          try {
+            kb = d.kb.get(q.kbId);
+          } catch {
+            throw new RpcFailure("not_found", "Knowledge base not found");
+          }
+          const root = d.store.getProject(kb.projectId)?.rootFolder;
+          if (!root) throw new RpcFailure("bad_request", "The project has no folder. Set one in the project settings.");
+          if (!d.revitBridge?.sessions().some((x) => x.app === "Revit")) throw new RpcFailure("bad_request", "No Revit window is connected. Open the model in Revit with the T3Lab add-in loaded.");
+          let out;
+          try {
+            out = await exportRevitModel(d.revitBridge, q.document ? { document: q.document } : {});
+          } catch (err) {
+            throw new RpcFailure("bad_request", `Revit did not answer: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          const path = revitExportPath(out.title);
+          writeRevitExport(root, path, out.markdown);
+          await d.kb.addSources(q.kbId, [path]);
+          await d.kb.reindex(q.kbId);
+          return { path, title: out.title, categories: out.categories, elements: out.elements, truncated: out.truncated };
+        }
         case "prices.get":
           if (!d.prices) throw new RpcFailure("internal", "Prices are not available");
           return d.prices.get();

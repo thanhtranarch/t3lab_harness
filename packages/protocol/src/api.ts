@@ -267,6 +267,11 @@ export const RequestSchemas = {
   "knowledge.addSources": z.object({ kbId: z.string(), paths: z.array(z.string().min(1).max(1000)).min(1).max(200) }),
   /** Reads the sources again: new and changed files are indexed, unchanged ones skipped (unless force), gone ones removed. */
   "knowledge.reindex": z.object({ kbId: z.string(), force: z.boolean().optional() }),
+  /**
+   * Reads the open Revit model (read only) and adds it to a knowledge base as one Markdown file in
+   * the project folder (T3Lab/Revit export/<model>.md). Run again to refresh. UI token only.
+   */
+  "knowledge.importRevit": z.object({ kbId: z.string(), document: z.string().max(1000).optional() }),
   /** Removes one document; it is not read again on re-index. */
   "knowledge.removeDocument": z.object({ kbId: z.string(), documentId: z.string() }),
   "knowledge.delete": z.object({ kbId: z.string() }),
@@ -714,6 +719,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "knowledge.importRevit": { path: string; title: string; categories: number; elements: number; truncated: boolean };
   "prices.get": PriceTable;
   "prices.set": PriceTable;
   "extensions.list": Extension[];
