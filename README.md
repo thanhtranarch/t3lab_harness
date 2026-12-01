@@ -89,10 +89,25 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 
 - **Same rules as the app:** write tools ask in the app (the approval card appears wherever you are), and every call is recorded in the project's **Agent CLI** chat.
 - **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
-- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can only list and call tools: it cannot send chats or answer approvals, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
+- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can list and call tools and give the Harness agents tasks (`agents.ask`, below); it cannot answer approvals or change settings, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
 - **Name:** the command is `t3lab`, not `t3`, because T3 Code (an unrelated product) ships a `t3` command.
 - **Token cost, measured:** the guide is 755 characters (about 190 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
+
+## Use T3Lab in other apps (MCP)
+
+Connections → **Use T3Lab in other apps** lists **Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q Developer CLI and LM Studio** with a **Connect** button each, connected and installed apps first. Connect adds a `t3lab` MCP server to that app's own config file, in the app's own format (for example `mcpServers` in `claude_desktop_config.json`, `~/.claude.json`, `~/.gemini/settings.json` or `~/.cursor/mcp.json`; `servers` in VS Code's `mcp.json`; `[mcp_servers.t3lab]` in `~/.codex/config.toml`; `mcp` in OpenCode's `opencode.json`), keeping everything else in it, and turns CLI access on (it stays on after a restart). Restart the app and it is connected. Disconnect removes only that entry. A config that is not valid JSON (for example one with comments) is never overwritten: Connect says so.
+
+**Ollama and other model servers** are not apps that connect: their models run inside the Harness. Ollama on this PC is found by itself; LM Studio, llama.cpp or an office server are added under Providers. The same page shows under **Local models** whether each one is running.
+
+Each app keeps its own sign-in and plan (nothing is shared with the Harness). The entry runs `t3lab mcp` from the CLI that ships with the app (`node <app>/cli/t3lab.mjs mcp`), which gives the app the Harness tools and three tools for its agents:
+
+- **Apps working together:** `harness_agents` lists the agents here (the Assistant, Codex, Claude Code…), `harness_ask_agent` gives one a task and returns its answer, `harness_agent_result` reads an answer that took longer than the wait. So Claude Desktop can hand a Revit check to the Assistant, or Antigravity can ask Codex in the Harness to write a script. Each task runs in a chat named after the app (for example "Codex: Count the sheets"), which you can follow and continue; pass `conversationId` to keep talking in the same chat.
+- **Same rules:** tool calls that change data, and anything the asked agent changes, wait for your approval in the app. The IT policy's `cliAccess: "off"` turns it off (Connect is refused), and `externalAgents` still decides which agents may run. `T3_PROJECT=<id>` in the entry's `env` picks the project for new chats (else the first project with a folder).
+
+## Product site
+
+`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The Vercel preview build puts it at `/site/` and sends `/` there; the demo stays at `/?demo=1`. Release builds of the app do not contain it.
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 

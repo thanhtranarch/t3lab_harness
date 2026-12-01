@@ -15,7 +15,7 @@ import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
 import { DrawingIndex } from "../src/drawings/index.js";
 import { makePdf } from "../src/drawings/makePdf.js";
-import { PageReader, PageReaderError, estimatePageTokens, parseVisionAnswer, titleBlockBox, visionRequest } from "../src/drawings/vision.js";
+import { MAX_TILES, PageReader, PageReaderError, TILE_DPI, estimatePageTokens, mergeTileAnswers, parseVisionAnswer, tileBoxes, titleBlockBox, visionRequest } from "../src/drawings/vision.js";
 import { KnowledgeService } from "../src/knowledge/service.js";
 import { OpenAICompatibleAdapter } from "../src/providers/openaiCompatible.js";
 import type { QueuedChatHooks } from "../src/providers/queue.js";
@@ -145,8 +145,8 @@ describe("page reader", () => {
     expect(s.posts()).toBe(0);
 
     // A text-only model is refused; the vision one is taken.
-    await expect(s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-text" }, enabled: true })).rejects.toThrow(/does not take images/);
-    const view = await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, maxPages: 1 });
+    await expect(s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-text" }, enabled: true, tiles: false })).rejects.toThrow(/does not take images/);
+    const view = await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, maxPages: 1, tiles: false });
     expect(view).toMatchObject({ where: "this-pc", settings: { enabled: true, maxPages: 1 } });
     expect(view.needsConsent).toBeUndefined();
 
@@ -174,7 +174,7 @@ describe("page reader", () => {
     await s.kb.idle();
     expect(s.kb.search(s.project.id, "cao do san")).toEqual([]);
 
-    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, tiles: false });
     await s.reader.read(s.root, s.project.id, "set.pdf", "page", [1]);
 
     const find = await s.tools.call("find", { text: "kiem tra cao do", path: "set.pdf" }, s.ctx);
@@ -195,7 +195,7 @@ describe("page reader", () => {
 
   it("caches by file hash, page and model: a second run sends nothing, and a new index applies the stored text", async () => {
     const s = await setup();
-    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, tiles: false });
     await s.reader.read(s.root, s.project.id, "set.pdf", "page", [1]);
     expect(s.posts()).toBe(1);
     const plan = await s.reader.plan(s.root, s.project.id, "set.pdf", "page", [1]);
@@ -214,7 +214,7 @@ describe("page reader", () => {
 
   it("an answer that is not valid JSON stores nothing; the run token budget stops the run", async () => {
     const s = await setup({ guards: { budgetTokens: 10 } });
-    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, tiles: false });
     const bad = await s.reader.read(s.root, s.project.id, "set.pdf", "page", [2]);
     expect(bad).toMatchObject({ read: 0, invalid: 1 });
     expect(bad.notes[0]).toMatch(/^Page 2: the model's answer was not valid \(not JSON.*nothing was stored/);
@@ -231,7 +231,7 @@ describe("privacy: a cloud page reader needs consent with the host named", () =>
   it("refuses without consent, stores it with the host, and voids it when the host changes", async () => {
     const s = await setup();
     const host = `127.0.0.1:${s.vision.port}`;
-    const err = await s.reader.setSettings(s.project.id, { reader: { accountId: "cloud", model: "fake-vision" }, enabled: true }).catch((e: unknown) => e);
+    const err = await s.reader.setSettings(s.project.id, { reader: { accountId: "cloud", model: "fake-vision" }, enabled: true, tiles: false }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PageReaderError);
     expect((err as PageReaderError).code).toBe("consent_required");
     expect((err as Error).message).toBe(`Page images leave this PC: pages go to ${host}. Confirm to turn the page reader on.`);
@@ -239,7 +239,7 @@ describe("privacy: a cloud page reader needs consent with the host named", () =>
     await expect(s.reader.read(s.root, s.project.id, "set.pdf", "page", [1])).rejects.toThrow(/No page reader/);
     expect(s.posts()).toBe(0);
 
-    const v = await s.reader.setSettings(s.project.id, { reader: { accountId: "cloud", model: "fake-vision" }, enabled: true }, true);
+    const v = await s.reader.setSettings(s.project.id, { reader: { accountId: "cloud", model: "fake-vision" }, enabled: true, tiles: false }, true);
     expect(v).toMatchObject({ where: "cloud", host, settings: { consent: { host } } });
     const plan = await s.reader.plan(s.root, s.project.id, "set.pdf", "page", [1]);
     expect(plan).toMatchObject({ where: "cloud", host });
@@ -256,7 +256,7 @@ describe("privacy: a cloud page reader needs consent with the host named", () =>
 describe("title blocks", () => {
   it("reads only the title block strip of sheets without number or title and fills the sheet index and register", async () => {
     const s = await setup({ prices: { currency: "USD", prices: [{ accountId: "lm", model: "fake-vision", inputPerMTok: 1, outputPerMTok: 2 }] } });
-    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, tiles: false });
     const before = (await s.drawings.open(s.root, "set.pdf")).set.sheets[2]!;
     expect(before).toMatchObject({ text: "layer", source: "none" });
     expect(before.number).toBeUndefined();
@@ -289,10 +289,57 @@ describe("agent tool", () => {
     const off = await s.tools.call("read_page", { path: "set.pdf" }, s.ctx);
     expect(off).toMatchObject({ isError: true, text: expect.stringMatching(/No page reader.*Read with AI/) });
     expect(s.posts()).toBe(0);
-    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true, tiles: false });
     const out = await s.tools.call("read_page", { path: "set.pdf", pages: [1] }, s.ctx);
     expect(out.isError).toBe(false);
     expect(out.text).toMatch(/Read 1 page of set\.pdf with fake-vision \(local, whole pages\)/);
     expect(out.text).toMatch(/1 \| A-201 \(vision\) \| MẶT BẰNG TẦNG 2 \| vision \(fake-vision\)/);
+  });
+});
+
+describe("large sheets in parts", () => {
+  it("an A1 sheet is read in 3 x 2 overlapping parts at a readable size; A4 stays one image", () => {
+    const a1 = tileBoxes({ x: 0, y: 0, w: W, h: H }, 1344);
+    expect(a1).toHaveLength(6);
+    // Rows top to bottom, then left to right; the parts cover the sheet and overlap.
+    expect(a1[0]).toMatchObject({ x: 0, y: 0 });
+    expect(a1[2]!.x + a1[2]!.w).toBeCloseTo(W);
+    expect(a1[5]!.y + a1[5]!.h).toBeCloseTo(H);
+    expect(a1[1]!.x).toBeLessThan(a1[0]!.x + a1[0]!.w);
+    for (const b of a1) expect(Math.max(b.w, b.h) * (TILE_DPI / 72)).toBeLessThan(1344 * 1.25);
+    expect(tileBoxes({ x: 0, y: 0, w: 595, h: 842 }, 1344)).toEqual([{ x: 0, y: 0, w: 595, h: 842 }]);
+    // An A0 sheet at a small limit stays within MAX_TILES.
+    expect(tileBoxes({ x: 0, y: 0, w: 3370, h: 2384 }, 768).length).toBeLessThanOrEqual(MAX_TILES);
+  });
+
+  it("merges the parts: overlap lines once, title block fields from the last part that has them", () => {
+    const m = mergeTileAnswers([
+      { lines: [{ text: "GENERAL NOTES", handwritten: false }, { text: "1. ALL DIMENSIONS IN MM", handwritten: false }], titleBlock: { project: "Clinic" } },
+      { lines: [{ text: "1. All dimensions in mm", handwritten: false }, { text: "D3 900 x 2100", handwritten: true }, { text: "D3 900 x 2100", handwritten: true }], titleBlock: { number: "A-201", project: "CLINIC B" }, notes: "stamp" },
+    ]);
+    expect(m.lines.map((l) => l.text)).toEqual(["GENERAL NOTES", "1. ALL DIMENSIONS IN MM", "D3 900 x 2100", "D3 900 x 2100"]);
+    expect(m.titleBlock).toEqual({ number: "A-201", project: "CLINIC B" });
+    expect(m.notes).toBe("stamp");
+  });
+
+  it("reads a scan in parts by default, tells the plan, and stores one merged answer", async () => {
+    const s = await setup();
+    // The fake answers each part from "1:page:<i>" or "1:page".
+    await s.reader.setSettings(s.project.id, { reader: { accountId: "lm", model: "fake-vision" }, enabled: true });
+    const plan = await s.reader.plan(s.root, s.project.id, "set.pdf", "page", [1]);
+    expect(plan).toMatchObject({ pages: [1], images: 6 });
+    const r = await s.reader.read(s.root, s.project.id, "set.pdf", "page", [1]);
+    expect(r).toMatchObject({ read: 1, invalid: 0 });
+    expect(s.posts()).toBe(6);
+    const crops = s.worker.calls.filter((c) => c.method === "table_crop");
+    expect(crops).toHaveLength(6);
+    expect((crops[0]!.params.box as { w: number }).w).toBeLessThan(W);
+    // The same answer in every part: its lines once, not six times.
+    const stored = s.reader.cached((await s.drawings.open(s.root, "set.pdf")).sha, 1, "page", "lm", "fake-vision")!;
+    expect(stored.lines.filter((l) => l.text === "MẶT BẰNG TẦNG 2")).toHaveLength(1);
+    expect(stored.fields).toMatchObject({ number: "a-201", revision: "B" });
+    // Off: one image per page.
+    await s.reader.setSettings(s.project.id, { tiles: false });
+    expect(await s.reader.plan(s.root, s.project.id, "set.pdf", "page", [2])).not.toHaveProperty("images");
   });
 });

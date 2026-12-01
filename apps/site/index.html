@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>T3Lab Harness | AI agents for BIM work</title>
+  <meta name="description" content="T3Lab Harness: Revit, AutoCAD, drawings and PDF sets with AI agents. Your models, your agents, and your approval on every change." />
+  <meta name="theme-color" content="#0A0A0A" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
+  <!-- The design tokens (design/design-system/tokens.css), copied next to this page at build time. -->
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      background: var(--t3-canvas, #0A0A0A); color: var(--t3-text, #ECECEF);
+      font: 400 16px/1.6 var(--t3-font-ui, Inter, system-ui, sans-serif);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Hero: a soft, blurred blue light from above. */
+    .hero { position: relative; overflow: hidden; padding-bottom: 96px; }
+    .hero::before {
+      content: ""; position: absolute; inset: -20% -10% 30% -10%; z-index: 0; pointer-events: none;
+      background:
+        radial-gradient(40% 55% at 22% 18%, rgba(74, 112, 178, .72), transparent 70%),
+        radial-gradient(35% 45% at 82% 6%, rgba(150, 172, 214, .38), transparent 70%),
+        radial-gradient(50% 60% at 55% 40%, rgba(38, 66, 120, .58), transparent 72%);
+      filter: blur(30px);
+    }
+    .hero > * { position: relative; z-index: 1; }
+
+    header { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; letter-spacing: -.01em; }
+    .brand svg { width: 26px; height: 26px; }
+    .lang { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); }
+    .lang button { border: 0; background: transparent; color: var(--t3-text-2, #A1A1AA); font: 500 12px/1 var(--t3-font-ui); padding: 6px 10px; border-radius: 999px; cursor: pointer; }
+    .lang button[aria-pressed="true"] { background: rgba(255, 255, 255, .22); color: #fff; }
+
+    .intro { text-align: center; padding: 104px 0 56px; }
+    h1 { margin: 0; font-weight: 450; font-size: clamp(34px, 5.2vw, 56px); line-height: 1.12; letter-spacing: -.03em; }
+    .lead { max-width: 640px; margin: 28px auto 0; color: var(--t3-text-2, #A1A1AA); font-size: 17px; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 36px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px;
+      text-decoration: none; font-weight: 500; font-size: 15px; border: 1px solid transparent;
+    }
+    .pill svg { width: 16px; height: 16px; }
+    .pill--white { background: #fff; color: #0A0A0A; }
+    .pill--white:hover { background: #E8E8EA; }
+    .pill--ghost { background: rgba(255, 255, 255, .06); color: #fff; border-color: rgba(255, 255, 255, .10); }
+    .pill--ghost:hover { background: rgba(255, 255, 255, .12); }
+    .note { margin-top: 14px; font-size: 13px; color: var(--t3-text-3, #8B8B95); }
+
+    /* The app in a window. */
+    .window {
+      margin: 0 auto; max-width: 1040px; border-radius: 14px; overflow: hidden;
+      background: var(--t3-surface-1, #141416); border: 1px solid rgba(255, 255, 255, .10);
+      box-shadow: 0 40px 120px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4);
+    }
+    .window-bar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--t3-line, #222226); font-size: 13px; color: var(--t3-text-2, #A1A1AA); }
+    .window-bar i { width: 11px; height: 11px; border-radius: 50%; background: #3A3A40; }
+    .window-bar span { margin-left: 8px; }
+    .window img { display: block; width: 100%; height: auto; }
+
+    section { padding: 96px 0 0; }
+    h2 { margin: 0 0 12px; font-weight: 450; font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -.025em; line-height: 1.2; text-align: center; }
+    .sub { max-width: 620px; margin: 0 auto 48px; text-align: center; color: var(--t3-text-2, #A1A1AA); }
+
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .card { padding: 24px; border-radius: 14px; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); }
+    .card svg { width: 22px; height: 22px; color: #9FB6DE; }
+    .card h3 { margin: 14px 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+    .card p { margin: 0; color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+
+    .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 860px; margin: 0 auto; }
+    .apps span { padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
+
+    .cta { text-align: center; padding: 120px 0; }
+
+    footer { border-top: 1px solid var(--t3-line, #222226); padding: 28px 0 40px; color: var(--t3-text-3, #8B8B95); font-size: 13px; }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+
+    @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+      .intro { padding-top: 64px; }
+      .wrap { padding: 0 16px; }
+    }
+    @media (prefers-reduced-motion: no-preference) { .pill { transition: background 120ms ease; } }
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <div class="wrap">
+      <header>
+        <a class="brand" href="./" aria-label="T3Lab Harness">
+          <svg viewBox="14 15.5 168 168" aria-hidden="true"><path fill="currentColor" d="M97.9 165.3C93.9 165 91.3 163.2 89.7 159.4C88.5 156.8 88.7 155.4 90.6 149.6C91.3 147.4 92 145.3 92 145.1C92.1 144.8 92.3 144.2 92.5 143.8C92.7 143.3 92.9 142.6 93 142.2C93 141.8 93.3 141.1 93.5 140.6C93.7 140.1 93.9 139.4 94 138.9C94 138.5 94.5 136.8 95.1 135.2C95.6 133.6 96.5 130.9 97 129.3C97.5 127.6 98.1 125.9 98.2 125.5C98.4 125.1 98.6 124.3 98.8 123.8C99 123.2 99.3 122.3 99.5 121.8C99.7 121.2 99.9 120.4 100 119.8C100.1 119.3 100.4 118.4 100.6 117.8C100.8 117.2 101.2 116 101.4 115.1C102.1 113.1 102.4 112.5 102.8 112.2C103.1 112 104 112 121.7 112C140.4 111.9 140.4 111.9 140.7 111.5C141.1 111 141 110.1 139.8 107.7C139.5 107 139 105.9 138.8 105.3C138.6 104.6 138.1 103.4 137.8 102.5C137.4 101.6 136.8 100.1 136.5 99.2C136.1 98.3 135.7 97.2 135.5 96.7C135.3 96.3 134.8 95.2 134.5 94.2C134.1 93.3 133.6 92 133.3 91.4C132.4 89.5 132.4 89.1 133.9 85.9C134.3 84.8 134.9 83.4 135.1 82.9C135.4 82.3 136 80.8 136.6 79.5C137.2 78.2 137.8 76.6 138.1 76C138.3 75.4 139 73.8 139.6 72.5C142.1 66.8 142 66.9 141.8 66.4C141.5 65.7 142.9 65.7 112.8 65.7C82.5 65.8 84.5 65.7 84.2 66.4C84.1 66.6 84.1 79.1 84.1 108.4C84.1 153.6 84.1 152 83.4 154.4C81 161.7 74 166.2 66.5 165.2C63.9 164.8 60.8 163.5 59.1 162.1C58.6 161.7 58 161.2 57.8 161C56.5 160.1 54.2 156.3 53.7 154.5C53.6 154 53.4 153.2 53.2 152.8C53 152 52.8 84.2 53 82.6C53.2 81.7 53.6 81.3 56.7 79.8C58.2 79 61.9 77.1 64.9 75.6C67.8 74 71.4 72.2 72.9 71.4C74.3 70.7 75.5 70.1 75.6 70C75.7 69.9 76.8 69.3 78.1 68.7C80.9 67.3 81.8 66.7 81.8 66.4C81.9 65.7 83.4 65.8 50.6 65.7C33.6 65.7 19.9 65.6 19.8 65.5C19.2 65.2 19.2 65.7 19.2 50.2C19.2 34.9 19.2 35.2 19.8 34.7C20.4 34.3 174.6 34.4 175 34.8C175.4 35.4 175.1 36.5 173.5 40.1C173.3 40.6 173.1 41.2 173 41.3C173 41.5 172.5 42.7 172 44C171.4 45.2 170.9 46.5 170.8 46.8C170.7 47 170.6 47.5 170.4 47.8C170.3 48 170.1 48.6 169.9 49.1C169.5 50.2 168.8 51.9 168.2 53.2C167.9 53.8 167.5 54.9 167.2 55.6C167 56.3 166.4 57.7 166 58.6C165.5 59.6 165.1 60.6 165.1 60.9C165 61.2 164.8 61.7 164.6 62.1C164.4 62.5 164.1 63.1 164 63.4C163.9 63.8 163.3 65.2 162.6 66.5C161.9 67.8 161.3 69.2 161.1 69.6C161 70 160.8 70.5 160.6 70.9C160.5 71.2 160.2 71.9 160 72.4C159.8 73 159.3 74 158.9 74.8C158.5 75.6 158.2 76.5 158.1 76.8C158 77 157.8 77.5 157.6 77.9C157.5 78.2 157.2 78.9 157 79.4C156.8 80 156.3 81 155.9 81.8C155.5 82.6 155.2 83.5 155.1 83.8C155 84 154.8 84.5 154.6 84.9C154.5 85.2 154.2 85.9 154 86.4C153.8 87 153.5 87.7 153.3 88.1C152.9 89 152.9 89.7 153.3 90.7C153.4 91.1 153.7 91.8 153.8 92.3C154 92.8 154.4 93.9 154.8 94.6C155.1 95.4 155.6 96.6 155.8 97.2C156 97.9 156.3 98.6 156.4 98.9C156.6 99.2 157 100.2 157.3 101.1C157.7 102 158.1 103 158.2 103.4C158.4 103.7 158.6 104.5 158.8 105C159 105.5 159.3 106.1 159.4 106.3C159.6 106.7 159.9 107.5 160.8 109.9C161 110.5 161.3 111.3 161.5 111.6C161.6 111.9 162 113 162.4 114C162.8 115.1 163.2 116.3 163.5 116.7C163.8 117.5 164.7 119.9 165.7 122.7C166 123.4 166.3 124.3 166.5 124.6C166.6 124.9 167 126 167.4 127C167.8 128 168.4 129.6 168.7 130.4C169.1 131.2 169.6 132.5 169.8 133.3C170.3 134.6 170.6 135.3 171.2 136.9C171.4 137.2 171.8 138.4 172.2 139.6C172.6 140.7 173.3 142.5 173.8 143.5C174.2 144.5 174.7 145.8 174.8 146.3C175 146.8 175.4 147.8 175.7 148.4C179.2 156 178.3 161.2 172.8 164.3C170.6 165.5 173.8 165.4 134.3 165.4C115 165.4 98.6 165.4 97.9 165.3Z"/></svg>
+          T3Lab Harness
+        </a>
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" data-set-lang="vi" aria-pressed="false">VI</button>
+          <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+        </div>
+      </header>
+
+      <div class="intro">
+        <h1><span data-i18n="h1a">T3Lab Harness</span><br /><span data-i18n="h1b">AI agents for BIM work.</span></h1>
+        <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
+        <div class="actions">
+          <a class="pill pill--white" href="/?demo=1">
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>
+            <span data-i18n="demo">Try the demo</span>
+          </a>
+          <a class="pill pill--ghost" href="https://github.com/thanhtranarch/t3lab_harness/releases/latest" rel="noopener">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11"/></svg>
+            <span data-i18n="download">Download for Windows</span>
+          </a>
+        </div>
+        <p class="note" data-i18n="note">Private preview. The demo runs in your browser on sample data.</p>
+      </div>
+
+      <div class="window">
+        <div class="window-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
+        <img src="img/dark-chat.webp" width="2560" height="1600" alt="T3Lab Harness: the assistant finds door D-104 on four drawing sheets and lists its sources." />
+      </div>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <section>
+      <h2 data-i18n="whatTitle">Everything a BIM task needs</h2>
+      <p class="sub" data-i18n="whatSub">Ask in plain words. The agents read the model and the drawings, do the work, and show you what they changed.</p>
+      <div class="grid">
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg>
+          <h3 data-i18n="f1t">Revit and AutoCAD</h3>
+          <p data-i18n="f1d">Read and change models and drawings through the T3Lab add-ins, with every write shown before it is applied.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6"/></svg>
+          <h3 data-i18n="f2t">Drawings and PDF sets</h3>
+          <p data-i18n="f2d">Search sheets, read title blocks and tables, export a report as PDF and combine sets with page ranges.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8 M8.3 13l7.4 3.8"/></svg>
+          <h3 data-i18n="f3t">Agents that work together</h3>
+          <p data-i18n="f3d">The Assistant, Codex and Claude Code hand tasks to each other, in chats you can follow.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+          <h3 data-i18n="f4t">Your models</h3>
+          <p data-i18n="f4d">Claude, OpenAI and Gemini with your keys, or Ollama and LM Studio on your own PC. Auto picks the cheapest model that is good enough.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l2.4 5.2 5.6.6-4.2 3.8 1.2 5.5L12 15.3 7 18.1l1.2-5.5L4 8.8l5.6-.6z"/></svg>
+          <h3 data-i18n="f5t">Skills</h3>
+          <p data-i18n="f5d">Write your office's checks once as a skill. Type /name, or just ask: the right skill is used by itself.</p>
+        </div>
+        <div class="card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4"/></svg>
+          <h3 data-i18n="f6t">You approve every change</h3>
+          <p data-i18n="f6d">Writes wait for your yes, keys stay in the OS keychain, and IT can set what is allowed with one policy file.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-i18n="appsTitle">Works with the apps you already use</h2>
+      <p class="sub" data-i18n="appsSub">Press Connect once and these apps can use T3Lab's tools and give its agents tasks. Each keeps its own sign-in and plan.</p>
+      <div class="apps">
+        <span>Claude Desktop</span><span>Claude Code</span><span>Codex</span><span>Antigravity</span><span>Gemini CLI</span><span>Cursor</span><span>VS Code</span><span>Cline</span><span>Windsurf</span><span>Copilot CLI</span><span>OpenCode</span><span>Kiro</span><span>Amazon Q</span><span>LM Studio</span>
+      </div>
+    </section>
+
+    <section class="cta">
+      <h2 data-i18n="ctaTitle">See it on a sample project</h2>
+      <p class="sub" data-i18n="ctaSub">No install and no account: the demo opens the desktop app on recorded data in your browser.</p>
+      <div class="actions"><a class="pill pill--white" href="/?demo=1"><span data-i18n="demo">Try the demo</span></a></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 T3Lab</span>
+      <span data-i18n="foot">Windows · macOS · Linux · Revit and AutoCAD add-ins for Windows</span>
+    </div>
+  </footer>
+
+  <script>
+    // EN / VI. The choice is remembered on this device when storage allows it.
+    const VI = {
+      h1b: "Agent AI cho công việc BIM.",
+      lead: "Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model và agent của bạn. Không có gì trong model hay tệp bị thay đổi cho đến khi bạn đồng ý.",
+      demo: "Xem bản demo",
+      download: "Tải cho Windows",
+      note: "Bản xem trước riêng. Bản demo chạy trong trình duyệt với dữ liệu mẫu.",
+      whatTitle: "Mọi thứ một việc BIM cần",
+      whatSub: "Hỏi bằng lời thường. Agent đọc model và bản vẽ, làm việc, rồi cho bạn xem những gì đã thay đổi.",
+      f1t: "Revit và AutoCAD", f1d: "Đọc và chỉnh model, bản vẽ qua add-in T3Lab; mọi thao tác ghi đều được hiện ra trước khi áp dụng.",
+      f2t: "Bản vẽ và bộ PDF", f2d: "Tìm sheet, đọc khung tên và bảng, xuất báo cáo PDF và gộp bộ bản vẽ theo khoảng trang.",
+      f3t: "Các agent làm việc cùng nhau", f3d: "Assistant, Codex và Claude Code giao việc cho nhau, trong các chat bạn theo dõi được.",
+      f4t: "Model của bạn", f4d: "Claude, OpenAI và Gemini bằng key của bạn, hoặc Ollama và LM Studio ngay trên máy. Auto chọn model rẻ nhất mà vẫn đủ tốt.",
+      f5t: "Skill", f5d: "Viết quy trình kiểm tra của văn phòng một lần thành skill. Gõ /tên, hoặc chỉ cần hỏi: skill phù hợp tự được dùng.",
+      f6t: "Bạn duyệt mọi thay đổi", f6d: "Thao tác ghi chờ bạn đồng ý, key nằm trong keychain của hệ điều hành, và IT đặt quyền bằng một tệp policy.",
+      appsTitle: "Dùng được với các ứng dụng bạn đang dùng",
+      appsSub: "Bấm Kết nối một lần là các ứng dụng này dùng được công cụ của T3Lab và giao việc cho agent của nó. Mỗi ứng dụng giữ đăng nhập và gói của riêng nó.",
+      ctaTitle: "Xem trên một dự án mẫu",
+      ctaSub: "Không cần cài đặt, không cần tài khoản: bản demo mở ứng dụng desktop trên dữ liệu đã ghi lại, ngay trong trình duyệt.",
+      foot: "Windows · macOS · Linux · Add-in Revit và AutoCAD cho Windows",
+    };
+    const EN = {};
+    document.querySelectorAll("[data-i18n]").forEach((el) => { EN[el.dataset.i18n] = el.textContent; });
+    function setLang(lang) {
+      const t = lang === "vi" ? VI : EN;
+      document.documentElement.lang = lang;
+      document.querySelectorAll("[data-i18n]").forEach((el) => { const v = t[el.dataset.i18n] ?? EN[el.dataset.i18n]; if (v) el.textContent = v; });
+      document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+      try { localStorage.setItem("t3.site.lang", lang); } catch {}
+    }
+    document.querySelectorAll("[data-set-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.setLang)));
+    let saved = null;
+    try { saved = localStorage.getItem("t3.site.lang"); } catch {}
+    setLang(saved === "vi" || saved === "en" ? saved : (navigator.language || "").toLowerCase().startsWith("vi") ? "vi" : "en");
+  </script>
+</body>
+</html>

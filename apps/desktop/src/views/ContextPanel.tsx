@@ -86,7 +86,7 @@ export function ModelLimitsForm({ label, value, onSave }: { label: string; value
  * estimated tokens, the limits the model's window gives, and the user's limits for it.
  * Opens from the context meter in the composer.
  */
-const BLOCK: Partial<Record<ContextBlock["kind"], MessageKey>> = { harness: "ctx.bHarness", project: "ctx.bProject", memories: "ctx.bMemories", summary: "ctx.bSummary", tools: "ctx.bTools", history: "ctx.bHistory", toolResults: "ctx.bToolResults" };
+const BLOCK: Partial<Record<ContextBlock["kind"], MessageKey>> = { harness: "ctx.bHarness", project: "ctx.bProject", skills: "ctx.bSkills", memories: "ctx.bMemories", summary: "ctx.bSummary", tools: "ctx.bTools", history: "ctx.bHistory", toolResults: "ctx.bToolResults" };
 
 /** The Core names the blocks in English; known kinds are shown in the UI language. */
 function blockLabel(b: ContextBlock): string {
@@ -95,11 +95,21 @@ function blockLabel(b: ContextBlock): string {
   return k ? t(k) : b.label;
 }
 
-export function ContextPanel({ snap, modelWindow, onClose, core, model, onChanged }: { snap: ContextSnapshot | undefined; modelWindow?: number; onClose: () => void; core?: CoreClient; model?: { key: string; label: string }; onChanged?: () => void }) {
+export function ContextPanel({ snap, modelWindow, onClose, core, model, onChanged, compact }: { snap: ContextSnapshot | undefined; modelWindow?: number; onClose: () => void; core?: CoreClient; model?: { key: string; label: string }; onChanged?: () => void; compact?: { conversationId: string; accountId?: string; model?: string } }) {
   const t = useT();
   const window = snap?.window ?? modelWindow;
   const [settings, setSettings] = useState<ContextSettings>();
   const [note, setNote] = useState<string>();
+  const [compacting, setCompacting] = useState(false);
+  // Compact now: the chat's model summarises the older turns at once; the recent ones stay whole.
+  const compactNow = () => {
+    if (!core || !compact) return;
+    setCompacting(true);
+    setNote(undefined);
+    core.call("context.compact", compact)
+      .then((r) => (setNote(r.compacted ? t("ctx.compacted", { turns: r.turns, before: fmtTokens(r.tokensBefore), after: fmtTokens(r.tokensAfter) }) : r.reason ?? t("ctx.notCompacted")), onChanged?.()), (e: Error) => setNote(e.message))
+      .finally(() => setCompacting(false));
+  };
   useEffect(() => {
     if (!core || !model) return;
     core.call("context.settings", {}).then((r) => setSettings(r.settings), () => setSettings(undefined));
@@ -170,6 +180,14 @@ export function ContextPanel({ snap, modelWindow, onClose, core, model, onChange
             <ContextLimits snap={snap} />
           </dl>
           {snap.summarisedToSeq !== undefined && <p className="t3-muted hint">{t("ctx.summarised")}</p>}
+          {core && compact && (
+            <div className="ctx-compact">
+              <button className="t3-btn t3-btn--sm" disabled={compacting} onClick={compactNow} title={t("ctx.compactHint")}>
+                <i className="codicon codicon-fold" aria-hidden="true" /> {compacting ? t("ctx.compacting") : t("ctx.compactNow")}
+              </button>
+              <span className="t3-faint hint">{t("ctx.compactHint")}</span>
+            </div>
+          )}
           {core && model && settings && <ModelLimitsForm label={model.label} value={settings.models[model.key]} onSave={saveLimits} />}
           {note && <p className="t3-faint hint" role="status">{note}</p>}
         </div>

@@ -86,6 +86,8 @@ export interface ContextDeps {
   native?: () => NativeSettings | undefined;
   /** PDF bytes for native document input. */
   blobs?: BlobStore;
+  /** The skills index of a project (one line per skill), offered with the skills.use tool. */
+  skillIndex?: (projectId: string | null) => string | undefined;
 }
 
 /** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
@@ -216,6 +218,7 @@ export class ContextEngine {
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
+      ...(o.tools?.some((t) => t.name === "skills__use") && this.d.skillIndex?.(s.projectId) ? { skills: this.d.skillIndex(s.projectId)! } : {}),
       memories: this.d.memories.active(s.projectId),
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,
@@ -274,6 +277,32 @@ export class ContextEngine {
     }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
     return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
+  }
+
+  /**
+   * "Compact now" (Context Inspector): summarises the older turns of a chat at once, whatever the
+   * estimate, keeping the recent turns whole. Nothing is changed when there is too little to
+   * summarise or the summary would not be shorter.
+   */
+  async compactNow(input: { conversationId: string; accountId: string; model: string; signal?: AbortSignal }): Promise<{ compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string }> {
+    const w = await this.limitsOf(input.accountId, input.model, true);
+    const n = this.d.native?.();
+    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: w.nativePdf };
+    const s = this.load(input.conversationId, undefined);
+    const a = this.build(s, opts);
+    // Asked for by the user: keep only the minimum of recent turns whole.
+    const keep = this.d.settings().keepTurns;
+    if (s.turns.length <= keep) return { compacted: false, turns: 0, tokensBefore: a.tokens, tokensAfter: a.tokens, reason: "Only recent turns: there is nothing older to summarise yet." };
+    const old = s.turns.slice(0, s.turns.length - keep);
+    const made = await this.summarise(input.accountId, this.d.providers.get(input.accountId), input.model, s.summary, old, w.window ?? 32_000, input.signal);
+    const next: ConvState = { ...s, summary: made.summary, coversToSeq: old.at(-1)!.toSeq, turns: s.turns.slice(old.length) };
+    const after = this.build(next, opts);
+    if (input.signal?.aborted || after.tokens >= a.tokens) return { compacted: false, turns: 0, tokensBefore: a.tokens, tokensAfter: a.tokens, reason: "The summary would not be shorter than the turns it replaces." };
+    this.d.bus.publish<ContextCompactedPayload>({
+      conversationId: input.conversationId, type: "context.compacted", from: CONTEXT,
+      payload: { summary: made.summary, coversToSeq: next.coversToSeq, turns: old.length, method: made.method, tokensBefore: a.tokens, tokensAfter: after.tokens, window: w.window ?? 32_000 },
+    });
+    return { compacted: true, turns: old.length, tokensBefore: a.tokens, tokensAfter: after.tokens };
   }
 
   /** The estimate for the next request (meter, Context Inspector). Never calls a provider. */

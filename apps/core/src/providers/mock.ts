@@ -1,4 +1,12 @@
-import { ATTACHMENT_TAG, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, CODE_RUN_TOOL, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+
+/** Code Mode demo scripts of the offline mock ("list files", "write a note" in CLI mode). */
+const MOCK_LIST_SCRIPT = `const listing = await tools.files.list({ path: "." });
+const lines = String(listing).split("\\n").filter((l) => l.trim());
+print(lines.length, "entries in the project folder");
+print(lines.slice(0, 5).join("\\n"));`;
+const MOCK_NOTE_SCRIPT = `await tools.files.write({ path: "notes/mock-note.txt", text: "Note written by a script of the offline mock" });
+print("saved notes/mock-note.txt");`;
 
 /**
  * Offline provider for development and tests. It answers by restating the
@@ -89,6 +97,9 @@ export class MockAdapter implements ProviderAdapter {
       : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
       : setOf && tool("revit__set_parameter") ? { name: "revit__set_parameter", args: { element_ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), values: { [setOf[1]!]: setOf[3]! } } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
+      // CLI mode with scripts (Code Mode): the same two demos, as one script each.
+      : /\blist\b.*\bfiles?\b/.test(ask) && tool(CODE_RUN_TOOL) ? { name: CODE_RUN_TOOL, args: { code: MOCK_LIST_SCRIPT } }
+      : /\bwrite\b.*\bnote\b/.test(ask) && tool(CODE_RUN_TOOL) ? { name: CODE_RUN_TOOL, args: { code: MOCK_NOTE_SCRIPT } }
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
       : undefined);
@@ -108,7 +119,7 @@ export class MockAdapter implements ProviderAdapter {
     const images = last?.parts.filter((p) => p.type === "image").length ?? 0;
     const files = (last?.parts ?? []).flatMap((p) => (p.type === "text" && p.text.startsWith(ATTACHMENT_TAG) ? [/name="([^"]*)"/.exec(p.text)?.[1] ?? "file"] : []));
     const att = [images ? `${images} image${images === 1 ? "" : "s"}` : "", files.length ? files.join(", ") : ""].filter(Boolean).join(" and ");
-    yield* this.say(`You said: "${said}"${att ? ` and attached ${att}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools.`, req, said);
+    yield* this.say(`You said: "${said}"${att ? ` and attached ${att}` : ""}. This is the offline mock provider. Add an API key or start Ollama to talk to a real model. Try "list files", "write a note" or "find <text> on the drawings" to see tools (in CLI mode they run as scripts).`, req, said);
   }
 
   private async *say(reply: string, req: ChatRequest, said = ""): AsyncIterable<StreamEvent> {

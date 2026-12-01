@@ -19,7 +19,7 @@
         "height": 900,
         "minWidth": 960,
         "minHeight": 600,
-        "backgroundColor": "#0E0E10",
+        "backgroundColor": "#0A0A0A",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks"
       }
     ],

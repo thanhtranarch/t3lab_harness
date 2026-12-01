@@ -53,9 +53,11 @@ export interface PageReadSettings {
   consent?: { host: string; at: string };
   /** Cost guard: pages per run. */
   maxPages: number;
+  /** A large sheet (A2 and up at most image limits) is read in parts at a readable size; off: one image per page. */
+  tiles: boolean;
 }
 
-export const DEFAULT_PAGE_READ_SETTINGS: PageReadSettings = { reader: null, enabled: false, maxPages: 10 };
+export const DEFAULT_PAGE_READ_SETTINGS: PageReadSettings = { reader: null, enabled: false, maxPages: 10, tiles: true };
 
 export function pageReadSettings(s: Partial<PageReadSettings> | null | undefined): PageReadSettings {
   return { ...DEFAULT_PAGE_READ_SETTINGS, ...(s ?? {}) };
@@ -83,6 +85,8 @@ export interface VisionPlan {
   estCost?: { value: number; currency: string };
   /** Image size the model gets (long side in pixels), from the provider's limits. */
   maxSide: number;
+  /** Images sent when large sheets are read in parts (more than one per page); left out when one per page. */
+  images?: number;
   reader: TableReaderRef | null;
   where?: "this-pc" | "lan" | "cloud";
   host?: string;
@@ -107,6 +111,7 @@ const PageReadInput = z.object({
   reader: z.object({ accountId: z.string().min(1).max(200), model: z.string().min(1).max(300) }).nullable().optional(),
   enabled: z.boolean().optional(),
   maxPages: z.number().int().min(1).max(200).optional(),
+  tiles: z.boolean().optional(),
 });
 const Mode = z.enum(["page", "title-block"]);
 const Pages = z.array(z.number().int().min(1)).max(200).optional();

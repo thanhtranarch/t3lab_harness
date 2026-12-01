@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAFT_IMAGE_BUDGET, fromStored, toStored } from "./draftJournal";
+import { DRAFT_IMAGE_BUDGET, draftKeyFor, fromStored, toStored } from "./draftJournal";
 
 describe("draft journal (P4)", () => {
   it("stores text and chips, drops failed chips, clears an empty draft", () => {
@@ -16,5 +16,13 @@ describe("draft journal (P4)", () => {
     expect(fromStored(null)).toBeUndefined();
     expect(fromStored({ text: 3 })).toBeUndefined();
     expect(fromStored({ text: "", images: [{ nope: 1 }], attachments: [] })).toBeUndefined();
+  });
+});
+
+describe("drafts per chat", () => {
+  it("each chat has its own key; a new chat uses the desktop key", () => {
+    expect(draftKeyFor(undefined)).toBe("desktop");
+    expect(draftKeyFor("conv_1")).toBe("desktop:conv_1");
+    expect(draftKeyFor("x".repeat(200))).toHaveLength(100);
   });
 });

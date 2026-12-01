@@ -82,6 +82,17 @@ export function filterSkills(query: string, list: readonly Skill[]): Skill[] {
   return [...list.filter(starts), ...list.filter((s) => !starts(s) && has(s))].slice(0, 20);
 }
 
+/**
+ * A message that starts with `/name` where name is a skill (as in Claude Code): the skill and the rest
+ * of the message. Commands come first: a skill never hides a built-in command of the same name.
+ */
+export function slashSkill(text: string, skills: readonly Skill[], commands: readonly SlashCommand[] = COMMANDS): { skill: Skill; rest: string } | undefined {
+  const m = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  if (!m || commands.some((c) => c.name === m[1]!.toLowerCase())) return undefined;
+  const skill = skills.find((s) => s.slug === m[1]!.toLowerCase());
+  return skill ? { skill, rest: (m[2] ?? "").trim() } : undefined;
+}
+
 /** The values a skill gets when picked: each argument's default (the form lets the user change them). */
 export function skillArgs(s: Skill, given: Record<string, string> = {}): Record<string, string> {
   return Object.fromEntries(s.arguments.map((a) => [a.name, given[a.name] ?? a.default ?? ""]));

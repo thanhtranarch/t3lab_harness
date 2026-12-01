@@ -1,16 +1,22 @@
 /**
- * Skills (`$` in the composer). A skill is a Markdown file with front matter; see
- * packages/protocol/src/skills.ts for the format. Three places, listed in this order:
- *   project: <project folder>/.t3lab/skills/<slug>.md   (shared with the team through the folder)
- *   user:    <data>/skills/<slug>.md
+ * Skills (`/name` or `$name` in the composer, and skills.use for the model). A skill is a Markdown
+ * file with front matter; see packages/protocol/src/skills.ts for the format. It is either a file
+ * (<slug>.md) or, as in Claude Code, a folder with a SKILL.md and any files it needs
+ * (<slug>/SKILL.md, scripts/, references/). Places, listed in this order (the first of a slug wins):
+ *   project: <project folder>/.t3lab/skills/   then <project folder>/.claude/skills/ (Claude Code's)
+ *   user:    <data>/skills/                     then ~/.claude/skills/ (the user's Claude Code skills)
+ * then command files (<name>.md, as in Claude Code), started with /name: <project>/.t3lab/commands/,
+ * <project>/.claude/commands/, <data>/commands/, ~/.claude/commands/. $ARGUMENTS and $1 … $9 take
+ * the text after /name.
  *   built-in: BUILTIN_SKILLS below (examples; copy one to change it)
+ * Skills in a .claude folder are read only here: they are edited in Claude Code (or copied).
  * Only the person at the desktop creates, edits and deletes skills (`skills.save` / `skills.delete`
  * are UI-token only). Devices and agents only use them, by sending a message with a skill
  * attachment that the Core resolves here.
  */
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MAX_SKILL_CHARS, SKILL_SLUG, SkillInputSchema, renderSkill, type Skill, type SkillArgument, type SkillInput, type SkillSource } from "@t3lab/protocol";
 import { BUILTIN_SKILLS } from "./builtin.js";
 
@@ -21,6 +27,19 @@ export class SkillError extends Error {
 }
 
 const MAX_FILE = 64 * 1024;
+
+/** Files of a skill folder, relative, for the model to read with the files tools (at most 50, two levels). */
+function listFiles(dir: string, prefix = "", depth = 0): string[] {
+  const out: string[] = [];
+  for (const n of readdirSync(dir).sort()) {
+    if (n.startsWith(".") || out.length >= 50) continue;
+    const full = join(dir, n);
+    const st = statSync(full);
+    if (st.isDirectory() && depth < 1) out.push(...listFiles(full, `${prefix}${n}/`, depth + 1));
+    else if (st.isFile()) out.push(`${prefix}${n}`);
+  }
+  return out.slice(0, 50);
+}
 const MAX_SKILLS = 200;
 
 function unquote(v: string): string {
@@ -56,13 +75,25 @@ export function parseSkill(text: string, slug: string, source: SkillSource, path
       if (cur?.name) args.push({ name: cur.name, ...(cur.description ? { description: cur.description } : {}), ...(cur.default !== undefined ? { default: cur.default } : {}), ...(cur.required === "true" ? { required: true } : {}) });
       cur = undefined;
     };
+    /** A YAML block scalar (`description: >` or `|`, as Claude Code skills often have): its indented lines. */
+    let block: { key: string; fold: boolean; lines: string[] } | undefined;
+    const endBlock = () => {
+      if (block) meta[block.key] = block.fold ? block.lines.join(" ").replace(/\s+/g, " ").trim() : block.lines.join("\n").trim();
+      block = undefined;
+    };
     for (const line of m[1]!.split("\n")) {
+      if (block && (/^\s+\S/.test(line) || !line.trim())) {
+        block.lines.push(line.trim());
+        continue;
+      }
+      endBlock();
       if (!line.trim() || line.trim().startsWith("#")) continue;
       const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
       if (top) {
         flush();
         inArgs = top[1] === "arguments";
-        if (!inArgs) meta[top[1]!] = unquote(top[2]!);
+        if (!inArgs && /^[>|][+-]?$/.test(top[2]!.trim())) block = { key: top[1]!, fold: top[2]!.trim().startsWith(">"), lines: [] };
+        else if (!inArgs) meta[top[1]!] = unquote(top[2]!);
         continue;
       }
       const item = /^\s*-\s+([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
@@ -71,8 +102,12 @@ export function parseSkill(text: string, slug: string, source: SkillSource, path
         flush();
         cur = { [item[1]!]: unquote(item[2]!) };
       } else if (inArgs && field && cur) cur[field[1]!] = unquote(field[2]!);
-      else warnings.push(`line not understood: ${line.trim().slice(0, 60)}`);
+      else if (!/^\s/.test(line) || !inArgs) {
+        // Claude Code keys with list values (allowed-tools:, metadata:) are not used here; skip them quietly.
+        if (!/^\s/.test(line)) warnings.push(`line not understood: ${line.trim().slice(0, 60)}`);
+      }
     }
+    endBlock();
     flush();
   } else warnings.push("no front matter (--- name: … ---)");
   const trimmed = body.trim();
@@ -112,6 +147,8 @@ export function formatSkill(s: Pick<Skill, "name" | "description" | "arguments" 
 export interface SkillStoreOptions {
   /** <data>/skills; null keeps user skills off (tests may pass a temp folder). */
   userDir: string | null;
+  /** The user's Claude Code skills (~/.claude/skills), read only; null or missing: not read. */
+  claudeUserDir?: string | null;
   /** The project folder of a project id. */
   projectFolder: (projectId: string) => string | null | undefined;
 }
@@ -119,32 +156,76 @@ export interface SkillStoreOptions {
 export class SkillStore {
   constructor(private readonly o: SkillStoreOptions) {}
 
+  private projectRoot(projectId?: string): string | undefined {
+    return (projectId ? this.o.projectFolder(projectId) : undefined) ?? undefined;
+  }
+
   private projectDir(projectId?: string): string | undefined {
-    const root = projectId ? this.o.projectFolder(projectId) : undefined;
+    const root = this.projectRoot(projectId);
     return root ? join(root, ".t3lab", "skills") : undefined;
   }
 
-  private readDir(dir: string | undefined | null, source: SkillSource): Skill[] {
+  /** <slug>.md files and <slug>/SKILL.md folders (Claude Code's layout) of one skills folder. */
+  private readDir(dir: string | undefined | null, source: SkillSource, claude = false, command = false): Skill[] {
     if (!dir || !existsSync(dir)) return [];
     const out: Skill[] = [];
-    for (const f of readdirSync(dir).filter((n) => n.toLowerCase().endsWith(".md")).sort().slice(0, MAX_SKILLS)) {
-      const slug = f.slice(0, -3).toLowerCase();
-      if (!SKILL_SLUG.test(slug)) continue;
-      const file = join(dir, f);
+    let names: string[];
+    try {
+      names = readdirSync(dir).sort().slice(0, MAX_SKILLS);
+    } catch {
+      return [];
+    }
+    for (const n of names) {
+      if (n.startsWith(".")) continue;
+      const full = join(dir, n);
       try {
-        if (statSync(file).size > MAX_FILE) continue;
-        out.push(parseSkill(readFileSync(file, "utf8"), slug, source, file));
+        const st = statSync(full);
+        if (st.isFile() && n.toLowerCase().endsWith(".md")) {
+          const slug = n.slice(0, -3).toLowerCase();
+          if (!SKILL_SLUG.test(slug) || st.size > MAX_FILE) continue;
+          out.push({ ...parseSkill(readFileSync(full, "utf8"), slug, source, full), ...(claude ? { claude: true } : {}), ...(command ? { command: true } : {}) });
+        } else if (st.isDirectory() && !command) {
+          const main = readdirSync(full).find((x) => x.toLowerCase() === "skill.md");
+          const slug = n.toLowerCase();
+          if (!main || !SKILL_SLUG.test(slug)) continue;
+          const file = join(full, main);
+          if (statSync(file).size > MAX_FILE) continue;
+          const files = listFiles(full).filter((f) => f !== main);
+          out.push({ ...parseSkill(readFileSync(file, "utf8"), slug, source, file), ...(files.length ? { files } : {}), ...(claude ? { claude: true } : {}) });
+        }
       } catch {
-        // unreadable file skipped
+        // unreadable entry skipped
       }
     }
     return out;
   }
 
-  /** Project skills, then the user's, then the built-in ones. */
+  /** Project skills, then the user's, then the built-in ones; the first of a slug wins. */
   list(projectId?: string): Skill[] {
+    const root = this.projectRoot(projectId);
     const builtin = BUILTIN_SKILLS.map((b) => parseSkill(b.text, b.slug, "built-in"));
-    return [...this.readDir(this.projectDir(projectId), "project"), ...this.readDir(this.o.userDir, "user"), ...builtin];
+    const all = [
+      ...this.readDir(this.projectDir(projectId), "project"),
+      ...this.readDir(root ? join(root, ".claude", "skills") : undefined, "project", true),
+      ...this.readDir(this.o.userDir, "user"),
+      ...this.readDir(this.o.claudeUserDir, "user", true),
+      // Command files (commands/<name>.md, as in Claude Code): a skill of the same name wins.
+      ...this.readDir(root ? join(root, ".t3lab", "commands") : undefined, "project", false, true),
+      ...this.readDir(root ? join(root, ".claude", "commands") : undefined, "project", true, true),
+      ...this.readDir(this.o.userDir ? join(dirname(this.o.userDir), "commands") : undefined, "user", false, true),
+      ...this.readDir(this.o.claudeUserDir ? join(dirname(this.o.claudeUserDir), "commands") : undefined, "user", true, true),
+      ...builtin,
+    ];
+    const seen = new Set<string>();
+    return all.filter((s) => (seen.has(s.slug) ? false : (seen.add(s.slug), true)));
+  }
+
+  /** One line per skill, for the model: what skills.use can load (Claude-style: the body only when used). */
+  index(projectId?: string): string | undefined {
+    const list = this.list(projectId).filter((s) => s.body.trim());
+    if (!list.length) return undefined;
+    const lines = list.slice(0, 60).map((s) => `- ${s.slug}: ${(s.description || s.name).replace(/\s+/g, " ").slice(0, 200)}`);
+    return `Skills you can use. When a request matches one, call skills.use with its name first and follow what it returns; the user can also start one with /name.\n${lines.join("\n")}`;
   }
 
   get(id: string, projectId?: string): Skill {
@@ -166,6 +247,17 @@ export class SkillStore {
   save(input: SkillInput, createOnly = false): Skill {
     const s = SkillInputSchema.parse(input);
     const dir = s.source === "project" ? this.projectDir(s.projectId) : this.o.userDir;
+    // A folder skill (<slug>/SKILL.md) of the same folder is saved in place, keeping its other files.
+    const folderFile = dir && !createOnly ? (() => {
+      const d = join(dir, s.slug);
+      const main = existsSync(d) && statSync(d).isDirectory() ? readdirSync(d).find((x) => x.toLowerCase() === "skill.md") : undefined;
+      return main ? join(d, main) : undefined;
+    })() : undefined;
+    if (folderFile) {
+      renderSkill({ name: s.name, body: s.body, arguments: s.arguments.map((a) => ({ ...a, required: false })) }, {});
+      writeFileSync(folderFile, formatSkill(s));
+      return this.get(`${s.source}:${s.slug}`, s.projectId);
+    }
     if (!dir) throw new SkillError("bad_request", s.source === "project" ? "The project has no folder. Set one in the project settings." : "User skills are not available here.");
     // Check the body renders with its declared arguments before saving.
     renderSkill({ name: s.name, body: s.body, arguments: s.arguments.map((a) => ({ ...a, required: false })) }, {});
@@ -190,6 +282,8 @@ export class SkillStore {
   delete(id: string, projectId?: string): { ok: true } {
     const s = this.get(id, projectId);
     if (s.source === "built-in" || !s.path) throw new SkillError("bad_request", "Built-in skills cannot be deleted.");
+    if (s.claude) throw new SkillError("bad_request", "This skill is in a Claude Code skills folder: change or delete it there.");
+    // A folder skill: only its SKILL.md goes, so the folder stops being a skill and nothing else is lost.
     rmSync(s.path, { force: true });
     return { ok: true };
   }

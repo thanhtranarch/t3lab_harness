@@ -50,6 +50,57 @@ import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "
 import { TeamSettingsSchema, type TeamState } from "./team.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
+
+/** What agents.ask and agents.result give back. */
+export interface AgentAskResult {
+  conversationId: string;
+  runId: string;
+  status: "finished" | "failed" | "cancelled" | "running";
+  /** The agent's last answer in this run (empty while running). */
+  text: string;
+  /** Why it failed, when it did. */
+  error?: string;
+}
+
+/** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
+/** Apps that "Connect" adds T3Lab Harness to as an MCP server (Connections → Use T3Lab in other apps). */
+export const MCP_CLIENT_IDS = ["claude-desktop", "claude-code", "codex", "antigravity", "gemini-cli", "cursor", "vscode", "cline", "windsurf", "copilot-cli", "opencode", "kiro", "amazon-q", "lm-studio"] as const;
+export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
+export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
+  { id: "claude-desktop", name: "Claude Desktop" },
+  { id: "claude-code", name: "Claude Code" },
+  { id: "codex", name: "Codex" },
+  { id: "antigravity", name: "Antigravity" },
+  { id: "gemini-cli", name: "Gemini CLI" },
+  { id: "cursor", name: "Cursor" },
+  { id: "vscode", name: "VS Code (Copilot)" },
+  { id: "cline", name: "Cline" },
+  { id: "windsurf", name: "Windsurf" },
+  { id: "copilot-cli", name: "GitHub Copilot CLI" },
+  { id: "opencode", name: "OpenCode" },
+  { id: "kiro", name: "Kiro" },
+  { id: "amazon-q", name: "Amazon Q Developer CLI" },
+  { id: "lm-studio", name: "LM Studio" },
+];
+export interface McpClientInfo {
+  id: McpClientId;
+  name: string;
+  /** The app's folder is on this PC. */
+  found: boolean;
+  /** Its MCP config has the t3lab server. */
+  connected: boolean;
+  configPath: string;
+  /** The config could not be read (for example not valid JSON). */
+  error?: string;
+}
+
+export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini"] as const;
+export type KeyProviderKind = (typeof KEY_PROVIDER_KINDS)[number];
+export const KEY_PROVIDERS: Record<KeyProviderKind, { label: string; env: string; keyUrl: string }> = {
+  anthropic: { label: "Anthropic Claude", env: "ANTHROPIC_API_KEY", keyUrl: "https://console.anthropic.com/settings/keys" },
+  openai: { label: "OpenAI", env: "OPENAI_API_KEY", keyUrl: "https://platform.openai.com/api-keys" },
+  gemini: { label: "Gemini API", env: "GEMINI_API_KEY", keyUrl: "https://aistudio.google.com/apikey" },
+};
 export const ImageAttachmentSchema = z.object({
   mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
   data: z.string().min(1).max(MAX_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
@@ -478,6 +529,8 @@ export const RequestSchemas = {
     conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
     attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
+  /** Compact now: summarise the chat's older turns at once (Context Inspector). Model from the last run when left out. */
+  "context.compact": z.object({ conversationId: z.string().max(100), accountId: z.string().max(100).optional(), model: z.string().max(200).optional() }),
   /** UI settings for the user: UI language and the language the native agent answers in. UI token only. */
   "ui.settings": z.object({}),
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
@@ -547,6 +600,30 @@ export const RequestSchemas = {
     where: z.enum(["lan", "cloud"]).optional(),
   }),
   "provider.removeServer": z.object({ accountId: z.string() }),
+  /** Claude, OpenAI or Gemini by API key, added or replaced at once (no restart). The desktop app also keeps the key in the OS keychain. UI token only. */
+  "provider.setKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS), apiKey: z.string().trim().min(8).max(4000) }),
+  "provider.removeKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS) }),
+  /**
+   * An app outside the Harness (Claude Desktop, Codex, Antigravity through `t3lab mcp`) gives an
+   * agent of the Harness a task. It runs in a chat of the Harness, so the user sees it and answers
+   * its approvals at the PC. Also for the UI. Waits up to waitMs for the answer.
+   */
+  "agents.ask": z.object({
+    text: z.string().trim().min(1).max(50_000),
+    /** An agent id from agents.list; the Assistant when left out. */
+    agentId: z.string().min(1).max(100).optional(),
+    /** Continue this chat (from an earlier answer); else a new chat in the project. */
+    conversationId: z.string().max(100).optional(),
+    projectId: z.string().max(100).optional(),
+    /** Who asks, shown in the chat title, e.g. "Claude Desktop". */
+    client: z.string().trim().min(1).max(60).default("Another app"),
+    waitMs: z.number().int().min(0).max(600_000).default(120_000),
+  }),
+  /** The answer of a run started by agents.ask, when it was still running. */
+  "agents.result": z.object({ conversationId: z.string().max(100), runId: z.string().max(100) }),
+  "mcpClients.list": z.object({}).default({}),
+  "mcpClients.connect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
+  "mcpClients.disconnect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -816,6 +893,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
+  "context.compact": { compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
   "knowledge.importRevit": { path: string; title: string; categories: number; elements: number; truncated: boolean };
@@ -853,6 +931,13 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "provider.saveCloudSettings": { ok: true };
   "provider.removeCloudSettings": { ok: true };
   "provider.addServer": ProviderAccount;
+  "provider.setKey": ProviderAccount;
+  "provider.removeKey": { ok: boolean };
+  "agents.ask": AgentAskResult;
+  "agents.result": AgentAskResult;
+  "mcpClients.list": McpClientInfo[];
+  "mcpClients.connect": McpClientInfo;
+  "mcpClients.disconnect": McpClientInfo;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;

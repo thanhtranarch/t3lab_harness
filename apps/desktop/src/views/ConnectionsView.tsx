@@ -1,4 +1,6 @@
 import { CloudProviderForm } from "./CloudProviderForm";
+import { KeyProviders } from "./KeyProviders";
+import { OtherApps } from "./OtherApps";
 import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -219,8 +221,18 @@ export function ConnectionsView() {
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
   useEffect(loadFallback, [loadFallback]);
   // The queues change while chats run; a local call, so polling while the page is open is cheap.
+  // It skips hidden windows, and re-renders only when a queue changed.
   useEffect(() => {
-    const load = () => core.call("queue.list", {}).then((l) => setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])))).catch(() => {});
+    let last = "";
+    const load = () => {
+      if (document.hidden) return;
+      core.call("queue.list", {}).then((l) => {
+        const key = JSON.stringify(l);
+        if (key === last) return;
+        last = key;
+        setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])));
+      }).catch(() => {});
+    };
     load();
     const t = setInterval(load, 1500);
     return () => clearInterval(t);
@@ -330,6 +342,7 @@ export function ConnectionsView() {
       {info?.accountsError && (
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
+      <KeyProviders accounts={accounts} onChange={(x) => setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]))} />
       {adding ? (
         <AddServer
           core={core}
@@ -435,6 +448,8 @@ export function ConnectionsView() {
         </div>
         <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
       </div>
+
+      <OtherApps accounts={accounts} onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
 
       <h2 className="t3-title section">{t("run.tools")}</h2>
       <table className="t3-table">

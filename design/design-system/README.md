@@ -19,8 +19,8 @@
 ## Colour
 | Role | Night | Paper | Use |
 |---|---|---|---|
-| canvas | `#0E0E10` | `#E9E9EC` | app background |
-| surface-1 to 4 | `#17171A` → `#33333A` | `#FFF` → `#E1E1E7` | tile, raised, hover, pressed |
+| canvas | `#0A0A0A` | `#FAFAFA` | app background |
+| surface-1 to 4 | `#141416` → `#2E2E33` | `#FFF` → `#E3E3E3` | tile, raised, hover, pressed |
 | text / 2 / 3 | `#ECECEF` / `#A1A1AA` / `#6E6E78` | `#141418` / `#55555F` / `#8A8A94` | main, secondary, labels |
 | data-1 cyan | `#3FD0E8` | `#0B9DB8` | coordinator, info, focus |
 | data-2 magenta | `#E8509E` | `#C42B7E` | return air |

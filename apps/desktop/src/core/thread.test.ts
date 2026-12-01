@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards } from "./thread";
+import { scriptOutputForUser, changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards } from "./thread";
 import { spanRowLabel, timelineRows } from "./runView";
 
 let seq = 0;
@@ -22,6 +22,11 @@ describe("reduceThread", () => {
     expect(pendingPermission(s)?.callId).toBe("c1.1");
     s = reduceThread(s, ev("tool.result", { callId: "c1", toolId: "harness__code_run", text: "1\n[script: 1 tool call, 0.0 s]", isError: false, durationMs: 9, script: { calls: 1, failed: 0, denied: 0, cpuMs: 1 } }, { runId: "r1" }));
     expect(s.tools.c1).toMatchObject({ status: "done", script: { calls: 1 } });
+  });
+
+  it("shows a script's result without the lines written for the model", () => {
+    expect(scriptOutputForUser("3 doors: D-1, D-2, D-3\n[script: 4 tool calls, 0.2 s]")).toBe("3 doors: D-1, D-2, D-3");
+    expect(scriptOutputForUser("(The script printed nothing. Use print(...) or return a value.)\n[script: 0 tool calls, 0.0 s]")).toBe("");
   });
 
   it("restores the answer view (CLI mode) from the user message", () => {

@@ -132,7 +132,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
                   {list.map((s) => (
                     <li key={s.id}>
                       <button className="skills-row" aria-current={current?.id === s.id && !draft} onClick={() => { clearSource(); setSelected(s.id); setDraft(undefined); setTestArgs({}); }}>
-                        <span className="t3-data">${s.slug}</span>
+                        <span className="t3-data">/{s.slug}</span>
                         <span className="t3-muted">{s.name}</span>
                       </button>
                     </li>
@@ -181,14 +181,17 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
             <>
               <div className="skills-head">
                 <div>
-                  <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">${current.slug}</span></h2>
+                  <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">/{current.slug}</span>{current.command && <span className="t3-tag">{t("skills.commandTag")}</span>}{current.claude && <span className="t3-tag skills-claude">Claude Code</span>}</h2>
                   <p className="t3-muted">{current.description}</p>
                   {current.agent && <p className="t3-faint hint">{t.rich("skills.writtenFor", { agent: <span className="t3-data">{current.agent}</span> })}</p>}
                   {current.warning && <p className="hint err">{current.warning}</p>}
                   {current.path && <p className="t3-faint hint t3-data">{current.path}</p>}
+                  {current.claude && <p className="t3-faint hint">{t("skills.claudeNote")}</p>}
+                  {current.command && <p className="t3-faint hint">{t("skills.commandNote", { slug: current.slug })}</p>}
+                  {current.files?.length ? <p className="t3-faint hint">{t("skills.files")} <span className="t3-data">{current.files.join(", ")}</span></p> : null}
                 </div>
                 <span className="grow" />
-                {current.source === "built-in" ? (
+                {current.source === "built-in" || current.claude ? (
                   <button className="t3-btn t3-btn--sm" onClick={() => edit(current, true)}>{t("skills.copyMine")}</button>
                 ) : (
                   <>
