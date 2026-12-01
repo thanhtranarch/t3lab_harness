@@ -32,28 +32,31 @@ export function ChatHistory({ projectId, conversations, current, onOpen }: {
   const core = useCore();
   const t = useT();
   const [query, setQuery] = useState("");
+  /** Message hits of the last finished search, kept while the next one runs, so the list does not jump. */
   const [hits, setHits] = useState<ConversationSearchHit[]>();
-  const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const input = useRef<HTMLInputElement>(null);
 
   // The message search follows the box, a moment after the last key; an older answer is dropped.
+  // Nothing appears or disappears while typing: no loading row, the previous hits stay until new ones arrive.
   useEffect(() => {
     const q = query.trim();
     const revision = ++request.current;
-    setHits(undefined);
-    setFailed(false);
     if (!projectId || q.length < 2) {
-      setPending(false);
+      setHits(undefined);
+      setFailed(false);
       return;
     }
-    setPending(true);
     const timer = setTimeout(() => {
       core.call("conversation.search", { projectId, query: q }).then(
-        (matches) => revision === request.current && setHits(matches),
+        (matches) => {
+          if (revision !== request.current) return;
+          setHits(matches);
+          setFailed(false);
+        },
         () => revision === request.current && setFailed(true),
-      ).finally(() => revision === request.current && setPending(false));
+      );
     }, MESSAGE_SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [core, projectId, query]);
@@ -71,6 +74,7 @@ export function ChatHistory({ projectId, conversations, current, onOpen }: {
 
   const searching = query.trim().length > 0;
   const shown = filterChats(conversations, query);
+  const msgHits = searching ? hits ?? [] : [];
 
   return <div className="side-body">
     {projectId && <div className="chat-search" role="search">
@@ -83,14 +87,12 @@ export function ChatHistory({ projectId, conversations, current, onOpen }: {
     </div>}
 
     {conversations.length === 0 && !searching && <p className="t3-muted side-empty">{t("chat.noChats")}</p>}
-    {searching && shown.length === 0 && <p className="t3-muted side-empty" role="status">{t("chat.noTitleMatch")}</p>}
+    {searching && shown.length === 0 && !msgHits.length && <p className="t3-muted side-empty" role="status">{t("chat.noTitleMatch")}</p>}
     {shown.map((c) => <button key={c.id} className="item" aria-current={c.id === current} onClick={() => onOpen(c.id)}><span className="item-title">{c.title}</span></button>)}
 
-    {searching && (pending || failed || hits !== undefined) && <div className="t3-label side-section">{t("chat.inMessages")}</div>}
-    {pending && <p className="t3-muted side-empty" role="status">{t("common.loading")}</p>}
+    {msgHits.length > 0 && <div className="t3-label side-section">{t("chat.inMessages")}</div>}
     {failed && <p className="hint err side-empty" role="alert">{t("chat.historyError")}</p>}
-    {hits?.length === 0 && <p className="t3-muted side-empty" role="status">{t("chat.historyEmpty")}</p>}
-    {hits?.map((hit) => <button key={`${hit.conversationId}:${hit.messageId}`} className="item" onClick={() => onOpen(hit.conversationId, hit.messageId)}>
+    {msgHits.map((hit) => <button key={`${hit.conversationId}:${hit.messageId}`} className="item" onClick={() => onOpen(hit.conversationId, hit.messageId)}>
       <span className="item-title">{hit.title}</span>
       <span className="item-sub t3-muted">{hit.snippet}</span>
     </button>)}

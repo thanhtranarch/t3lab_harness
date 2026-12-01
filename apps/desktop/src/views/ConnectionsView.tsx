@@ -219,8 +219,18 @@ export function ConnectionsView() {
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
   useEffect(loadFallback, [loadFallback]);
   // The queues change while chats run; a local call, so polling while the page is open is cheap.
+  // It skips hidden windows, and re-renders only when a queue changed.
   useEffect(() => {
-    const load = () => core.call("queue.list", {}).then((l) => setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])))).catch(() => {});
+    let last = "";
+    const load = () => {
+      if (document.hidden) return;
+      core.call("queue.list", {}).then((l) => {
+        const key = JSON.stringify(l);
+        if (key === last) return;
+        last = key;
+        setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])));
+      }).catch(() => {});
+    };
     load();
     const t = setInterval(load, 1500);
     return () => clearInterval(t);

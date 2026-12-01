@@ -16,7 +16,7 @@ const CLASS_COLOR: Record<string, string> = {
 const NEUTRAL = "#8B8B94";
 const SELECTED = "#FFFFFF";
 const CLASH_RED = "#F0503F";
-const CAMERA_MS = 450;
+const CAMERA_MS = 250;
 
 export interface PickInfo {
   expressID: number;
@@ -48,6 +48,8 @@ export class IfcScene {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 5000);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    // Draw on demand: orbit, pan and zoom ask for a frame; an idle view costs nothing.
+    this.controls.addEventListener("change", this.invalidate);
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#3A3A40", 1.6));
     const sun = new THREE.DirectionalLight("#ffffff", 1.4);
     sun.position.set(0.6, 1, 0.4);
@@ -84,7 +86,7 @@ export class IfcScene {
     this.resize.observe(host);
     this.fitSize();
     this.home(false);
-    this.loop();
+    this.invalidate();
   }
 
   private fitSize(): void {
@@ -93,10 +95,16 @@ export class IfcScene {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.invalidate();
   }
 
-  private loop = () => {
-    this.frame = requestAnimationFrame(this.loop);
+  /** Asks for one frame; the frame asks for the next only while the camera is still moving. */
+  private invalidate = () => {
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick);
+  };
+
+  private tick = () => {
+    this.frame = 0;
     if (this.flight) {
       const t = Math.min(1, (performance.now() - this.flight.t0) / CAMERA_MS);
       // cubic-bezier(0.77, 0, 0.175, 1) is close to an ease-in-out cubic.
@@ -105,8 +113,10 @@ export class IfcScene {
       this.controls.target.lerpVectors(this.flight.from[1], this.flight.to[1], e);
       if (t >= 1) this.flight = undefined;
     }
-    this.controls.update();
+    // update() is true while damping still moves the camera.
+    const moving = this.controls.update();
     this.renderer.render(this.scene, this.camera);
+    if (this.flight || moving) this.invalidate();
   };
 
   private onDown = (e: PointerEvent) => {
@@ -133,9 +143,11 @@ export class IfcScene {
     if (!animate) {
       this.camera.position.copy(to[0]);
       this.controls.target.copy(to[1]);
+      this.invalidate();
       return;
     }
     this.flight = { from: [this.camera.position.clone(), this.controls.target.clone()], to, t0: performance.now() };
+    this.invalidate();
   }
 
   home(animate = true): void {
@@ -177,6 +189,7 @@ export class IfcScene {
       this.marker.visible = true;
     } else this.marker.visible = false;
     if (opts.fly !== false && !box.isEmpty()) this.fly(box);
+    this.invalidate();
   }
 
   /** The canvas as a PNG data URL (for tests and "send to chat"). */
@@ -187,6 +200,8 @@ export class IfcScene {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.controls.removeEventListener("change", this.invalidate);
     this.resize.disconnect();
     this.controls.dispose();
     this.renderer.domElement.removeEventListener("pointerdown", this.onDown);
