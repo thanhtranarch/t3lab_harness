@@ -2172,6 +2172,7 @@ export const en = {
     windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-ins. The Autodesk cloud (APS / ACC) connection below works here.",
   },
   phone: {
+    demoLink: "View a demo with sample data (no PC connected)",
     pairTitle: "Pair with your PC",
     revoked: "This device is no longer paired. It was removed on the PC, or it was not used for 30 days.",
     pairHow: "On the PC, open T3Lab Harness → Settings → Devices and press {btn}. Scan the QR code, or type the code shown there.",

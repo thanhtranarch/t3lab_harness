@@ -528,10 +528,16 @@ td > .t3-status { white-space: nowrap; }
 .remote-approval-chat { justify-self: start; }
 .remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
 .remote-facts td:first-child { width: 90px; color: var(--t3-text-2); }
-.remote-pair { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 32px) var(--t3-sp-6) var(--t3-sp-9); display: grid; gap: var(--t3-sp-6); align-content: start; min-height: 100dvh; overflow: auto; }
-.remote-pair-head { display: flex; align-items: center; gap: var(--t3-sp-5); }
-.remote-pair-head .mark { width: 36px; height: 36px; }
-.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); }
+/* Pairing: one centred column in the middle of the screen; the mark above an upper-case title. */
+.remote-pair { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 24px) var(--t3-sp-6) calc(env(safe-area-inset-bottom) + 24px); display: grid; gap: var(--t3-sp-6); align-content: center; min-height: 100dvh; overflow: auto; text-align: center; }
+.remote-pair-head { display: grid; justify-items: center; gap: var(--t3-sp-4); }
+.remote-pair-head .mark { width: 52px; height: 52px; color: var(--t3-text); }
+.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); text-transform: uppercase; letter-spacing: .04em; }
+.remote-pair > p { margin: 0; }
+.remote-pair-form { text-align: start; }
+.remote-pair-form .t3-btn { height: 40px; }
+.remote-demo { justify-self: center; font-size: var(--t3-fs-sm); font-style: italic; color: var(--t3-text-3); text-decoration: underline; text-underline-offset: 3px; }
+.remote-demo:hover { color: var(--t3-text-2); }
 .remote-pair-form { display: grid; gap: var(--t3-sp-6); }
 .remote-pair .t3-input { font-size: 16px; height: 40px; }
 .remote-code { letter-spacing: .1em; text-transform: uppercase; }
@@ -1194,3 +1200,7 @@ body:has(.remote-pair) { overflow: auto; }
 .net-form { display: grid; gap: var(--t3-sp-4); margin: var(--t3-sp-4) 0; }
 .net-row { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: end; }
 .net-row .t3-field, .net-row > .t3-input { flex: 1; min-width: 18ch; }
+
+/* Preview demo (demo/start.ts): a small fixed note in the title bar. */
+.demo-note { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 3px 10px; border-radius: 999px; background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); font-style: italic; text-decoration: none; white-space: nowrap; }
+.demo-note:hover { color: var(--t3-text); }

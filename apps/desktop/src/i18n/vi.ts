@@ -2173,6 +2173,7 @@ export const vi: Catalogue = {
     windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
   },
   phone: {
+    demoLink: "Xem bản demo với dữ liệu mẫu (không kết nối PC)",
     pairTitle: "Ghép đôi với máy tính của bạn",
     revoked: "Thiết bị này không còn được ghép đôi. Nó đã bị gỡ trên máy tính, hoặc không được dùng trong 30 ngày.",
     pairHow: "Trên máy tính, mở T3Lab Harness → Cài đặt → Thiết bị và bấm {btn}. Quét mã QR, hoặc gõ mã hiển thị ở đó.",

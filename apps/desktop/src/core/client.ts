@@ -37,6 +37,15 @@ export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefine
   return ((await res.json()) as { ticket: string }).ticket;
 }
 
+/**
+ * The socket class the client opens. Only the demo of a preview build (demo/start.ts) replaces it,
+ * with one that answers from recorded data; the app never talks to a PC then.
+ */
+let socketImpl: typeof WebSocket = globalThis.WebSocket;
+export function setDemoSocket(impl: typeof WebSocket): void {
+  socketImpl = impl;
+}
+
 export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
 
 /**
@@ -111,7 +120,7 @@ export class CoreClient {
   }
 
   private open(url: string): void {
-    const ws = new WebSocket(url);
+    const ws = new socketImpl(url);
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;

@@ -97,7 +97,9 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
         {error && <p className="hint err" role="alert">{error}</p>}
         <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
       </form>
-      <p className="t3-faint hint">{t("phone.noAccount")}</p>
+      <p className="t3-faint hint remote-pair-note">{t("phone.noAccount")}</p>
+      {/* Preview builds only (VITE_DEMO): the desktop UI with recorded sample data, no PC behind it. */}
+      {import.meta.env.VITE_DEMO === "1" && <a className="remote-demo" href="?demo=1">{t("phone.demoLink")}</a>}
     </main>
   );
 }
