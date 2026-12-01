@@ -1,5 +1,6 @@
 import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
 import { LogoMark } from "./views/Brand";
+import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
@@ -141,14 +142,18 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="titlebar">
-        <div className="brand">
+      {/* Also the window's title bar on Windows: empty space drags the window, a double click maximises. */}
+      <header className="titlebar" data-tauri-drag-region>
+        <div className="brand" data-tauri-drag-region>
           <LogoMark />
-          <span className="brand-name">T3Lab Harness</span>
+          <span className="brand-name" data-tauri-drag-region>T3Lab Harness</span>
         </div>
-        <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
-          {error ? t("startup.coreTitle") : state === "open" ? t("app.coreConnected") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
-        </span>
+        <div className="titlebar-end" data-tauri-drag-region>
+          <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
+            {error ? t("startup.coreTitle") : state === "open" ? t("app.coreConnected") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
+          </span>
+          <WindowControls />
+        </div>
       </header>
 
       <nav className="rail" aria-label={t("app.views")}>
