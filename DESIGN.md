@@ -361,6 +361,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - Structure is drawn as lines, nodes and grids, not as boxes inside boxes.
 - The drawing sheet always stays white paper with print colours, so it matches the issued PDF.
 - Night is the default theme. Paper is the light theme for bright offices and print.
+- The app's light theme (`data-theme="light"`) is monochrome: an off-white canvas `#FAFAFA`, white tiles, neutral greys, black primary buttons shaped as pills. The start screen centres the T3 mark on a soft glow over a large, tightly tracked headline; in light it has no colour wash.
 
 ## Colors
 

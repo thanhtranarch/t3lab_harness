@@ -1,3 +1,4 @@
+import { LogoMark } from "./Brand";
 import { AUTO_AGENT_ID, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
@@ -949,6 +950,7 @@ export function ChatView() {
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
+                {start && <span className="start-mark"><LogoMark /></span>}
                 <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
                 {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>

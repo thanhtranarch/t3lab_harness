@@ -1119,7 +1119,19 @@ body:has(.remote-pair) { overflow: auto; }
 }
 .chat--start > .msgs { display: grid; align-content: end; padding: 0 var(--t3-sp-4); }
 .chat--start .empty-view { padding: var(--t3-sp-3) 0 var(--t3-sp-6); }
-.chat--start h1 { color: var(--t3-text); font-size: clamp(var(--t3-fs-xl), 4vw, var(--t3-fs-2xl)); }
+.chat--start .empty-view > div { display: grid; justify-items: center; gap: var(--t3-sp-5); }
+.chat--start h1 { color: var(--t3-text); font-size: clamp(var(--t3-fs-xl), 5vw, 2.75rem); letter-spacing: -.035em; line-height: 1.05; }
+/* The T3 mark over the headline, on a soft glow. */
+.start-mark { position: relative; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; color: var(--t3-text); }
+.start-mark::before {
+  content: ""; position: absolute; inset: -1.75rem; border-radius: 50%; z-index: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--t3-text) 12%, transparent), transparent 70%);
+}
+.start-mark .mark { position: relative; z-index: 1; width: 2.25rem; height: 2.25rem; }
+/* Light theme: plain off-white with no colour wash, pill-shaped primary actions. */
+:root[data-theme="light"] .chat--start { background: var(--t3-canvas); }
+:root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .05); }
+:root[data-theme="light"] .t3-btn--primary { border-radius: 999px; }
 .chat--start .composer { padding-top: 0; }
 .chat--start .box, .chat-start-actions { max-width: 48rem; margin-inline: auto; }
 .chat--start .box { border-radius: var(--t3-r-xl); border-color: var(--t3-line-strong); }
@@ -1225,3 +1237,6 @@ body:has(.remote-pair) { overflow: auto; }
 .skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .skills-detail { min-width: 0; }
 .skills-claude { margin-left: var(--t3-sp-3); vertical-align: middle; }
+
+/* Use T3Lab in other apps: one button per app above its setting. */
+.apps-tabs { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); margin-bottom: var(--t3-sp-3); }
