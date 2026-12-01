@@ -6,6 +6,7 @@ import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
 import { QrCode } from "./QrCode";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
+import { Lead } from "./Sections";
 
 type Route = "this-pc" | "lan" | "tailscale";
 
@@ -185,9 +186,7 @@ export function DevicesSettings() {
 
   return (
     <div className="devices">
-      <p className="t3-muted lead">
-        {t("dev.lead")}
-      </p>
+      <Lead text={t("dev.lead")} />
       <PolicyNote state={policy} show={lanOff}>{remoteOff ? t("policy.devicesOff") : t("policy.lanOff")}</PolicyNote>
 
       <div className="device-pair t3-card">

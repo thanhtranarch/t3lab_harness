@@ -169,12 +169,14 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                         </div>
                       )}
                       {showInstall && (
-                        <div className="catalog-install">
-                          <span className="t3-label">{t("mcp.installWin")}</span>
-                          <code className="t3-data">{s.installCommand}</code>
-                          <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
-                          {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
-                        </div>
+                        <details className="row-details">
+                          <summary>{t("mcp.installWin")}</summary>
+                          <div className="catalog-install">
+                            <code className="t3-data">{s.installCommand}</code>
+                            <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
+                            {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
+                          </div>
+                        </details>
                       )}
                       {pathFor === s.id && (
                         <div className="catalog-path">

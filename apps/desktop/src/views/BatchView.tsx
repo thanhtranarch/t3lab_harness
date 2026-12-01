@@ -5,6 +5,7 @@ import type { MessageKey } from "../i18n";
 import { ExportButtons } from "./IssueExport";
 import { fmtDuration } from "../core/runView";
 import { useT, t } from "../i18n";
+import { Lead } from "./Sections";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -126,9 +127,7 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
   return (
     <div className="batch-new">
       <h1 className="t3-display">{t("batch.newRun")}</h1>
-      <p className="t3-muted lead">
-        {t("batch.lead")}
-      </p>
+      <Lead text={t("batch.lead")} />
 
       <section className="t3-card batch-step" aria-label={t("checks.files")}>
         <span className="t3-label">1 · {t("checks.files")}</span>

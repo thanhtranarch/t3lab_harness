@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { MEMORY_KIND_KEY, MemoryForm, type MemoryDraft } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const SECTIONS: { status: MemoryStatus; title: MessageKey; empty?: MessageKey }[] = [
   { status: "proposed", title: "memory.waiting" },
@@ -71,9 +72,7 @@ function ContextSettingsForm() {
   const save = () => core.call("context.setSettings", { settings: draft }).then((s) => (setDraft(s), setStatus({ ok: true, text: t("common.saved") })), (e: Error) => setStatus({ ok: false, text: e.message }));
   return (
     <>
-      <p className="t3-muted lead">
-        {t("memory.ctxLead")}
-      </p>
+      <Lead text={t("memory.ctxLead")} />
       <table className="t3-table mem-settings">
         <tbody>
           <tr>
@@ -176,9 +175,9 @@ export function MemoryView() {
   return (
     <main className="main-span t3-tile scroll-view memory-view" aria-label={t("app.railMemory")}>
       <h1 className="t3-display">{t("app.railMemory")}</h1>
-      <p className="t3-muted lead">
-        {t("memory.lead")}
-      </p>
+      <Lead text={t("memory.lead")} />
+      <div className="mem-cols">
+      <div className="mem-main">
       <div className="mem-project">
         <label className="t3-field">
           <span className="t3-label">{t("chat.project")}</span>
@@ -204,8 +203,12 @@ export function MemoryView() {
           </section>
         );
       })}
-      <h2 className="t3-title section">{t("ctx.title")}</h2>
-      <ContextSettingsForm />
+      </div>
+      <section className="mem-ctx" aria-label={t("ctx.title")}>
+        <h2 className="t3-title section">{t("ctx.title")}</h2>
+        <ContextSettingsForm />
+      </section>
+      </div>
     </main>
   );
 }

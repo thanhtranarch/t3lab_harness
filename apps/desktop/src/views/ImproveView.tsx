@@ -2,6 +2,7 @@ import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, Model
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
+import { Lead } from "./Sections";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -225,6 +226,7 @@ function PerfTables({ stats }: { stats: PerfStats }) {
 export function ImproveView() {
   const t = useT();
   const core = useCore();
+  const [tab, setTab] = useState<"tune" | "evals" | "router" | "use">("tune");
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [profile, setProfile] = useState<{ current: ProfileVersion | null; history: ProfileVersion[] }>();
   const [cases, setCases] = useState<EvalCase[]>([]);
@@ -272,17 +274,21 @@ export function ImproveView() {
   return (
     <main className="main-span t3-tile scroll-view" aria-label={t("app.railImprove")}>
       <h1 className="t3-display">{t("app.railImprove")}</h1>
-      <p className="t3-muted lead">
-        {t("imp.lead")}
-      </p>
+      <Lead text={t("imp.lead")} />
+      <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railImprove")}>
+        <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
+        <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
+        <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>
+        <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
+      </div>
       {error && <div className="run-error notice" role="alert">{error}</div>}
 
+      {tab === "tune" && <>
       {profile && accounts.length > 0 && (
         <ProfileCard accounts={accounts} version={current} history={profile.history} onSave={async (p) => { await core.call("improve.setProfile", { profile: p }); await loadProfile(); }} onUndo={async () => { await core.call("improve.undo", {}); await loadProfile(); }} />
       )}
 
-      <h2 className="t3-title section">{t("imp.findBetter")}</h2>
-      <div className="improve-row">
+      <div className="improve-row improve-gap">
         <label className="t3-field"><span className="t3-label">{t("imp.optimizer")}</span>
           <select className="t3-select" value={optimizer} onChange={(e) => setOptimizer(e.target.value)}>
             <option value="">{t("imp.builtinOpt")}</option>
@@ -321,19 +327,21 @@ export function ImproveView() {
         />
       )}
 
-      <h2 className="t3-title section">{t("imp.evalSet")}</h2>
-      <p className="t3-muted lead">
-        {t("imp.evalLead", { n: cases.length })}
-      </p>
+      </>}
+
+      {tab === "evals" && <>
+      <Lead text={t("imp.evalLead", { n: cases.length })} />
       <div className="improve-row">
         <button className="t3-btn" disabled={!current || run?.status === "running"} onClick={() => act(async () => setRun(await core.call("improve.runEvals", {})))}>{t("imp.runEval")}</button>
         {run?.status === "running" && <button className="t3-btn t3-btn--ghost" onClick={() => act(async () => { await core.call("improve.cancel", { id: run.id }); })}>{t("common.stop")}</button>}
       </div>
       {run && <EvalTable run={run} cases={cases} />}
 
-      <RouterPanel accounts={accounts} evalCases={cases.length} />
+      </>}
 
-      <h2 className="t3-title section">{t("imp.realUse")}</h2>
+      {tab === "router" && <RouterPanel accounts={accounts} evalCases={cases.length} />}
+
+      {tab === "use" && <>
       <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("imp.period")}</span>
           <select className="t3-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
@@ -342,6 +350,7 @@ export function ImproveView() {
         </label>
       </div>
       {stats && <PerfTables stats={stats} />}
+      </>}
     </main>
   );
 }

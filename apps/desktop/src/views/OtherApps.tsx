@@ -2,6 +2,7 @@ import type { HealthResult, McpClientId, McpClientInfo, ProviderAccount } from "
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /**
  * "Use T3Lab in other apps": one Connect button per app. The Core writes the t3lab MCP server into
@@ -59,8 +60,7 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
 
   return (
     <>
-      <h2 className="t3-title section">{t("apps.title")}</h2>
-      <p className="t3-muted lead">{t("apps.lead")}</p>
+      <Lead text={t("apps.lead")} />
       <ul className="apps-list t3-card">
         {sortApps(apps).map((a) => (
           <li key={a.id} className="apps-row">
@@ -78,10 +78,10 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
           </li>
         ))}
       </ul>
-      <p className="t3-muted lead">{t("apps.together")}</p>
+      <Lead text={t("apps.together")} />
 
       <h3 className="t3-label apps-sub">{t("apps.localTitle")}</h3>
-      <p className="t3-muted lead">{t("apps.localLead")}</p>
+      <Lead text={t("apps.localLead")} />
       {local.length > 0 && (
         <ul className="apps-list t3-card">
           {local.map((a) => {

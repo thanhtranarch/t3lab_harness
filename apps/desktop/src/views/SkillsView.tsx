@@ -4,6 +4,7 @@ import { useAppState, type SkillDraft } from "../core/appState";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -113,9 +114,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   return (
     <main className="main-span t3-tile scroll-view skills-view" aria-label={t("composer.skills")}>
       <h1 className="t3-display">{t("composer.skills")}</h1>
-      <p className="t3-muted lead">
-        {t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
-      </p>
+      <Lead text={t("nav.skillsLead")} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })} />
       <div className="row-actions skills-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>
       </div>

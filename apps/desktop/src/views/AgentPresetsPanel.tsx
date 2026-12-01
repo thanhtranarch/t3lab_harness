@@ -11,6 +11,7 @@ import { PoolPicker, useModelLists, type ModelLists } from "./AutoPool";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { Lead } from "./Sections";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
 export const WIZARD_STEPS: readonly WizardStep[] = ["model", "instructions", "tools", "knowledge", "test"];
@@ -400,8 +401,7 @@ export function AgentPresetsPanel() {
   const accountLabel = (id: string | undefined) => accounts.find((a) => a.id === id)?.label;
   return (
     <section className="hub2-panel" aria-label={t("apreset.title")}>
-      <h2 className="t3-title">{t("apreset.title")}</h2>
-      <p className="t3-muted lead">{t("apreset.lead")}</p>
+      <Lead text={t("apreset.lead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {!presets ? !error && <p role="status">{t("common.loading")}</p> : presets.length === 0 && !editing && <p className="t3-muted">{t("apreset.none")}</p>}
       <ul className="pipeline-list">

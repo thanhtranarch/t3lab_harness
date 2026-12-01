@@ -472,8 +472,6 @@ td > .t3-status { white-space: nowrap; }
 .remember--composer { max-width: 80ch; margin: 0 auto 8px; }
 .ctx-pending td:first-child { color: var(--t3-text-2); }
 /* Settings → Devices (screen 20, docs/architecture.md 9.7) */
-.settings-pages { display: flex; gap: var(--t3-sp-2); margin: var(--t3-sp-5) 0 var(--t3-sp-6); }
-.settings-pages [aria-selected="true"] { background: var(--t3-surface-3); color: var(--t3-text); }
 .devices .lead { max-width: 75ch; }
 .device-pair { display: flex; flex-wrap: wrap; gap: var(--t3-sp-8); align-items: flex-start; padding: var(--t3-sp-6); max-width: 760px; }
 .device-pair-qr { flex: none; width: 196px; }
@@ -1087,7 +1085,7 @@ body:has(.remote-pair) { overflow: auto; }
 .lang-option { display: inline-flex; align-items: center; gap: var(--t3-sp-3); cursor: pointer; }
 
 /* Longer strings (Vietnamese): rows of buttons wrap, labels wrap or end in an ellipsis; type keeps its scale. */
-.perm-actions, .row-actions, .review-actions, .scan-actions, .updates-actions, .kb-actions, .export-row, .foot, .chat-head, .remote-head, .settings-pages, .device-confirm { flex-wrap: wrap; row-gap: var(--t3-sp-3); }
+.perm-actions, .row-actions, .review-actions, .scan-actions, .updates-actions, .kb-actions, .export-row, .foot, .chat-head, .remote-head, .device-confirm { flex-wrap: wrap; row-gap: var(--t3-sp-3); }
 .t3-btn { max-width: 100%; }
 .t3-tag, .t3-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .t3-table th { overflow-wrap: anywhere; hyphens: auto; }
@@ -1253,3 +1251,51 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Compact now (Context Inspector). */
 .ctx-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin-top: var(--t3-sp-4); }
+
+/* Section views (Connections, Settings): a section list in a sidebar tile, one section at a time
+   in the main tile, instead of one long page. */
+.sect { display: grid; grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
+.sect > .side { grid-row: auto; display: grid; }
+.sect-nav { display: flex; flex-direction: column; gap: 2px; }
+.sect-item .item-sub { margin-top: 2px; font-size: var(--t3-fs-sm); }
+.sect-meta .t3-status { font-size: var(--t3-fs-sm); }
+.sect-body { min-height: 0; }
+.scroll-view .section.first { margin-top: var(--t3-sp-7); }
+.sect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--t3-sp-6) var(--t3-sp-9); margin-top: var(--t3-sp-8); align-items: start; }
+.sect-grid > .key-providers { margin: 0; }
+.sect-card { display: grid; gap: var(--t3-sp-3); align-content: start; }
+.sect-card > h3, .sect-card > p, .sect-card .add-server { margin: 0; }
+.sect-card .server-form { margin-top: 0; }
+@media (max-width: 860px) {
+  .sect { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sect > .side { display: grid; }
+  .sect-nav { flex-direction: row; overflow-x: auto; padding-bottom: var(--t3-sp-4); }
+  .sect-item { width: auto; white-space: nowrap; }
+  .sect-item .item-sub { display: none; }
+}
+
+/* Lead: one short line; the rest of the explanation behind "Learn more". */
+.lead > p, .lead-hint > p { margin: 0; }
+.lead-hint { font-size: var(--t3-fs-sm); margin: var(--t3-sp-2) 0 var(--t3-sp-3); }
+.lead > .lead-more, .lead-hint > .lead-more { margin-top: var(--t3-sp-3); }
+.learn-more { padding: 0; border: 0; background: none; font: inherit; color: var(--t3-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
+.learn-more:hover { color: var(--t3-text); }
+.learn-more:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; border-radius: var(--t3-r-xs); }
+
+/* Internal details (paths, protocol notes, long lists) behind a toggle. */
+.disclosure { margin-top: var(--t3-sp-6); }
+.disclosure > summary { cursor: pointer; width: fit-content; color: var(--t3-text-2); font-size: var(--t3-fs-sm); padding: var(--t3-sp-2) 0; }
+.disclosure > summary:hover { color: var(--t3-text); }
+.disclosure-body { margin-top: var(--t3-sp-4); }
+.row-details > summary { cursor: pointer; width: fit-content; color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+.row-details > summary:hover { color: var(--t3-text); }
+.row-details > p { margin: var(--t3-sp-2) 0 0; max-width: 60ch; }
+.sect-grid h3 { margin: 0; }
+
+/* Memory: the memories and the chat context settings side by side on a wide window. */
+.mem-cols { display: grid; gap: 0 var(--t3-sp-9); align-items: start; }
+.mem-main { min-width: 0; }
+@media (min-width: 1280px) {
+  .mem-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mem-ctx > .section:first-child { margin-top: 0; }
+}

@@ -9,6 +9,7 @@ import { PolicyNote } from "./PolicyNote";
 import type { MessageKey } from "../i18n";
 import { effectLabel, modeHint, modeLabel, riskLabel, ruleScopeLabel } from "../i18n/labels";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
   allow: ["t3-status--ok", "perm.runs"],
@@ -143,7 +144,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
   return (
     <>
       <h2 className="t3-title section">{t("perm.mode")}</h2>
-      <p className="t3-muted lead">{t("perm.modeLead")}</p>
+      <Lead text={t("perm.modeLead")} />
       <div className="perm-modes" role="radiogroup" aria-label={t("perm.permMode")}>
         {PERMISSION_MODES.map((m) => {
           const capped = capMode(m, p.policy) !== m;
@@ -198,7 +199,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
 
       <h2 className="t3-title section">{t("run.tools")}</h2>
       <div className="perm-tools-head">
-        <p className="t3-muted lead">{t("perm.toolsLead")}</p>
+        <Lead text={t("perm.toolsLead")} />
         <label className="t3-field perm-project">
           <span className="t3-label">{t("perm.inProjectLabel")}</span>
           <select className="t3-select" value={p.projectId} onChange={(e) => p.onProject(e.target.value)} aria-label={t("perm.evalIn")}>

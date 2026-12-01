@@ -7,6 +7,7 @@ import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
 
@@ -105,9 +106,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
 
   return (
     <>
-      <p className="t3-muted lead">
-        {t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })}
-      </p>
+      <Lead text={t("nav.agentsLead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
       {configError && <div className="run-error notice" role="alert"><b>{t("agents.notLoaded")}</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <table className="t3-table">
@@ -138,7 +137,12 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                         {a.remote.auth !== "none" && <> · {a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
                       </div>
                     </>
-                  ) : !external ? <span className="t3-faint">-</span> : a.program ? <span className="t3-data t3-faint agent-path" title={a.program}>{a.program}</span> : <span className="t3-muted">{t("settings.notInstalled")}{a.install ? `. ${a.install}` : ""}</span>}
+                  ) : !external ? <span className="t3-faint">-</span> : a.program ? <span className="t3-data t3-faint agent-path" title={a.program}>{a.program}</span> : (
+                    <>
+                      <span className="t3-muted">{t("settings.notInstalled")}</span>
+                      {a.install && <details className="row-details"><summary>{t("nav.howInstall")}</summary><p className="t3-faint hint">{a.install}</p></details>}
+                    </>
+                  )}
                   {c && <div className="t3-data t3-faint">{c === "checking" ? t("upd.checking") : c.version ?? c.error}</div>}
                 </td>
                 <td>

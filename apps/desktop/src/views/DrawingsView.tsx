@@ -11,6 +11,7 @@ import { PageReaderPanel } from "./PageReaderPanel";
 import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
 import { useT, t } from "../i18n";
+import { Lead } from "./Sections";
 
 const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
   "page-label": "dwg.srcPageLabel",
@@ -230,7 +231,7 @@ export function DrawingsView() {
           <div className="empty-view">
             <div>
               <h1 className="t3-display">{t("app.railDrawings")}</h1>
-              <p className="t3-muted">{t("dwg.emptyText")}</p>
+              <Lead text={t("dwg.emptyText")} />
             </div>
           </div>
         )}

@@ -10,6 +10,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { usableAgents } from "./Hub2Parts";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /** Provider account + model from the provider's live list; "" means "same as the parent". */
 function ModelPick({ value, accounts, onChange, label }: { value: ModelChoice | null | undefined; accounts: ProviderAccount[]; onChange: (m: ModelChoice | null) => void; label: string }) {
@@ -181,7 +182,7 @@ export function PipelinesPanel({ agents }: { agents: AgentDescriptor[] }) {
   return (
     <section className="hub2-panel" aria-label={t("pipe.panelAria")}>
       <h2 className="t3-title">{t("pipe.pipelines")}</h2>
-      <p className="t3-muted lead">{t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> })}</p>
+      <Lead text={t("nav.pipeLead")} more={t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> })} />
       <DelegateModel accounts={accounts} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {pipelines.length === 0 && !editing && <p className="t3-muted">{t("pipe.noPipes")}</p>}

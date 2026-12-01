@@ -6,6 +6,7 @@ import { ApsViewer } from "./ApsViewer";
 import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 // three.js and web-ifc (with its WebAssembly) load only when an IFC model opens.
 const IfcViewer = lazy(() => import("./IfcViewer").then((m) => ({ default: m.IfcViewer })));
@@ -121,7 +122,7 @@ export function ModelsView() {
                 <section className="t3-tile empty-view">
                   <div>
                     <h1 className="t3-display">{t("common.model")}</h1>
-                    <p className="t3-muted">{t("models.emptyText")}</p>
+                    <Lead text={t("models.emptyText")} />
                   </div>
                 </section>
               )}

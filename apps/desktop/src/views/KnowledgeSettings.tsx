@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCore } from "../core/useCore";
 import { whereLabel } from "../i18n/labels";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 type Pick = { accountId: string; model: string } | null;
 
@@ -109,7 +110,7 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
   return (
     <>
       <h2 className="t3-title section">{t("ks.title")}</h2>
-      <p className="t3-muted lead">{t("ks.lead")}</p>
+      <Lead text={t("ks.lead")} />
       <div className="kb-settings">
         <div className="t3-field">
           <span className="t3-label">{t("ks.rerank")}</span>

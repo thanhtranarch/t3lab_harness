@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { formatDuration, useT, t } from "../i18n";
+import { Lead } from "./Sections";
 
 /** Categorical colours in the design system's order; red is for errors only, so it is left out. */
 export const PALETTE = ["var(--t3-data-1)", "var(--t3-data-4)", "var(--t3-data-3)", "var(--t3-data-6)", "var(--t3-data-5)", "var(--t3-data-7)", "var(--t3-data-2)"];
@@ -236,10 +237,8 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
   return (
     <>
       <h2 className="t3-title section">{t("vm.title")}</h2>
-      <p className="t3-muted lead">
-        {t("vm.lead2")}
-        {kb.embedding && kb.embedding.where !== "this-pc" && ` ${t("vm.probeSent", { to: kb.embedding.label })}`}
-      </p>
+      <Lead text={t("vm.lead2")} />
+      {kb.embedding && kb.embedding.where !== "this-pc" && <p className="t3-muted hint">{t("vm.probeSent", { to: kb.embedding.label })}</p>}
       <div className="kb-chunk-filters">
         <div className="t3-seg" role="group" aria-label={t("vm.projection")}>
           <button type="button" aria-pressed={map?.method === "pca" || (!map && method === "pca")} disabled={busy} onClick={() => void load("pca")}>PCA</button>

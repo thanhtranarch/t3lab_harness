@@ -7,6 +7,7 @@ import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbedd
 import { VectorMapSection } from "./KnowledgeMap";
 import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
+import { Lead } from "./Sections";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -242,7 +243,7 @@ function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: Knowl
   return (
     <>
       <h2 className="t3-title section">{t("kb.webPages")}</h2>
-      <p className="t3-muted lead">{t("kb.webLead")}</p>
+      <Lead text={t("kb.webLead")} />
       <form className="kb-url" onSubmit={(e) => (e.preventDefault(), void add())}>
         <input className="t3-input" type="url" placeholder="https://…" aria-label={t("kb.webAddr")} value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!url.trim() || busy}>{busy ? t("kb.fetching") : t("kb.addPage")}</button>
@@ -529,7 +530,7 @@ export function KnowledgeView() {
           <div className="empty-view">
             <div>
               <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <p className="t3-muted">{t("kb.noBasesYet")}</p>
+              <Lead text={t("kb.noBasesYet")} />
               <p><button className="t3-btn t3-btn--primary" onClick={() => setNewName("")}>{t("kb.newKb")}</button></p>
             </div>
           </div>

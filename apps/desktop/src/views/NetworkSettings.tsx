@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
+import { Lead } from "./Sections";
 
 /** The form's fields: the address without credentials, the user name and a new password (empty keeps the saved one). */
 export interface ProxyForm {
@@ -117,7 +118,7 @@ export function NetworkSettings() {
   return (
     <section className="net-settings" aria-labelledby="net-title">
       <h2 className="t3-title section" id="net-title">{t("net.title")}</h2>
-      <p className="t3-muted lead">{t("net.lead")}</p>
+      <Lead text={t("net.lead")} />
       <PolicyNote state={policy} show={managed}>{t("net.managed")}</PolicyNote>
 
       <div className="perm-modes" role="radiogroup" aria-label={t("net.mode")}>

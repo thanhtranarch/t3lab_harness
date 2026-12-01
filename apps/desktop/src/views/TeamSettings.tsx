@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
+import { Lead } from "./Sections";
 
 const KIND_LABEL: Record<TeamItemKind, MessageKey> = {
   skill: "team.kindSkill",
@@ -105,7 +106,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
   return (
     <div className="team">
-      <p className="t3-muted lead">{t("team.lead")}</p>
+      <Lead text={t("team.lead")} />
       <PolicyNote state={policy} show={off || state.policy.followOnly || !!state.policy.folder}>
         {off ? t("team.policyOff") : [state.policy.followOnly ? t("team.policyFollow") : "", state.policy.folder ? t("team.policyFolder", { folder: state.policy.folder }) : ""].filter(Boolean).join(" ")}
       </PolicyNote>
