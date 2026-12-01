@@ -83,9 +83,10 @@ describe("versions", () => {
 });
 
 describe("updater config", () => {
-  it("the committed public key is the placeholder", () => {
+  it("the committed public key is a real minisign key (the private key is only in CI secrets)", () => {
     const conf = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
-    assert.equal(isPlaceholderPubkey(conf.plugins.updater.pubkey), true);
+    assert.equal(isPlaceholderPubkey(conf.plugins.updater.pubkey), false);
+    assert.match(Buffer.from(conf.plugins.updater.pubkey, "base64").toString("utf8"), /^untrusted comment: minisign public key/);
     assert.deepEqual(conf.plugins.updater.endpoints, [], "no update address is committed");
     assert.equal(conf.bundle.createUpdaterArtifacts, undefined, "updater artifacts only in release builds (they need the private key)");
     assert.equal(isPlaceholderPubkey("dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk="), false);
@@ -227,12 +228,11 @@ describe("scripts", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("release-check fails fast on the placeholder key and on a version mismatch", () => {
+  it("release-check passes the committed key and fails fast on a version mismatch", () => {
     const env = { ...process.env, GITHUB_ACTIONS: "" };
     const ok = spawnSync(process.execPath, [join(root, "scripts/release-check.mjs"), "--tag", `v${readVersions(root)["apps/desktop/package.json"]}`], { encoding: "utf8", env });
-    assert.equal(ok.status, 1);
-    assert.match(ok.stderr, /placeholder/);
-    assert.doesNotMatch(ok.stderr, /bump-version/);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.doesNotMatch(ok.stderr, /placeholder|bump-version/);
     const bad = spawnSync(process.execPath, [join(root, "scripts/release-check.mjs"), "--tag", "v9.9.9"], { encoding: "utf8", env });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /tauri\.conf\.json has version .* the release is 9\.9\.9/);
