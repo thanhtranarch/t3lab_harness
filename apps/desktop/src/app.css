@@ -1238,5 +1238,9 @@ body:has(.remote-pair) { overflow: auto; }
 .skills-detail { min-width: 0; }
 .skills-claude { margin-left: var(--t3-sp-3); vertical-align: middle; }
 
-/* Use T3Lab in other apps: one button per app above its setting. */
-.apps-tabs { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); margin-bottom: var(--t3-sp-3); }
+/* Use T3Lab in other apps: one row per app with its Connect button. */
+.apps-list { list-style: none; margin: 0 0 var(--t3-sp-4); padding: 0; max-width: 100ch; }
+.apps-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; align-items: center; gap: var(--t3-sp-4); padding: var(--t3-sp-3) var(--t3-sp-5); }
+.apps-row + .apps-row { border-top: 1px solid var(--t3-line); }
+.apps-name { font-weight: 550; }
+.apps-error { display: block; color: var(--t3-error); }

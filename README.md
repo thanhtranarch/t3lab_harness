@@ -96,27 +96,12 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 
 ## Use T3Lab in other apps (MCP)
 
-`t3lab mcp` runs the Harness as a stdio MCP server, so **Claude Desktop, Codex, Antigravity, Claude Code or Cursor** can use it. Each app keeps its own sign-in and plan (nothing is shared with the Harness); it gets the Harness tools and three tools for its agents. Connections → **Use T3Lab in other apps** has the setting for each app with a Copy button:
+Connections → **Use T3Lab in other apps** lists **Claude Desktop, Codex, Antigravity, Claude Code and Cursor** with a **Connect** button each. Connect adds a `t3lab` MCP server to that app's own config file (`claude_desktop_config.json`, `~/.codex/config.toml`, `~/.gemini/antigravity/mcp_config.json`, `~/.claude.json`, `~/.cursor/mcp.json`), keeping everything else in it, and turns CLI access on (it stays on after a restart). Restart the app and it is connected. Disconnect removes only that entry. A config that is not valid JSON is never overwritten.
 
-```jsonc
-// Claude Desktop (claude_desktop_config.json) and Antigravity (mcp_config.json)
-{ "mcpServers": { "t3lab": { "command": "t3lab", "args": ["mcp"], "env": { "T3_MCP_CLIENT": "Claude Desktop" } } } }
-```
-
-```toml
-# Codex (~/.codex/config.toml)
-[mcp_servers.t3lab]
-command = "t3lab"
-args = ["mcp"]
-env = { T3_MCP_CLIENT = "Codex" }
-```
-
-```bash
-claude mcp add t3lab --env T3_MCP_CLIENT="Claude Code" -- t3lab mcp   # Claude Code
-```
+Each app keeps its own sign-in and plan (nothing is shared with the Harness). The entry runs `t3lab mcp` from the CLI that ships with the app (`node <app>/cli/t3lab.mjs mcp`), which gives the app the Harness tools and three tools for its agents:
 
 - **Apps working together:** `harness_agents` lists the agents here (the Assistant, Codex, Claude Code…), `harness_ask_agent` gives one a task and returns its answer, `harness_agent_result` reads an answer that took longer than the wait. So Claude Desktop can hand a Revit check to the Assistant, or Antigravity can ask Codex in the Harness to write a script. Each task runs in a chat named after the app (for example "Codex: Count the sheets"), which you can follow and continue; pass `conversationId` to keep talking in the same chat.
-- **Same rules:** CLI access must be on (above); tool calls that change data, and anything the asked agent changes, wait for your approval in the app. The IT policy's `cliAccess: "off"` turns it off, and `externalAgents` still decides which agents may run. `T3_PROJECT=<id>` picks the project for new chats (else the first project with a folder).
+- **Same rules:** tool calls that change data, and anything the asked agent changes, wait for your approval in the app. The IT policy's `cliAccess: "off"` turns it off (Connect is refused), and `externalAgents` still decides which agents may run. `T3_PROJECT=<id>` in the entry's `env` picks the project for new chats (else the first project with a folder).
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 

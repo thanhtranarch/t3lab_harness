@@ -1,4 +1,5 @@
 import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
+import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
@@ -80,6 +81,10 @@ export interface ServerDeps {
   mcpConfig?: { path: string; error?: string };
   agentsConfig?: { path: string; error?: string };
   cli?: { enabled: boolean; discoveryFile?: string };
+  /** One-click MCP setup in other apps (Connections → Use T3Lab in other apps). */
+  mcpClients?: McpClients;
+  /** Turns CLI access on and keeps it on after restarts (the apps connect through the CLI). */
+  enableCli?: () => void;
   store: Store;
   bus: EventBus;
   runner: Runner;
@@ -194,6 +199,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
+  // Writes the t3lab server into other apps' MCP config files in the user's home folder.
+  "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
   // The composer draft journal (P4): the desktop's own draft.
   "draft.get", "draft.save",
@@ -1783,6 +1790,31 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           await Promise.race([started.done.catch(() => {}), new Promise((r) => (timeout = setTimeout(r, q.waitMs)))]);
           clearTimeout(timeout);
           return askResult(conversationId, started.runId);
+        }
+        case "mcpClients.list":
+          return d.mcpClients?.list() ?? [];
+        case "mcpClients.connect": {
+          const q = RequestSchemas["mcpClients.connect"].parse(raw);
+          if (!d.mcpClients) throw new RpcFailure("internal", "Connecting apps is not available");
+          if (!policy.cli()) throw new RpcFailure("forbidden", POLICY_OFF_MESSAGE);
+          try {
+            const info = d.mcpClients.connect(q.id);
+            d.enableCli?.();
+            return info;
+          } catch (err) {
+            if (err instanceof McpClientError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
+        }
+        case "mcpClients.disconnect": {
+          const q = RequestSchemas["mcpClients.disconnect"].parse(raw);
+          if (!d.mcpClients) throw new RpcFailure("internal", "Connecting apps is not available");
+          try {
+            return d.mcpClients.disconnect(q.id);
+          } catch (err) {
+            if (err instanceof McpClientError) throw new RpcFailure("bad_request", err.message);
+            throw err;
+          }
         }
         case "agents.result": {
           const q = RequestSchemas["agents.result"].parse(raw);

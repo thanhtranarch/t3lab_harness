@@ -2,7 +2,7 @@
  * IT policy (docs/it-deployment.md): the machine file wins over the per-user one, a broken file
  * turns everything off, and each field is enforced where its feature lives.
  */
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,12 +57,12 @@ function accounts(): ProviderRegistry {
   return r;
 }
 
-async function boot(policy: ItPolicy | ItPolicyState, o: { agents?: AgentRegistry; providers?: ProviderRegistry; cliAccess?: boolean } = {}) {
+async function boot(policy: ItPolicy | ItPolicyState, o: { agents?: AgentRegistry; providers?: ProviderRegistry; cliAccess?: boolean; mcpHome?: string; mcpCliDir?: string } = {}) {
   const tools = new ToolHost();
   tools.add(new FilesServer());
   core = await startCore(
     { ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:", cliAccess: o.cliAccess ?? false },
-    { db: ":memory:", providers: o.providers ?? accounts(), tools, policy, ...(o.agents ? { agents: o.agents } : {}), remote: { env: { T3_LAN_HOST: "127.0.0.2", PATH: "" } } },
+    { db: ":memory:", providers: o.providers ?? accounts(), tools, policy, ...(o.agents ? { agents: o.agents } : {}), ...(o.mcpHome ? { mcpHome: o.mcpHome } : {}), ...(o.mcpCliDir ? { mcpCliDir: o.mcpCliDir } : {}), remote: { env: { T3_LAN_HOST: "127.0.0.2", PATH: "" } } },
   );
   return core;
 }
@@ -280,6 +280,32 @@ describe("cliAccess", () => {
     await cli.open;
     await expect(cli.call("tools.list")).resolves.toBeTruthy();
     cli.ws.close();
+  });
+
+  it("Connect writes the app's MCP config and turns CLI access on; only the desktop may, and not when the policy turns the CLI off", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t3-home-"));
+    const cliDir = mkdtempSync(join(tmpdir(), "t3-cli-"));
+    writeFileSync(join(cliDir, "t3lab.mjs"), "");
+    const c = await boot({}, { mcpHome: home, mcpCliDir: cliDir });
+    const s = await ui(c);
+    expect(((await s.call("core.info")) as { cli: { enabled: boolean } }).cli.enabled).toBe(false);
+    await expect(s.call("mcpClients.connect", { id: "codex" })).resolves.toMatchObject({ id: "codex", connected: true });
+    expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain(`args = [${JSON.stringify(join(cliDir, "t3lab.mjs"))}, "mcp"]`);
+    expect(((await s.call("core.info")) as { cli: { enabled: boolean } }).cli.enabled).toBe(true);
+    const list = (await s.call("mcpClients.list")) as { id: string; connected: boolean }[];
+    expect(list.map((x) => x.id)).toEqual(["claude-desktop", "codex", "antigravity", "claude-code", "cursor"]);
+    expect(list.find((x) => x.id === "codex")?.connected).toBe(true);
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    await expect(cli.call("mcpClients.connect", { id: "cursor" })).rejects.toMatchObject({ code: "forbidden" });
+    cli.ws.close();
+    await expect(s.call("mcpClients.disconnect", { id: "codex" })).resolves.toMatchObject({ connected: false });
+    s.ws.close();
+    await c.close();
+    const off = await boot({ cliAccess: "off" }, { mcpHome: home, mcpCliDir: cliDir });
+    const s2 = await ui(off);
+    await expect(s2.call("mcpClients.connect", { id: "cursor" })).rejects.toMatchObject({ code: "forbidden" });
+    s2.ws.close();
   });
 
   it("another app asks a Harness agent with the CLI token and reads the answer in a chat named after it", async () => {

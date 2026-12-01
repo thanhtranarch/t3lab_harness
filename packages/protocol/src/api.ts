@@ -63,6 +63,28 @@ export interface AgentAskResult {
 }
 
 /** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
+/** Apps that "Connect" adds T3Lab Harness to as an MCP server (Connections → Use T3Lab in other apps). */
+export const MCP_CLIENT_IDS = ["claude-desktop", "codex", "antigravity", "claude-code", "cursor"] as const;
+export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
+export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
+  { id: "claude-desktop", name: "Claude Desktop" },
+  { id: "codex", name: "Codex" },
+  { id: "antigravity", name: "Antigravity" },
+  { id: "claude-code", name: "Claude Code" },
+  { id: "cursor", name: "Cursor" },
+];
+export interface McpClientInfo {
+  id: McpClientId;
+  name: string;
+  /** The app's folder is on this PC. */
+  found: boolean;
+  /** Its MCP config has the t3lab server. */
+  connected: boolean;
+  configPath: string;
+  /** The config could not be read (for example not valid JSON). */
+  error?: string;
+}
+
 export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini"] as const;
 export type KeyProviderKind = (typeof KEY_PROVIDER_KINDS)[number];
 export const KEY_PROVIDERS: Record<KeyProviderKind, { label: string; env: string; keyUrl: string }> = {
@@ -588,6 +610,9 @@ export const RequestSchemas = {
   }),
   /** The answer of a run started by agents.ask, when it was still running. */
   "agents.result": z.object({ conversationId: z.string().max(100), runId: z.string().max(100) }),
+  "mcpClients.list": z.object({}).default({}),
+  "mcpClients.connect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
+  "mcpClients.disconnect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -898,6 +923,9 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "provider.removeKey": { ok: boolean };
   "agents.ask": AgentAskResult;
   "agents.result": AgentAskResult;
+  "mcpClients.list": McpClientInfo[];
+  "mcpClients.connect": McpClientInfo;
+  "mcpClients.disconnect": McpClientInfo;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;

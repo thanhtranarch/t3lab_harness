@@ -36,6 +36,9 @@ const SHOW = 20_000;
 const MAX_REDIRECTS = 5;
 
 /** All addresses of a host name (the system resolver by default; tests pass their own). */
+/** Node's own fatal out-of-memory line (heap cap reached). */
+const NODE_FATAL_OOM = /FATAL ERROR:.*JavaScript heap out of memory/;
+
 export type HostLookup = (hostname: string) => Promise<string[]>;
 
 const systemLookup: HostLookup = async (hostname) => (await dnsLookup(hostname, { all: true, verbatim: true })).map((a) => a.address);
@@ -435,7 +438,7 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
     let out: Buffer[] = [];
     let size = 0;
     let stderr = "";
-    let stop: "timeout" | "cancel" | "size" | undefined;
+    let stop: "timeout" | "cancel" | "size" | "memory" | undefined;
     p.stdout!.on("data", (d: Buffer) => {
       if (stop) return;
       size += d.length;
@@ -448,6 +451,12 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
     });
     p.stderr!.on("data", (d: Buffer) => {
       stderr = (stderr + d.toString("utf8")).slice(-8000);
+      // Node prints this line, then aborts. Where a crash reporter holds the aborted process (Ubuntu's
+      // apport, inside the sandbox), it would only end at the time limit: stop it now.
+      if (!stop && tool.runtime === "node" && NODE_FATAL_OOM.test(stderr)) {
+        stop = "memory";
+        killTree(p);
+      }
     });
     p.stdin!.on("error", () => {});
     p.stdin!.end(JSON.stringify(input ?? {}));
@@ -477,7 +486,7 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
     }
     const stdout = Buffer.concat(out).toString("utf8");
     out = [];
-    const hit = stop ? undefined : limitHit(exit, stderr);
+    const hit = stop === "memory" ? "memory" : stop ? undefined : limitHit(exit, stderr);
     const shownErr = stripLimitLine(stderr);
     const sandbox = { ...plan.report, ...(hit ? { hit } : {}) };
     const script = { command, exitCode: exit.code, stdout: stdout.slice(0, SHOW), stderr: shownErr.slice(-SHOW), timedOut: stop === "timeout", sandbox };
@@ -486,7 +495,7 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
     if (stop === "timeout") return r(false, `Stopped: the script ran longer than ${tool.timeoutMs / 1000} s`, "timeout");
     if (stop === "cancel") return r(false, "Stopped", "stopped");
     if (stop === "size") return r(false, `Stopped: the script printed more than ${tool.maxBytes} bytes`, "size");
-    if (exit.code !== 0 && hit === "memory") return r(false, `Stopped: the script needed more than its memory limit of ${memoryMb} MB`, "memory");
+    if ((stop === "memory" || exit.code !== 0) && hit === "memory") return r(false, `Stopped: the script needed more than its memory limit of ${memoryMb} MB`, "memory");
     if (exit.code !== 0 && hit === "cpu") return r(false, `Stopped: the script used more than its CPU time limit of ${cpuSeconds} s`, "cpu");
     if (exit.code !== 0 && hit === "processes") return r(false, `The script started more than ${USER_TOOL_SANDBOX.processes} processes at once`, "processes");
     if (exit.code !== 0) {
