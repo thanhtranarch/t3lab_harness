@@ -83,6 +83,15 @@ describe("agents.json", () => {
     expect(findProgram(process.execPath)).toBe(process.execPath);
     expect(findProgram("node")).toBeTruthy();
     expect(findProgram("no-such-agent-xyz")).toBeUndefined();
+    // Windows: npm's extensionless sh shim sits next to the .cmd; only the .cmd can be started.
+    const bin = mkdtempSync(join(tmpdir(), "t3-bin-"));
+    writeFileSync(join(bin, "codex-acp"), "#!/bin/sh\n");
+    writeFileSync(join(bin, "codex-acp.cmd"), "@echo off\r\n");
+    const winEnv = { PATH: bin, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(findProgram("codex-acp", winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram("codex-acp.cmd", winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram(join(bin, "codex-acp"), winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram("codex-acp", { PATH: bin }, "linux")).toBe(join(bin, "codex-acp"));
     expect(new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "no-such-agent-xyz was not found" });
     expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off" });
     expect(new AcpAgent(cfg(), { clientVersion: "t" }).descriptor).toMatchObject({ kind: "acp", status: "ready", caps: { choosesModel: false } });
@@ -213,6 +222,7 @@ describe("generic ACP client", () => {
     const lines = readFileSync(join(dir, file!), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { dir: string; line: string });
     expect(lines[0]).toMatchObject({ dir: "out", line: expect.stringContaining('"method":"initialize"') });
     expect(lines.some((l) => l.dir === "in" && l.line.includes("agent_message_chunk"))).toBe(true);
+    for (const l of lines) expect(() => JSON.parse(l.line), l.line.slice(0, 80)).not.toThrow(); // whole messages, never chunks
     expect(existsSync(dir)).toBe(true);
   }, 20_000);
 });

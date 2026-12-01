@@ -47,7 +47,7 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
     setBusy(a.id);
     setError(undefined);
     try {
-      const next = await core.call(a.connected ? "mcpClients.disconnect" : "mcpClients.connect", { id: a.id });
+      const next = await core.call(a.connected || a.leftover ? "mcpClients.disconnect" : "mcpClients.connect", { id: a.id });
       setApps((list) => list.map((x) => (x.id === a.id ? next : x)));
       setRestart(next.connected ? a.id : undefined);
       if (next.connected) onCliOn?.();
@@ -68,13 +68,19 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
             <span className="apps-state">
               {a.connected ? <span className="t3-status t3-status--ok">{t("apps.connected")}</span>
                 : a.found ? <span className="t3-status t3-status--ring">{t("apps.notConnected")}</span>
-                : <span className="t3-faint">{t("apps.notFound")}</span>}
+                : <span className="t3-faint">{a.leftover ? t("apps.leftover") : t("apps.notFound")}</span>}
               {restart === a.id && <span className="t3-muted"> · {t("apps.restart", { name: a.name })}</span>}
               {(error?.id === a.id || a.error) && <span className="apps-error" role="alert">{error?.id === a.id ? error.text : a.error}</span>}
             </span>
-            <button className={`t3-btn t3-btn--sm${a.connected ? "" : " t3-btn--primary"}`} disabled={busy === a.id} onClick={() => void act(a)} title={a.configPath}>
-              {a.connected ? t("apps.disconnect") : t("apps.connect")}
-            </button>
+            {a.connected || a.leftover ? (
+              <button className="t3-btn t3-btn--sm" disabled={busy === a.id} onClick={() => void act(a)} title={a.configPath}>
+                {a.connected ? t("apps.disconnect") : t("apps.removeEntry")}
+              </button>
+            ) : (
+              <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy === a.id || !a.found} onClick={() => void act(a)} title={a.found ? a.configPath : t("apps.installFirst", { name: a.name })}>
+                {t("apps.connect")}
+              </button>
+            )}
           </li>
         ))}
       </ul>

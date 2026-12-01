@@ -10,7 +10,18 @@ body { overflow: hidden; }
   grid-template-rows: 44px auto minmax(0, 1fr);
   padding: 0 var(--t3-gap-tile) var(--t3-gap-tile) 0;
 }
-.titlebar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; }
+.titlebar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; user-select: none; -webkit-user-select: none; }
+.titlebar-end { display: flex; align-items: center; gap: var(--t3-sp-4); height: 100%; min-width: 0; }
+.titlebar-end .t3-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Window buttons of the app's own title bar (Windows): full bar height, flush with the window's right edge. */
+.win-controls { display: flex; height: 100%; margin-right: calc(-1 * var(--t3-gap-tile)); }
+.win-btn { width: 46px; height: 100%; border: 0; background: none; color: var(--t3-text-2); cursor: default; display: grid; place-items: center; }
+.win-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.win-btn:hover { background: var(--t3-surface-3); color: var(--t3-text); }
+.win-btn:active { background: var(--t3-surface-4); }
+/* Close stays neutral: DESIGN.md keeps red for errors and clashes only. */
+.win-btn--close:hover { background: var(--t3-surface-4); }
+.win-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .mark { width: 26px; height: 26px; }
 .brand-name { font: 600 var(--t3-fs-md)/1 var(--t3-font-display); letter-spacing: var(--t3-track-display); }

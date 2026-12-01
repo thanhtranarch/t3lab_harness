@@ -159,7 +159,14 @@ pub fn run() {
             let devtools = diagnostics::devtools_allowed(env, &diagnostics::load_settings(&handle));
             app.manage(diagnostics::DevtoolsState(devtools));
             let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("tauri.conf.json has no \"main\" window")?;
-            let window = WebviewWindowBuilder::from_config(&handle, &config)?.devtools(devtools).build()?;
+            // Windows: no system title bar. The app's own 44 px title bar (DESIGN.md "Layout") is the
+            // drag area and has the minimise / maximise / close buttons, so the logo and name show once
+            // and the bar has the app's colours. Resizing and the window shadow stay (Tauri keeps both
+            // for an undecorated window on Windows). macOS and Linux keep their system title bar.
+            let window = WebviewWindowBuilder::from_config(&handle, &config)?
+                .devtools(devtools)
+                .decorations(!cfg!(target_os = "windows"))
+                .build()?;
             diagnostics::info(&format!("window created; DevTools {}", if devtools { "allowed" } else { "off" }));
             if env {
                 window.open_devtools();

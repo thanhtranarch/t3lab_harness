@@ -278,6 +278,27 @@ were not verified.
 
 Both modes stay in the code; nothing changes until the secrets are set.
 
+#### Free signing: a self-signed certificate (company PCs only)
+
+No certificate that SmartScreen trusts is free for a private repository (the free programmes,
+such as SignPath Foundation, are for open-source projects). What is free and still useful:
+
+- **The updater key** (section 1) costs nothing and is what protects in-app updates.
+- **A self-signed code-signing certificate** for PCs your company manages.
+  `scripts/new-signing-certificate.ps1` makes one (RSA 3072, SHA-256, 3 years, "CN=T3Lab") in
+  `Cert:\CurrentUser\My`, exports the public `.cer` to `%USERPROFILE%\T3Lab-signing`, and prints
+  the thumbprint. `-Trust` trusts it on this PC (Trusted Root and Trusted Publishers of the current
+  user; Windows asks to confirm the root). `-ExportPfx` writes a password-protected `.pfx` for a
+  backup or for CI (`WINDOWS_CERTIFICATE`, mode (a)); never commit it.
+  Then `scripts/build-windows.ps1 -Msi -CertificateThumbprint <thumbprint>` signs the app exe, the
+  NSIS installer and uninstaller and the MSI, time-stamped, and checks each signature.
+
+  On a PC that has the `.cer` in **Trusted Root Certification Authorities** and **Trusted
+  Publishers** (Group Policy: Computer Configuration → Policies → Windows Settings → Security
+  Settings → Public Key Policies; or Intune), the files show "T3Lab" as a verified publisher and an
+  MSI deployment trusts them. **Everywhere else a self-signed signature counts as unknown**:
+  SmartScreen warns as for an unsigned file. For public downloads, use one of the two set-ups above.
+
 #### Pull requests stay unsigned
 
 CI on pull requests and pushes (`.github/workflows/ci.yml`, job "Windows installer and portable

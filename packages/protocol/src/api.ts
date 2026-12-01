@@ -85,10 +85,12 @@ export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
 export interface McpClientInfo {
   id: McpClientId;
   name: string;
-  /** The app's folder is on this PC. */
+  /** The app itself is installed on this PC (its program was found, not only a config folder). */
   found: boolean;
-  /** Its MCP config has the t3lab server. */
+  /** Installed, and its MCP config has the t3lab server. */
   connected: boolean;
+  /** Not installed, but its config still has a t3lab entry (left from an earlier Connect): Disconnect removes it. */
+  leftover?: boolean;
   configPath: string;
   /** The config could not be read (for example not valid JSON). */
   error?: string;
