@@ -16,7 +16,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { pathToFileURL } from "node:url";
@@ -47,7 +47,10 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv = process.en
       return false;
     }
   };
-  const exts = platform === "win32" ? ["", ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").map((e) => e.toLowerCase())] : [""];
+  // Windows runs only files with a PATHEXT extension: a bare name tries those, never the bare file
+  // (npm puts an extensionless sh script next to each .cmd shim, and spawning it fails with ENOENT).
+  const pathext = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean).map((e) => e.toLowerCase());
+  const exts = platform !== "win32" ? [""] : pathext.includes(extname(command).toLowerCase()) ? [""] : pathext;
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return exts.map((e) => command + e).find(isFile);
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (!dir) continue;
@@ -237,8 +240,12 @@ class AcpSession implements AgentSession {
     if (opts.recordDir) {
       mkdirSync(opts.recordDir, { recursive: true });
       const file = join(opts.recordDir, `${cfg.id}-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`);
+      // A long message can arrive in several chunks: keep the unfinished line until its newline.
+      const pending = { in: "", out: "" };
       this.record = (dir, chunk) => {
-        for (const line of chunk.toString("utf8").split("\n")) if (line.trim()) appendFileSync(file, `${JSON.stringify({ dir, at: Date.now(), line })}\n`);
+        const lines = (pending[dir] + chunk.toString("utf8")).split("\n");
+        pending[dir] = lines.pop() ?? "";
+        for (const line of lines) if (line.trim()) appendFileSync(file, `${JSON.stringify({ dir, at: Date.now(), line })}\n`);
       };
     }
   }
