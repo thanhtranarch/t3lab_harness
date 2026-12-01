@@ -35,6 +35,8 @@ export const ItPolicySchema = z
     extensions: OnOffSchema.optional(),
     /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
     userTools: OnOffSchema.optional(),
+    /** "off": CLI mode never runs tools from scripts (Code Mode); the Settings switch is managed. */
+    codeMode: OnOffSchema.optional(),
     /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. The ids t3lab-revit-mcp and t3lab-autocad also decide the one-click install of the Revit / AutoCAD add-ins (hostAddins.install). */
     mcpCatalog: AllowListSchema.optional(),
     /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
@@ -69,6 +71,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cliAccess: "off",
   extensions: "off",
   userTools: "off",
+  codeMode: "off",
   mcpCatalog: "off",
   cloudProviders: "off",
   cloudFallback: "off",
@@ -134,6 +137,7 @@ export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !==
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
+export const policyAllowsCodeMode = (p: ItPolicy): boolean => p.codeMode !== "off";
 export const policyAllowsCloudFallback = (p: ItPolicy): boolean => p.cloudFallback !== "off" && p.cloudProviders !== "off";
 export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agentId === "native" || allowListAllows(p.externalAgents, agentId);
 export const policyAllowsCatalogEntry = (p: ItPolicy, id: string): boolean => allowListAllows(p.mcpCatalog, id);

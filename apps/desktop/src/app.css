@@ -643,6 +643,16 @@ body:has(.remote-pair) { overflow: auto; }
 .ground-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .ground-toggle[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
 .ground-toggle[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
+/* Answer view: Visual | CLI, one segmented control. */
+.view-mode { display: inline-flex; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); padding: 2px; gap: 2px; }
+.view-mode .t3-btn { display: inline-flex; align-items: center; gap: 6px; }
+.view-mode .t3-btn[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
+.view-mode .t3-btn[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
+/* Code Mode: a script row, with the calls it made indented under it. */
+.script-row > summary .codicon { color: var(--t3-text-2); }
+.script-code { max-height: 320px; }
+.script-calls { display: grid; gap: 0; padding-left: 12px; border-left: 2px solid var(--t3-surface-4); }
+.script-calls .tool-row { background: var(--t3-surface-1); }
 /* CLI mode answers: plain mono text, dense. */
 .a-text--cli { font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); line-height: 1.45; }
 .source-panel { grid-template-rows: auto auto auto minmax(0, 1fr); }

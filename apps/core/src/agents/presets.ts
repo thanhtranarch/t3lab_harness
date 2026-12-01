@@ -32,6 +32,8 @@ export interface PresetAgentDeps {
   answerLanguage?: () => string | undefined;
   /** Auto model: picks an Auto preset's model per message. */
   planner?: AutoPlanner;
+  /** CLI mode may run tools from scripts (Code Mode): the setting and the IT policy. */
+  codeMode?: () => boolean;
 }
 
 export class PresetAgent implements AgentRuntime {
@@ -55,6 +57,7 @@ export class PresetAgent implements AgentRuntime {
       ...(deps.planner ? { planner: deps.planner } : {}),
       ...(deps.fallback ? { fallback: deps.fallback } : {}),
       ...(deps.answerLanguage ? { answerLanguage: deps.answerLanguage } : {}),
+      ...(deps.codeMode ? { codeMode: deps.codeMode } : {}),
     });
   }
 

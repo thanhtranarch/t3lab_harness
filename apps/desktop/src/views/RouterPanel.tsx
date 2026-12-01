@@ -1,6 +1,7 @@
 import { ROUTE_TAGS, formatCost, routeKey, routeLabel, type AutoModelSettings, type AutoModelStats, type LearnedRow, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { AutoStats, PoolPicker, useModelLists } from "./AutoPool";
 
@@ -138,6 +139,8 @@ function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
   const lists = useModelLists(accounts, editing);
+  const policy = usePolicy();
+  const codeManaged = policy?.policy.codeMode === "off";
   useEffect(() => {
     core.call("autoModel.get", {}).then(setSettings).catch(() => {});
     core.call("autoModel.stats", {}).then(setStats).catch(() => {});
@@ -164,6 +167,16 @@ function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
           </div>
         </>
       )}
+      {/* CLI mode's Code Mode: saved at once, like the other switches. */}
+      <label className="kb-check code-mode-switch">
+        <input type="checkbox" checked={settings.codeMode && !codeManaged} disabled={codeManaged}
+          onChange={(e) => {
+            setError(undefined);
+            core.call("autoModel.set", { settings: { ...settings, codeMode: e.target.checked } }).then((s) => { setSettings(s); setStatus(t("auto.codeModeSaved")); }, (err: Error) => setError(err.message));
+          }} />
+        {" "}{t("auto.codeMode")}
+      </label>
+      <p className="t3-faint hint">{codeManaged ? t("auto.codeModeManaged") : t("auto.codeModeHint")}</p>
       {error && <p className="hint err" role="alert">{error}</p>}
       {status && <p className="t3-faint hint" role="status">{status}</p>}
       {stats && <AutoStats stats={stats.stats} learned={stats.learned} />}

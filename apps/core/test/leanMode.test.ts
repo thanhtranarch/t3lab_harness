@@ -37,6 +37,7 @@ const callTool = (id: string, name: string, args: unknown): StreamEvent[] => [
 
 const BIG = "x".repeat(LEAN_SAVERS.trimToolResultChars * 3);
 
+/** CLI mode with Code Mode off: the lean savers alone (codeMode.test.ts covers scripts). */
 function setup(adapter: ProviderAdapter) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
@@ -49,7 +50,7 @@ function setup(adapter: ProviderAdapter) {
   writeFileSync(join(root, "big.txt"), BIG);
   const project = store.createProject("Riverside", "", root);
   const conv = store.createConversation("New chat", project.id);
-  const runner = new Runner(store, bus, reg, tools, new PermissionEngine(), {});
+  const runner = new Runner(store, bus, reg, tools, new PermissionEngine(), { codeMode: () => false });
   return { store, runner, conv };
 }
 
@@ -59,7 +60,7 @@ const toolText = (req: ChatRequest) => {
   return p.content[0]!.text;
 };
 
-describe("CLI mode (lean)", () => {
+describe("CLI mode (lean), scripts off", () => {
   it("swaps the UI block line for the CLI rules, cuts long tool results and offers the result reader", async () => {
     const { adapter, seen } = scripted([
       () => callTool("t1", "files__read", { path: "big.txt" }),

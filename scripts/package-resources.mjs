@@ -51,6 +51,8 @@ const common = {
 };
 
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/main.ts")], outfile: join(out, "core/main.mjs") });
+// Code Mode's sandbox worker: one per script, started from core/main.mjs (apps/core/src/code/sandbox.ts).
+await build({ ...common, entryPoints: [join(repo, "apps/core/src/code/worker.ts")], outfile: join(out, "core/codeWorker.mjs") });
 // The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).
 cpSync(join(repo, "apps/core/assets/fonts"), join(out, "core/fonts"), { recursive: true });
 await build({ ...common, entryPoints: [join(repo, "apps/cli/src/main.ts")], outfile: join(out, "cli/t3lab.mjs") });

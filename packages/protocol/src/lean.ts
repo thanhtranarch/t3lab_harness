@@ -5,6 +5,11 @@
  * long tool results are cut harder (it can read on with harness__read_result) and older turns are
  * summarised sooner. The reasoning level stays as the user set it, and nothing is out of reach,
  * so the model still understands the task as well as in the normal mode.
+ *
+ * With Code Mode on (the default; Settings or the IT policy can turn it off), the native agent
+ * also runs its tools from scripts (codeMode.ts): the model gets two harness tools instead of
+ * every tool, and tool results stay in the script unless it prints them. Code Mode is off for
+ * "Answer only from sources" questions, which must read the cited passages themselves.
  */
 import type { AutoSavers } from "./autoModel.js";
 

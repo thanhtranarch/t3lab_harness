@@ -28,6 +28,8 @@ export interface AutoPlanInput {
   promptTokens: number;
   /** What cannot be summarised away: instructions, tool definitions and the new message. */
   mustKeepTokens?: number;
+  /** Code Mode: the model must write scripts (needs tools, one more difficulty point). */
+  code?: boolean;
 }
 
 export interface AutoPlan {
@@ -197,7 +199,7 @@ export class AutoModelService implements AutoPlanner {
 
   async plan(input: AutoPlanInput): Promise<AutoPlan | { error: string }> {
     if (!input.pool.models.length) return { error: "The Auto pool has no models. Pick the models Auto may use, or pick one model." };
-    const profile = profileTask({ text: input.text, images: input.images, grounded: input.grounded, toolsAvailable: input.tools.length > 0, promptTokens: input.promptTokens, ...(input.mustKeepTokens !== undefined ? { mustKeepTokens: input.mustKeepTokens } : {}) });
+    const profile = profileTask({ text: input.text, images: input.images, grounded: input.grounded, toolsAvailable: input.tools.length > 0, promptTokens: input.promptTokens, ...(input.mustKeepTokens !== undefined ? { mustKeepTokens: input.mustKeepTokens } : {}), ...(input.code ? { code: true } : {}) });
     const scores = this.scoreLookup();
     const choice = chooseAutoModel(await this.candidates(input.pool), profile, { require: input.pool.require, qualityFloor: input.pool.qualityFloor, scores });
     if ("error" in choice) return { error: choice.error };
