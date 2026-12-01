@@ -33,8 +33,12 @@ body { overflow: hidden; }
    text of an input starts (12 px padding + 1 px border). */
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 21px; }
 .side-body { overflow: auto; padding: 0 8px 12px; }
-.chat-history-search { display: flex; align-items: center; gap: var(--t3-sp-2); padding: 0 0 var(--t3-sp-3); }
-.chat-history-search .t3-input { flex: 1; min-width: 0; }
+/* Chat search: the icon and the clear button sit inside the box; the box keeps the sidebar grid. */
+.chat-search { position: relative; display: flex; align-items: center; margin: 0 0 var(--t3-sp-3); }
+.chat-search-input { padding-left: 34px; padding-right: 30px; }
+.chat-search-icon { position: absolute; left: 13px; color: var(--t3-text-3); font-size: 14px; pointer-events: none; }
+.chat-search-clear { position: absolute; right: 2px; width: 26px; height: 26px; }
+.side-section { padding: var(--t3-sp-4) 13px var(--t3-sp-2); }
 .side-empty { padding: 8px 13px; font-size: var(--t3-fs-sm); }
 .item { display: block; width: 100%; min-height: var(--t3-row-height, 32px); padding: 6px 13px; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
 .item:hover { background: var(--t3-surface-2); }
