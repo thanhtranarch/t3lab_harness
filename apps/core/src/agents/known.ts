@@ -29,7 +29,7 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
       notice: [
         planNotice("Codex CLI", "OpenAI (ChatGPT plan or API key)"),
         // learn.chatgpt.com/docs/app-server, "Authentication" (read 2026-12-02): codex-acp starts the app-server.
-        "At work, sign Codex in with an OpenAI API key, not your ChatGPT plan: OpenAI says that ChatGPT sign-in through the Codex app-server, which this connection uses, has never been permitted for commercial or hosted services.",
+        "For commercial or hosted use, sign Codex in with an OpenAI API key, not your ChatGPT plan: OpenAI says that ChatGPT sign-in through the Codex app-server, which this connection uses, has never been permitted for commercial or hosted services.",
       ].join("\n\n"),
     },
   },
