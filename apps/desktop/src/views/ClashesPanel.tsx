@@ -4,7 +4,9 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, useT, t } from "../i18n";
 import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts } from "../models/clashView";
 import type { ModelFocus } from "./ModelsView";
+import { NoFolderNote } from "./ProjectBar";
 import { ExportButtons } from "./IssueExport";
+import { Segmented } from "./Segmented";
 
 const STATUS_KEY: Record<ClashStatus, MessageKey> = { new: "cs.new", active: "memory.active", reviewed: "clash.reviewed", approved: "clash.approved", resolved: "clash.resolved" };
 const statusLabel = (s: ClashStatus) => t(STATUS_KEY[s]);
@@ -98,7 +100,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
         <div className="side-head"><span className="t3-label">{t("clash.importReport")}</span></div>
         <div className="proj-body clash-import">
           {!project.rootFolder ? (
-            <p className="t3-muted hint">{t("models.noFolder")}</p>
+            <NoFolderNote text={t("models.noFolder")} />
           ) : files.length ? (
             <>
               <select className="t3-select" aria-label={t("clash.reportFile")} value={pick} onChange={(e) => setPick(e.target.value)}>
@@ -134,13 +136,13 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
                 <option value="">{t("clash.allTests", { n: data.tests.length })}</option>
                 {data.tests.map((t) => <option key={t.name} value={t.name}>{t.name} ({t.count})</option>)}
               </select>
-              <div className="t3-seg" role="group" aria-label={t("common.status")}>
+              <Segmented label={t("common.status")}>
                 {CLASH_STATUSES.map((st) => (
                   <button key={st} aria-pressed={view.statuses.includes(st)} onClick={() => dispatch({ type: "toggleStatus", status: st })}>
                     {statusLabel(st)} <span className="t3-data t3-faint">{counts[st]}</span>
                   </button>
                 ))}
-              </div>
+              </Segmented>
               <label className="guard-switch">
                 <input type="checkbox" checked={view.groupByTest} onChange={(e) => dispatch({ type: "groupByTest", on: e.target.checked })} /> {t("clash.groupByTest")}
               </label>

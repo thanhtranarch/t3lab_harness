@@ -362,7 +362,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - The drawing sheet always stays white paper with print colours, so it matches the issued PDF.
 - Night is the default theme. Paper is the light theme for bright offices and print.
 - The app's light theme (`data-theme="light"`) is monochrome: an off-white canvas `#FAFAFA`, white tiles, neutral greys, black primary buttons shaped as pills. The start screen centres the T3 mark on a soft glow over a large, tightly tracked headline; in light it has no colour wash.
-- The dark theme is near-black (`#0A0A0A` canvas, neutral tiles) with white pill primary buttons. Its start screen has a soft, blurred blue light from above behind a light-weight (450), tightly tracked sans headline; the composer sits on it slightly translucent. The product site (`apps/site`) uses the same look.
+- The dark theme is near-black (`#0A0A0A` canvas, neutral tiles) with white pill primary buttons. Its start screen has a soft, blurred blue light from above behind a bold (700) Barlow Condensed headline, a short greeting picked once per new chat; the composer sits on it slightly translucent. The product site (`apps/site`) uses the same look.
 
 ## Colors
 
@@ -477,6 +477,7 @@ Keep motion minimal (the owner's call, 2026-12-01): short fades, no movement in 
 - **Hover** (`{motion.hover}`, 80 ms): background colour only.
 - **State change** (`{motion.state-change}`, 120 ms, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)`): switches, selection.
 - **Press** (`{motion.press}`, instant): the pressed background, no scale.
+- **Segmented control** (the one exception to "no movement", the owner's call, 2026-12-02): one highlight slides to the pressed option in 160 ms with the strong ease-out. Labels never change weight or size, nothing else moves, there is no slide on mount, and reduced motion turns the slide off. Use the `Segmented` component for every 2–4 mode toggle.
 - **Camera move** (`{motion.camera-move}`, 250 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place. The 3D view draws only when something changes (orbit, zoom, selection, a resize), never in an idle loop.
 - **Lists that filter while typing** change in place: no loading rows, no sections that appear and vanish between keys; earlier results stay until new ones arrive.
 - **Data never re-animates on mount or refresh.** The run diagram draws its messages one by one only when the user presses Replay.

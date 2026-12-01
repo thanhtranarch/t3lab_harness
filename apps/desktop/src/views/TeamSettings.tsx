@@ -4,6 +4,8 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
+import { Lead } from "./Sections";
+import { FolderField } from "./FolderField";
 
 const KIND_LABEL: Record<TeamItemKind, MessageKey> = {
   skill: "team.kindSkill",
@@ -105,7 +107,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
   return (
     <div className="team">
-      <p className="t3-muted lead">{t("team.lead")}</p>
+      <Lead text={t("team.lead")} />
       <PolicyNote state={policy} show={off || state.policy.followOnly || !!state.policy.folder}>
         {off ? t("team.policyOff") : [state.policy.followOnly ? t("team.policyFollow") : "", state.policy.folder ? t("team.policyFolder", { folder: state.policy.folder }) : ""].filter(Boolean).join(" ")}
       </PolicyNote>
@@ -117,7 +119,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
       <label className="t3-field team-folder">
         <span className="t3-label">{t("team.folder")}</span>
-        <input className="t3-input t3-data" value={state.policy.folder ?? draft.folder} disabled={off || !!state.policy.folder} placeholder={"\\\\server\\bim\\T3Lab team"} onChange={(e) => set({ folder: e.target.value })} />
+        <FolderField value={state.policy.folder ?? draft.folder} disabled={off || !!state.policy.folder} placeholder={"\\\\server\\bim\\T3Lab team"} onChange={(folder) => set({ folder })} />
         <span className="t3-faint hint">{t("team.folderHint")}</span>
       </label>
 

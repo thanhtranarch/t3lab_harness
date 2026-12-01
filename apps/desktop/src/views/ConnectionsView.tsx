@@ -1,7 +1,8 @@
 import { CloudProviderForm } from "./CloudProviderForm";
 import { KeyProviders } from "./KeyProviders";
 import { OtherApps } from "./OtherApps";
-import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, HealthResult, HostAddinStatus, McpClientInfo, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { BimEvalBadges } from "./BimEvalBadges";
@@ -197,7 +198,10 @@ function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n
   );
 }
 
-/** Providers, tool servers and tools in one place: everything the agents can connect to. */
+/**
+ * Everything the agents can connect to, one section at a time: providers, the Revit and AutoCAD
+ * add-ins with Autodesk Docs, agents, other apps that use T3Lab, and tools.
+ */
 export function ConnectionsView() {
   const t = useT();
   const core = useCore();
@@ -211,6 +215,9 @@ export function ConnectionsView() {
   const [adding, setAdding] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string>();
   const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
+  const [hosts, setHosts] = useState<HostAddinStatus[]>([]);
+  const [agents, setAgents] = useState<AgentDescriptor[]>([]);
+  const [apps_, setApps] = useState<McpClientInfo[]>([]);
   /** Fallback lists (4.5); read from the Core's own file, no network. */
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
   const [editingFallback, setEditingFallback] = useState<string>();
@@ -264,6 +271,14 @@ export function ConnectionsView() {
     core.call("core.info", {}).then(setInfo).catch(() => {});
   }, [core, loadTools, policy]);
 
+  // What the section list shows without opening a section; again when the user moves between sections.
+  const loadSummary = useCallback(() => {
+    core.call("hostAddins.status", {}).then(setHosts).catch(() => {});
+    core.call("agents.list", {}).then(setAgents).catch(() => {});
+    core.call("mcpClients.list", {}).then(setApps).catch(() => {});
+  }, [core]);
+  useEffect(loadSummary, [loadSummary, policy]);
+
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));
     const r = await core.call("provider.health", { accountId: id }).catch((e: Error) => ({ ok: false, detail: e.message }));
@@ -271,11 +286,9 @@ export function ConnectionsView() {
     if (r.ok) core.call("provider.models", { accountId: id }).then((m) => setModels((x) => ({ ...x, [id]: m }))).catch(() => {});
   };
 
-  return (
-    <main className="main-span t3-tile scroll-view">
-      <h1 className="t3-display">{t("app.railConnections")}</h1>
-      <h2 className="t3-title section">{t("conn.providers")}</h2>
-      <p className="t3-muted lead">{t.rich("conn.lead", { env: <span className="t3-data">.env</span> })}</p>
+  const providers = () => (
+    <>
+      <Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} />
       <PolicyNote state={policy} show={!!pol?.cloudProviders && pol.cloudProviders !== "on"}>
         {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
       </PolicyNote>
@@ -342,65 +355,97 @@ export function ConnectionsView() {
       {info?.accountsError && (
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
-      <KeyProviders accounts={accounts} onChange={(x) => setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]))} />
-      {adding ? (
-        <AddServer
-          core={core}
-          onClose={() => setAdding(false)}
-          onAdded={(a) => {
-            setAdding(false);
-            setAccounts((x) => [...x, a]);
-          }}
-        />
-      ) : (
-        <div className="add-server">
-          <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>{t("conn.addServer")}</button>
-        </div>
-      )}
-
-      <CloudProviderForm />
+      <div className="sect-grid">
+        <KeyProviders accounts={accounts} onChange={(x) => setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]))} />
+        <section className="sect-card">
+          <h3 className="t3-label">{t("nav.ownServer")}</h3>
+          {adding ? (
+            <AddServer
+              core={core}
+              onClose={() => setAdding(false)}
+              onAdded={(a) => {
+                setAdding(false);
+                setAccounts((x) => [...x, a]);
+              }}
+            />
+          ) : (
+            <>
+              <p className="t3-muted hint">{t("conn.addLead")}</p>
+              <div className="add-server">
+                <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>{t("conn.addServer")}</button>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+      <Details summary={t("nav.cloudProviders")}>
+        <CloudProviderForm />
+      </Details>
       <BimEvalBadges />
+    </>
+  );
 
-      <h2 className="t3-title section">{t("conn.agents")}</h2>
+  const addins = () => (
+    <>
+      <Lead text={t("conn.hostLead")} />
+      <HostAddinsPanel />
+      <h2 className="t3-title section" id="autodesk">{t("nav.apsTitle")}</h2>
+      <Lead text={t("conn.apsLead")} />
+      <AutodeskPanel />
+    </>
+  );
+
+  const agentsSection = () => (
+    <>
       <PolicyNote state={policy} show={!!pol?.externalAgents && pol.externalAgents !== "on"}>
         {pol?.externalAgents === "off" ? t("policy.agentsOff") : Array.isArray(pol?.externalAgents) ? t("policy.agentsOnly", { list: listText(pol.externalAgents) }) : null}
       </PolicyNote>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
-
       <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
       <PublishAgentsPanel />
+    </>
+  );
 
-      <h2 className="t3-title section">Autodesk</h2>
-      <h3 className="t3-label subsection" id="addins">{t("conn.hostAddins")}</h3>
-      <p className="t3-muted lead">
-        {t("conn.hostLead")}
-      </p>
-      <HostAddinsPanel />
+  const apps = () => (
+    <>
+      <OtherApps accounts={accounts} onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
+      <h2 className="t3-title section">{t("conn.cli")}</h2>
+      <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
+      <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
+      <div className="cli-state">
+        {info?.cli.enabled ? (
+          <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
+        ) : (
+          <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
+        )}
+      </div>
+      <Details summary={t("conn.noteFor")}>
+        <div className="guide t3-card">
+          <div className="guide-head">
+            <span className="t3-label">{t("conn.noteFor")}</span>
+            <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
+          </div>
+          <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+        </div>
+      </Details>
+    </>
+  );
 
-      <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
-      <p className="t3-muted lead">
-        {t("conn.apsLead")}
-      </p>
-      <AutodeskPanel />
-
-      <h2 className="t3-title section">{t("conn.mcpCat")}</h2>
-      <p className="t3-muted lead">
-        {t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })}
-      </p>
+  const toolsSection = () => (
+    <>
+      <h2 className="t3-title section first">{t("conn.mcpCat")}</h2>
+      <Lead text={t("nav.mcpLead")} more={t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })} />
       <PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
         {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
       </PolicyNote>
       <McpCatalogPanel onChange={loadTools} />
-
-      <h2 className="t3-title section" id="extensions">{t("ext.title")}</h2>
-      <p className="t3-muted lead">{t("ext.lead")}</p>
-      <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
-      <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+      <Details summary={t("nav.customMcp")}>
+        <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
+        <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+      </Details>
 
       <h2 className="t3-title section">{t("conn.toolServers")}</h2>
-      <p className="t3-muted lead">
-        {t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })}
-      </p>
+      <Lead text={t("nav.toolsLead")} more={t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })} />
       {info?.mcpConfigError && (
         <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
       )}
@@ -426,50 +471,35 @@ export function ConnectionsView() {
       </table>
 
       <h2 className="t3-title section">{t("ocr.worker")}</h2>
-      <p className="t3-muted lead">{t("conn.workerLead")}</p>
+      <Lead text={t("conn.workerLead")} />
       <OcrEngine />
+    </>
+  );
 
-      <h2 className="t3-title section">{t("conn.cli")}</h2>
-      <p className="t3-muted lead">
-        {t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })}
-      </p>
-      <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
-      <div className="cli-state">
-        {info?.cli.enabled ? (
-          <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
-        ) : (
-          <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
-        )}
-      </div>
-      <div className="guide t3-card">
-        <div className="guide-head">
-          <span className="t3-label">{t("conn.noteFor")}</span>
-          <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
-        </div>
-        <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
-      </div>
+  const installed = hosts.filter((h) => h.installed);
+  const readyAgents = agents.filter((a) => a.source !== "builtin" && a.status === "ready").length;
+  const connectedApps = apps_.filter((a) => a.connected).length;
+  const sections: Section[] = [
+    { id: "providers", label: t("conn.providers"), meta: t("nav.nAccounts", { count: accounts.length }), render: providers },
+    {
+      id: "addins",
+      label: t("nav.addins"),
+      meta: hosts.length ? (installed.length ? installed.map((h) => h.app).join(", ") : t("nav.notInstalled")) : undefined,
+      status: hosts.length ? (installed.some((h) => h.updateAvailable || h.versionNote) ? "warn" : installed.length ? "ok" : "ring") : undefined,
+      render: addins,
+    },
+    { id: "agents", label: t("conn.agents"), meta: t("nav.nReady", { count: readyAgents }), status: readyAgents ? "ok" : "ring", render: agentsSection },
+    { id: "apps", label: t("apps.title"), meta: t("nav.nConnected", { count: connectedApps }), status: connectedApps ? "ok" : "ring", render: apps },
+    { id: "tools", label: t("run.tools"), meta: t("nav.nTools", { count: tools.length }), render: toolsSection },
+  ];
 
-      <OtherApps accounts={accounts} onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
-
-      <h2 className="t3-title section">{t("run.tools")}</h2>
-      <table className="t3-table">
-        <thead>
-          <tr>
-            <th>{t("imp.tool")}</th>
-            <th>{t("conn.access")}</th>
-            <th>{t("conn.whatItDoes")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tools.map((tl) => (
-            <tr key={tl.id}>
-              <td className="t3-data nowrap">{tl.server} · {tl.name}</td>
-              <td>{tl.risk === "read" ? <span className="t3-tag">{t("labels.riskRead")}</span> : <span className="t3-tag tag-write">{t("conn.asksFirst")}</span>}</td>
-              <td className="t3-muted">{tl.description}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </main>
+  return (
+    <SectionedView
+      id="connections"
+      title={t("app.railConnections")}
+      sections={sections}
+      aliases={{ autodesk: "addins", publish: "agents", extensions: "tools", cli: "apps" }}
+      onPick={loadSummary}
+    />
   );
 }

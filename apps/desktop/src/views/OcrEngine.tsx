@@ -2,6 +2,7 @@ import type { OcrStatus, WorkerExtra, WorkerExtraId } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { Lead } from "./Sections";
 
 const STATE_KEY: Record<OcrStatus["state"], [string, MessageKey]> = {
   unavailable: ["t3-status--err", "ocr.unavailable"],
@@ -81,9 +82,7 @@ export function OcrEngine({ compact = false, ocr }: { compact?: boolean; ocr?: R
         <span className="t3-label">{compact ? t("ocr.engine") : t("ocr.worker")}</span>
         <span className={`t3-status ${cls}`}>{label}</span>
       </div>
-      <p className="t3-muted hint">
-        {t("ocr.lead")}
-      </p>
+      <Lead hint text={t("ocr.lead")} />
       {status?.detail && status.state !== "ready" && status.state !== "running" && <p className="t3-faint hint">{status.detail}</p>}
       {status?.error && <p className="hint err" role="alert">{status.error}</p>}
       {status?.state === "installing" && status.log && status.log.length > 0 && <pre className="t3-data ocr-log">{status.log.slice(-6).join("\n")}</pre>}

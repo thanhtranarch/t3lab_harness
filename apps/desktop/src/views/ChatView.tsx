@@ -1,6 +1,6 @@
 import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -14,9 +14,9 @@ import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
-import { ProjectChecks } from "./ProjectChecks";
+import { NoFolderButton } from "./ProjectBar";
 import { ChangeBars } from "./ChangeBars";
-import { RunSummaryCard } from "./RunSummaryCard";
+import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
@@ -29,6 +29,8 @@ import { ChatTabs, ConsentCard, ReplayBar, fallbackState, type ChatTab } from ".
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
+import { pickGreeting } from "../core/greetings";
+import { Segmented } from "./Segmented";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
 
@@ -167,39 +169,6 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
   );
 }
 
-function ProjectSettings({ project, onSave, onClose }: { project: Project; onSave: (p: { name: string; instructions: string; rootFolder: string | null }) => Promise<void>; onClose: () => void }) {
-  const t = useT();
-  const [name, setName] = useState(project.name);
-  const [instructions, setInstructions] = useState(project.instructions);
-  const [folder, setFolder] = useState(project.rootFolder ?? "");
-  const [error, setError] = useState<string>();
-  const save = () =>
-    onSave({ name: name.trim() || project.name, instructions, rootFolder: folder.trim() || null }).then(onClose, (e: Error) => setError(e.message));
-  return (
-    <div className="proj-edit">
-      <label className="t3-field">
-        <span className="t3-label">{t("common.name")}</span>
-        <input className="t3-input" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="t3-field">
-        <span className="t3-label">{t("chat.instructions")}</span>
-        <textarea className="t3-textarea" rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("chat.instructionsPh")} />
-      </label>
-      <label className="t3-field">
-        <span className="t3-label">{t("chat.projectFolder")}</span>
-        <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="C:\Projects\Riverside" />
-        <span className="t3-faint hint">{t("chat.folderHint")}</span>
-      </label>
-      <ProjectChecks projectId={project.id} />
-      {error && <p className="hint err" role="alert">{error}</p>}
-      <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void save()}>{t("common.save")}</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
-      </div>
-    </div>
-  );
-}
-
 /** Export as Markdown: the chat as a .md file the browser or the desktop app saves. */
 function exportMarkdown(thread: ThreadState, title: string, project: string | undefined) {
   const text = chatToMarkdown(thread, {
@@ -222,10 +191,8 @@ export function ChatView() {
   /** Events of delegates' chats (Hub), so the run summary shows them as nested lanes. */
   const [childEvents, setChildEvents] = useState<Record<string, BusEvent[]>>({});
   const addChildEvents = useCallback((conversationId: string, evs: BusEvent[]) => setChildEvents((x) => ({ ...x, [conversationId]: evs })), []);
-  const [projects, setProjects] = useState<Project[]>([]);
   const app = useAppState();
-  const { projectId, setProjectId, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
-  const [editing, setEditing] = useState(false);
+  const { projectId, project, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
   const [showStartSidebar, setShowStartSidebar] = useState(false);
   const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
@@ -237,6 +204,12 @@ export function ChatView() {
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
   const [tab, setTab] = useState<ChatTab>("chat");
+  // The graph and sequence pane stays mounted once opened (no remount, no lost scroll on switching).
+  const [lastView, setLastView] = useState<Exclude<ChatTab, "chat">>("graph");
+  const [viewsOpened, setViewsOpened] = useState(false);
+  useEffect(() => {
+    if (tab !== "chat") (setLastView(tab), setViewsOpened(true));
+  }, [tab]);
   /** Replay of a finished run is a read-only selection of events. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const openHistory = (conversationId: string, messageId?: string) => {
@@ -272,6 +245,8 @@ export function ChatView() {
   const [autoPoolSize, setAutoPoolSize] = useState(0);
   /** Thumbs up / down per run (they teach the router's scores). */
   const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
+  /** The answer whose Details (agent, model, tokens, speed, plain run summary) are open. */
+  const [infoFor, setInfoFor] = useState<string>();
   const vote = (runId: string, v: "up" | "down") => {
     const next = votes[runId] === v ? null : v;
     core.call("autoModel.feedback", { runId, vote: next }).then(() => setVotes((x) => {
@@ -531,10 +506,6 @@ export function ChatView() {
   );
 
   useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-
-  useEffect(() => {
     if (!projectId) return;
     core.call("knowledge.list", { projectId }).then((b) => {
       setHasKnowledge(b.length > 0);
@@ -542,9 +513,13 @@ export function ChatView() {
     }, () => setHasKnowledge(false));
   }, [core, projectId]);
 
+  // Another project in the project bar: the chat on screen belonged to the last one.
+  const shownProject = useRef(projectId);
   useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
+    if (shownProject.current === projectId) return;
+    shownProject.current = projectId;
+    setThread(emptyThread);
+  }, [projectId]);
 
   useEffect(() => {
     void refreshConvs();
@@ -668,28 +643,6 @@ export function ChatView() {
     await core.call("memory.create", { projectId: d.inProject ? projectId || null : null, kind: d.kind, body: d.body, ...source });
     setRemembering(undefined);
     if (messageId === COMPOSER_MEMORY) setComposerNote({ text: t("chat.savedMemory") });
-  };
-
-  const project = projects.find((p) => p.id === projectId);
-
-  const switchProject = (id: string) => {
-    setProjectId(id);
-    setCurrent(undefined);
-    setThread(emptyThread);
-    setEditing(false);
-  };
-
-  const newProject = async () => {
-    const p = await core.call("project.create", { name: `Project ${projects.length + 1}` });
-    setProjects((x) => [...x, p]);
-    switchProject(p.id);
-    setEditing(true);
-  };
-
-  const saveProject = async (patch: { name: string; instructions: string; rootFolder: string | null }) => {
-    if (!project) return;
-    const p = await core.call("project.update", { id: project.id, ...patch });
-    setProjects((x) => x.map((q) => (q.id === p.id ? p : q)));
   };
 
   const decide = (requestId: string | undefined, decision: PermissionDecision) => {
@@ -876,7 +829,7 @@ export function ChatView() {
       <span>{n.text}</span>
     </div>
   );
-  const meter = contextMeter(snap, selectedModel?.contextWindow);
+  const meter = contextMeter(snap, selectedModel?.contextWindow, { empty: thread.messages.length === 0 && !draft.text.trim() && !draft.images.length && !draft.attachments.length });
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
   const grounded = groundedPick[current ?? ""] ?? (lastUser ? !!lastUser.grounded : groundedDefault);
@@ -894,6 +847,8 @@ export function ChatView() {
   const hasReview = !!(reviewed || inspecting || source);
   const start = live && tab === "chat" && !hasReview && !thread.parent &&
     !thread.activeRun && !thread.lastError && thread.messages.length === 0;
+  // One greeting per new chat: picked again only when another chat opens, never on a re-render.
+  const greeting = useMemo(() => pickGreeting(new Date().getHours()), [current, projectId]);
   const startTasks = [
     { icon: "layers", label: t("chat.startDrawings"), prompt: t("chat.startDrawingsPrompt") },
     { icon: "symbol-structure", label: t("chat.startModel"), prompt: t("chat.startModelPrompt") },
@@ -902,43 +857,19 @@ export function ChatView() {
 
   return (
     <>
-      <aside id="chat-sidebar" className={`side t3-tile${start ? showStartSidebar ? " side--start-open" : " side--start-closed" : ""}`} aria-label={t("chat.projectAndChats")}>
-        <div className="proj">
-          <div className="side-head">
-            <span className="t3-label">{t("chat.project")}</span>
-            <span>
-              <button className="t3-icon-btn" title={t("chat.projectSettings")} aria-pressed={editing} onClick={() => setEditing((x) => !x)} disabled={!project}>
-                <i className="codicon codicon-settings-gear" aria-hidden="true" />
-              </button>
-              <button className="t3-icon-btn" title={t("chat.newProject")} onClick={() => void newProject()}>
-                <i className="codicon codicon-new-folder" aria-hidden="true" />
-              </button>
-              {start && showStartSidebar && (
-                <button className="t3-icon-btn" aria-label={t("common.close")} onClick={() => { setShowStartSidebar(false); startSidebarToggle.current?.focus(); }}>
-                  <i className="codicon codicon-close" aria-hidden="true" />
-                </button>
-              )}
-            </span>
-          </div>
-          <div className="proj-body">
-            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => switchProject(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-            {project && !editing && (
-              <p className="t3-faint t3-data proj-folder" title={project.rootFolder ?? undefined}>
-                {project.rootFolder ?? t("chat.noFolder")}
-              </p>
-            )}
-            {project && editing && <ProjectSettings key={project.id} project={project} onSave={saveProject} onClose={() => setEditing(false)} />}
-          </div>
-        </div>
+      <aside id="chat-sidebar" className={`side side--list t3-tile${start ? showStartSidebar ? " side--start-open" : " side--start-closed" : ""}`} aria-label={t("chat.chats")}>
         <div className="side-head">
           <span className="t3-label">{t("chat.chats")}</span>
-          <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
-            <i className="codicon codicon-add" aria-hidden="true" />
-          </button>
+          <span>
+            <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
+              <i className="codicon codicon-add" aria-hidden="true" />
+            </button>
+            {start && showStartSidebar && (
+              <button className="t3-icon-btn" aria-label={t("common.close")} onClick={() => { setShowStartSidebar(false); startSidebarToggle.current?.focus(); }}>
+                <i className="codicon codicon-close" aria-hidden="true" />
+              </button>
+            )}
+          </span>
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
@@ -962,14 +893,14 @@ export function ChatView() {
         </div>
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
-        {tab !== "chat" && current && (
-          <div className="msgs msgs--views">
+        {(tab !== "chat" || viewsOpened) && current && (
+          <div className={`msgs msgs--views${tab === "chat" ? " pane-off" : ""}`} aria-hidden={tab === "chat"}>
             <Suspense fallback={<p className="t3-muted hint" role="status">{t("common.loading")}</p>}>
-              <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
+              <RunViews tab={tab === "chat" ? lastView : tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
             </Suspense>
           </div>
         )}
-        <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
+        <div className={`msgs${tab !== "chat" && current ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat" && !!current}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
@@ -981,7 +912,7 @@ export function ChatView() {
             <div className="empty-view">
               <div>
                 {start && <span className="start-mark"><LogoMark /></span>}
-                <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
+                <h1 className="t3-display">{start ? t(greeting) : t("chat.emptyTitle")}</h1>
                 {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
             </div>
@@ -1009,11 +940,8 @@ export function ChatView() {
             {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
             <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}
               {...(historyTarget?.conversationId === current && historyTarget?.messageId === m.id ? { ref: historyMessage, tabIndex: -1 } : {})}>
-              {m.role === "assistant" && (
-                <div className="who">
-                  <b>{m.who ?? t("common.assistant")}</b>
-                  {m.model && <span className="t3-data t3-faint">{m.model}</span>}
-                </div>
+              {m.role === "assistant" && m.who && m.who !== t("common.assistant") && (
+                <div className="who"><b>{m.who}</b></div>
               )}
               {m.reasoning && (
                 <details className="reasoning">
@@ -1052,30 +980,48 @@ export function ChatView() {
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
-                  {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
-                    <span className="t3-data">{t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
-                      {m.timing?.ttftMs != null && ` · ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
-                      {m.timing?.tokensPerSec != null && ` · ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
-                      {!!m.timing?.queuedMs && ` · ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
-                    </span>
-                  )}
-                  {m.text && current && !m.id.startsWith("call:") && (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
-                      <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
-                    </button>
-                  )}
-                  {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
-                      app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
-                      app.setView("skills");
-                    }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
-                  )}
-                  {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
-                    <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
-                    </span>
-                  )}
+                  {/* Shown on hover or keyboard focus of the message, not under every answer. */}
+                  <span className="msg-actions">
+                    {m.role === "assistant" && (m.model || (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 || cards.get(m.id)) && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost msg-info-btn" aria-expanded={infoFor === m.id} title={t("msg.detailsTitle")} onClick={() => setInfoFor((x) => (x === m.id ? undefined : m.id))}>
+                        <i className="codicon codicon-info" aria-hidden="true" /> {t("summary.details")}
+                      </button>
+                    )}
+                    {m.text && current && !m.id.startsWith("call:") && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
+                        <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
+                      </button>
+                    )}
+                    {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
+                        app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
+                        app.setView("skills");
+                      }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
+                    )}
+                    {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
+                      <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+              {infoFor === m.id && (
+                <div className="msg-details" role="region" aria-label={t("msg.detailsTitle")}>
+                  <dl className="run-kv">
+                    <div className="run-kv-row"><dt className="t3-label">{t("common.agent")}</dt><dd>{m.who ?? t("common.assistant")}</dd></div>
+                    {m.model && <div className="run-kv-row"><dt className="t3-label">{t("common.model")}</dt><dd className="t3-data">{m.model}</dd></div>}
+                    {(m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
+                      <div className="run-kv-row"><dt className="t3-label">{t("summary.tokens")}</dt><dd className="t3-data">
+                        {t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
+                        {m.timing?.ttftMs != null && `, ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
+                        {m.timing?.tokensPerSec != null && `, ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
+                        {!!m.timing?.queuedMs && `, ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
+                      </dd></div>
+                    )}
+                  </dl>
+                  {cards.get(m.id) && isPlainRun(cards.get(m.id)!) && <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} />}
                 </div>
               )}
               {remembering === m.id && (
@@ -1086,9 +1032,9 @@ export function ChatView() {
                 </div>
               )}
             </div>
-            {cards.get(m.id) && (
+            {cards.get(m.id) && !isPlainRun(cards.get(m.id)!) && (
               <div className="turn">
-                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
+                <RunSummaryLine summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
                   onOpenSource={(src) => {
                     const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
                     if (c) (setReviewing(null), setInspecting(false), setSource(c));
@@ -1167,7 +1113,11 @@ export function ChatView() {
               <div className="cmenu"><p className="t3-faint cmenu-empty">{t("chat.noSkill", { query: trigger.query })}</p></div>
             )}
             {trigger?.kind === "mention" && menuItems.length === 0 && suggestLoaded === mentionQuery && (
-              <div className="cmenu"><p className="t3-faint cmenu-empty">{project?.rootFolder ? t("chat.noMention", { query: mentionQuery ?? "" }) : t("chat.setFolderMention")}</p></div>
+              <div className="cmenu">
+                <p className="t3-faint cmenu-empty">{project?.rootFolder ? t("chat.noMention", { query: mentionQuery ?? "" }) : t("chat.setFolderMention")}</p>
+                {/* Mouse down here keeps the composer focused, so the menu stays open until the click. */}
+                {!project?.rootFolder && <span className="cmenu-action" onMouseDown={(e) => e.preventDefault()}><NoFolderButton className="t3-btn t3-btn--sm t3-btn--ghost" /></span>}
+              </div>
             )}
             <DraftChips items={draft.attachments} onRemove={removeAttachment} />
             {draft.images.length > 0 && (
@@ -1251,17 +1201,17 @@ export function ChatView() {
               )}
               {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
               {/* One answer-view control: Visual, or CLI (plain answers, fewer tokens, tools from scripts). */}
-              <div className="view-mode" role="group" aria-label={t("chat.viewMode")} title={viewTitle}>
+              <Segmented className="view-mode" label={t("chat.viewMode")} title={viewTitle}>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={!lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))}>
                   <i className="codicon codicon-table" aria-hidden="true" /> {t("chat.viewVisual")}
                 </button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: true }))}>
                   <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
                 </button>
-              </div>
+              </Segmented>
               <span className="grow" />
               {usesModel && meter && (
-                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
+                <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
                 </button>
@@ -1277,9 +1227,9 @@ export function ChatView() {
             <div className="chat-start-actions">
               <div className="chat-start-tools">
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" ref={startSidebarToggle} aria-controls="chat-sidebar"
-                  aria-label={t("chat.projectAndChats")} aria-expanded={showStartSidebar} onClick={() => setShowStartSidebar((show) => !show)}>
-                  <i className="codicon codicon-folder" aria-hidden="true" />
-                  {project?.name ?? t("chat.projectAndChats")}
+                  aria-label={t("chat.chats")} aria-expanded={showStartSidebar} onClick={() => setShowStartSidebar((show) => !show)}>
+                  <i className="codicon codicon-history" aria-hidden="true" />
+                  {t("chat.chats")}
                 </button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => fileInput.current?.click()}>
                   <i className="codicon codicon-file-add" aria-hidden="true" />

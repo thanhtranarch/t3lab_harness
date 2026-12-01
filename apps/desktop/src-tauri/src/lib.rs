@@ -132,6 +132,8 @@ pub fn run() {
         .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new() })
         .manage(updates::UpdateState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Folder and file pickers for "Browse…"; the capability allows only `open` (no save, message or ask).
+        .plugin(tauri_plugin_dialog::init())
         .on_page_load(|webview, payload| {
             let what = match payload.event() {
                 PageLoadEvent::Started => "started",
@@ -252,6 +254,15 @@ mod tests {
         }
         // web-ifc (the IFC viewer) compiles WebAssembly.
         assert!(directive("script-src").contains("'wasm-unsafe-eval'"));
+    }
+
+    /// "Browse…" opens the native folder picker: the dialog plugin, with only its open command allowed.
+    #[test]
+    fn the_ui_may_open_the_folder_picker_and_nothing_else_of_the_dialog_plugin() {
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert!(perms.contains(&"dialog:allow-open"), "{perms:?}");
+        assert!(!perms.iter().any(|p| *p == "dialog:default" || *p == "dialog:allow-save"), "{perms:?}");
     }
 
     #[test]
