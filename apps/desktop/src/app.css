@@ -17,7 +17,9 @@ body { overflow: hidden; }
 .rail { grid-row: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .rail-btn { width: 40px; height: 40px; border-radius: 10px; border: 0; background: none; color: var(--t3-text-3); cursor: pointer; display: grid; place-items: center; }
 .rail-btn:hover { color: var(--t3-text); background: var(--t3-surface-1); }
+.rail-btn { position: relative; }
 .rail-btn[aria-current="true"] { color: var(--t3-text); background: var(--t3-surface-3); }
+.rail-icon { display: block; }
 
 .main-span { grid-row: 2; grid-column: 2 / -1; }
 .empty, .empty-view { display: grid; place-items: center; text-align: center; padding: var(--t3-sp-9); color: var(--t3-text-2); }
@@ -650,7 +652,11 @@ body:has(.remote-pair) { overflow: auto; }
 .view-mode .t3-btn[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
 /* Code Mode: a script row, with the calls it made indented under it. */
 .script-row > summary .codicon { color: var(--t3-text-2); }
+.script-row > summary .tool-name { font-size: var(--t3-fs-sm); }
 .script-code { max-height: 320px; }
+.script-output { font-size: var(--t3-fs-sm); }
+.script-tech > summary { cursor: pointer; font-size: var(--t3-fs-sm); padding: 2px 0; }
+.script-tech[open] { display: grid; gap: 6px; }
 .script-calls { display: grid; gap: 0; padding-left: 12px; border-left: 2px solid var(--t3-surface-4); }
 .script-calls .tool-row { background: var(--t3-surface-1); }
 /* CLI mode answers: plain mono text, dense. */

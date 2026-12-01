@@ -393,6 +393,18 @@ const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>,
   return { ...state, tools: { ...state.tools, [callId]: { ...cur, ...patch } } };
 };
 
+/**
+ * What a Code Mode script printed, for the user: without the "[script: …]" line and the notes
+ * written for the model (both stay in the stored result and under "Technical details").
+ */
+export function scriptOutputForUser(result: string): string {
+  return result
+    .split("\n")
+    .filter((l) => !/^\[script: .*\]$/.test(l) && !l.startsWith("(The script printed nothing") && !l.startsWith("Scripts are off for the rest of this run"))
+    .join("\n")
+    .trim();
+}
+
 /** Folds bus events into what the chat view shows. Pure, so it is easy to test. */
 function foldThread(state: ThreadState, e: BusEvent): ThreadState {
   switch (e.type) {
