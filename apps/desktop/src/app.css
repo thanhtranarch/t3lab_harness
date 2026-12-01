@@ -425,14 +425,19 @@ td > .t3-status { white-space: nowrap; }
 .mem-form { display: grid; gap: var(--t3-sp-4); }
 .mem-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .mem-form-row .t3-select { width: auto; max-width: 260px; }
-.mem-project { max-width: 320px; margin-bottom: var(--t3-sp-5); }
-.mem-add { padding: var(--t3-sp-5) var(--t3-sp-6); max-width: 90ch; }
-.mem-list { list-style: none; margin: var(--t3-sp-4) 0 0; padding: 0; display: grid; gap: var(--t3-sp-3); max-width: 90ch; }
+.mem-project { max-width: 360px; margin-bottom: var(--t3-sp-5); }
+.mem-add { padding: var(--t3-sp-5) var(--t3-sp-6); }
+.mem-list { list-style: none; margin: var(--t3-sp-4) 0 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
 .mem-item { padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
 .mem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .mem-scope { font-size: var(--t3-fs-sm); }
 .mem-body { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.55; }
-.mem-settings { max-width: 120ch; }
+.mem-settings { width: 100%; }
+/* Memory: one column; the lead, the add card, the list and the context table share its edges. */
+.memory-view > * { max-width: var(--page-col, 880px); }
+.memory-view .lead { max-width: var(--page-col, 880px); }
+.memory-view .mem-settings td:first-child { width: 160px; }
+.memory-view .mem-settings td:last-child { width: 150px; white-space: nowrap; }
 .mem-actions { margin-top: var(--t3-sp-5); align-items: center; }
 
 /* Composer keys (step 17): the / and @ list, attachment chips, help */
@@ -1032,7 +1037,7 @@ body:has(.remote-pair) { overflow: auto; }
 .subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
 .acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
 .skills-actions { text-align: left; margin: var(--t3-sp-4) 0; }
-.skills-split { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--t3-sp-6); align-items: start; }
+.skills-split { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--t3-sp-6); align-items: start; }
 .skills-list section + section { margin-top: var(--t3-sp-6); }
 .skills-list ul { list-style: none; margin: var(--t3-sp-3) 0 0; padding: 0; }
 .skills-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
@@ -1215,3 +1220,7 @@ body:has(.remote-pair) { overflow: auto; }
 .key-form { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
 .key-form .t3-input { flex: 1 1 280px; max-width: 420px; }
 .key-where { flex-basis: 100%; }
+
+/* Skills: the text the assistant gets wraps inside its card instead of pushing the page wider. */
+.skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.skills-detail { min-width: 0; }
