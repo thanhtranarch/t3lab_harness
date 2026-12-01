@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Skill } from "@t3lab/protocol";
-import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, uploadKind, uploadRefusal } from "./composer";
+import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, slashSkill, uploadKind, uploadRefusal } from "./composer";
 
 describe("trigger detection", () => {
   it("opens commands only for / at the start, before a space", () => {
@@ -132,5 +132,17 @@ describe("$ skills in the composer", () => {
     expect(ref).toEqual({ kind: "skill", id: "built-in:qa-schedule", args: { schedule: "Door Schedule", key: "Mark" } });
     expect(refKey(ref)).toBe("skill:built-in:qa-schedule");
     expect(skillRef(s, { schedule: "x", key: "" })).toEqual({ kind: "skill", id: "built-in:qa-schedule", args: { schedule: "x" } });
+  });
+});
+
+describe("slash skills (as in Claude Code)", () => {
+  const sk = (slug: string) => ({ id: `project:${slug}`, slug, source: "project", name: slug, description: "", arguments: [], body: "x" }) as Skill;
+  it("reads /name and the rest of the message; commands win over skills", () => {
+    const skills = [sk("door-check"), sk("search")];
+    expect(slashSkill("/door-check level 3 only", skills)).toEqual({ skill: skills[0], rest: "level 3 only" });
+    expect(slashSkill("/door-check", skills)?.rest).toBe("");
+    expect(slashSkill("/search doors", skills)).toBeUndefined();
+    expect(slashSkill("please /door-check", skills)).toBeUndefined();
+    expect(slashSkill("/unknown", skills)).toBeUndefined();
   });
 });

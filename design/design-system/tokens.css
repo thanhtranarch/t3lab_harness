@@ -91,18 +91,19 @@
 
 :root[data-theme="paper"],
 :root[data-theme="light"] {
-  --t3-canvas: #E9E9EC;
+  /* Monochrome: an off-white canvas, white tiles, neutral greys, black primary actions. */
+  --t3-canvas: #FAFAFA;
   --t3-surface-1: #FFFFFF;
-  --t3-surface-2: #F5F5F7;
-  --t3-surface-3: #ECECF0;
-  --t3-surface-4: #E1E1E7;
+  --t3-surface-2: #F5F5F5;
+  --t3-surface-3: #EDEDED;
+  --t3-surface-4: #E3E3E3;
   --t3-overlay: #FFFFFF;
-  --t3-line: rgba(14, 14, 16, .09);
-  --t3-line-strong: rgba(14, 14, 16, .18);
+  --t3-line: rgba(0, 0, 0, .08);
+  --t3-line-strong: rgba(0, 0, 0, .16);
   --t3-grid: rgba(14, 14, 16, .06);
   --t3-focus: #0B8FAA;
-  --t3-text: #141418;
-  --t3-text-2: #55555F;
+  --t3-text: #0A0A0A;
+  --t3-text-2: #52525B;
   --t3-text-3: #5F5F69;
   --t3-text-inverse: #FFFFFF;
   --t3-data-1: #0B9DB8;
@@ -121,10 +122,10 @@
   --t3-heat-4: #DD4F5E;
   --t3-heat-5: #E7842F;
   --t3-heat-6: #D9B21C;
-  --t3-selected: #141418;
+  --t3-selected: #0A0A0A;
   --t3-sys-structure: #5B5FC7;
   --t3-sys-arch: #9C958A;
-  --t3-btn-primary-bg: #141418;
+  --t3-btn-primary-bg: #0A0A0A;
   --t3-btn-primary-fg: #FFFFFF;
   --t3-shadow-pop: 0 18px 48px rgba(20, 20, 30, .18), 0 0 0 1px rgba(14, 14, 16, .08);
   color-scheme: light;
@@ -182,8 +183,7 @@
   /* ── Motion ── */
   --t3-ease: cubic-bezier(.23, 1, .32, 1);        /* strong ease-out for UI */
   --t3-ease-move: cubic-bezier(.77, 0, .175, 1);  /* on-screen movement */
-  --t3-dur-fast: 120ms;
-  --t3-dur: 180ms;
-  --t3-dur-slow: 450ms;      /* camera moves; data only animates on a real change */
-  --t3-pulse: 1.6s;          /* live indicators only */
+  --t3-dur-fast: 80ms;
+  --t3-dur: 120ms;
+  --t3-dur-slow: 250ms;      /* camera moves; data only animates on a real change */
 }

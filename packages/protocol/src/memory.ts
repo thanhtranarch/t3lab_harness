@@ -64,7 +64,7 @@ export type ModelLimitOverride = ContextSettings["models"][string];
 
 export const DEFAULT_CONTEXT_SETTINGS: ContextSettings = { compactAt: 0.8, keepTurns: 2, windowOverride: null, attachmentShare: 0.5, keepShare: 0.3, models: {} };
 
-export type ContextBlockKind = "harness" | "project" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments";
+export type ContextBlockKind = "harness" | "project" | "skills" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments";
 
 /** One part of what is sent to the model, with its estimated tokens (Context Inspector). */
 export interface ContextBlock {

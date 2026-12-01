@@ -510,10 +510,12 @@ describe("Builder tool keys and the store (review fixes)", () => {
   });
 
   it("a Node script has a heap cap, so a runaway allocation stops instead of filling the PC's memory", async () => {
-    const r = await store().test(script("const keep = []; for (;;) keep.push(new Array(1e5).fill(Math.random()));", { timeoutMs: 60_000, sandbox: { memoryMb: 64 } }), {});
+    const r = await store().test(script("const keep = []; for (;;) keep.push(new Array(1e5).fill(Math.random()));", { timeoutMs: 30_000, sandbox: { memoryMb: 64 } }), {});
     expect(r.ok).toBe(false);
     expect(r).toMatchObject({ error: "memory", script: { sandbox: { hit: "memory" } } });
     expect(r.script?.command).toContain("--max-old-space-size=64");
     expect(r.script?.stderr).toMatch(/heap/i);
-  }, 70_000);
+    // Stopped when Node reports it, not at the time limit (a crash reporter may hold the process).
+    expect(r.durationMs).toBeLessThan(25_000);
+  }, 40_000);
 });

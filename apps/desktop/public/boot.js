@@ -11,6 +11,16 @@
  */
 (function () {
   "use strict";
+  // Light or dark before the first paint (the same rule as src/core/theme.ts), so the window
+  // does not flash the wrong theme while the bundle loads.
+  try {
+    var pref = window.localStorage.getItem("t3.theme");
+    var dark = pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  } catch (e) {
+    /* storage blocked: tokens.css falls back to the dark theme */
+  }
   var MOUNT_TIMEOUT_MS = 20000;
   var errors = [];
   var mounted = false;

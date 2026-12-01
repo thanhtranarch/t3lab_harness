@@ -95,7 +95,7 @@ export function planSandbox(i: SandboxInput): SandboxPlan {
     if (!i.helper) {
       return { program: i.program, args: i.args, networkBlocked: false, report: { via: [], enforced: heap, notEnforced: ["memory", "cpu", "processes", ...wantNet, "files"] } };
     }
-    const args = [HELPER_FLAG, "--memory-mb", String(i.memoryMb), "--cpu-seconds", String(i.cpuSeconds), "--processes", String(i.processes), "--wall-ms", String(i.wallMs), "--", i.program, ...i.args];
+    const args = [HELPER_FLAG, "--memory-mb", String(dataLimitMb(i.runtime, i.memoryMb)), "--cpu-seconds", String(i.cpuSeconds), "--processes", String(i.processes), "--wall-ms", String(i.wallMs), "--", i.program, ...i.args];
     return { program: i.helper, args, networkBlocked: false, report: { via: ["Job Object"], enforced: [...heap, "memory", "cpu", "processes", "clipboard"], notEnforced: [...wantNet, "files"] } };
   }
   let inner = [i.program, ...i.args];
@@ -124,7 +124,20 @@ export function planSandbox(i: SandboxInput): SandboxPlan {
     notEnforced.push(...wantNet, "files");
   }
   notEnforced.push("processes");
-  return { program: "/bin/sh", args: ["-c", ulimitScript(i.cpuSeconds, i.memoryMb), ...inner], networkBlocked, report: { via, enforced, notEnforced } };
+  return { program: "/bin/sh", args: ["-c", ulimitScript(i.cpuSeconds, dataLimitMb(i.runtime, i.memoryMb)), ...inner], networkBlocked, report: { via, enforced, notEnforced } };
+}
+
+/**
+ * Room for Node's own memory (code, threads, buffers) above its JS heap cap. With RLIMIT_DATA equal
+ * to the heap cap, the kernel refuses V8's pages before the cap is reached, and V8 can keep
+ * collecting garbage instead of failing (seen on the Ubuntu CI runner): the script then only ends
+ * at its time limit. The heap cap (--max-old-space-size = memoryMb) is what stops a runaway script.
+ */
+export const NODE_NATIVE_MB = 256;
+
+/** RLIMIT_DATA for a run: the memory limit, plus Node's own room for Node scripts. */
+export function dataLimitMb(runtime: string, memoryMb: number): number {
+  return runtime === "node" ? memoryMb + NODE_NATIVE_MB : memoryMb;
 }
 
 const MEMORY_TEXT = /MemoryError|heap out of memory|Array buffer allocation failed|Cannot allocate memory|std::bad_alloc|out of memory/i;

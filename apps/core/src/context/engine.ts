@@ -86,6 +86,8 @@ export interface ContextDeps {
   native?: () => NativeSettings | undefined;
   /** PDF bytes for native document input. */
   blobs?: BlobStore;
+  /** The skills index of a project (one line per skill), offered with the skills.use tool. */
+  skillIndex?: (projectId: string | null) => string | undefined;
 }
 
 /** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
@@ -216,6 +218,7 @@ export class ContextEngine {
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
+      ...(o.tools?.some((t) => t.name === "skills__use") && this.d.skillIndex?.(s.projectId) ? { skills: this.d.skillIndex(s.projectId)! } : {}),
       memories: this.d.memories.active(s.projectId),
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,

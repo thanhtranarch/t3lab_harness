@@ -13,11 +13,15 @@ import { ErrorBoundary } from "./views/StartupError";
 import { getLang, loadLanguage, useT } from "./i18n";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
 
+// A preview build's demo (?demo=1): the desktop app on recorded sample data, with no Core behind it.
+const demo = import.meta.env.VITE_DEMO === "1" && new URLSearchParams(location.search).has("demo");
 // Served by the Core to a phone or a browser: the web app for paired devices (9.7).
-const web = isWebClient();
-const clientApp = web
-  ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
-  : import("./App").then(({ App }) => ({ default: App }));
+const web = !demo && isWebClient();
+const clientApp = demo
+  ? import("./demo/start").then(({ App }) => ({ default: App }))
+  : web
+    ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
+    : import("./App").then(({ App }) => ({ default: App }));
 void clientApp.catch(() => {}); // React reports the import error once the language has loaded.
 const ClientApp = lazy(() => clientApp);
 if (web) {

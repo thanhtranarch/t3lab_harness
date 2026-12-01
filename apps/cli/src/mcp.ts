@@ -1,0 +1,203 @@
+/**
+ * `t3lab mcp`: T3Lab Harness as a stdio MCP server for apps outside it: Claude Desktop, Codex,
+ * Antigravity, Cursor, Claude Code. Each app keeps its own sign-in (its plan, its terms); through
+ * this server it gets the Harness's tools (Revit, drawings, knowledge, PDF, skills) and its agents:
+ * it can give the Assistant, Codex or Claude Code in the Harness a task and read the answer, so
+ * the apps work with each other in chats the user sees in the Harness.
+ *
+ * It speaks MCP's JSON-RPC, one message per line (stdio transport), with no packages. Every call
+ * goes to the running Core with the CLI token (core.json): writes ask the user in the Harness
+ * like any other call, and the IT policy's cliAccess "off" turns it all off.
+ */
+import type { Readable, Writable } from "node:stream";
+import type { AgentDescriptor, ToolInfo } from "@t3lab/protocol";
+import { CoreUnreachable, connect, findEndpoint, type Rpc } from "./connect.js";
+
+export interface McpIo {
+  env: NodeJS.ProcessEnv;
+  stdin: Readable;
+  stdout: Writable;
+  err: (s: string) => void;
+  /** Tests give a fake Core. */
+  rpc?: () => Promise<Rpc>;
+  version?: string;
+}
+
+const PROTOCOL = "2025-06-18";
+
+/** The Harness's own tools for working with its agents. */
+const AGENT_TOOLS = [
+  {
+    name: "harness_agents",
+    title: "Harness agents",
+    description: "Lists the agents in T3Lab Harness (the Assistant and the external agents that are on, such as Codex or Claude Code) with their ids, to give one a task with harness_ask_agent.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "harness_ask_agent",
+    title: "Ask a Harness agent",
+    description: "Gives an agent in T3Lab Harness a task and returns its answer. It runs in a chat of the Harness that the user can follow; anything that changes data asks the user there. Pass conversationId from an earlier answer to continue that chat. If it is still running when the wait ends, call harness_agent_result later.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message: { type: "string", description: "The task or question" },
+        agentId: { type: "string", description: "An id from harness_agents; the Assistant when left out" },
+        conversationId: { type: "string", description: "Continue this chat (from an earlier answer)" },
+        waitSeconds: { type: "integer", minimum: 0, maximum: 600, description: "How long to wait for the answer (default 120)" },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "harness_agent_result",
+    title: "Result of a Harness agent",
+    description: "The answer of a task given with harness_ask_agent that was still running.",
+    inputSchema: { type: "object", properties: { conversationId: { type: "string" }, runId: { type: "string" } }, required: ["conversationId", "runId"], additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+] as const;
+
+type JsonRpc = { jsonrpc: "2.0"; id?: number | string | null; method?: string; params?: Record<string, unknown> };
+const text = (t: string, isError = false) => ({ content: [{ type: "text", text: t }], isError });
+
+export function runMcp(io: McpIo): Promise<number> {
+  let rpc: Rpc | undefined;
+  let client = io.env.T3_MCP_CLIENT ?? "";
+  const projectId = io.env.T3_PROJECT || undefined;
+  const core = async (): Promise<Rpc> => {
+    if (!rpc) {
+      rpc = await (io.rpc ?? (async () => connect(findEndpoint(io.env))))();
+    }
+    return rpc;
+  };
+  /** A call to the Core; a lost connection is opened again on the next call. */
+  const call = async <T>(f: (r: Rpc) => Promise<T>): Promise<T> => {
+    try {
+      return await f(await core());
+    } catch (err) {
+      if (err instanceof CoreUnreachable) {
+        rpc?.close();
+        rpc = undefined;
+      }
+      throw err;
+    }
+  };
+  const send = (m: unknown) => io.stdout.write(`${JSON.stringify(m)}\n`);
+  const reply = (id: JsonRpc["id"], result: unknown) => send({ jsonrpc: "2.0", id, result });
+  const fail = (id: JsonRpc["id"], code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
+
+  const listTools = async () => {
+    const tools: ToolInfo[] = await call((r) => r.call("tools.list", {}));
+    return [
+      ...AGENT_TOOLS,
+      ...tools.map((t) => ({
+        name: t.id,
+        title: t.title ?? `${t.server}.${t.name}`,
+        description: `${t.description}${t.risk === "read" ? "" : " (Changes data: the user approves it in T3Lab Harness.)"}`,
+        inputSchema: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object" },
+        annotations: { readOnlyHint: t.risk === "read", destructiveHint: t.risk === "destructive" },
+      })),
+    ];
+  };
+
+  const callTool = async (name: string, args: Record<string, unknown>) => {
+    const who = client || "Another app";
+    if (name === "harness_agents") {
+      const agents: AgentDescriptor[] = await call((r) => r.call("agents.list", {}));
+      const usable = agents.filter((a) => a.status === "ready");
+      return text(usable.map((a) => `${a.id}  ${a.name}${a.description ? ` — ${a.description}` : ""}`).join("\n") || "No agent is ready in T3Lab Harness.");
+    }
+    if (name === "harness_ask_agent") {
+      const message = typeof args.message === "string" ? args.message : "";
+      if (!message.trim()) return text("Give the task in `message`.", true);
+      const waitMs = Math.min(600, Math.max(0, Number(args.waitSeconds ?? 120))) * 1000;
+      const r = await call((c) => c.call("agents.ask", {
+        text: message, client: who, waitMs,
+        ...(typeof args.agentId === "string" ? { agentId: args.agentId } : {}),
+        ...(typeof args.conversationId === "string" ? { conversationId: args.conversationId } : {}),
+        ...(projectId ? { projectId } : {}),
+      }));
+      return askText(r);
+    }
+    if (name === "harness_agent_result") {
+      const r = await call((c) => c.call("agents.result", { conversationId: String(args.conversationId ?? ""), runId: String(args.runId ?? "") }));
+      return askText(r);
+    }
+    const r = await call((c) => c.call("tools.call", { toolId: name, args, client: who, ...(projectId ? { projectId } : {}) }));
+    return text(r.text, r.isError);
+  };
+
+  const handle = async (m: JsonRpc) => {
+    if (!m.method) return; // a response to nothing we sent
+    const id = m.id;
+    const notification = id === undefined || id === null;
+    try {
+      switch (m.method) {
+        case "initialize": {
+          const info = m.params?.clientInfo as { name?: string } | undefined;
+          if (!client && info?.name) client = info.name.slice(0, 60);
+          return reply(id, {
+            protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL,
+            capabilities: { tools: { listChanged: false } },
+            serverInfo: { name: "t3lab-harness", title: "T3Lab Harness", version: io.version ?? "0.1.0" },
+            instructions: "T3Lab Harness tools for BIM work (Revit, AutoCAD, PDF drawing sets, knowledge bases, PDF export) and its agents. Read tools run at once; tools that change data wait for the user's approval in the T3Lab app. To hand work to another agent (Codex, Claude Code, the Assistant), call harness_agents, then harness_ask_agent.",
+          });
+        }
+        case "ping":
+          return reply(id, {});
+        case "tools/list":
+          return reply(id, { tools: await listTools() });
+        case "tools/call": {
+          const name = String(m.params?.name ?? "");
+          const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
+          try {
+            return reply(id, await callTool(name, args));
+          } catch (err) {
+            // Tool failures are results the model can read, not protocol errors.
+            return reply(id, text(err instanceof Error ? err.message : String(err), true));
+          }
+        }
+        default:
+          if (!notification) fail(id, -32601, `Method not found: ${m.method}`);
+      }
+    } catch (err) {
+      if (!notification) fail(id, -32603, err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return new Promise((resolve) => {
+    let buf = "";
+    io.stdin.setEncoding?.("utf8");
+    io.stdin.on("data", (chunk: string | Buffer) => {
+      buf += String(chunk);
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let msg: JsonRpc;
+        try {
+          msg = JSON.parse(line) as JsonRpc;
+        } catch {
+          send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+          continue;
+        }
+        void handle(msg);
+      }
+    });
+    io.stdin.on("end", () => {
+      rpc?.close();
+      resolve(0);
+    });
+  });
+}
+
+function askText(r: { conversationId: string; runId: string; status: string; text: string; error?: string }) {
+  const ref = `(conversationId: ${r.conversationId}, runId: ${r.runId})`;
+  if (r.status === "running") return text(`Still running in T3Lab Harness. Call harness_agent_result with ${ref} later.`);
+  if (r.status === "failed") return text(`The agent's run failed: ${r.error ?? "unknown error"} ${ref}`, true);
+  if (r.status === "cancelled") return text(`The run was stopped in T3Lab Harness. ${ref}`, true);
+  return text(`${r.text || "(The agent finished without a text answer.)"}\n\n${ref}`);
+}

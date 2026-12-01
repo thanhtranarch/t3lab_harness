@@ -174,7 +174,7 @@ export function MemoryView() {
   };
 
   return (
-    <main className="main-span t3-tile scroll-view" aria-label={t("app.railMemory")}>
+    <main className="main-span t3-tile scroll-view memory-view" aria-label={t("app.railMemory")}>
       <h1 className="t3-display">{t("app.railMemory")}</h1>
       <p className="t3-muted lead">
         {t("memory.lead")}

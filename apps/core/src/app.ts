@@ -1,5 +1,6 @@
 import { CloudProviders, takeCloudSecrets } from "./providers/cloudProviders.js";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
@@ -15,6 +16,8 @@ import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
+import { PdfServer } from "./tools/pdf.js";
+import { SkillsToolServer } from "./tools/skillsTool.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
@@ -129,6 +132,9 @@ export interface Core {
 
 export interface CoreOptions {
   db?: ":memory:";
+  /** Tests: the home folder whose app configs "Connect" writes, and the folder of t3lab.mjs. */
+  mcpHome?: string;
+  mcpCliDir?: string;
   providers?: ProviderRegistry;
   secrets?: SecretSource;
   tools?: ToolHost;
@@ -332,6 +338,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if ((builtTools || opts.userTools) && policy.userTools()) userTools.attach(tools);
   if (builtTools) {
     tools.add(new FilesServer());
+    tools.add(new PdfServer());
     tools.add(new DrawingsServer(drawings, { reader: pageReader, projectOf: (root) => store.listProjects().find((p) => p.rootFolder === root)?.id }));
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
@@ -364,6 +371,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
+  // CLI access turned on from the app ("Connect" in Connections) stays on after a restart.
+  const cliOnFile = opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "cli-access.on");
+  if (cliOnFile && existsSync(cliOnFile)) cfg.cliAccess = true;
+  // Other apps start the CLI that ships with this app, with this Core's node, and find this Core by its data folder.
+  const mcpClients = new McpClients({
+    home: homedir(), env: process.env, platform: process.platform,
+    entry: (client) => {
+      const cliDir = opts.mcpCliDir ?? cfg.cliDir;
+      if (!cliDir || !existsSync(join(cliDir, "t3lab.mjs"))) return undefined;
+      return { command: process.execPath, args: [join(cliDir, "t3lab.mjs"), "mcp"], env: { T3_MCP_CLIENT: client, ...(cfg.dataDir !== ":memory:" ? { T3_DATA_DIR: cfg.dataDir } : {}) } };
+    },
+    ...(opts.mcpHome ? { home: opts.mcpHome, env: {}, platform: "linux" as const } : {}),
+  });
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).
   const agents = opts.agents ?? new AgentRegistry();
@@ -450,11 +470,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const consents = new ConsentBroker();
   // PDFs kept for native input (7.3): <data>/blobs, memory only in tests.
   const blobs = new BlobStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "blobs"));
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs });
+  // Skills (`/name`, `$name` and skills.use): <data>/skills, <project>/.t3lab/skills, Claude Code's
+  // .claude/skills (project) and ~/.claude/skills (user), and the built-in examples.
+  const skills = new SkillStore({
+    userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"),
+    claudeUserDir: opts.skillsDir !== undefined || opts.db ? null : join(homedir(), ".claude", "skills"),
+    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+  });
+  // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
+  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined));
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined) });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
-  // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
-  const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
+
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
   // Team sync (v2): skills, checks, knowledge-base settings, prices and extensions (offered only)
   // through a shared folder; settings in team-sync.json, conflict copies in team-conflicts (memory only in tests).
@@ -525,7 +553,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
@@ -550,6 +578,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     cli.enabled = cliOn;
     if (discoveryFile) cli.discoveryFile = discoveryFile;
     else delete cli.discoveryFile;
+  };
+  const enableCli = () => {
+    if (cliOnFile && !existsSync(cliOnFile)) {
+      mkdirSync(cfg.dataDir, { recursive: true });
+      writeFileSync(cliOnFile, "Turned on from Connections → Use T3Lab in other apps. Delete this file to turn CLI access off.\n");
+    }
+    cfg.cliAccess = true;
+    applyCli();
   };
   if (cfg.cliAccess && !policy.cli()) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
   applyCli();

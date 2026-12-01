@@ -2,11 +2,11 @@
  * IT policy (docs/it-deployment.md): the machine file wins over the per-user one, a broken file
  * turns everything off, and each field is enforced where its feature lives.
  */
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCKED_POLICY, POLICY_OFF_MESSAGE, type AgentDescriptor, type ItPolicy, type ItPolicyState, type McpCatalogItem, type ProviderAccount, type ServerMessage, type StreamEvent } from "@t3lab/protocol";
+import { LOCKED_POLICY, MCP_CLIENT_IDS, POLICY_OFF_MESSAGE, type AgentDescriptor, type ItPolicy, type ItPolicyState, type McpCatalogItem, type ProviderAccount, type ServerMessage, type StreamEvent } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -57,12 +57,12 @@ function accounts(): ProviderRegistry {
   return r;
 }
 
-async function boot(policy: ItPolicy | ItPolicyState, o: { agents?: AgentRegistry; providers?: ProviderRegistry; cliAccess?: boolean } = {}) {
+async function boot(policy: ItPolicy | ItPolicyState, o: { agents?: AgentRegistry; providers?: ProviderRegistry; cliAccess?: boolean; mcpHome?: string; mcpCliDir?: string } = {}) {
   const tools = new ToolHost();
   tools.add(new FilesServer());
   core = await startCore(
     { ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:", cliAccess: o.cliAccess ?? false },
-    { db: ":memory:", providers: o.providers ?? accounts(), tools, policy, ...(o.agents ? { agents: o.agents } : {}), remote: { env: { T3_LAN_HOST: "127.0.0.2", PATH: "" } } },
+    { db: ":memory:", providers: o.providers ?? accounts(), tools, policy, ...(o.agents ? { agents: o.agents } : {}), ...(o.mcpHome ? { mcpHome: o.mcpHome } : {}), ...(o.mcpCliDir ? { mcpCliDir: o.mcpCliDir } : {}), remote: { env: { T3_LAN_HOST: "127.0.0.2", PATH: "" } } },
   );
   return core;
 }
@@ -205,6 +205,25 @@ describe("remoteClients and lanListener", () => {
     s.ws.close();
   });
 
+  it("adds Claude, OpenAI or Gemini by API key at once, replaces and removes it, and follows cloudProviders", async () => {
+    const c = await boot({});
+    const s = await ui(c);
+    const a = (await s.call("provider.setKey", { kind: "anthropic", apiKey: "sk-ant-test-1234" })) as ProviderAccount;
+    expect(a).toMatchObject({ id: "anthropic", kind: "anthropic", where: "cloud", credential: "session" });
+    await s.call("provider.setKey", { kind: "anthropic", apiKey: "sk-ant-test-5678" });
+    expect(((await s.call("providers.list")) as ProviderAccount[]).filter((x) => x.id === "anthropic")).toHaveLength(1);
+    await expect(s.call("provider.setKey", { kind: "openai", apiKey: "short" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(s.call("provider.removeKey", { kind: "anthropic" })).resolves.toEqual({ ok: true });
+    expect(((await s.call("providers.list")) as ProviderAccount[]).some((x) => x.id === "anthropic")).toBe(false);
+    s.ws.close();
+
+    const locked = await boot({ cloudProviders: ["openai"] });
+    const l = await ui(locked);
+    await expect(l.call("provider.setKey", { kind: "gemini", apiKey: "AIza-test-1234" })).rejects.toMatchObject(OFF);
+    await expect(l.call("provider.setKey", { kind: "openai", apiKey: "sk-test-12345678" })).resolves.toMatchObject({ id: "openai" });
+    l.ws.close();
+  });
+
   it("without a policy the LAN listener can be turned on", async () => {
     const c = await boot({});
     const s = await ui(c);
@@ -261,6 +280,53 @@ describe("cliAccess", () => {
     await cli.open;
     await expect(cli.call("tools.list")).resolves.toBeTruthy();
     cli.ws.close();
+  });
+
+  it("Connect writes the app's MCP config and turns CLI access on; only the desktop may, and not when the policy turns the CLI off", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t3-home-"));
+    const cliDir = mkdtempSync(join(tmpdir(), "t3-cli-"));
+    writeFileSync(join(cliDir, "t3lab.mjs"), "");
+    const c = await boot({}, { mcpHome: home, mcpCliDir: cliDir });
+    const s = await ui(c);
+    expect(((await s.call("core.info")) as { cli: { enabled: boolean } }).cli.enabled).toBe(false);
+    await expect(s.call("mcpClients.connect", { id: "codex" })).resolves.toMatchObject({ id: "codex", connected: true });
+    expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain(`args = [${JSON.stringify(join(cliDir, "t3lab.mjs"))}, "mcp"]`);
+    expect(((await s.call("core.info")) as { cli: { enabled: boolean } }).cli.enabled).toBe(true);
+    const list = (await s.call("mcpClients.list")) as { id: string; connected: boolean }[];
+    expect(list.map((x) => x.id)).toEqual([...MCP_CLIENT_IDS]);
+    expect(list.find((x) => x.id === "codex")?.connected).toBe(true);
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    await expect(cli.call("mcpClients.connect", { id: "cursor" })).rejects.toMatchObject({ code: "forbidden" });
+    cli.ws.close();
+    await expect(s.call("mcpClients.disconnect", { id: "codex" })).resolves.toMatchObject({ connected: false });
+    s.ws.close();
+    await c.close();
+    const off = await boot({ cliAccess: "off" }, { mcpHome: home, mcpCliDir: cliDir });
+    const s2 = await ui(off);
+    await expect(s2.call("mcpClients.connect", { id: "cursor" })).rejects.toMatchObject({ code: "forbidden" });
+    s2.ws.close();
+  });
+
+  it("another app asks a Harness agent with the CLI token and reads the answer in a chat named after it", async () => {
+    const c = await boot({}, { cliAccess: true });
+    const s = await ui(c);
+    // The ask uses the account and model of the last run; give it the mock.
+    const first = (await s.call("conversation.create", {})) as { id: string };
+    await s.call("chat.send", { conversationId: first.id, text: "hi", accountId: "mock", model: "mock-echo" });
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    const r = (await cli.call("agents.ask", { text: "Count the sheets", client: "Codex", waitMs: 10_000 })) as { status: string; text: string; conversationId: string; runId: string };
+    expect(r).toMatchObject({ status: "finished", conversationId: expect.any(String), runId: expect.any(String) });
+    expect(r.text.length).toBeGreaterThan(0);
+    const convs = (await s.call("conversation.list", {})) as { id: string; title: string }[];
+    expect(convs.find((x) => x.id === r.conversationId)?.title).toBe("Codex: Count the sheets");
+    await expect(cli.call("agents.result", { conversationId: r.conversationId, runId: r.runId })).resolves.toMatchObject({ status: "finished" });
+    await expect(cli.call("agents.ask", { text: "x", agentId: "nope" })).rejects.toMatchObject({ code: "not_found" });
+    // The CLI token never sees how an agent's program is started.
+    for (const a of (await cli.call("agents.list")) as Record<string, unknown>[]) expect(a).not.toHaveProperty("program");
+    cli.ws.close();
+    s.ws.close();
   });
 });
 

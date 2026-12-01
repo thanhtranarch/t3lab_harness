@@ -394,9 +394,9 @@ export const TAG_TOOL_SERVERS: Record<RouteTag, readonly string[] | "all"> = {
   // "revit" and "autocad" are the external add-ins' tool servers (revit__*, autocad__*, apps/core/src/hosts).
   naming: ["knowledge", "revit", "autocad", "files"],
   revit: ["revit", "autocad", "knowledge", "tables"],
-  search: ["drawings", "knowledge", "files", "revit", "autocad"],
-  sheets: ["drawings", "files", "revit", "autocad"],
-  files: ["files", "knowledge", "drawings"],
+  search: ["drawings", "knowledge", "files", "revit", "autocad", "pdf"],
+  sheets: ["drawings", "files", "revit", "autocad", "pdf"],
+  files: ["files", "knowledge", "drawings", "pdf"],
   knowledge: ["knowledge"],
   other: "all",
 };

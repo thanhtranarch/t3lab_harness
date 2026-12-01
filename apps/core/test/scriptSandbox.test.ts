@@ -17,7 +17,7 @@ import type { UserToolInput } from "@t3lab/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findUv } from "../src/config.js";
 import { envSecrets } from "../src/providers/registry.js";
-import { HELPER_FLAG, MAC_NO_NETWORK_PROFILE, bwrapArgs, findBwrap, limitHit, planSandbox, stripLimitLine, ulimitScript, type SandboxInput } from "../src/tools/scriptSandbox.js";
+import { HELPER_FLAG, MAC_NO_NETWORK_PROFILE, NODE_NATIVE_MB, bwrapArgs, dataLimitMb, findBwrap, limitHit, planSandbox, stripLimitLine, ulimitScript, type SandboxInput } from "../src/tools/scriptSandbox.js";
 import { UserToolStore } from "../src/tools/userTools.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -38,6 +38,12 @@ describe("Script sandbox plans (every OS, not run)", () => {
     expect(p.networkBlocked).toBe(false);
   });
 
+  it("the data limit is the memory limit, plus Node's own room for Node scripts", () => {
+    expect(dataLimitMb("python", 128)).toBe(128);
+    expect(dataLimitMb("node", 64)).toBe(64 + NODE_NATIVE_MB);
+    expect(planSandbox(input({ runtime: "python", program: "/usr/bin/uv", args: ["run", "x.py"] })).args[1]).toBe(ulimitScript(30, 512));
+  });
+
   it("Windows without the Shell (Core started by hand): no runner, only Node's heap cap", () => {
     const p = planSandbox(input({ platform: "win32", program: "node.exe", args: ["x.mjs"] }));
     expect(p).toMatchObject({ program: "node.exe", args: ["x.mjs"], report: { via: [], enforced: ["heap"], notEnforced: ["memory", "cpu", "processes", "network", "files"] } });
@@ -48,7 +54,8 @@ describe("Script sandbox plans (every OS, not run)", () => {
   it("Linux with bubblewrap: ulimit, then bwrap with no network, the home folder hidden and only the run's folder writable", () => {
     const p = planSandbox(input({ bwrap: "/usr/bin/bwrap", writable: ["/data/runtimes"] }));
     expect(p.program).toBe("/bin/sh");
-    expect(p.args.slice(0, 2)).toEqual(["-c", ulimitScript(30, 512)]);
+    // Node gets room for its own memory above the heap cap, so the heap cap is what stops it.
+    expect(p.args.slice(0, 2)).toEqual(["-c", ulimitScript(30, 512 + NODE_NATIVE_MB)]);
     const rest = p.args.slice(2);
     expect(rest[0]).toBe("/usr/bin/bwrap");
     expect(rest.slice(rest.indexOf("--"))).toEqual(["--", "/opt/node/bin/node", "--max-old-space-size=512", "/tmp/t3-tool-x/calc.mjs"]);

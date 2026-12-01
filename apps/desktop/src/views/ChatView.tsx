@@ -1,10 +1,11 @@
+import { LogoMark } from "./Brand";
 import { AUTO_AGENT_ID, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
-import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import type { Pipeline } from "@t3lab/protocol";
@@ -83,7 +84,11 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
   );
 }
 
-/** A Code Mode script: the code, what it printed, and the tool calls it made as rows of their own. */
+/**
+ * A Code Mode script, written for people who do not read code: one line with what happened
+ * ("Ran 3 steps · Done"), the result the script printed, and the steps it took. The code and
+ * the limits are under "Technical details", closed.
+ */
 function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
   const children = (tool.children ?? []).map((id) => tools[id]).filter((x): x is ThreadTool => !!x);
@@ -92,33 +97,31 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   const [cls, labelKey] = TOOL_STATUS[tool.status];
   const s = tool.script;
   const count = s?.calls ?? children.length;
-  const facts = [t("chat.scriptCalls", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(" · ");
+  const output = tool.result !== undefined ? scriptOutputForUser(tool.result) : "";
+  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(" · ");
   return (
     <>
     <details className="tool-row script-row" open={asking || undefined}>
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
         <i className="codicon codicon-terminal" aria-hidden="true" />
-        <span className="t3-data tool-name">{t("chat.toolRunScript")}</span>
-        <span className="t3-data t3-faint tool-args">{facts}</span>
+        <span className="tool-name">{facts}</span>
         <span className="grow" />
         <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
-        <div className="t3-label">{t("chat.script")}</div>
-        <pre className="t3-data script-code">{codeOf(tool.args)}</pre>
-        {tool.result !== undefined && (
-          <>
-            <div className="t3-label">{t("chat.scriptOutput")}</div>
-            <pre className="t3-data">{tool.result}</pre>
-          </>
-        )}
-        {s?.limit && <p className="t3-muted hint">{t("chat.scriptLimit", { limit: s.limit })}</p>}
-        {children.length ? (
-          <div className="script-calls">
+        {tool.result !== undefined && (output ? <pre className="t3-data script-output">{output}</pre> : <p className="t3-faint hint">{t("chat.scriptNoOutput")}</p>)}
+        {children.length > 0 && (
+          <div className="script-calls" aria-label={t("chat.scriptStepsLabel")}>
             {children.map((c) => <ToolRow key={c.callId} tool={c} tools={tools} onOpenRef={onOpenRef} />)}
           </div>
-        ) : tool.status !== "running" && <p className="t3-faint hint">{t("chat.scriptNoCalls")}</p>}
+        )}
+        <details className="script-tech">
+          <summary className="t3-faint">{t("chat.scriptDetails")}</summary>
+          <pre className="t3-data script-code">{codeOf(tool.args)}</pre>
+          {s?.limit && <p className="t3-muted hint">{t("chat.scriptLimit", { limit: s.limit })}</p>}
+          {tool.result !== undefined && <pre className="t3-data">{tool.result}</pre>}
+        </details>
       </div>
     </details>
     {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
@@ -136,7 +139,7 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
     <details className="tool-row">
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <span className="t3-data tool-name">{tool.toolId === CODE_SEARCH_TOOL ? t("chat.toolFind") : toolLabel(tool)}</span>
+        <span className="t3-data tool-name">{toolLabel(tool)}</span>
         <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>
         <span className="grow" />
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
@@ -314,7 +317,8 @@ export function ChatView() {
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   const menuItems: MenuItem[] = useMemo(
     () =>
-      trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command }))
+      // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
+      trigger?.kind === "slash" ? [...filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
       : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
       : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
       : [],
@@ -325,7 +329,7 @@ export function ChatView() {
   }, [trigger?.kind, menuItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
-  const skillOpen = trigger?.kind === "skill";
+  const skillOpen = trigger?.kind === "skill" || trigger?.kind === "slash";
   useEffect(() => {
     if (!skillOpen) return;
     core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
@@ -691,7 +695,7 @@ export function ChatView() {
   const send = async () => {
     setHistoryTarget(undefined);
     const images = draft.images;
-    const atts = draft.attachments;
+    const atts = [...draft.attachments];
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
     if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
     // A group chat runs here: what the user writes goes to it (group.say), before its next turn.
@@ -710,7 +714,16 @@ export function ChatView() {
       }
       return;
     }
-    const body = text.trim() || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
+    // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
+    const slashed = slashSkill(text, skills);
+    if (slashed && slashed.skill.arguments.some((a) => a.required && !a.default)) {
+      setText(slashed.rest);
+      setSkillForm({ skill: slashed.skill, args: skillArgs(slashed.skill) });
+      return;
+    }
+    if (slashed && !atts.some((a) => a.key === `skill:${slashed.skill.id}`)) atts.push({ key: `skill:${slashed.skill.id}`, ref: skillRef(slashed.skill, {}) });
+    const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
+    const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
     if (!conv) {
@@ -937,6 +950,7 @@ export function ChatView() {
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
+                {start && <span className="start-mark"><LogoMark /></span>}
                 <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
                 {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
@@ -1003,6 +1017,8 @@ export function ChatView() {
                 ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
                 : orchestrationOfCall(thread, id)
                   ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
+                  // "Find tools" is the model looking up signatures: noise in the chat (it stays in Live graph and Sequence).
+                  : thread.tools[id]!.toolId === CODE_SEARCH_TOOL ? null
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">

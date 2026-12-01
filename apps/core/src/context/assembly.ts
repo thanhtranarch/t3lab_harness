@@ -105,6 +105,8 @@ export const summaryText = (summary: string): string =>
 export interface AssemblyInput {
   harness?: string;
   project?: string;
+  /** The skills the model may load with skills.use: one line each (Claude-style progressive disclosure). */
+  skills?: string;
   memories: Memory[];
   summary?: string;
   turns: Turn[];
@@ -142,6 +144,7 @@ export function assemble(input: AssemblyInput): Assembled {
   };
   fixed("harness", "Harness instructions", input.harness);
   fixed("project", "Project instructions", input.project);
+  fixed("skills", "Skills", input.skills);
   if (input.memories.length) {
     const m = sys(memoriesText(input.memories));
     messages.push(m);

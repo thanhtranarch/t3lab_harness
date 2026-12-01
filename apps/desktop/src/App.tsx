@@ -1,4 +1,7 @@
 import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
+import { LogoMark } from "./views/Brand";
+import { RailIcon, type RailIconName } from "./views/RailIcons";
+import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type Draft, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
@@ -23,21 +26,38 @@ const VIEWS = {
   settings: lazy(() => import("./views/SettingsView").then(({ SettingsView }) => ({ default: SettingsView }))),
 } satisfies Record<View, ComponentType>;
 
-const RAIL: { id: View; icon: string; label: MessageKey }[] = [
-  { id: "chat", icon: "comment-discussion", label: "app.railChat" },
-  { id: "drawings", icon: "layers", label: "app.railDrawings" },
-  { id: "models", icon: "symbol-structure", label: "app.railModels" },
-  { id: "knowledge", icon: "library", label: "app.railKnowledge" },
-  { id: "memory", icon: "bookmark", label: "app.railMemory" },
-  { id: "batch", icon: "checklist", label: "app.railBatch" },
-  { id: "skills", icon: "wand", label: "app.railSkills" },
-  { id: "agents", icon: "type-hierarchy-sub", label: "app.railAgents" },
-  { id: "improve", icon: "pulse", label: "app.railImprove" },
-  { id: "connections", icon: "plug", label: "app.railConnections" },
+const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
+  { id: "chat", label: "app.railChat" },
+  { id: "drawings", label: "app.railDrawings" },
+  { id: "models", label: "app.railModels" },
+  { id: "knowledge", label: "app.railKnowledge" },
+  { id: "memory", label: "app.railMemory" },
+  { id: "batch", label: "app.railBatch" },
+  { id: "skills", label: "app.railSkills" },
+  { id: "agents", label: "app.railAgents" },
+  { id: "improve", label: "app.railImprove" },
+  { id: "connections", label: "app.railConnections" },
 ];
+
+const THEME_LABEL: Record<ThemePref, MessageKey> = { system: "app.themeSystem", light: "app.themeLight", dark: "app.themeDark" };
+
+/** Light, dark or as the OS: applied to <html data-theme>, kept per PC, following the OS live for "system". */
+function useTheme(): [ThemePref, (p: ThemePref) => void] {
+  const [theme, set] = useState<ThemePref>(loadTheme);
+  useEffect(() => {
+    applyTheme(theme);
+    if (theme !== "system" || typeof matchMedia !== "function") return;
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const on = () => applyTheme("system");
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [theme]);
+  return [theme, (p) => (saveTheme(p), set(p))];
+}
 
 export function App() {
   const t = useT();
+  const [theme, setTheme] = useTheme();
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
   const ActiveView = VIEWS[view];
@@ -111,11 +131,7 @@ export function App() {
     <div className="app">
       <header className="titlebar">
         <div className="brand">
-          <svg className="mark" viewBox="0 0 28 28" aria-hidden="true">
-            <path d="M14 3l10 5.8v11.4L14 26 4 20.2V8.8z" fill="none" stroke="currentColor" strokeWidth="1.4" />
-            <path d="M4 8.8L14 14.6 24 8.8M14 14.6V26" fill="none" stroke="currentColor" strokeWidth="1.4" opacity=".55" />
-            <circle cx="14" cy="14.6" r="2.2" fill="var(--t3-data-1)" />
-          </svg>
+          <LogoMark />
           <span className="brand-name">T3Lab Harness</span>
         </div>
         <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
@@ -126,13 +142,17 @@ export function App() {
       <nav className="rail" aria-label={t("app.views")}>
         {RAIL.map((r) => (
           <button key={r.id} className="rail-btn" aria-current={view === r.id} title={t(r.label)} onClick={() => setView(r.id)}>
-            <i className={`codicon codicon-${r.icon}`} aria-hidden="true" />
+            <RailIcon name={r.id} />
             <span className="sr-only">{t(r.label)}</span>
           </button>
         ))}
         <span className="grow" />
+        <button className="rail-btn" title={t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })} onClick={() => setTheme(nextTheme(theme))}>
+          <RailIcon name={theme} />
+          <span className="sr-only">{t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })}</span>
+        </button>
         <button className="rail-btn" aria-current={view === "settings"} title={t("app.railSettings")} onClick={() => setView("settings")}>
-          <i className="codicon codicon-settings-gear" aria-hidden="true" />
+          <RailIcon name="settings" />
           <span className="sr-only">{t("app.railSettings")}</span>
         </button>
       </nav>

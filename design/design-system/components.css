@@ -45,7 +45,7 @@ html { scrollbar-color: var(--t3-surface-4) transparent; }
   display: inline-flex; align-items: center; justify-content: center; gap: var(--t3-sp-3);
   height: 30px; padding: 0 var(--t3-sp-5); border-radius: var(--t3-r-sm); border: 1px solid var(--t3-line-strong);
   background: transparent; color: var(--t3-text); font-weight: 550; font-size: var(--t3-fs-sm); cursor: pointer; white-space: nowrap;
-  transition: background var(--t3-dur-fast) ease, border-color var(--t3-dur-fast) ease, transform 160ms var(--t3-ease);
+  transition: background var(--t3-dur-fast) ease, border-color var(--t3-dur-fast) ease;
 }
 .t3-btn:hover { background: var(--t3-surface-3); }
 .t3-btn--primary { background: var(--t3-btn-primary-bg); color: var(--t3-btn-primary-fg); border-color: transparent; }
@@ -54,7 +54,7 @@ html { scrollbar-color: var(--t3-surface-4) transparent; }
 .t3-btn--danger { color: var(--t3-error); border-color: color-mix(in srgb, var(--t3-error) 45%, transparent); }
 .t3-btn--sm { height: 24px; padding: 0 var(--t3-sp-4); font-size: var(--t3-fs-sm); }
 .t3-btn[disabled] { opacity: .55; cursor: not-allowed; }
-.t3-btn:active:not([disabled]), .t3-icon-btn:active { transform: scale(.97); }
+.t3-btn:active:not([disabled]), .t3-icon-btn:active { background: var(--t3-surface-4); }
 .t3-icon-btn {
   display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--t3-r-sm);
   border: 0; background: transparent; color: var(--t3-text-2); cursor: pointer;
@@ -104,8 +104,7 @@ html { scrollbar-color: var(--t3-surface-4) transparent; }
 .t3-status--ring::before { background: none; border: 1.5px solid var(--c); width: 7px; height: 7px; }
 .t3-status--ok { --c: var(--t3-ok); } .t3-status--warn { --c: var(--t3-warn); } .t3-status--err { --c: var(--t3-error); } .t3-status--run { --c: var(--t3-running); }
 .t3-live { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: var(--t3-r-xs); background: var(--t3-live); color: #fff; font: 700 11px/1 var(--t3-font-display); letter-spacing: .04em; }
-.t3-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: t3-pulse var(--t3-pulse) infinite; }
-@keyframes t3-pulse { 50% { opacity: .25; } }
+.t3-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
 
 /* ── Toggle switch ── */
 .t3-switch { position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--t3-surface-4); border: 0; cursor: pointer; flex: none; transition: background var(--t3-dur); }

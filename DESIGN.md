@@ -129,19 +129,19 @@ spacing:
   assistant-width: 392px
 motion:
   hover:
-    duration: 120ms
+    duration: 80ms
     delay: 0ms
     timingFunction: ease
   state-change:
-    duration: 180ms
+    duration: 120ms
     delay: 0ms
     timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
   press:
-    duration: 160ms
+    duration: 0ms
     delay: 0ms
-    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
+    timingFunction: linear
   camera-move:
-    duration: 450ms
+    duration: 250ms
     delay: 0ms
     timingFunction: cubic-bezier(0.77, 0, 0.175, 1)
 components:
@@ -361,6 +361,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - Structure is drawn as lines, nodes and grids, not as boxes inside boxes.
 - The drawing sheet always stays white paper with print colours, so it matches the issued PDF.
 - Night is the default theme. Paper is the light theme for bright offices and print.
+- The app's light theme (`data-theme="light"`) is monochrome: an off-white canvas `#FAFAFA`, white tiles, neutral greys, black primary buttons shaped as pills. The start screen centres the T3 mark on a soft glow over a large, tightly tracked headline; in light it has no colour wash.
 
 ## Colors
 
@@ -471,12 +472,14 @@ Charts and drawings use sharp corners, except metro lines, which turn with a 9 p
 ## Motion & Micro-interaction
 
 Decide first whether something should move at all. Anything triggered from the keyboard, or seen dozens of times a day (rail switches, tabs, list rows, the command palette), does not animate.
-- **Hover** (`{motion.hover}`, 120 ms): background colour only.
-- **State change** (`{motion.state-change}`, 180 ms, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)`): switches, selection.
-- **Press** (`{motion.press}`, 160 ms): buttons scale to 0.97 while pressed.
-- **Camera move** (`{motion.camera-move}`, 450 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place.
+Keep motion minimal (the owner's call, 2026-12-01): short fades, no movement in the UI, nothing that runs while nothing changes.
+- **Hover** (`{motion.hover}`, 80 ms): background colour only.
+- **State change** (`{motion.state-change}`, 120 ms, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)`): switches, selection.
+- **Press** (`{motion.press}`, instant): the pressed background, no scale.
+- **Camera move** (`{motion.camera-move}`, 250 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place. The 3D view draws only when something changes (orbit, zoom, selection, a resize), never in an idle loop.
+- **Lists that filter while typing** change in place: no loading rows, no sections that appear and vanish between keys; earlier results stay until new ones arrive.
 - **Data never re-animates on mount or refresh.** The run diagram draws its messages one by one only when the user presses Replay.
-- **Live pulse:** the only loop, on the LIVE badge, because it is tied to a real live stream.
+- **No loops**, the LIVE badge included: it is a steady red dot.
 - **Never:** `ease-in` on UI, bounce, layout animation, counters, decorative loops, page-load sequences.
 - **Reduced motion:** movement and loops stop; colour and opacity fades stay, so state changes are still visible.
 
@@ -521,7 +524,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - **Tag:** the data colour as text on a 14% tint. Examples: `tag-agent-coordinator`, `tag-agent-revit`, `tag-running`.
 - **Chip:** a pill with a 6 px dot of the data colour, used for context items and counts.
 - **Status:** a dot plus text. `status-ok`, `status-warning` and `status-error` use a filled dot; idle uses a ring.
-- **`live-badge`**: red, uppercase, with the pulse.
+- **`live-badge`**: red, uppercase, with a steady dot.
 
 ### Viewer
 - **`float-toolbar`**: overlay panels for tools.

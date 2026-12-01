@@ -1,4 +1,5 @@
 import type { BusEvent, ConsentRequestedPayload, ConsentResolvedPayload, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
+import { LogoMark } from "../views/Brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
 import { CoreContext, OpenChatContext } from "../core/useCore";
@@ -48,13 +49,7 @@ function PhoneLanguage() {
 type Tab = "chats" | "approvals" | "device" | "batch";
 
 function Mark() {
-  return (
-    <svg className="mark" viewBox="0 0 28 28" aria-hidden="true">
-      <path d="M14 3l10 5.8v11.4L14 26 4 20.2V8.8z" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M4 8.8L14 14.6 24 8.8M14 14.6V26" fill="none" stroke="currentColor" strokeWidth="1.4" opacity=".55" />
-      <circle cx="14" cy="14.6" r="2.2" fill="var(--t3-data-1)" />
-    </svg>
-  );
+  return <LogoMark />;
 }
 
 /** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
@@ -102,7 +97,9 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
         {error && <p className="hint err" role="alert">{error}</p>}
         <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
       </form>
-      <p className="t3-faint hint">{t("phone.noAccount")}</p>
+      <p className="t3-faint hint remote-pair-note">{t("phone.noAccount")}</p>
+      {/* Preview builds only (VITE_DEMO): the desktop UI with recorded sample data, no PC behind it. */}
+      {import.meta.env.VITE_DEMO === "1" && <a className="remote-demo" href="?demo=1">{t("phone.demoLink")}</a>}
     </main>
   );
 }
