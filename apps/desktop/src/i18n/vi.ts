@@ -2953,6 +2953,9 @@ export const vi: Catalogue = {
     deleteName: "Xóa {name}",
     deleteConfirm: "Xóa {name}? Kho tri thức và bộ nhớ của dự án cũng bị xóa. Các chat vẫn còn, không thuộc dự án nào. File trong thư mục không bị động tới.",
     keep: "Giữ dự án",
+    projects: "Các dự án",
+    settingsMenu: "Cài đặt dự án…",
+    folderTitle: "Thư mục dự án: {path}. Bấm để đổi.",
     onlyProject: "Đây là dự án duy nhất. Hãy tạo dự án khác trước.",
   },
 };

@@ -2952,6 +2952,9 @@ export const en = {
     deleteName: "Delete {name}",
     deleteConfirm: "Delete {name}? Its knowledge bases and project memories are deleted too. Its chats stay, without a project. Files in the folder are not touched.",
     keep: "Keep project",
+    projects: "Projects",
+    settingsMenu: "Project settings…",
+    folderTitle: "Project folder: {path}. Click to change it.",
     onlyProject: "This is the only project. Make another one first.",
   },
 };

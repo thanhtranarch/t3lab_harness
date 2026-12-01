@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AppStateContext, type AppState } from "../core/appState";
 import { FolderField } from "./FolderField";
-import { NoFolderNote, ProjectBar } from "./ProjectBar";
+import { NoFolderNote, ProjectCrumb, shortPath } from "./ProjectBar";
 import { formOf, projectPatch, sameChecks } from "./ProjectDialog";
 
 const riverside: Project = { id: "p1", name: "Riverside", instructions: "Metric units.", rootFolder: "C:\\Projects\\Riverside", createdAt: "2026-12-01T00:00:00Z" };
@@ -34,20 +34,28 @@ describe("project dialog: one save for every field", () => {
   });
 });
 
-describe("project bar and the no-folder notes", () => {
-  it("lists the projects, shows the folder and offers settings and a new project", () => {
-    const html = renderToStaticMarkup(<AppStateContext.Provider value={appState(riverside)}><ProjectBar /></AppStateContext.Provider>);
+describe("project breadcrumb and the no-folder notes", () => {
+  it("shows the project and a short folder chip in the title bar; the menu stays closed until asked", () => {
+    const html = renderToStaticMarkup(<AppStateContext.Provider value={appState(riverside)}><ProjectCrumb /></AppStateContext.Provider>);
     expect(html).toContain('aria-label="Current project"');
-    expect(html).toContain(">Riverside</option>");
-    expect(html).toContain(">Harbour</option>");
-    expect(html).toContain("C:\\Projects\\Riverside");
-    expect(html).toContain('aria-label="Project settings"');
-    expect(html).toContain('aria-label="New project…"');
+    expect(html).toContain(">Riverside</span>");
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("…\\Projects\\Riverside");
+    expect(html).toContain("Project folder: C:\\Projects\\Riverside");
     expect(html).not.toContain("Choose folder…");
+    expect(html).not.toContain('role="menu"');
+  });
+
+  it("keeps the last two parts of a path", () => {
+    expect(shortPath("C:\\Projects\\Riverside\\Docs")).toBe("…\\Riverside\\Docs");
+    expect(shortPath("C:\\Jobs")).toBe("C:\\Jobs");
+    expect(shortPath("/home/me/jobs/tower")).toBe("…/jobs/tower");
+    expect(shortPath("\\\\server\\bim\\Riverside")).toBe("…\\bim\\Riverside");
   });
 
   it("offers Choose folder… where the project has no folder, never a text-only dead end", () => {
-    const bar = renderToStaticMarkup(<AppStateContext.Provider value={appState(noFolder)}><ProjectBar /></AppStateContext.Provider>);
+    const bar = renderToStaticMarkup(<AppStateContext.Provider value={appState(noFolder)}><ProjectCrumb /></AppStateContext.Provider>);
     expect(bar).toContain("Choose folder…");
     const note = renderToStaticMarkup(<AppStateContext.Provider value={appState(noFolder)}><NoFolderNote text="This project has no folder." /></AppStateContext.Provider>);
     expect(note).toContain("This project has no folder.");

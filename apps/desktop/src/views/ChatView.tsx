@@ -221,6 +221,11 @@ export function ChatView() {
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
+  /** Live graph and Sequence draw runs: the switch shows once the open chat has one (else Sequence would show the empty start). */
+  const hasRun = !!current && (!!replay || !!liveThread.activeRun || allEvents.some((e) => e.type === "run.started"));
+  useEffect(() => {
+    if (!hasRun) setTab("chat");
+  }, [hasRun]);
   const replayThread = useMemo(() => (replay ? shownEvents.filter((e) => e.conversationId === current).reduce(reduceThread, emptyThread) : undefined), [replay, shownEvents, current]);
   const thread = replayThread ?? liveThread;
   /** A group chat running in this chat: the composer writes to it (group.say). */
@@ -876,21 +881,23 @@ export function ChatView() {
 
       <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}`} aria-label={t("app.railChat")}>
         <div className="chat-top">
-        <div className="chat-head">
-          <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
-          <span className="grow" />
-          {!replay && runsToReplay.length > 0 && (
-            <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
-              <option value="">{t("chat.replayPick")}</option>
-              {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
-            </select>
-          )}
-          {!replay && current && liveThread.messages.length > 0 && (
-            <button className="t3-icon-btn" title={t("chat.exportMd")} aria-label={t("chat.exportMd")} onClick={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}>
-              <i className="codicon codicon-markdown" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        {(hasRun || (!!current && liveThread.messages.length > 0)) && (
+          <div className="chat-head">
+            {hasRun && <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />}
+            <span className="grow" />
+            {!replay && runsToReplay.length > 0 && (
+              <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+                <option value="">{t("chat.replayPick")}</option>
+                {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
+              </select>
+            )}
+            {!replay && current && liveThread.messages.length > 0 && (
+              <button className="t3-icon-btn" title={t("chat.exportMd")} aria-label={t("chat.exportMd")} onClick={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}>
+                <i className="codicon codicon-markdown" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
         {(tab !== "chat" || viewsOpened) && current && (
