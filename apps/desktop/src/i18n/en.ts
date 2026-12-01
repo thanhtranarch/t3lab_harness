@@ -1537,6 +1537,8 @@ export const en = {
     whatGets: "What the assistant gets",
     noSkills: "No skills yet.",
     required: "Required",
+    commandTag: "Command",
+    commandNote: "A command file (commands/{slug}.md, as in Claude Code). Type /{slug} and what to do: $ARGUMENTS in the file takes that text, $1, $2… its words.",
   },
   imp: {
     chModel: "model {model}",

@@ -1538,6 +1538,8 @@ export const vi: Catalogue = {
     whatGets: "Những gì trợ lý nhận",
     noSkills: "Chưa có kỹ năng nào.",
     required: "Bắt buộc",
+    commandTag: "Lệnh",
+    commandNote: "Một tệp lệnh (commands/{slug}.md, như trong Claude Code). Gõ /{slug} và việc cần làm: $ARGUMENTS trong tệp nhận đoạn văn đó, $1, $2… là từng từ.",
   },
   imp: {
     chModel: "model {model}",

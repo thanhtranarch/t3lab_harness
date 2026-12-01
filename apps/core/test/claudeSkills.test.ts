@@ -78,3 +78,36 @@ describe("Claude-style skills", () => {
     expect(tool.listTools()[0]!.risk).toBe("read");
   });
 });
+
+describe("command files (commands/<name>.md, as in Claude Code)", () => {
+  it("are read from the project, the data folder and ~/.claude, started with /name, and fill $ARGUMENTS and $1…", () => {
+    const { store, project, root } = setup();
+    mkdirSync(join(project, ".claude", "commands"), { recursive: true });
+    writeFileSync(join(project, ".claude", "commands", "check-door.md"), "---\ndescription: Checks one door\n---\nCheck door $1 on level $2. Note: $ARGUMENTS");
+    mkdirSync(join(project, ".t3lab", "commands"), { recursive: true });
+    writeFileSync(join(project, ".t3lab", "commands", "sheet-list.md"), "A command named like a skill: the skill wins.");
+    mkdirSync(join(root, "commands"), { recursive: true });
+    writeFileSync(join(root, "commands", "weekly-report.md"), "Write the weekly report for $ARGUMENTS.");
+    mkdirSync(join(root, "home", ".claude", "commands"), { recursive: true });
+    writeFileSync(join(root, "home", ".claude", "commands", "standup.md"), "Summarise yesterday.");
+    // A folder is not a command.
+    mkdirSync(join(project, ".t3lab", "commands", "folder"), { recursive: true });
+
+    const list = store.list("p1");
+    const check = list.find((s) => s.slug === "check-door")!;
+    expect(check).toMatchObject({ command: true, claude: true, source: "project", description: "Checks one door" });
+    expect(list.find((s) => s.slug === "sheet-list")).toMatchObject({ name: "Sheet list" });
+    expect(list.find((s) => s.slug === "sheet-list")?.command).toBeUndefined();
+    expect(list.find((s) => s.slug === "weekly-report")).toMatchObject({ command: true, source: "user" });
+    expect(list.find((s) => s.slug === "standup")).toMatchObject({ command: true, claude: true });
+    expect(list.some((s) => s.slug === "folder")).toBe(false);
+
+    expect(store.render(check.id, { ARGUMENTS: "D-104 L02 EI30 on escape" }, "p1").text).toBe("Check door D-104 on level L02. Note: D-104 L02 EI30 on escape");
+    expect(store.render(check.id, {}, "p1").text).toBe("Check door  on level . Note: ");
+    // A plain skill keeps a literal $1 (a price, say).
+    writeFileSync(join(project, ".t3lab", "skills", "price.md"), "---\nname: Price\n---\nCosts $1 per sheet.");
+    expect(store.render(store.list("p1").find((s) => s.slug === "price")!.id, { ARGUMENTS: "x" }, "p1").text).toBe("Costs $1 per sheet.");
+    // Commands in a Claude folder are edited there.
+    expect(() => store.delete(check.id, "p1")).toThrow(/Claude Code/);
+  });
+});
