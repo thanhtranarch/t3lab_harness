@@ -1296,6 +1296,6 @@ body:has(.remote-pair) { overflow: auto; }
 .mem-cols { display: grid; gap: 0 var(--t3-sp-9); align-items: start; }
 .mem-main { min-width: 0; }
 @media (min-width: 1280px) {
-  .mem-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .memory-view > .mem-cols { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mem-ctx > .section:first-child { margin-top: 0; }
 }
