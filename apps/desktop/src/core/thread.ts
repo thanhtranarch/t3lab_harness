@@ -175,6 +175,8 @@ export interface ThreadMessage {
   attachments?: MessageAttachment[];
   /** User messages sent with "Answer only from sources" on. */
   grounded?: boolean;
+  /** User messages sent with CLI mode on. */
+  lean?: boolean;
   /** Images the user attached. */
   images?: ImageAttachment[];
   model?: string;
@@ -395,6 +397,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(p.images?.length ? { images: p.images } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
         ...(p.grounded ? { grounded: true } : {}),
+        ...(p.lean ? { lean: true } : {}),
         // An external agent answers under its own name.
         ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),

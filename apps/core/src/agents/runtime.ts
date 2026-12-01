@@ -51,6 +51,8 @@ export interface AgentPrompt {
    * from cited passages; external agents get the rule as text, which they may not follow.
    */
   grounded?: boolean;
+  /** CLI mode: short plain answers, no UI blocks, tighter token savers (lean.ts). */
+  lean?: boolean;
   /** Auto model: the pool to pick this message's model from (the native agent; accountId and model are then not set). */
   autoPool?: ModelPool;
 }

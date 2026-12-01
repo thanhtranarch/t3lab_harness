@@ -16,6 +16,14 @@ import {
   type RunFailedPayload,
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
+  LEAN_INSTRUCTIONS,
+  LEAN_READ_CHARS,
+  LEAN_SAVERS,
+  READ_RESULT_SPEC,
+  MORE_TOOLS_SPEC,
+  narrowTools,
+  compactMessages,
+  trimToolResults,
   costOf,
   formatCost,
   priceFor,
@@ -167,9 +175,11 @@ export class NativeAgent implements AgentRuntime {
     // "Answer only from sources": its rules go first in the harness instructions.
     // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
     const answerIn = this.answerLanguage();
-    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view.
-    const blocks = specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
-    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, answerIn ?? ""].filter((x) => x.trim());
+    // CLI mode: short plain answers, no visual blocks, tighter token savers (lean.ts).
+    const lean = !!input.lean;
+    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view, and not in CLI mode.
+    const blocks = !lean && specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, lean ? LEAN_INSTRUCTIONS : "", answerIn ?? ""].filter((x) => x.trim());
     const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
 
     // Auto model: pick the cheapest pool model good enough for this message.
@@ -283,11 +293,12 @@ export class NativeAgent implements AgentRuntime {
       const ev = ctx.emit<ToolCallPayload>({ type: "tool.call", from: model, to: actor, payload: { callId: call.id, toolId: call.name, server: "harness", name: call.name.replace(/^harness__/, ""), args: call.args, risk: "read" } });
       let text: string;
       if (call.name === MORE_TOOLS_TOOL) {
-        auto!.expanded = true;
+        if (auto) auto.expanded = true;
+        else leanExpanded = true;
         text = "Every tool you may use is offered from your next turn.";
       } else {
         const a = (call.args ?? {}) as { callId?: unknown; offset?: unknown };
-        const max = auto!.plan.settings.savers.trimToolResultChars || 6000;
+        const max = auto ? auto.plan.settings.savers.trimToolResultChars || 6000 : LEAN_READ_CHARS;
         text = typeof a.callId === "string" ? readResultPart(ctx.history(), a.callId, typeof a.offset === "number" && a.offset >= 0 ? Math.floor(a.offset) : 0, max) : "Give the callId of the result to read.";
       }
       ctx.emit<ToolResultPayload>({ type: "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError: false, durationMs: 0 } });
@@ -308,6 +319,13 @@ export class NativeAgent implements AgentRuntime {
 
     /** A note for the next model after an answer in the wrong format (not stored). */
     let nudge: ChatMessage | undefined;
+    /** CLI mode without Auto: a tool result was cut (the result reader is offered from then on), and how many old blocks the summary covers. */
+    let leanCut = false;
+    let leanDrop = 0;
+    /** CLI mode without Auto: the model asked for every tool. */
+    let leanExpanded = false;
+    /** CLI mode: the tools of the message's kind ("other" keeps every tool), or undefined for all. */
+    const leanTools = lean && LEAN_SAVERS.narrowTools ? narrowTools(specs, { tag: classifyTask(input.text, input.grounded ? { grounded: true } : {}), needsTools: true }) : undefined;
 
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       g.step(maxSteps);
@@ -324,6 +342,15 @@ export class NativeAgent implements AgentRuntime {
       if (auto) {
         messages = auto.prepare(messages).messages;
         offered = auto.tools(specs);
+      } else if (lean) {
+        // The same savers as Auto, tighter: cut long results (readable on demand), summarise old turns sooner.
+        const trimmed = trimToolResults(messages, LEAN_SAVERS.trimToolResultChars);
+        if (trimmed.savedChars > 0) leanCut = true;
+        const c = compactMessages(trimmed.messages, { maxTokens: LEAN_SAVERS.compactAtTokens, keepRecent: LEAN_SAVERS.keepRecent, target: Math.floor(LEAN_SAVERS.compactAtTokens * 0.6), dropBlocks: leanDrop });
+        leanDrop = c.dropBlocks;
+        messages = c.messages;
+        const base = leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
+        offered = leanCut && specs.length ? [...base, READ_RESULT_SPEC] : base;
       }
       if (nudge) {
         messages = [...messages, nudge];
@@ -485,7 +512,7 @@ export class NativeAgent implements AgentRuntime {
       // While Auto can still move up, a repeated call moves the run to a stronger model instead of stopping it.
       const canMove = () => !!auto && auto.next() !== undefined;
       for (const call of calls) {
-        if (auto && isHarnessTool(call.name)) {
+        if ((auto || lean) && isHarnessTool(call.name)) {
           await harnessTool(call);
           continue;
         }

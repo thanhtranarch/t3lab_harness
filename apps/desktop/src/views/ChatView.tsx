@@ -241,6 +241,8 @@ export function ChatView() {
   /** A knowledge base of the project has "grounded by default" on. */
   const [groundedDefault, setGroundedDefault] = useState(false);
   const [hasKnowledge, setHasKnowledge] = useState(false);
+  /** CLI mode: the user's choice per chat ("" = a chat not created yet). */
+  const [leanPick, setLeanPick] = useState<Record<string, boolean>>({});
 
   /* ── Composer keys: `/` commands and `@` mentions (step 17) ── */
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -680,8 +682,12 @@ export function ChatView() {
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
         ...(grounded ? { grounded: true } : {}),
+        ...(lean ? { lean: true } : {}),
       });
-      if (!current) setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
+      if (!current) {
+        setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
+        setLeanPick((g) => ({ ...g, [conv!]: lean }));
+      }
     } catch (err) {
       // Give the draft back so nothing the user wrote or marked is lost.
       setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : atts }));
@@ -787,6 +793,10 @@ export function ChatView() {
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
   const grounded = groundedPick[current ?? ""] ?? (lastUser ? !!lastUser.grounded : groundedDefault);
   /** Which runs were grounded, and their numbered passages, for the answer chips. */
+  /** CLI mode: the user's choice for this chat, else the last question's. */
+  const lean = leanPick[current ?? ""] ?? !!lastUser?.lean;
+  /** Runs asked in CLI mode: their answers are shown as plain text, without views. */
+  const leanRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.lean && m.runId ? [m.runId] : []))), [thread.messages]);
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
@@ -925,8 +935,8 @@ export function ChatView() {
                 </div>
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
-              <div className={m.role === "user" ? "u-bubble" : "a-text"}>
-                {m.role === "assistant" && !m.streaming && m.text ? (
+              <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
+                {m.role === "assistant" && !m.streaming && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
@@ -1141,6 +1151,11 @@ export function ChatView() {
                 </button>
               )}
               {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost ground-toggle cli-toggle" aria-pressed={lean}
+                title={usesModel ? t("chat.cliTitle") : t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") })}
+                onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: !lean }))}>
+                <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.cliMode")}
+              </button>
               <span className="grow" />
               {usesModel && meter && (
                 <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>

@@ -643,6 +643,8 @@ body:has(.remote-pair) { overflow: auto; }
 .ground-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .ground-toggle[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
 .ground-toggle[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
+/* CLI mode answers: plain mono text, dense. */
+.a-text--cli { font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); line-height: 1.45; }
 .source-panel { grid-template-rows: auto auto auto minmax(0, 1fr); }
 .source-title { margin: 0; font-size: var(--t3-fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-path { margin: 0; padding: 0 16px 8px; overflow-wrap: anywhere; }
