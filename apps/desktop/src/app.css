@@ -1299,3 +1299,8 @@ body:has(.remote-pair) { overflow: auto; }
   .memory-view > .mem-cols { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .mem-ctx > .section:first-child { margin-top: 0; }
 }
+
+/* The Turn on notice and the key form open right under their agent's row. */
+.agent-notice-row > td { padding-top: 0; }
+.agent-notice--row { margin-top: 0; padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.agent-row--open > td { border-bottom-color: transparent; }

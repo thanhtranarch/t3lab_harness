@@ -2898,6 +2898,8 @@ export const vi: Catalogue = {
     agentsLead: "Bật một agent để dùng nó trong chat. Agent hỏi bạn trước khi thay đổi bất cứ thứ gì.",
     pipeLead: "Pipeline chạy các agent lần lượt; mỗi bước nhận kết quả của bước trước.",
     howInstall: "Cách cài đặt",
+    acceptTurnOn: "Tôi hiểu, bật lên",
+    readNotice: "Đọc thông báo bên dưới",
     skillsLead: "Hướng dẫn dùng lại: gõ /tên trong khung soạn tin, hoặc cứ hỏi và trợ lý chọn đúng skill.",
   },
   greet: {

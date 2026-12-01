@@ -2897,6 +2897,8 @@ export const en = {
     agentsLead: "Turn on an agent to use it in the chat. It asks you before it changes anything.",
     pipeLead: "A pipeline runs agents one after another; each step gets the previous step's output.",
     howInstall: "How to install",
+    acceptTurnOn: "I understand, turn on",
+    readNotice: "Read the notice below",
     skillsLead: "Reusable instructions: type /name in the composer, or just ask and the assistant picks the right skill.",
   },
   greet: {
