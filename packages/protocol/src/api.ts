@@ -120,6 +120,8 @@ export const RequestSchemas = {
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
     /** "Answer only from sources": the native agent searches first and answers from cited passages only; external agents get the rule as text. */
     grounded: z.boolean().optional(),
+    /** CLI mode: short plain answers without visual blocks, and fewer tokens per request (lean.ts). */
+    lean: z.boolean().optional(),
     /** Auto model (the native agent): the Core picks a model of the Assistant's pool per message; accountId and model are not needed. */
     autoModel: z.boolean().optional(),
   }),

@@ -20,7 +20,7 @@ import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { pathToFileURL } from "node:url";
-import { acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
+import { LEAN_PROMPT_FOR_AGENTS, acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
@@ -341,6 +341,8 @@ class AcpSession implements AgentSession {
     blocks.push(...attachmentBlocks(input.attachments ?? [], this.cwd, !!this.caps.promptCapabilities?.embeddedContext));
     // "Answer only from sources": rules as text only; we cannot force the agent's search or check its answer.
     if (input.grounded) blocks.push({ type: "text", text: GROUNDED_PROMPT_FOR_AGENTS });
+    // CLI mode: the same rules as text; the agent may not follow them.
+    if (input.lean) blocks.push({ type: "text", text: LEAN_PROMPT_FOR_AGENTS });
     blocks.push({ type: "text", text: input.text });
 
     // Stopped while the session was still starting: an abort listener added now would never

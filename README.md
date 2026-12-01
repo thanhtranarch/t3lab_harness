@@ -383,6 +383,15 @@ The Assistant and agents from Builder → Agents can run on **Auto** instead of 
 - **Learning:** a finished Auto run counts for its model, a move up counts against the model it left, and thumbs up / down on an answer counts either way; outcomes lose half their weight every 14 days. Improve → Agent router shows "Learned from N real runs", what each model learned per tag, and the savings against always using the strongest pool model.
 - **Where to set it:** the chat's provider list starts with **Auto** (the Assistant's pool, set in Improve → Agent router); the agent wizard's model step has **Auto** (the default for new agents) or **Fixed**. Agents saved before Auto stay Fixed. Settings are in `auto-model.json`, what runs taught in `auto-learning.json`.
 
+## CLI mode and Code Mode (fewer tokens when you do not need a visual review)
+
+The composer has one answer-view control: **Visual** (default: tables, element lists, sheets) or **CLI**.
+
+- **CLI** answers in short plain text (no tables, views or preamble; ids, numbers and paths stay exact), keeps your reasoning level, and sends much less: long tool results are cut with a way to read on, and older turns are summarised sooner.
+- **Tools run from scripts (Code Mode).** In CLI mode the Assistant gets two tools instead of every tool's definition: one finds tool signatures, the other runs a short JavaScript script that calls the tools, loops, filters and counts, and prints only the result. Tool results the script does not print never reach the model. Reading 30 files to find doors without a fire rating took about 84 % fewer request tokens in the tests.
+- **Safe by design:** scripts run in a QuickJS interpreter (WebAssembly) in a worker of the Core, with no files, network, processes or timers, on Windows as on macOS and Linux, with time, memory and call limits. Every tool call a script makes is checked like a direct call: reads run, writes ask you or go to the change set, Read-only refuses them. The chat shows the script, what it printed and each call it made.
+- **When scripts are off:** for "Only from sources" questions (the answer must read what it cites), when you turn them off in Improve → Agent router → Auto model, when the IT policy says `codeMode: "off"`, or after two failed scripts in a run (the run goes on with direct tool calls). External agents get the CLI rules as text only.
+
 ## Improve (self-improvement)
 
 Two loops, both measured and both under your control:

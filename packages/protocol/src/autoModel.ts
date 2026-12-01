@@ -65,6 +65,8 @@ export const AutoModelSettingsSchema = z.object({
   escalation: AutoEscalationSchema.default({}),
   /** Real outcomes lose half their weight after this many days. */
   halfLifeDays: z.number().min(1).max(365).default(14),
+  /** CLI mode runs the Assistant's tools from scripts (Code Mode, codeMode.ts). Off: CLI mode uses the lean savers only. */
+  codeMode: z.boolean().default(true),
 });
 export type AutoModelSettings = z.infer<typeof AutoModelSettingsSchema>;
 export const DEFAULT_AUTO_SETTINGS: AutoModelSettings = AutoModelSettingsSchema.parse({});
@@ -134,11 +136,12 @@ export interface TaskProfile {
 const TOOL_WORDS = /\b(files?|folders?|open|read|write|save|list|pdf|drawings?|sheets?|models?|revit|autocad|knowledge|search|find|check|count|export|import|rename|delete|create)\b|tệp|thư mục|mở|đọc|ghi|lưu|tìm|kiểm tra|đếm|xuất|nhập|đổi tên|xóa|tạo/i;
 const LONG_MESSAGE = 1500;
 
-export function profileTask(i: { text: string; images?: number; grounded?: boolean; toolsAvailable: boolean; promptTokens: number; mustKeepTokens?: number }): TaskProfile {
+export function profileTask(i: { text: string; images?: number; grounded?: boolean; toolsAvailable: boolean; promptTokens: number; mustKeepTokens?: number; code?: boolean }): TaskProfile {
   const tag = classifyTask(i.text, i.grounded ? { grounded: true } : {});
-  const needsTools = i.toolsAvailable && (tag !== "other" || TOOL_WORDS.test(i.text));
+  // Code Mode (CLI mode): every tool goes through a script, and writing one is harder than a call.
+  const needsTools = i.toolsAvailable && (!!i.code || tag !== "other" || TOOL_WORDS.test(i.text));
   const needsImages = (i.images ?? 0) > 0;
-  const points = (needsTools ? 1 : 0) + (i.grounded || tag === "knowledge" ? 1 : 0) + (i.text.length > LONG_MESSAGE ? 1 : 0) + (needsImages ? 1 : 0);
+  const points = Math.min(4, (needsTools ? 1 : 0) + (i.grounded || tag === "knowledge" ? 1 : 0) + (i.text.length > LONG_MESSAGE ? 1 : 0) + (needsImages ? 1 : 0) + (i.code ? 1 : 0));
   return { tag, needsTools, needsImages, promptTokens: i.promptTokens, mustKeepTokens: Math.min(i.promptTokens, i.mustKeepTokens ?? i.promptTokens), points };
 }
 

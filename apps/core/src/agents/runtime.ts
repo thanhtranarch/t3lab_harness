@@ -51,6 +51,8 @@ export interface AgentPrompt {
    * from cited passages; external agents get the rule as text, which they may not follow.
    */
   grounded?: boolean;
+  /** CLI mode: short plain answers, no UI blocks, tighter token savers (lean.ts). */
+  lean?: boolean;
   /** Auto model: the pool to pick this message's model from (the native agent; accountId and model are then not set). */
   autoPool?: ModelPool;
 }
@@ -94,8 +96,14 @@ export interface TurnContext {
    * The Runner also refuses a call to a tool outside it, so a model cannot call around the list.
    */
   tools?(): ToolSpec[];
-  /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
-  runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
+  /**
+   * Runs a harness tool: tool.call, permission if it writes, tool.result. `parent`: the call is made
+   * by a Code Mode script; its events point to the harness__code_run call (envelope parentId and
+   * payload parentCallId), and they never go back to the model as messages.
+   */
+  runTool(call: { id: string; name: string; args: unknown }, from: Actor, opts?: { parent?: { eventId: string; callId: string } }): Promise<ToolRunResult>;
+  /** The risk class of a harness tool (Code Mode: search results and the script's write policy). Missing: unknown. */
+  toolRisk?(name: string): ToolRisk | undefined;
   /**
    * The agent wants to do something itself (an ACP permission request, a file write
    * through the client). Asks the user through the Permission Engine; `causedBy` is

@@ -880,6 +880,56 @@ keep one fixed model". Rules in `packages/protocol/src/autoModel.ts` (pure), the
   ladder model, and the request tokens the savers left out (tools, trim, compaction).
   `autoModel.stats` feeds Improve → Agent router ("Learned from N real runs", savings, per-tag rows).
 
+#### CLI mode and Code Mode (answer view: Visual | CLI)
+
+The owner's request of 2026-12-01: a mode for work that needs no visual review, with the fewest
+tokens and no loss of understanding, without more toggles that confuse. The composer has one
+answer-view control, **Visual | CLI**; `chat.send` carries it as `lean` (stored on the user
+message, so the control restores per chat). Code Mode is not a control of its own: it is how CLI
+mode runs tools.
+
+- **CLI mode** (`packages/protocol/src/lean.ts`): `LEAN_INSTRUCTIONS` (short plain text, exact ids
+  and numbers, narrow tool calls), no `t3ui` instructions, tighter savers than Auto's
+  (`LEAN_SAVERS`: results cut at 2500 characters with `harness__read_result`, summaries from about
+  12 000 tokens, keep 4 blocks; with scripts off, only the tag's tools plus `harness__more_tools`).
+  The reasoning level stays as the user set it. External agents get the rules as text only.
+- **Code Mode** (`packages/protocol/src/codeMode.ts`, `apps/core/src/code/`): the model gets
+  `harness__code_search` (typed one-line signatures built from each tool's JSON Schema, with its
+  risk) and `harness__code_run` (JavaScript, the body of an async function, `await
+  tools.<server>.<name>(args)`), plus the Hub's tools, which stay direct. The instructions list
+  the servers and tool names. Only what the script prints or returns goes back to the model.
+  - **Sandbox:** QuickJS compiled to WebAssembly, a new worker thread and a new instance per
+    script (`code/worker.ts`, bundled as `core/codeWorker.mjs`). Inside there is no `require`,
+    `import`, `process`, `fetch`, timers or files, the same on every OS. Limits (`CODE_LIMITS`):
+    750 ms of computing between two tool calls and 5 s in all (waiting for tools and approvals is
+    free), 64 MB, 50 tool calls, 1 MB per result handed in, 50 000 characters out. A watchdog ends
+    the worker when one native operation keeps it busy past the limits; Stop ends it at once.
+  - **Bridge:** every call goes through `TurnContext.runTool` with `parent`, so the Runner's
+    allow list, permission verdict and approval, change-set staging and Revit preview, tool
+    timeout and events apply unchanged. The nested `tool.call`, `tool.result` and
+    `permission.*` events carry the envelope `parentId` (the `harness__code_run` call event) and
+    `parentCallId`; `eventToMessage` leaves their results out of the model's history. Scripts may
+    not call `harness__*` or `hub__*` tools. After one refused write, later writes of the same
+    script are refused without asking. The same script three times is a tool loop.
+  - **When it is on:** `lean && setting && policy && !grounded && worth it` (the tool definitions
+    cost more than the two code tools and their instructions). The setting is `codeMode` in
+    `auto-model.json` (Improve → Agent router → Auto model, default on); the IT policy field
+    `codeMode: "off"` overrides it. Grounded questions keep direct tools: they must read the
+    passages they cite. Two failed scripts in a run (syntax, runtime error or a limit, not a
+    refusal) turn scripts off for the rest of the run, with a note to the model.
+  - **Auto model:** a Code Mode run profiles as needing tools with one more difficulty point;
+    a failed script counts as invalid tool input for escalation.
+  - **Combinations:** Visual: unchanged. CLI + "Only from sources": CLI rules, no scripts. CLI +
+    read-only: scripts read, writes are refused and throw. CLI + external agents: rules as text.
+    Delegated, pipeline, parallel and group child runs do not inherit CLI mode. Agent presets
+    behave like the Assistant, limited to their tool list.
+  - **UI:** the `harness__code_run` row shows the script, its output, a summary (calls, failed,
+    denied) and the calls it made as indented rows with their own approval cards; it opens while
+    one of them asks. Answers of CLI questions show as monospaced plain text.
+  - **Measured** (`apps/core/test/codeMode.test.ts`): reading 30 files and reporting the doors
+    without a fire rating sent about 9100 request tokens with direct calls in CLI mode and about
+    1500 with one script (−84 %).
+
 ### 5.3 Event envelope (the bus message schema)
 
 Every thing that happens becomes one append-only event.
@@ -2897,6 +2947,9 @@ Windows. We use layers:
 2. **Clean environment:** children get a minimal environment; only their own secrets.
 3. **Folder scope:** built-in file tools and ACP file requests are limited to the project
    folder (after resolving symlinks and `..`).
+   **Code Mode scripts** (5.2) do not depend on the OS: they run in QuickJS (WebAssembly) in a
+   worker thread with no files, network, processes or timers, and reach nothing but the harness
+   tools, each call checked like a direct one.
 4. **Supply chain:** pinned versions and hashes, a reviewed catalogue with trust levels,
    lifecycle scripts disabled where possible, clear "community" warning.
 5. **Network label:** the catalogue states if a server needs the internet; shown to the user.
@@ -3425,6 +3478,7 @@ JSON Schema, which the C# and Python sides use for checks.
 | External Revit and AutoCAD add-ins (2026-11-30) | The add-ins moved to their own repositories (thanhtranarch/t3lab_mcp-revit, t3lab_mcp-cad); `apps/revit-addin`, `apps/autocad-addin`, `apps/core/src/addin`, the named-pipe bridge, the NSIS hooks and the add-in parts of packaging, release and the offline pack are removed, and CI builds no add-in (Windows build only on main and non-draft PRs, docs-only PRs skipped). `addins.lock.json` pins each release (tag, asset, SHA-256, supported versions); one-click Install / Check / Update / Remove in Connections (`hostAddins.*`, user only) downloads the pinned zip, checks hash and contents and runs its installer; the Core talks to the running add-ins over their TCP wire (port scan, health, tools/list, tools/call, auth token) and offers their tools through the Permission Engine with risk from MCP annotations; contract test against the pinned snapshots; `addins-bump.yml` keeps the lock in step. Degraded: Revit / AutoCAD change set Apply, project checks after Apply, batch runs (see 6.7). Not tested on Windows with the real zips yet. |
 | Revit change sets with the external add-in (2026-11-30) | With T3Lab Revit MCP ≥ 1.2.0 and its `dry_run` capability (5.8, 6.7): Revit write tools that list `preview_token` are previewed with `dry_run` and staged as one change set per call (rows from the add-in's `changes`, created / deleted elements kept, warnings and errors, `can_apply`); Apply sends the same arguments with `preview_token` (one Undo step); `stale_preview` → Preview again (`changeset.repreview`); `can_apply: false` → Apply off with the reasons; project checks after Apply through `get_warnings` and `query_elements`. Without `dry_run` (older add-in, AutoCAD) or on `dry_run_unsupported`: direct write after asking, as before. Tests against a fake add-in that follows the contract, and the contract test against the 1.2.0 snapshot. **Not verified:** the roll-back and apply inside a real Revit; 1.2.0 is not released or pinned yet. |
 | v2: Auto model (the owner's request of 2026-11-30, after the agent wizard) | See 5.2 "Auto model". `packages/protocol/src/autoModel.ts` (pool, settings and savers schemas, price order, `profileTask`, `fitsWindow`, `chooseAutoModel`, `nextStronger`, `blendScore` and decay, `narrowTools`, `trimToolResults`, `compactMessages`, escalation checks, `model.switched` payload); `AgentPresetSchema` gains `modelMode` (`auto` / `fixed`; none = Fixed) and `pool`; events `model.switched` and `run.started.autoModel`; run summary `switches`. Core: `AutoModelService` (`auto-model.json`, `auto-learning.json`), `AutoRun`, the cascade in `NativeAgent.turn`, `Runner` (`autoModel` option, `SendInput.autoModel`, `AgentRuntime.autoPool`), the router keeps its last scores (`routing-scores.json`), Anthropic top-level prompt caching. RPCs `autoModel.get` / `set` / `stats` / `feedback` (UI token only, on `DEVICE_NEVER_METHODS`); `chat.send` takes `autoModel`. UI: the chat's provider list starts with Auto (the default once the Assistant has a pool), each answer keeps its model line, switch chips, thumbs up / down on answers of our own models; the agent wizard's model step has Auto (default) / Fixed with the pool picker (`AutoPool.tsx`, filtered by tools, images and window); Improve → Agent router edits the Assistant's pool and shows "Learned from N real runs", per-tag rows and savings; English and Vietnamese (`auto.*`). Tests: `packages/protocol/src/autoModel.test.ts`; `apps/core/test/autoModel.test.ts` with fake providers and model lists (pick by scores and by heuristic, capability and window filters, every trigger, the cap, the cost budget stop, the IT policy, the summary on a switch to a smaller window, tool narrowing and escape, result trimming and read-on, compaction with a stable prefix, measured savings on the built-in tools, learning, votes and decay, Auto and Fixed presets, RPCs, the Anthropic cache flag); `apps/desktop/src/views/AutoPool.test.tsx`. **Decisions:** the Assistant's pool starts empty, so the chat keeps the picked model until a pool is set (then Auto is the default); a pool that includes cloud models is the user's consent where the Core cannot ask, otherwise the fallback consent card is used; savers apply to Auto runs only, so Fixed runs send exactly what they sent before. **Not done:** escalation inside an external agent's run (Auto is for native agents); a model the provider does not list is assumed to call tools; prompt caching for Bedrock (`cachePoint`) and Gemini explicit caches; token counts are estimates (4 characters per token); no eval run is started by itself (learning uses real runs only); tool narrowing uses fixed server lists per tag, MCP extension tools need the escape |
+| v2: CLI mode and Code Mode (the owner's request of 2026-12-01) | See 5.2 "CLI mode and Code Mode". `packages/protocol/src/lean.ts` and `codeMode.ts` (specs, instructions, limits, `schemaType`, `toolSignature`, `searchTools`, `toolIndex`, `formatScriptResult`); `chat.send.lean`, `MessageCreatedPayload.lean`, `parentCallId` on tool and permission payloads, `ToolResultPayload.script`; `AutoModelSettings.codeMode`; IT policy `codeMode`. Core: `apps/core/src/code/sandbox.ts` and `worker.ts` (QuickJS 0.32, MIT, a worker per script), `TurnContext.runTool(…, { parent })` and `toolRisk`, the Code Mode branch of `NativeAgent.turn`, `AutoRun.afterScript`. UI: the Visual / CLI control, script rows with nested calls, the switch in Improve → Agent router. Tests: `packages/protocol/src/codeMode.test.ts`, `apps/core/test/codeSandbox.test.ts` (no ambient authority, limits, watchdog, stop), `codeMode.test.ts` (nesting, approvals, refusals, read-only, fallback, loop guard, cancel, measured), `leanMode.test.ts`, the thread reducer. **Not done:** Code Mode for external agents through the Hub; limits as user settings; a check on a real Windows PC with Revit tools. |
 
 #### Next steps, in order (each one is one small PR)
 

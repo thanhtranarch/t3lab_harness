@@ -16,6 +16,26 @@ import {
   type RunFailedPayload,
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
+  LEAN_INSTRUCTIONS,
+  LEAN_READ_CHARS,
+  LEAN_SAVERS,
+  READ_RESULT_SPEC,
+  MORE_TOOLS_SPEC,
+  CODE_FALLBACK_NOTE,
+  CODE_LIMITS,
+  CODE_RUN_TOOL,
+  CODE_SEARCH_TOOL,
+  CODE_SPECS,
+  codeInstructions,
+  estimateToolSpecs,
+  formatScriptResult,
+  searchTools,
+  toolIndex,
+  type CodeTool,
+  type DrawingRef,
+  narrowTools,
+  compactMessages,
+  trimToolResults,
   costOf,
   formatCost,
   priceFor,
@@ -40,8 +60,14 @@ import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome 
 import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
 import type { AutoPlanner } from "./autoModel.js";
 import { AutoRun, estimateRequest, isHarnessTool } from "./cascade.js";
+import { runScript } from "../code/sandbox.js";
 
-const HARNESS_ACTOR = (name: string): Actor => ({ kind: "tool", id: name, label: name === MORE_TOOLS_TOOL ? "More tools" : "Read more of a result" });
+const HARNESS_LABEL: Record<string, string> = { [MORE_TOOLS_TOOL]: "More tools", [READ_RESULT_TOOL]: "Read more of a result", [CODE_SEARCH_TOOL]: "Find tools", [CODE_RUN_TOOL]: "Run script" };
+const HARNESS_ACTOR = (name: string): Actor => ({ kind: "tool", id: name, label: HARNESS_LABEL[name] ?? name });
+/** Code Mode: tools a script may not call (the harness's own, and the Hub's, which stay direct tools). */
+const NOT_FROM_SCRIPTS = /^(harness|hub)__/;
+/** A tool result that means the call was refused (runner.ts), not that the tool failed. */
+const REFUSED = /^(Not allowed|The user did not allow|This tool changes data and no one)/;
 const sideOf = (c: PoolCandidate) => ({ accountId: c.accountId, model: c.model, label: c.label });
 
 /** Characters of new text between two repeat checks (the check is cheap, but not free). */
@@ -93,6 +119,8 @@ export interface NativeAgentOptions {
   planner?: AutoPlanner;
   /** Auto model for every turn of this agent (an Auto agent preset); a prompt's autoPool also turns it on. */
   autoPool?: ModelPool;
+  /** CLI mode may run tools from scripts (Code Mode): the user's setting and the IT policy. Missing: on. */
+  codeMode?: () => boolean;
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -135,6 +163,7 @@ export class NativeAgent implements AgentRuntime {
   private readonly pinnedModel: { accountId: string; model: string } | undefined;
   private readonly planner: AutoPlanner | undefined;
   private readonly ownPool: ModelPool | undefined;
+  private readonly codeMode: () => boolean;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -148,6 +177,7 @@ export class NativeAgent implements AgentRuntime {
     this.pinnedModel = opts.fixedModel;
     this.planner = opts.planner;
     this.ownPool = opts.autoPool;
+    this.codeMode = opts.codeMode ?? (() => true);
   }
 
   async start(): Promise<AgentSession> {
@@ -167,10 +197,22 @@ export class NativeAgent implements AgentRuntime {
     // "Answer only from sources": its rules go first in the harness instructions.
     // "Agent answers in" (12.2) adds one line after them; the UI language does not change it.
     const answerIn = this.answerLanguage();
-    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view.
-    const blocks = specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
-    const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, answerIn ?? ""].filter((x) => x.trim());
-    const instructions = parts.length ? parts.join("\n\n") : set?.instructions;
+    // CLI mode: short plain answers, no visual blocks, tighter token savers (lean.ts).
+    const lean = !!input.lean;
+    // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view, and not in CLI mode.
+    const blocks = !lean && specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    // Code Mode (codeMode.ts): CLI mode runs the tools from scripts, unless the setting or the IT
+    // policy says no, the question is grounded (it must read its passages), or the tools are too few to save anything.
+    const scriptable: CodeTool[] = specs.filter((s) => !NOT_FROM_SCRIPTS.test(s.name)).map((s) => ({ spec: s, ...(ctx.toolRisk?.(s.name) ? { risk: ctx.toolRisk(s.name)! } : {}) }));
+    const index = toolIndex(scriptable);
+    const codeText = codeInstructions(index);
+    let codeOn = lean && !input.grounded && scriptable.length > 0 && this.codeMode() && estimateToolSpecs(scriptable.map((t) => t.spec)) > estimateToolSpecs([...CODE_SPECS]) + Math.ceil(codeText.length / 4);
+    const direct = specs.filter((s) => NOT_FROM_SCRIPTS.test(s.name));
+    const instructionsFor = (code: boolean) => {
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
+      return parts.length ? parts.join("\n\n") : set?.instructions;
+    };
+    let instructions = instructionsFor(codeOn);
 
     // Auto model: pick the cheapest pool model good enough for this message.
     const pool = fixed ? undefined : (given.autoPool ?? this.ownPool);
@@ -181,7 +223,7 @@ export class NativeAgent implements AgentRuntime {
       // What cannot be summarised away: the instructions, the tool definitions and the new message.
       const lastUser = raw.map((m) => m.role as string).lastIndexOf("user");
       const keep = [...raw.filter((m) => m.role === "system"), ...(lastUser >= 0 ? [raw[lastUser]!] : [])];
-      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, specs), mustKeepTokens: estimateRequest(keep, specs) });
+      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, specs), mustKeepTokens: estimateRequest(keep, specs), ...(codeOn ? { code: true } : {}) });
       if ("error" in plan) return { finishReason: "error", failed: { code: "bad_request", message: plan.error, retryable: false } };
       auto = new AutoRun(plan, { uiBlocks: !!blocks, text: input.text, costOn: (c, tin, tout) => (c.local ? 0 : c.price ? costOf(c.price, tin, tout) : undefined) });
       const c = auto.current;
@@ -277,17 +319,63 @@ export class NativeAgent implements AgentRuntime {
       }
     };
 
-    /** Auto's own tools: answered here, recorded like any tool call. */
+    /** Code Mode: failed scripts in this run (a weak model goes back to direct tools). */
+    let codeFailures = 0;
+    /** Runs one Code Mode script; its tool calls are nested under the harness__code_run call. */
+    const codeRun = async (call: { id: string; args: unknown }, ev: { id: string }): Promise<Omit<ToolResultPayload, "callId" | "toolId" | "durationMs">> => {
+      if (!codeOn) return { text: CODE_FALLBACK_NOTE, isError: true };
+      const code = (call.args as { code?: unknown } | null)?.code;
+      if (typeof code !== "string" || !code.trim()) return { text: "Give the script in `code`.", isError: true };
+      let n = 0;
+      let refusedWrite = false;
+      const refs: DrawingRef[] = [];
+      const r = await runScript(code, {
+        toolIds: scriptable.map((t) => t.spec.name),
+        signal: ctx.signal,
+        onCall: async (toolId, args) => {
+          if (NOT_FROM_SCRIPTS.test(toolId)) return { text: `${toolId} cannot be called from a script.${toolId.startsWith("hub__") ? " Call it directly." : ""}`, isError: true };
+          const risk = ctx.toolRisk?.(toolId);
+          // One refused write is enough: the script does not get to ask again and again in a loop.
+          if (refusedWrite && risk !== "read") return { text: "Not run: an earlier change in this script was refused. Stop and tell the user.", isError: true, denied: true };
+          const res = await ctx.runTool({ id: `${call.id}.${++n}`, name: toolId, args }, model, { parent: { eventId: ev.id, callId: call.id } });
+          const denied = res.isError && REFUSED.test(res.text);
+          if (denied && risk !== "read") refusedWrite = true;
+          if (res.refs) refs.push(...res.refs.slice(0, Math.max(0, 100 - refs.length)));
+          return { text: res.text, isError: res.isError, denied };
+        },
+      });
+      const failed = !!r.report.error && r.report.limit !== "stopped";
+      auto?.afterScript(failed);
+      let text = formatScriptResult(r);
+      if (failed && ++codeFailures >= CODE_LIMITS.failuresBeforeFallback) {
+        codeOn = false;
+        instructions = instructionsFor(false);
+        text += `\n${CODE_FALLBACK_NOTE}`;
+      }
+      return { text, isError: !!r.report.error, script: r.report, ...(refs.length ? { refs } : {}) };
+    };
+
+    /** The harness's own tools (Auto, CLI mode, Code Mode): answered here, recorded like any tool call. */
     const harnessTool = async (call: { id: string; name: string; args: unknown }): Promise<void> => {
       const actor = HARNESS_ACTOR(call.name);
+      const t0 = Date.now();
       const ev = ctx.emit<ToolCallPayload>({ type: "tool.call", from: model, to: actor, payload: { callId: call.id, toolId: call.name, server: "harness", name: call.name.replace(/^harness__/, ""), args: call.args, risk: "read" } });
+      if (call.name === CODE_RUN_TOOL) {
+        const out = await codeRun(call, ev);
+        ctx.emit<ToolResultPayload>({ type: out.isError ? "tool.error" : "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, durationMs: Date.now() - t0, ...out } });
+        return;
+      }
       let text: string;
-      if (call.name === MORE_TOOLS_TOOL) {
-        auto!.expanded = true;
+      if (call.name === CODE_SEARCH_TOOL) {
+        const a = (call.args ?? {}) as { query?: unknown; server?: unknown; limit?: unknown };
+        text = searchTools(scriptable, { ...(typeof a.query === "string" ? { query: a.query } : {}), ...(typeof a.server === "string" ? { server: a.server } : {}), ...(typeof a.limit === "number" ? { limit: a.limit } : {}) });
+      } else if (call.name === MORE_TOOLS_TOOL) {
+        if (auto) auto.expanded = true;
+        else leanExpanded = true;
         text = "Every tool you may use is offered from your next turn.";
       } else {
         const a = (call.args ?? {}) as { callId?: unknown; offset?: unknown };
-        const max = auto!.plan.settings.savers.trimToolResultChars || 6000;
+        const max = auto ? auto.plan.settings.savers.trimToolResultChars || 6000 : LEAN_READ_CHARS;
         text = typeof a.callId === "string" ? readResultPart(ctx.history(), a.callId, typeof a.offset === "number" && a.offset >= 0 ? Math.floor(a.offset) : 0, max) : "Give the callId of the result to read.";
       }
       ctx.emit<ToolResultPayload>({ type: "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError: false, durationMs: 0 } });
@@ -308,6 +396,13 @@ export class NativeAgent implements AgentRuntime {
 
     /** A note for the next model after an answer in the wrong format (not stored). */
     let nudge: ChatMessage | undefined;
+    /** CLI mode without Auto: a tool result was cut (the result reader is offered from then on), and how many old blocks the summary covers. */
+    let leanCut = false;
+    let leanDrop = 0;
+    /** CLI mode without Auto: the model asked for every tool. */
+    let leanExpanded = false;
+    /** CLI mode: the tools of the message's kind ("other" keeps every tool), or undefined for all. */
+    const leanTools = lean && LEAN_SAVERS.narrowTools ? narrowTools(specs, { tag: classifyTask(input.text, input.grounded ? { grounded: true } : {}), needsTools: true }) : undefined;
 
     for (let step = 0; step < maxSteps && !ctx.signal.aborted; step++) {
       g.step(maxSteps);
@@ -323,7 +418,16 @@ export class NativeAgent implements AgentRuntime {
       // Auto: cut long results and summarise old turns first, then offer the tools (the result reader only once something was cut).
       if (auto) {
         messages = auto.prepare(messages).messages;
-        offered = auto.tools(specs);
+        offered = codeOn ? [...direct, ...CODE_SPECS, ...(auto.wasCut ? [READ_RESULT_SPEC] : [])] : auto.tools(specs);
+      } else if (lean) {
+        // The same savers as Auto, tighter: cut long results (readable on demand), summarise old turns sooner.
+        const trimmed = trimToolResults(messages, LEAN_SAVERS.trimToolResultChars);
+        if (trimmed.savedChars > 0) leanCut = true;
+        const c = compactMessages(trimmed.messages, { maxTokens: LEAN_SAVERS.compactAtTokens, keepRecent: LEAN_SAVERS.keepRecent, target: Math.floor(LEAN_SAVERS.compactAtTokens * 0.6), dropBlocks: leanDrop });
+        leanDrop = c.dropBlocks;
+        messages = c.messages;
+        const base = codeOn ? [...direct, ...CODE_SPECS] : leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
+        offered = leanCut && specs.length ? [...base, READ_RESULT_SPEC] : base;
       }
       if (nudge) {
         messages = [...messages, nudge];
@@ -485,7 +589,13 @@ export class NativeAgent implements AgentRuntime {
       // While Auto can still move up, a repeated call moves the run to a stronger model instead of stopping it.
       const canMove = () => !!auto && auto.next() !== undefined;
       for (const call of calls) {
-        if (auto && isHarnessTool(call.name)) {
+        if ((auto || lean) && isHarnessTool(call.name)) {
+          // The same script again and again is a loop, as for any tool.
+          const looped = call.name === CODE_RUN_TOOL && lim.toolLoop ? loops.before(call) : undefined;
+          if (looped && !canMove()) {
+            g.stop("tool_loop", looped);
+            break;
+          }
           await harnessTool(call);
           continue;
         }

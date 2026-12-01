@@ -1,6 +1,7 @@
-import { AUTO_AGENT_ID, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
+import { usePolicy } from "../core/policy";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
@@ -62,6 +63,7 @@ function argSummary(args: unknown): string {
 }
 
 const toolLabel = (t: ThreadTool) => (t.server ? `${t.server} · ${t.name}` : t.name);
+const codeOf = (args: unknown) => (typeof (args as { code?: unknown } | null)?.code === "string" ? (args as { code: string }).code : "");
 const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
 
 /** Buttons that open the sheets a tool result points to; the first few, then a count. */
@@ -81,8 +83,52 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
   );
 }
 
-function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: DrawingRef) => void }) {
+/** A Code Mode script: the code, what it printed, and the tool calls it made as rows of their own. */
+function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
+  const children = (tool.children ?? []).map((id) => tools[id]).filter((x): x is ThreadTool => !!x);
+  // Open while a call of the script waits for the user, so its approval is in sight.
+  const asking = children.some((c) => c.status === "asking");
+  const [cls, labelKey] = TOOL_STATUS[tool.status];
+  const s = tool.script;
+  const count = s?.calls ?? children.length;
+  const facts = [t("chat.scriptCalls", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(" · ");
+  return (
+    <>
+    <details className="tool-row script-row" open={asking || undefined}>
+      <summary>
+        <span className={`t3-status ${cls}`} aria-hidden="true" />
+        <i className="codicon codicon-terminal" aria-hidden="true" />
+        <span className="t3-data tool-name">{t("chat.toolRunScript")}</span>
+        <span className="t3-data t3-faint tool-args">{facts}</span>
+        <span className="grow" />
+        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+      </summary>
+      <div className="tool-body">
+        <div className="t3-label">{t("chat.script")}</div>
+        <pre className="t3-data script-code">{codeOf(tool.args)}</pre>
+        {tool.result !== undefined && (
+          <>
+            <div className="t3-label">{t("chat.scriptOutput")}</div>
+            <pre className="t3-data">{tool.result}</pre>
+          </>
+        )}
+        {s?.limit && <p className="t3-muted hint">{t("chat.scriptLimit", { limit: s.limit })}</p>}
+        {children.length ? (
+          <div className="script-calls">
+            {children.map((c) => <ToolRow key={c.callId} tool={c} tools={tools} onOpenRef={onOpenRef} />)}
+          </div>
+        ) : tool.status !== "running" && <p className="t3-faint hint">{t("chat.scriptNoCalls")}</p>}
+      </div>
+    </details>
+    {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
+    </>
+  );
+}
+
+function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
+  const t = useT();
+  if (tool.toolId === CODE_RUN_TOOL) return <ScriptRow tool={tool} tools={tools ?? {}} onOpenRef={onOpenRef} />;
   const [cls, labelKey] = tool.staged && tool.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATUS[tool.status];
   const label = t(labelKey);
   return (
@@ -90,7 +136,7 @@ function ToolRow({ tool, onOpenRef }: { tool: ThreadTool; onOpenRef: (r: Drawing
     <details className="tool-row">
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <span className="t3-data tool-name">{toolLabel(tool)}</span>
+        <span className="t3-data tool-name">{tool.toolId === CODE_SEARCH_TOOL ? t("chat.toolFind") : toolLabel(tool)}</span>
         <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>
         <span className="grow" />
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
@@ -241,6 +287,11 @@ export function ChatView() {
   /** A knowledge base of the project has "grounded by default" on. */
   const [groundedDefault, setGroundedDefault] = useState(false);
   const [hasKnowledge, setHasKnowledge] = useState(false);
+  /** CLI mode: the user's choice per chat ("" = a chat not created yet). */
+  const [leanPick, setLeanPick] = useState<Record<string, boolean>>({});
+  /** The "run tools from scripts" setting (Auto model settings); undefined until loaded. */
+  const [codeModeSetting, setCodeModeSetting] = useState<boolean>();
+  const policyState = usePolicy();
 
   /* ── Composer keys: `/` commands and `@` mentions (step 17) ── */
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -484,6 +535,7 @@ export function ChatView() {
       setAccounts(a);
       const pool = autoSet?.assistant.models.length ?? 0;
       setAutoPoolSize(pool);
+      if (autoSet) setCodeModeSetting(autoSet.codeMode);
       // Auto when the Assistant has an Auto pool; else the agent profile (Improve view) names the default; else a provider with a key; else the offline mock.
       const p = prof?.current?.profile;
       if (p && a.some((x) => x.id === p.accountId)) preferred.current = { accountId: p.accountId, model: p.model };
@@ -680,8 +732,12 @@ export function ChatView() {
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
         ...(grounded ? { grounded: true } : {}),
+        ...(lean ? { lean: true } : {}),
       });
-      if (!current) setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
+      if (!current) {
+        setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
+        setLeanPick((g) => ({ ...g, [conv!]: lean }));
+      }
     } catch (err) {
       // Give the draft back so nothing the user wrote or marked is lost.
       setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : atts }));
@@ -787,6 +843,13 @@ export function ChatView() {
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
   const grounded = groundedPick[current ?? ""] ?? (lastUser ? !!lastUser.grounded : groundedDefault);
   /** Which runs were grounded, and their numbered passages, for the answer chips. */
+  /** CLI mode: the user's choice for this chat, else the last question's. */
+  const lean = leanPick[current ?? ""] ?? !!lastUser?.lean;
+  /** What the answer-view control does now, in one line (the same rules as the Core: native.ts). */
+  const scriptsOff = policyState?.policy.codeMode === "off" ? "chat.viewCliPolicy" : codeModeSetting === false ? "chat.viewCliNoScripts" : grounded ? "chat.viewCliGrounded" : undefined;
+  const viewTitle = !lean ? t("chat.viewVisualTitle") : !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle");
+  /** Runs asked in CLI mode: their answers are shown as plain text, without views. */
+  const leanRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.lean && m.runId ? [m.runId] : []))), [thread.messages]);
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
@@ -925,8 +988,8 @@ export function ChatView() {
                 </div>
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
-              <div className={m.role === "user" ? "u-bubble" : "a-text"}>
-                {m.role === "assistant" && !m.streaming && m.text ? (
+              <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
+                {m.role === "assistant" && !m.streaming && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
@@ -939,8 +1002,8 @@ export function ChatView() {
               {m.toolCallIds?.map((id) => thread.tools[id] && (thread.delegations[id]
                 ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
                 : orchestrationOfCall(thread, id)
-                  ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
-                  : <ToolRow key={id} tool={thread.tools[id]!} onOpenRef={app.openDrawing} />))}
+                  ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
+                  : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
                   {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
@@ -1141,6 +1204,15 @@ export function ChatView() {
                 </button>
               )}
               {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
+              {/* One answer-view control: Visual, or CLI (plain answers, fewer tokens, tools from scripts). */}
+              <div className="view-mode" role="group" aria-label={t("chat.viewMode")} title={viewTitle}>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={!lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))}>
+                  <i className="codicon codicon-table" aria-hidden="true" /> {t("chat.viewVisual")}
+                </button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: true }))}>
+                  <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
+                </button>
+              </div>
               <span className="grow" />
               {usesModel && meter && (
                 <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>

@@ -1,5 +1,6 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  ScriptReport,
   AgentHandoffPayload,
   Memory,
   PermissionWhy,
@@ -78,6 +79,12 @@ export interface ThreadTool {
   remote?: { caller: string; agent: string };
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
+  /** Code Mode: the harness__code_run call whose script made this call. */
+  parentCallId?: string;
+  /** Code Mode: the calls this script made, in order (a harness__code_run row). */
+  children?: string[];
+  /** Code Mode: what the script did. */
+  script?: ScriptReport;
 }
 
 /** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
@@ -175,6 +182,8 @@ export interface ThreadMessage {
   attachments?: MessageAttachment[];
   /** User messages sent with "Answer only from sources" on. */
   grounded?: boolean;
+  /** User messages sent with CLI mode on. */
+  lean?: boolean;
   /** Images the user attached. */
   images?: ImageAttachment[];
   model?: string;
@@ -395,6 +404,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(p.images?.length ? { images: p.images } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
         ...(p.grounded ? { grounded: true } : {}),
+        ...(p.lean ? { lean: true } : {}),
         // An external agent answers under its own name.
         ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
@@ -422,8 +432,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}) }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}), ...(p.parentCallId ? { parentCallId: p.parentCallId } : {}) }, base);
       if (state.tools[p.callId]) return next;
+      // A call a Code Mode script made: it goes under the script's row, not in a row of its own.
+      if (p.parentCallId) {
+        const parent = next.tools[p.parentCallId];
+        return parent ? { ...next, tools: { ...next.tools, [p.parentCallId]: { ...parent, children: [...(parent.children ?? []), p.callId] } } } : next;
+      }
       // An external agent reports its own tool calls: put them under the message it is writing.
       const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
       if (streaming && e.from.kind === "agent") {
@@ -470,7 +485,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}) });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}), ...(p.script ? { script: p.script } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {

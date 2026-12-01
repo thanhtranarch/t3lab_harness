@@ -108,7 +108,7 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
-  it("knows the seventeen documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
+  it("knows the eighteen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
   });
 });

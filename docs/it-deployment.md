@@ -125,6 +125,7 @@ Connections update without a restart. What happens per field:
 | `cliAccess` | `core.json` is removed and open CLI connections are cut | `core.json` is written again (when CLI access was asked for) |
 | `extensions` | mcp.json and Extensions servers stop (their settings stay) | mcp.json and `extensions.json` are read again and their servers start |
 | `userTools` | Builder tools are no longer offered to agents and cannot be saved or tested (they stay saved) | They are offered again |
+| `codeMode` | The next CLI mode message runs its tools directly, without scripts | Scripts are used again (if the user's setting is on) |
 | `mcpCatalog` | Saved catalogue connections not allowed stop (they stay saved) | They start again |
 | `cloudProviders` | Accounts not allowed are dropped from the list | They come back |
 | `cloudFallback` | Cloud targets are skipped from the next request | Allowed again |
@@ -154,6 +155,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
+| `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |

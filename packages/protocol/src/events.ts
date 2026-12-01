@@ -112,6 +112,8 @@ export interface MessageCreatedPayload {
   toolCalls?: { id: string; name: string; args: unknown }[];
   /** User messages: "Answer only from sources" was on for this question. The chat's toggle restores from it. */
   grounded?: boolean;
+  /** User messages: CLI mode was on for this question. The chat's toggle restores from it. */
+  lean?: boolean;
 }
 export interface MessageDeltaPayload {
   messageId: string;

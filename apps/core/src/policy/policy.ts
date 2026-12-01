@@ -8,7 +8,7 @@ import {
   policyAllowsCli,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
-  policyAllowsExtensions, policyAllowsUserTools,
+  policyAllowsExtensions, policyAllowsUserTools, policyAllowsCodeMode,
   policyAllowsLan,
   policyAllowsRemote,
   policyManages,
@@ -157,6 +157,10 @@ export class OrgPolicy {
   }
   userTools(): boolean {
     return policyAllowsUserTools(this.policy);
+  }
+  /** CLI mode may run tools from scripts (Code Mode). */
+  codeMode(): boolean {
+    return policyAllowsCodeMode(this.policy);
   }
   agent(id: string): boolean {
     return policyAllowsAgent(this.policy, id);

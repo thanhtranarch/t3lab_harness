@@ -2,6 +2,7 @@
  * Tools agents can use. Built-in tools and MCP tools look the same to the
  * Orchestrator. Every call goes through the Permission Engine (section 9.3).
  */
+import type { ScriptReport } from "./codeMode.js";
 import type { DrawingRef } from "./drawings.js";
 import type { KnowledgeToolResult } from "./knowledge.js";
 import type { JsonSchema } from "./provider.js";
@@ -90,6 +91,8 @@ export interface ToolCallPayload {
   staged?: boolean;
   /** What the Permission Engine decided before the call, and why (9.3). */
   permission?: PermissionWhy;
+  /** Code Mode: the harness__code_run call whose script made this call (its events also carry parentId). */
+  parentCallId?: string;
 }
 
 export interface ToolResultPayload {
@@ -103,6 +106,10 @@ export interface ToolResultPayload {
   refs?: DrawingRef[];
   /** knowledge.search: the queries that ran and the numbered passages the answer may cite as [n]. */
   knowledge?: KnowledgeToolResult;
+  /** Code Mode: the harness__code_run call whose script made this call. */
+  parentCallId?: string;
+  /** Code Mode: what the script of a harness__code_run call did. */
+  script?: ScriptReport;
 }
 
 export interface PermissionRequestedPayload {
@@ -119,6 +126,8 @@ export interface PermissionRequestedPayload {
   via?: { agentId: string; label: string; conversationId: string; runId: string };
   /** A remote caller (A2A, 9.8) started the run: who (the key's name) and which published agent. Only Allow once / Deny are offered. */
   remote?: { caller: string; agent: string };
+  /** Code Mode: the harness__code_run call whose script asks. */
+  parentCallId?: string;
 }
 
 export interface PermissionResolvedPayload {

@@ -52,6 +52,7 @@ import {
   type AgentDescriptor,
   type MessageCreatedPayload,
   type RunFailedPayload,
+  LEAN_PROMPT_FOR_AGENTS,
 } from "@t3lab/protocol";
 import { fmtDuration } from "../orchestrator/guards.js";
 import { parseSse } from "../providers/sse.js";
@@ -613,6 +614,7 @@ class A2aSession implements AgentSession {
     }
     for (const a of input.attachments ?? []) parts.push({ text: `${attachmentModelText(a)}\n\n` });
     if (input.grounded) parts.push({ text: `${GROUNDED_PROMPT_FOR_AGENTS}\n\n` });
+    if (input.lean) parts.push({ text: `${LEAN_PROMPT_FOR_AGENTS}\n\n` });
     let skipped = 0;
     for (const img of input.images ?? []) {
       if (acceptsMode(cfg.card.inputModes, img.mediaType)) parts.push({ raw: img.data, mediaType: img.mediaType, ...(img.label ? { filename: img.label } : {}) });
