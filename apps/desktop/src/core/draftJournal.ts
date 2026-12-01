@@ -6,6 +6,8 @@
 import type { Draft } from "./appState";
 
 export const DRAFT_KEY = "desktop";
+/** Each chat keeps its own draft; a new chat (no conversation yet) uses DRAFT_KEY. */
+export const draftKeyFor = (conversationId: string | undefined) => (conversationId ? `${DRAFT_KEY}:${conversationId}`.slice(0, 100) : DRAFT_KEY);
 export const DRAFT_SAVE_DELAY_MS = 500;
 /** Images are left out above this size, so the text and the chips are always kept. */
 export const DRAFT_IMAGE_BUDGET = 6_000_000;

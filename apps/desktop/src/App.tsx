@@ -5,7 +5,7 @@ import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./c
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type Draft, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
-import { DRAFT_KEY, DRAFT_SAVE_DELAY_MS, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
+import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
@@ -84,22 +84,34 @@ export function App() {
     return () => { active = false; };
   }, [client]);
 
-  // Draft journal (P4): give back the draft the Core kept, then save each change after a short pause.
+  // Draft journal (P4): each chat keeps its own draft in the Core. Opening a chat saves the draft
+  // being left at once and gives back the one the Core kept for the chat; each change is saved
+  // after a short pause.
   const draftLoaded = useRef(false);
+  const draftKey = useRef<string>();
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
   useEffect(() => {
-    if (!client || draftLoaded.current) return;
-    let active = true;
-    void client.call("draft.get", { key: DRAFT_KEY }).then((r) => {
-      if (!active) return;
+    if (!client) return;
+    const key = draftKeyFor(conversationId);
+    if (draftKey.current === key) return;
+    if (draftKey.current !== undefined && draftLoaded.current) void client.call("draft.save", { key: draftKey.current, draft: toStored(draftNow.current) }).catch(() => {});
+    const first = draftKey.current === undefined;
+    draftKey.current = key;
+    draftLoaded.current = false;
+    if (!first) setDraftState({ text: "", images: [], attachments: [] });
+    // An answer for a chat that is no longer open is dropped.
+    void client.call("draft.get", { key }).then((r) => {
+      if (draftKey.current !== key) return;
       draftLoaded.current = true;
       const saved = fromStored(r?.draft);
       if (saved) setDraftState((d) => (isEmptyDraft(d) ? saved : d));
-    }).catch(() => { if (active) draftLoaded.current = true; });
-    return () => { active = false; };
-  }, [client]);
+    }).catch(() => { if (draftKey.current === key) draftLoaded.current = true; });
+  }, [client, conversationId]);
   useEffect(() => {
-    if (!client || !draftLoaded.current) return;
-    const timer = setTimeout(() => void client.call("draft.save", { key: DRAFT_KEY, draft: toStored(draft) }).catch(() => {}), DRAFT_SAVE_DELAY_MS);
+    if (!client || !draftLoaded.current || !draftKey.current) return;
+    const key = draftKey.current;
+    const timer = setTimeout(() => void client.call("draft.save", { key, draft: toStored(draft) }).catch(() => {}), DRAFT_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [client, draft]);
 
