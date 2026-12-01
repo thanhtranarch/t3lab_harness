@@ -1,9 +1,11 @@
-import { MAX_SKILL_CHARS, renderSkill, type Project, type Skill, type SkillArgument, type SkillSource } from "@t3lab/protocol";
+import { MAX_SKILL_CHARS, renderSkill, type Skill, type SkillArgument, type SkillSource } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState, type SkillDraft } from "../core/appState";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { NoFolderButton } from "./ProjectBar";
+import { Lead } from "./Sections";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -34,9 +36,8 @@ export function SkillsView() {
 function ProjectSkills({ projectId, initial }: { projectId: string; initial?: SkillDraft }) {
   const t = useT();
   const core = useCore();
-  const { setSkillDraft } = useAppState();
+  const { setSkillDraft, project } = useAppState();
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState<Draft | undefined>(() => initial && { ...empty, body: initial.body });
   const [fromChat, setFromChat] = useState(initial);
@@ -46,10 +47,8 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   const savingRef = useRef(false);
   const [testArgs, setTestArgs] = useState<Record<string, string>>({});
 
-  const project = projects.find((p) => p.id === projectId);
   const load = useCallback(() => void core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills).catch((e: Error) => setError(e.message)), [core, projectId]);
   useEffect(load, [load]);
-  useEffect(() => void core.call("project.list", {}).then(setProjects).catch(() => {}), [core]);
 
   const current = skills.find((s) => s.id === selected) ?? skills[0];
   const clearSource = () => {
@@ -113,9 +112,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   return (
     <main className="main-span t3-tile scroll-view skills-view" aria-label={t("composer.skills")}>
       <h1 className="t3-display">{t("composer.skills")}</h1>
-      <p className="t3-muted lead">
-        {t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
-      </p>
+      <Lead text={t("nav.skillsLead")} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })} />
       <div className="row-actions skills-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>
       </div>
@@ -154,6 +151,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
                     <option value="user">{t("skills.mySkills")}</option>
                     <option value="project" disabled={!project?.rootFolder}>{t("labels.ruleProject")}{project?.rootFolder ? "" : ` ${t("skills.noFolder")}`}</option>
                   </select>
+                  {!project?.rootFolder && !editingId && <NoFolderButton className="t3-btn t3-btn--sm t3-btn--ghost skills-folder-btn" />}
                 </label>
                 <label className="t3-field"><span className="t3-label">{t("skills.forAgent")}</span><input className="t3-input" value={draft.agent} onChange={(e) => setDraft({ ...draft, agent: e.target.value })} placeholder={t("skills.anyAgent")} /></label>
               </div>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { keychain, serverKeyHint, inShell } from "../core/secrets";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /**
  * Claude, OpenAI and Gemini by API key. The key goes to the Core at once (the account appears in
@@ -58,7 +59,7 @@ export function KeyProviders({ accounts, onChange }: { accounts: ProviderAccount
   return (
     <section className="key-providers" aria-labelledby="key-providers-title">
       <h3 id="key-providers-title" className="t3-label">{t("keys.title")}</h3>
-      <p className="t3-muted hint">{t("keys.lead")}</p>
+      <Lead hint text={`${t("keys.lead")} ${t("keys.noSignIn")}`} />
       <ul className="key-list">
         {KEY_PROVIDER_KINDS.map((kind) => {
           const p = KEY_PROVIDERS[kind];
@@ -88,7 +89,6 @@ export function KeyProviders({ accounts, onChange }: { accounts: ProviderAccount
         })}
       </ul>
       {error && <p className="hint err" role="alert">{error}</p>}
-      <p className="t3-faint hint">{t("keys.noSignIn")}</p>
     </section>
   );
 }

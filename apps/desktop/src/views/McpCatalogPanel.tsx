@@ -1,8 +1,10 @@
 import type { McpCatalogItem, McpCatalogSources, Project } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { useAppState } from "../core/appState";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { FolderField } from "./FolderField";
 
 const STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
   unsupported: ["t3-status--ring", "mcp.unsupported"],
@@ -26,6 +28,7 @@ const short = (h: string | undefined) => (h ? `${h.replace(/^sha512-/, "sha512-"
 export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
   const t = useT();
   const core = useCore();
+  const { projectId: currentProject } = useAppState();
   const [items, setItems] = useState<McpCatalogItem[]>([]);
   const [sources, setSources] = useState<McpCatalogSources>();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -90,7 +93,8 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
             const label = t(labelKey);
             const error = errors[s.id];
             const pkg = s.runtime !== "bridge";
-            const project = projectFor[s.id] ?? s.projectId ?? projects[0]?.id ?? "";
+            // The current project (project bar) when it has a folder, else the first project with one.
+            const project = projectFor[s.id] ?? s.projectId ?? projects.find((p) => p.id === currentProject)?.id ?? projects[0]?.id ?? "";
             // Entries the IT policy does not allow (mcpCatalog) cannot be installed or connected.
             const canConnect = !s.managed && (s.state === "ready" || (s.state === "error" && !s.fromMcpJson)) && (!s.projectScoped || !!project);
             const showInstall = !pkg && (s.state === "not-installed" || s.state === "unsupported");
@@ -125,7 +129,14 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                       <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => void run(s.id, "disconnect")}>{t("mcp.disconnect")}</button>
                     )}
                     {pkg && !s.managed && s.state === "not-installed" && s.installCommands?.length ? (
-                      <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => setConfirmInstall(confirmInstall === s.id ? undefined : s.id)}>{t("mcp.installDots")}</button>
+                      confirmInstall === s.id ? (
+                        <>
+                          <button className="t3-btn t3-btn--sm t3-btn--primary" autoFocus disabled={isBusy} onClick={() => void run(s.id, "install")}>{busy === `install:${s.id}` ? t("ocr.installing") : t("mcp.installNow")}</button>
+                          <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={isBusy} onClick={() => setConfirmInstall(undefined)}>{t("common.cancel")}</button>
+                        </>
+                      ) : (
+                        <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => setConfirmInstall(s.id)}>{t("mcp.installDots")}</button>
+                      )
                     ) : null}
                     {pkg && s.projectScoped && s.installed && s.state !== "connected" && (
                       <select className="t3-select" value={project} onChange={(e) => setProjectFor((m) => ({ ...m, [s.id]: e.target.value }))} aria-label={t("mcp.folderFor", { name: s.name })}>
@@ -147,38 +158,45 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                 {(showInstall || confirmInstall === s.id || pathFor === s.id || error || (s.detail && s.state !== "connected" && s.state !== "unsupported")) && (
                   <tr className="catalog-more">
                     <td colSpan={5}>
-                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
+                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && confirmInstall !== s.id && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
                       {error && error !== s.detail && <p className="hint err" role="alert">{error}</p>}
                       {s.python && s.state !== "connected" && <p className="t3-faint hint">Python: <span className="t3-data">{s.python}</span></p>}
                       {confirmInstall === s.id && s.package && (
-                        <div className="catalog-install" data-testid={`install-${s.id}`}>
-                          <span className="t3-label">{t("mcp.runsExactly")} {s.network === "internet" ? t("mcp.dlInternet") : t("mcp.dlOnce")}</span>
-                          {s.installCommands!.map((c, i) => <code key={i} className="t3-data catalog-cmd">{c}</code>)}
-                          <p className="t3-faint hint">
-                            {s.package.name} <span className="t3-data">{s.package.version}</span>
-                            {s.package.integrity ? <> · npm integrity <span className="t3-data">{short(s.package.integrity)}</span></> : null}
-                            {s.package.wheelSha256 ? <> · wheel sha256 <span className="t3-data">{short(s.package.wheelSha256)}</span></> : null}
-                            {" "}· lock sha256 <span className="t3-data">{short(s.package.lockSha256)}</span> {t("mcp.pinned", { n: s.package.lockedPackages })}
+                        <div className="catalog-confirm" data-testid={`install-${s.id}`}>
+                          <p className="t3-muted hint">
+                            {t("nav.installSummary", { name: s.package.name, version: s.package.version, n: s.package.lockedPackages })}
+                            {s.network === "internet" ? ` ${t("nav.usesInternet")}` : ""}
                           </p>
-                          {s.verified && <p className="t3-faint hint">{t("mcp.checked", { what: s.verified })}</p>}
-                          <div className="row-actions">
-                            <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => void run(s.id, "install")}>{busy === `install:${s.id}` ? t("ocr.installing") : t("mcp.installNow")}</button>
-                            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => copy(s.id, s.installCommands!.join("\n"))}>{copied === s.id ? t("common.copied") : t("common.copy")}</button>
-                            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmInstall(undefined)}>{t("common.cancel")}</button>
-                          </div>
+                          <details className="row-details">
+                            <summary>{t("summary.details")}</summary>
+                            <div className="catalog-install">
+                              <span className="t3-label">{t("mcp.runsExactly")} {s.network === "internet" ? t("mcp.dlInternet") : t("mcp.dlOnce")}</span>
+                              {s.installCommands!.map((c, i) => <code key={i} className="t3-data catalog-cmd">{c}</code>)}
+                              <p className="t3-faint hint">
+                                {s.package.name} <span className="t3-data">{s.package.version}</span>
+                                {s.package.integrity ? <> · npm integrity <span className="t3-data">{short(s.package.integrity)}</span></> : null}
+                                {s.package.wheelSha256 ? <> · wheel sha256 <span className="t3-data">{short(s.package.wheelSha256)}</span></> : null}
+                                {" "}· lock sha256 <span className="t3-data">{short(s.package.lockSha256)}</span> {t("mcp.pinned", { n: s.package.lockedPackages })}
+                              </p>
+                              {s.verified && <p className="t3-faint hint">{t("mcp.checked", { what: s.verified })}</p>}
+                              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => copy(s.id, s.installCommands!.join("\n"))}>{copied === s.id ? t("common.copied") : t("common.copy")}</button>
+                            </div>
+                          </details>
                         </div>
                       )}
                       {showInstall && (
-                        <div className="catalog-install">
-                          <span className="t3-label">{t("mcp.installWin")}</span>
-                          <code className="t3-data">{s.installCommand}</code>
-                          <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
-                          {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
-                        </div>
+                        <details className="row-details">
+                          <summary>{t("mcp.installWin")}</summary>
+                          <div className="catalog-install">
+                            <code className="t3-data">{s.installCommand}</code>
+                            <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
+                            {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
+                          </div>
+                        </details>
                       )}
                       {pathFor === s.id && (
                         <div className="catalog-path">
-                          <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"C:\\path\\to\\bridge.py"} spellCheck={false} aria-label={t("mcp.bridgeFor", { name: s.name })} />
+                          <FolderField kind="file" filters={[{ name: "Python", extensions: ["py"] }]} className="grow" value={path} onChange={setPath} placeholder={"C:\\path\\to\\bridge.py"} spellCheck={false} aria-label={t("mcp.bridgeFor", { name: s.name })} />
                           <button className="t3-btn t3-btn--sm" disabled={!path.trim() || isBusy} onClick={() => void run(s.id, "connect", { bridgePath: path.trim() })}>{t("mcp.connect")}</button>
                           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPathFor(undefined)}>{t("common.cancel")}</button>
                         </div>

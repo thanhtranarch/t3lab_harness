@@ -19,6 +19,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 tauri-plugin-updater = "=2.14.1"
+# The native folder and file pickers behind "Browse…" (FolderField in the UI).
+tauri-plugin-dialog = "~2.8.4"
 # The same reqwest as tauri-plugin-updater: extra root certificates for the updater (src/netcfg.rs).
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
 # Offline pack checks (src/offline.rs): the same crates and versions tauri-plugin-updater uses.

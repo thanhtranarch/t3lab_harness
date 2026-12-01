@@ -135,3 +135,47 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, 
     </section>
   );
 }
+
+/**
+ * A plain answer: finished, no tools, no changes, no checks, no approvals, no other agents. Its
+ * summary is only in the message's Details; nothing is shown under the answer.
+ */
+export function isPlainRun(s: RunSummary): boolean {
+  return s.status === "finished" && s.tools.calls === 0 && !s.changes && s.checks.length === 0 && s.approvals.asked === 0
+    && !s.delegations?.length && !s.orchestrations?.length && !s.fallbacks?.length;
+}
+
+/**
+ * Under an answer that did work: one line ("3 tools, 1 change set to review" with Review), the
+ * error when it failed, and the full summary card with the timeline on request.
+ */
+export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [cls, labelKey] = RUN_STATUS[s.status];
+  const sets = s.changes?.sets ?? [];
+  const toReview = sets.filter((c) => c.open).length;
+  const parts = [
+    s.tools.calls ? t("msg.tools", { count: s.tools.calls }) : "",
+    toReview ? t("msg.toReview", { count: toReview }) : sets.length ? t("msg.changeSets", { count: sets.length }) : "",
+    s.checks.length ? t("msg.checks", { count: s.checks.length }) : "",
+    s.delegations.length ? t("msg.agents", { count: s.delegations.length }) : "",
+  ].filter(Boolean);
+  return (
+    <section className="run-line" aria-label={t("summary.title")}>
+      <div className="run-line-head">
+        <span className={`t3-status ${cls}`}>{s.status === "finished" ? parts.join(", ") || t(labelKey) : t(labelKey)}</span>
+        {s.status !== "finished" && parts.length > 0 && <span className="t3-faint">{parts.join(", ")}</span>}
+        {toReview > 0 && onReview && s.changes && (
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onReview(sets.find((c) => c.open)?.changeSetId ?? s.changes!.changeSetId)}>{t("common.review")}</button>
+        )}
+        <span className="grow" />
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+          <i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" /> {t("summary.details")}
+        </button>
+      </div>
+      {s.status === "failed" && s.endMessage && <p className="hint err" role="alert">{s.endMessage}</p>}
+      {open && <RunSummaryCard summary={s} onOpenRef={onOpenRef} {...(onReview ? { onReview } : {})} {...(onOpenSource ? { onOpenSource } : {})} />}
+    </section>
+  );
+}

@@ -60,6 +60,11 @@ export class Store {
     return next;
   }
 
+  /** Deletes a project. Knowledge bases and project memories go with it (foreign keys); its chats stay, with no project. */
+  deleteProject(id: string): boolean {
+    return Number(this.db.prepare("DELETE FROM project WHERE id = ?").run(id).changes) > 0;
+  }
+
   /* ── Conversations ── */
 
   createConversation(title = "New chat", projectId: string | null = null): Conversation {

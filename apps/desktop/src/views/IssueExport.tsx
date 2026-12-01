@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { FolderField } from "./FolderField";
 
 /** Saves a file the Core sent (base64) through the browser download. */
 export function downloadFile(f: Pick<ReportFile, "name" | "mime" | "base64">): void {
@@ -87,7 +88,7 @@ export function ApplyToCopy({ target, defaultHint, busy, onApply }: { target: "f
     <div className="copy-form">
       <label className="t3-field">
         <span className="t3-label">{target === "revit" ? t("issues.modelCopyFolder") : t("issues.copyFolder")}</span>
-        <input className="t3-input t3-data" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={defaultHint} aria-label={t("issues.copyFolder")} />
+        <FolderField value={folder} onChange={setFolder} placeholder={defaultHint} aria-label={t("issues.copyFolder")} />
       </label>
       <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onApply(folder.trim() || undefined)}>{target === "revit" ? t("issues.saveCopy") : t("issues.writeCopy")}</button>
       <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOpen(false)}>{t("common.cancel")}</button>

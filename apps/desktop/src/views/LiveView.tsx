@@ -8,6 +8,7 @@ import { useEffect, type Dispatch } from "react";
 import { REPLAY_SPEEDS, replayClock, replayDelay, type ReplayAction, type ReplayState } from "../core/replay";
 import { fallbackNoteText, switchNoteText } from "../i18n/labels";
 import { useT } from "../i18n";
+import { Segmented } from "./Segmented";
 
 export type ChatTab = "chat" | "graph" | "sequence";
 
@@ -22,14 +23,16 @@ export function ChatTabs({ tab, onTab, replaying }: { tab: ChatTab; onTab: (t: C
   const t = useT();
   const tr = useT();
   return (
-    <div className="t3-seg chat-tabs" role="group" aria-label={t("live.chatViews")}>
-      {(["chat", "graph", "sequence"] as const).map((v) => (
-        <button key={v} aria-pressed={tab === v} onClick={() => onTab(v)}>
-          {v === "chat" ? tr("app.railChat") : v === "graph" ? tr("live.graph") : tr("live.sequence")}
-        </button>
-      ))}
+    <>
+      <Segmented className="chat-tabs" label={t("live.chatViews")}>
+        {(["chat", "graph", "sequence"] as const).map((v) => (
+          <button key={v} aria-pressed={tab === v} onClick={() => onTab(v)}>
+            {v === "chat" ? tr("app.railChat") : v === "graph" ? tr("live.graph") : tr("live.sequence")}
+          </button>
+        ))}
+      </Segmented>
       {replaying && <span className="t3-tag replay-tag">{tr("live.replay")}</span>}
-    </div>
+    </>
   );
 }
 
