@@ -142,13 +142,16 @@ const SYSTEM: Record<VisionMode, string> = {
   ].join("\n"),
 };
 
-export function visionRequest(mode: VisionMode, page: number, image: { mediaType: string; data: string }, model: string, maxOutputTokens: number): ChatRequest {
-  const text = mode === "page" ? `Page ${page}: read all text.` : `Page ${page}: read the title block.`;
+export function visionRequest(mode: VisionMode, page: number, image: { mediaType: string; data: string }, model: string, maxOutputTokens: number, part?: { index: number; of: number }): ChatRequest {
+  const text = mode === "page"
+    ? part && part.of > 1 ? `Page ${page}, part ${part.index} of ${part.of}: read all text in this part.` : `Page ${page}: read all text.`
+    : `Page ${page}: read the title block.`;
+  const system = part && part.of > 1 ? `${SYSTEM[mode]}\n${TILE_NOTE}` : SYSTEM[mode];
   return {
     model,
     maxOutputTokens,
     messages: [
-      { role: "system", parts: [{ type: "text", text: SYSTEM[mode] }] },
+      { role: "system", parts: [{ type: "text", text: system }] },
       { role: "user", parts: [{ type: "text", text }, { type: "image", mediaType: image.mediaType, data: image.data }] },
     ],
   };
@@ -181,6 +184,74 @@ export function estimatePageTokens(box: Pick<SheetBox, "w" | "h">, maxSide: numb
   const img = Math.ceil((box.w * scale * box.h * scale) / 750);
   const output = mode === "page" ? Math.max(800, Math.ceil((textChars / 4) * 1.3) + 200) : 300;
   return { input: img + 900, output };
+}
+
+/* ── Tiles: a large sheet is read in parts, each at a readable size ── */
+
+/** The resolution a part is sent at: small text on an A1 sheet stays readable. */
+export const TILE_DPI = 120;
+/** Most parts of one page (an A0 sheet at a 1568 px limit needs 12). */
+export const MAX_TILES = 12;
+/** Parts overlap by this share of their size, so a line on a seam is whole in one of them. */
+export const TILE_OVERLAP = 0.04;
+
+const TILE_NOTE = "The image is one part of a larger sheet, cut into a grid. Read only the text in this part; a line cut at the edge may be left out (the next part overlaps it). Fill titleBlock only with fields you can see in this part.";
+
+/**
+ * The parts a page is read in: one box when the whole page fits the model's image size at
+ * TILE_DPI, else a grid (rows top to bottom, then left to right) with a small overlap.
+ */
+export function tileBoxes(box: SheetBox, maxSide: number): SheetBox[] {
+  const span = maxSide / (TILE_DPI / 72);
+  // A part may be up to 15 % over the span: an A1 sheet is 3 x 2 parts, not 3 x 3.
+  let cols = Math.max(1, Math.ceil(box.w / span - 0.15));
+  let rows = Math.max(1, Math.ceil(box.h / span - 0.15));
+  while (cols * rows > MAX_TILES) {
+    if (cols >= rows) cols--;
+    else rows--;
+  }
+  if (cols * rows === 1) return [box];
+  const tw = box.w / cols;
+  const th = box.h / rows;
+  const ox = tw * TILE_OVERLAP;
+  const oy = th * TILE_OVERLAP;
+  const out: SheetBox[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.max(box.x, box.x + c * tw - ox);
+      const y0 = Math.max(box.y, box.y + r * th - oy);
+      const x1 = Math.min(box.x + box.w, box.x + (c + 1) * tw + ox);
+      const y1 = Math.min(box.y + box.h, box.y + (r + 1) * th + oy);
+      out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+  }
+  return out;
+}
+
+/**
+ * One answer from the answers of a page's parts: lines in part order, a line already given by an
+ * earlier part dropped (the overlap), each title block field from the last part that has it (the
+ * title block is usually bottom right), notes joined.
+ */
+export function mergeTileAnswers(answers: VisionAnswer[]): VisionAnswer {
+  const lines: VisionAnswer["lines"] = [];
+  const seen = new Set<string>();
+  for (const a of answers) {
+    const mine = new Set<string>();
+    for (const l of a.lines) {
+      const key = l.text.replace(/\s+/g, " ").trim().toLowerCase();
+      if (!key || (seen.has(key) && !mine.has(key))) continue;
+      mine.add(key);
+      lines.push(l);
+    }
+    for (const k of mine) seen.add(k);
+  }
+  const titleBlock: VisionAnswer["titleBlock"] = {};
+  for (const a of [...answers].reverse()) {
+    for (const f of VISION_FIELDS) if (!titleBlock[f] && clean(a.titleBlock[f])) titleBlock[f] = a.titleBlock[f];
+  }
+  const notes = [...new Set(answers.map((a) => clean(a.notes)).filter((x): x is string => !!x))].join(" ");
+  return { lines, titleBlock, ...(notes ? { notes } : {}) };
 }
 
 const clean = (s: string | undefined) => s?.replace(/\s+/g, " ").trim() || undefined;
@@ -361,6 +432,12 @@ export class PageReader {
     return mode === "page" ? { x: 0, y: 0, w: p.width, h: p.height } : titleBlockBox(p.width, p.height);
   }
 
+  /** The boxes a page is sent as: the title block strip whole, a whole page in parts when it is large. */
+  private parts(open: OpenSet, page: number, mode: VisionMode, maxSide: number, tiles: boolean): SheetBox[] {
+    const box = this.box(open, page, mode);
+    return mode === "page" && tiles ? tileBoxes(box, maxSide) : [box];
+  }
+
   async plan(root: string, projectId: string, path: string, mode: VisionMode, pages?: number[]): Promise<VisionPlan> {
     const open = await this.opts.drawings.open(root, path);
     return (await this.planFor(open, projectId, mode, pages)).plan;
@@ -376,7 +453,13 @@ export class PageReader {
     const send = toSend.slice(0, s.maxPages);
     const acc = reader ? this.opts.providers?.account(reader.accountId) : undefined;
     const lim = imageLimits(acc?.kind);
-    const per = send.map((n) => estimatePageTokens(this.box(open, n, mode), lim.maxSide, mode, pageLines(open.pages[n - 1]!).reduce((sum, l) => sum + l.text.length, 0)));
+    // A large sheet is read in parts (tileBoxes): each part is a request of its own.
+    const parts = send.map((n) => this.parts(open, n, mode, lim.maxSide, s.tiles));
+    const per = send.flatMap((n, i) => {
+      const chars = pageLines(open.pages[n - 1]!).reduce((sum, l) => sum + l.text.length, 0);
+      return parts[i]!.map((b) => estimatePageTokens(b, lim.maxSide, mode, chars / parts[i]!.length));
+    });
+    const images = parts.reduce((a, p) => a + p.length, 0);
     const tokIn = per.reduce((a, t) => a + t.input, 0);
     const tokOut = per.reduce((a, t) => a + t.output, 0);
     let blocked = this.blocked(view);
@@ -398,6 +481,7 @@ export class PageReader {
       estTokens: tokIn + tokOut,
       ...(price ? { estCost: { value: costOf(price, tokIn, tokOut), currency: this.opts.prices!().currency } } : {}),
       maxSide: lim.maxSide,
+      ...(images > send.length ? { images } : {}),
       reader,
       ...(view.where ? { where: view.where } : {}),
       ...(view.host ? { host: view.host } : {}),
@@ -434,19 +518,33 @@ export class PageReader {
         break;
       }
       try {
-        const img = await this.opts.worker!.request<{ mediaType: string; data: string }>("table_crop", { path: open.file, page: n, box: this.box(open, n, mode), max_side: lim.maxSide, max_bytes: lim.maxBytes }, signal);
-        const { text, usage, error } = await collect(reg.chat(reader.accountId, { ...visionRequest(mode, n, img, reader.model, maxOut), ...(signal ? { signal } : {}) }, "background"));
-        if (error) throw new Error(error);
-        if (usage) {
-          out.tokens.input += usage.input;
-          out.tokens.output += usage.output;
+        const boxes = this.parts(open, n, mode, lim.maxSide, view.settings.tiles);
+        const answers: VisionAnswer[] = [];
+        const bad: string[] = [];
+        let used: { input: number; output: number } | undefined;
+        for (const [i, box] of boxes.entries()) {
+          if (signal?.aborted) throw new Error("Cancelled");
+          const img = await this.opts.worker!.request<{ mediaType: string; data: string }>("table_crop", { path: open.file, page: n, box, max_side: lim.maxSide, max_bytes: lim.maxBytes }, signal);
+          const part = boxes.length > 1 ? { index: i + 1, of: boxes.length } : undefined;
+          const { text, usage, error } = await collect(reg.chat(reader.accountId, { ...visionRequest(mode, n, img, reader.model, maxOut, part), ...(signal ? { signal } : {}) }, "background"));
+          if (error) throw new Error(error);
+          if (usage) {
+            out.tokens.input += usage.input;
+            out.tokens.output += usage.output;
+            used = { input: (used?.input ?? 0) + usage.input, output: (used?.output ?? 0) + usage.output };
+          }
+          const p = parseVisionAnswer(text);
+          if (p.ok) answers.push(p.value);
+          else bad.push(boxes.length > 1 ? `part ${i + 1} of ${boxes.length}: ${p.error}` : p.error);
         }
-        const parsed = parseVisionAnswer(text);
-        if (!parsed.ok) {
+        const usage = used;
+        if (!answers.length) {
           out.invalid++;
-          out.notes.push(`Page ${n}: the model's answer was not valid (${parsed.error}); nothing was stored.`);
+          out.notes.push(`Page ${n}: the model's answer was not valid (${bad.join("; ")}); nothing was stored.`);
           continue;
         }
+        if (bad.length) out.notes.push(`Page ${n}: ${bad.length} of ${boxes.length} parts could not be read (${bad.join("; ").slice(0, 160)}); the other parts were stored.`);
+        const parsed = { value: answers.length === 1 ? answers[0]! : mergeTileAnswers(answers) };
         const fields = Object.fromEntries(VISION_FIELDS.flatMap((f) => {
           const v = clean(parsed.value.titleBlock[f]);
           return v ? [[f, v]] : [];

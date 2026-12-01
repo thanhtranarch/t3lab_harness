@@ -2381,6 +2381,9 @@ export const en = {
     done: "Read {pages} with AI.",
     fromCache: "{pages} from the cache.",
     invalid: { one: "{count} answer was not valid JSON: nothing was stored for it.", other: "{count} answers were not valid JSON: nothing was stored for them." },
+    tiles: "Read large sheets in parts",
+    tilesHint: "A1 or A0 sheets are sent as a few overlapping parts, so small text stays readable. It costs more tokens.",
+    parts: "Large sheets go in parts: {n} images in all.",
   },
   route: {
     title: "Agent router",

@@ -9,6 +9,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Compact now.** The Context Inspector has a "Compact now" button: the chat's model summarises the older turns at once and keeps the recent ones whole, and the panel says how many turns and tokens it saved.
 - **Export a chat as Markdown.** A button in the chat header saves the chat as a `.md` file: who said what, the tools each answer used, and the summaries of compacted turns.
 - **A draft per chat.** What you type stays with its chat: switching chats keeps each draft, and a new chat has its own.
+- **Large sheets read in parts.** The page reader sends an A1 or A0 scan as a few overlapping parts at about 120 dpi instead of one shrunk image, so small notes and dimensions stay readable; the parts are merged into one answer, and the plan shows how many images will go. Turn it off per project under the page reader settings.
 - **Commands from Markdown files, as in Claude Code.** Put `<name>.md` in `commands/` (the project's `.t3lab/` or `.claude/`, the data folder, or `~/.claude/`) and start it with `/name what to do`: `$ARGUMENTS` takes the text, `$1`, `$2`… its words. Claude Code's own commands work as they are.
 
 - **A darker, calmer dark theme.** The dark theme is near-black (#0A0A0A) with neutral tiles, and primary buttons are white pills (black pills in light). The start screen has a soft, blurred blue light from above behind a lighter, tightly tracked headline, and the composer sits on it slightly see-through.

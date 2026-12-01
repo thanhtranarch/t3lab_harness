@@ -2382,6 +2382,9 @@ export const vi: Catalogue = {
     done: "Đã đọc {pages} bằng AI.",
     fromCache: "{pages} từ bộ nhớ đệm.",
     invalid: { other: "{count} câu trả lời không phải JSON hợp lệ: không lưu gì cho chúng." },
+    tiles: "Đọc bản vẽ khổ lớn theo từng phần",
+    tilesHint: "Bản vẽ A1 hoặc A0 được gửi thành vài phần chồng nhau để chữ nhỏ vẫn đọc được. Tốn nhiều token hơn.",
+    parts: "Bản vẽ khổ lớn được gửi theo phần: tổng cộng {n} ảnh.",
   },
   route: {
     title: "Bộ định tuyến agent",

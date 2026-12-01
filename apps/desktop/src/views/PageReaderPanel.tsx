@@ -77,6 +77,11 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
         <input id="page-reader-max" className="t3-input scan-num" type="number" min={1} max={200} value={s.maxPages} onChange={(e) => void onSave({ maxPages: Math.max(1, Number(e.target.value)) })} />
         <span className="t3-muted hint">{t("scan.pagesUnit")}</span>
       </div>
+      <label className="scan-reader-row">
+        <input type="checkbox" checked={s.tiles} onChange={(e) => void onSave({ tiles: e.target.checked })} />
+        <span>{t("vis.tiles")}</span>
+        <span className="t3-muted hint">{t("vis.tilesHint")}</span>
+      </label>
     </section>
   );
 }
@@ -92,6 +97,7 @@ export function VisionPlanCard({ plan, onStart, onCancel }: { plan: VisionPlan; 
           {t.rich("vis.plan", { pages: <span className="t3-data">{t("composer.pages", { count: pages })}</span>, tokens: <span className="t3-data">{formatNumber(plan.estTokens)}</span> })}
           {plan.estCost ? ` (${t("vis.cost", { cost: formatCost(plan.estCost.value, plan.estCost.currency, LOCALE[getLang()]) })})` : ""}.
           {plan.skipped ? ` ${t("vis.skipped", { n: plan.skipped })}` : ""}
+          {plan.images ? ` ${t("vis.parts", { n: plan.images })}` : ""}
         </p>
       )}
       {!pages && !plan.cached.length && <p>{t("vis.nothing")}</p>}
