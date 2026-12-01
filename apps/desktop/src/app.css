@@ -7,7 +7,7 @@ body { overflow: hidden; }
   display: grid; height: 100vh; gap: var(--t3-gap-tile);
   --side-w: 248px;
   grid-template-columns: 52px var(--side-w) minmax(0, 1fr);
-  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-rows: 44px auto minmax(0, 1fr);
   padding: 0 var(--t3-gap-tile) var(--t3-gap-tile) 0;
 }
 .titlebar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; }
@@ -15,20 +15,20 @@ body { overflow: hidden; }
 .mark { width: 26px; height: 26px; }
 .brand-name { font: 600 var(--t3-fs-md)/1 var(--t3-font-display); letter-spacing: var(--t3-track-display); }
 
-.rail { grid-row: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rail { grid-row: 2 / -1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .rail-btn { width: 40px; height: 40px; border-radius: 10px; border: 0; background: none; color: var(--t3-text-3); cursor: pointer; display: grid; place-items: center; }
 .rail-btn:hover { color: var(--t3-text); background: var(--t3-surface-1); }
 .rail-btn { position: relative; }
 .rail-btn[aria-current="true"] { color: var(--t3-text); background: var(--t3-surface-3); }
 .rail-icon { display: block; }
 
-.main-span { grid-row: 2; grid-column: 2 / -1; }
+.main-span { grid-row: 3; grid-column: 2 / -1; }
 .empty, .empty-view { display: grid; place-items: center; text-align: center; padding: var(--t3-sp-9); color: var(--t3-text-2); }
 .empty-view p { max-width: 60ch; margin: var(--t3-sp-4) auto 0; }
 .scroll-view { overflow: auto; padding: var(--t3-sp-8) var(--t3-sp-8) var(--t3-sp-10); }
 .scroll-view .lead { max-width: 75ch; margin: var(--t3-sp-3) 0 var(--t3-sp-7); }
 
-.side { grid-row: 2; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.side { grid-row: 3; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 /* Sidebar grid: boxes (pickers, search, chat rows) 8 px from the tile edge; text 21 px, where the
    text of an input starts (12 px padding + 1 px border). */
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 21px; }
@@ -45,7 +45,7 @@ body { overflow: hidden; }
 .item[aria-current="true"] { background: var(--t3-surface-3); }
 .item-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat { --chat-col: 860px; grid-row: 2; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+.chat { --chat-col: 860px; grid-row: 3; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
 .chat > .chat-top { grid-row: 1; }
 .chat > .msgs { grid-row: 2; }
 .chat > .composer { grid-row: 3; }
@@ -104,8 +104,6 @@ body { overflow: hidden; }
 .proj { border-bottom: 1px solid var(--t3-line); padding-bottom: var(--t3-sp-5); }
 .proj-body { padding: 0 8px; display: grid; gap: var(--t3-sp-4); }
 .proj-body .t3-select { width: 100%; }
-.proj-folder { margin: 0; padding: 0 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-edit { display: grid; gap: var(--t3-sp-5); }
 .hint { font-size: var(--t3-fs-sm); margin: 0; }
 .hint.err { color: var(--t3-error); }
 
@@ -156,7 +154,7 @@ body { overflow: hidden; }
 .catalog-install code { padding: 2px var(--t3-sp-3); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); overflow-wrap: anywhere; }
 .catalog-install .hint { flex-basis: 100%; }
 .catalog-path { display: flex; gap: var(--t3-sp-3); align-items: center; max-width: 80ch; }
-.catalog-path .t3-input { flex: 1; }
+.catalog-path .t3-input, .catalog-path .folder-field { flex: 1; }
 .bim-eval-badges { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
 .add-server { margin-top: var(--t3-sp-5); }
 .scroll-view .server-notice { margin: var(--t3-sp-5) 0 0; }
@@ -193,7 +191,7 @@ body { overflow: hidden; }
 .sheet-row .item-title { color: var(--t3-text-2); }
 
 /* Drawings view: the viewer fills the tile; tools float at the corners (DESIGN.md "Viewer") */
-.dwg-main { grid-row: 2; position: relative; overflow: hidden; display: grid; }
+.dwg-main { grid-row: 3; position: relative; overflow: hidden; display: grid; }
 .viewer { position: absolute; inset: 0; overflow: hidden; border-radius: var(--t3-r-lg); background: var(--t3-canvas); touch-action: none; outline: none; }
 .viewer:focus-visible { box-shadow: inset 0 0 0 2px var(--t3-focus); }
 .viewer--pan { cursor: grab; }
@@ -305,7 +303,7 @@ td > .t3-status { white-space: nowrap; }
 .rv-id { border: 0; background: none; padding: 0; color: var(--t3-text); cursor: pointer; text-decoration: underline dotted var(--t3-text-3); }
 .rv-id:hover { color: var(--t3-proposal); }
 /* Knowledge view (screen 9) */
-.kb-main { grid-row: 2; }
+.kb-main { grid-row: 3; }
 .kb-main > .empty-view { min-height: 60vh; }
 .kb-meta { margin: var(--t3-sp-3) 0 var(--t3-sp-6); max-width: 90ch; }
 .kb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); max-width: 120ch; }
@@ -425,7 +423,6 @@ td > .t3-status { white-space: nowrap; }
 .mem-form { display: grid; gap: var(--t3-sp-4); }
 .mem-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .mem-form-row .t3-select { width: auto; max-width: 260px; }
-.mem-project { max-width: 360px; margin-bottom: var(--t3-sp-5); }
 .mem-add { padding: var(--t3-sp-5) var(--t3-sp-6); }
 .mem-list { list-style: none; margin: var(--t3-sp-4) 0 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
 .mem-item { padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
@@ -589,8 +586,8 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* The desktop UI in a narrow window: the rail becomes a bottom bar. */
 @media (max-width: 640px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) 52px; padding: 0; gap: 0; }
-  .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px auto minmax(0, 1fr) 52px; padding: 0; gap: 0; }
+  .rail { grid-row: 4; grid-column: 1; flex-direction: row; justify-content: space-around; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); }
   .rail .grow { display: none; }
   .main-span, .chat, .side { grid-column: 1; }
   .msgs { padding: var(--t3-sp-6) var(--t3-sp-4) var(--t3-sp-4); }
@@ -600,12 +597,13 @@ body:has(.remote-pair) { overflow: auto; }
 }
 
 /* Batch runs over closed Revit files (6.7) */
-.batch-main { grid-row: 2; }
+.batch-main { grid-row: 3; }
 .batch-new, .batch-detail { max-width: 130ch; }
 .batch-step { display: flex; flex-direction: column; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
 .batch-row { display: flex; align-items: center; gap: var(--t3-sp-4); }
 .batch-wrap { flex-wrap: wrap; }
 .batch-row .t3-input { min-width: 16ch; }
+.batch-row .folder-field { flex: 1; }
 .batch-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .batch-files { max-height: 260px; overflow: auto; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); padding: 4px 8px; }
 .batch-num { width: 9ch; }
@@ -852,7 +850,6 @@ body:has(.remote-pair) { overflow: auto; }
 .mdl { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
 .mdl-head { display: flex; align-items: flex-end; gap: var(--t3-sp-6); padding: 0 var(--t3-sp-6); }
 .mdl-head .t3-tabs { border-bottom: 0; }
-.mdl-project { width: auto; min-width: 200px; margin: 7px 0; }
 .mdl-body { display: grid; min-height: 0; }
 .mdl-grid { position: relative; display: grid; grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
 .mdl-side { display: flex; flex-direction: column; overflow: hidden; }
@@ -1348,7 +1345,6 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Memory: tighter vertical rhythm; context settings as label, field and a one-line hint. */
 .memory-view .section { margin-top: var(--t3-sp-7); }
-.memory-view .mem-project { margin-bottom: var(--t3-sp-4); }
 .mem-empty { margin: var(--t3-sp-5) 0 0; }
 .ctx-rows { display: grid; gap: var(--t3-sp-2); }
 .ctx-row { display: grid; grid-template-columns: 150px auto minmax(0, 1fr); align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
@@ -1369,3 +1365,42 @@ body:has(.remote-pair) { overflow: auto; }
 .run-line { display: grid; gap: var(--t3-sp-3); }
 .run-line-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
 .run-line .run-sum { margin-top: var(--t3-sp-2); }
+/* The project bar (views/ProjectBar.tsx): the one project picker, under the title bar, over the views. */
+.projectbar { grid-row: 2; grid-column: 2 / -1; display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; height: 36px; padding: 0 var(--t3-sp-3) 0 var(--t3-sp-5); }
+.projectbar-icon { color: var(--t3-text-3); }
+.projectbar-select { width: auto; min-width: 180px; max-width: 320px; height: 26px; }
+.projectbar-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); }
+.projectbar .t3-btn .codicon, .no-folder .t3-btn .codicon, .cmenu-action .t3-btn .codicon { font-size: 14px; margin-right: 4px; }
+@media (max-width: 640px) {
+  .projectbar { grid-column: 1; border-radius: 0; padding-left: var(--t3-sp-3); }
+  .projectbar-folder { display: none; }
+}
+/* Sidebars that hold one header and one list. */
+.side.side--list { grid-template-rows: auto minmax(0, 1fr); }
+
+/* "This project has no folder" with its way out (NoFolderNote). */
+.no-folder { display: grid; justify-items: start; gap: var(--t3-sp-3); }
+.no-folder p { margin: 0; }
+.empty-view .no-folder { justify-items: center; }
+.cmenu-action { display: block; padding: 0 4px 4px; }
+.skills-folder-btn { justify-self: start; margin-top: 4px; }
+
+/* A path field with Browse… (views/FolderField.tsx). */
+.folder-field { display: grid; gap: 4px; min-width: 0; }
+.folder-field-row { display: flex; gap: var(--t3-sp-3); align-items: center; min-width: 0; }
+.folder-field-row .t3-input { flex: 1; min-width: 0; width: auto; }
+.folder-field-row .t3-btn { flex: none; }
+
+/* The project dialog (views/ProjectDialog.tsx): level 3, solid overlay with the pop shadow. */
+.proj-dialog { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 0; border: 0; border-radius: var(--t3-r-xl); background: var(--t3-overlay); color: var(--t3-text); box-shadow: var(--t3-shadow-pop); overflow: hidden; }
+.proj-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.proj-dialog-form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; max-height: calc(100vh - 64px); }
+.proj-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: var(--t3-sp-5) var(--t3-sp-5) var(--t3-sp-3) var(--t3-sp-7); }
+.proj-dialog-head h2 { margin: 0; }
+.proj-dialog-body { display: grid; gap: var(--t3-sp-5); padding: var(--t3-sp-3) var(--t3-sp-7) var(--t3-sp-5); overflow: auto; }
+.proj-dialog-focus .folder-field-row .t3-input { border-color: var(--t3-focus); }
+.proj-dialog-error { margin: 0; padding: 0 var(--t3-sp-7) var(--t3-sp-3); }
+.proj-dialog-foot { display: flex; align-items: center; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5) var(--t3-sp-5) var(--t3-sp-7); border-top: 1px solid var(--t3-line); }
+.proj-dialog-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.proj-dialog-confirm { flex-wrap: wrap; }
+.proj-dialog-confirm .grow { flex: 0; }

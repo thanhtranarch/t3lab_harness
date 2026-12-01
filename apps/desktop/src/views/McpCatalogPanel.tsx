@@ -1,8 +1,10 @@
 import type { McpCatalogItem, McpCatalogSources, Project } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { useAppState } from "../core/appState";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { FolderField } from "./FolderField";
 
 const STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
   unsupported: ["t3-status--ring", "mcp.unsupported"],
@@ -26,6 +28,7 @@ const short = (h: string | undefined) => (h ? `${h.replace(/^sha512-/, "sha512-"
 export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
   const t = useT();
   const core = useCore();
+  const { projectId: currentProject } = useAppState();
   const [items, setItems] = useState<McpCatalogItem[]>([]);
   const [sources, setSources] = useState<McpCatalogSources>();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -90,7 +93,8 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
             const label = t(labelKey);
             const error = errors[s.id];
             const pkg = s.runtime !== "bridge";
-            const project = projectFor[s.id] ?? s.projectId ?? projects[0]?.id ?? "";
+            // The current project (project bar) when it has a folder, else the first project with one.
+            const project = projectFor[s.id] ?? s.projectId ?? projects.find((p) => p.id === currentProject)?.id ?? projects[0]?.id ?? "";
             // Entries the IT policy does not allow (mcpCatalog) cannot be installed or connected.
             const canConnect = !s.managed && (s.state === "ready" || (s.state === "error" && !s.fromMcpJson)) && (!s.projectScoped || !!project);
             const showInstall = !pkg && (s.state === "not-installed" || s.state === "unsupported");
@@ -192,7 +196,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                       )}
                       {pathFor === s.id && (
                         <div className="catalog-path">
-                          <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"C:\\path\\to\\bridge.py"} spellCheck={false} aria-label={t("mcp.bridgeFor", { name: s.name })} />
+                          <FolderField kind="file" filters={[{ name: "Python", extensions: ["py"] }]} className="grow" value={path} onChange={setPath} placeholder={"C:\\path\\to\\bridge.py"} spellCheck={false} aria-label={t("mcp.bridgeFor", { name: s.name })} />
                           <button className="t3-btn t3-btn--sm" disabled={!path.trim() || isBusy} onClick={() => void run(s.id, "connect", { bridgePath: path.trim() })}>{t("mcp.connect")}</button>
                           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPathFor(undefined)}>{t("common.cancel")}</button>
                         </div>

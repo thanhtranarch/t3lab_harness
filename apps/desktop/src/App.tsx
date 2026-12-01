@@ -1,15 +1,17 @@
-import { MAX_IMAGES, type DrawingRef, type ImageAttachment } from "@t3lab/protocol";
+import { MAX_IMAGES, type DrawingRef, type ImageAttachment, type Project } from "@t3lab/protocol";
 import { LogoMark } from "./views/Brand";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type Draft, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
+import { ProjectBar } from "./views/ProjectBar";
+import { ProjectDialog } from "./views/ProjectDialog";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 const VIEWS = {
@@ -64,6 +66,8 @@ export function App() {
   const [openChat, setOpenChat] = useState<string>();
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
   const [projectId, setProjectId] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectDialog, setProjectDialog] = useState<ProjectDialogRequest>();
   const [conversationId, setConversationId] = useState<string>();
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [skillDraft, setSkillDraft] = useState<SkillDraft>();
@@ -115,6 +119,15 @@ export function App() {
     return () => clearTimeout(timer);
   }, [client, draft]);
 
+  // The project list, read once the Core is there; the project bar picks from it.
+  const refreshProjects = useCallback(async () => {
+    if (!client) return;
+    setProjects(await client.call("project.list", {}));
+  }, [client]);
+  useEffect(() => {
+    void refreshProjects().catch(() => {});
+  }, [refreshProjects]);
+
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
   const openDrawing = useCallback((ref: DrawingRef) => {
     setDrawing({ ...ref });
@@ -134,9 +147,18 @@ export function App() {
     },
     [projectId],
   );
+  // The first project when none is chosen yet, or when the chosen one was deleted.
+  useEffect(() => {
+    if (projects.length && !projects.some((p) => p.id === projectId)) switchProject(projects[0]!.id);
+  }, [projects, projectId, switchProject]);
+  const project = projects.find((p) => p.id === projectId);
+  const openProjectDialog = useCallback((request: ProjectDialogRequest = { mode: "edit" }) => setProjectDialog(request), []);
   const appState = useMemo<AppState>(
-    () => ({ view, setView, projectId, setProjectId: switchProject, conversationId, setConversationId, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat }),
-    [view, projectId, switchProject, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
+    () => ({
+      view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog,
+      conversationId, setConversationId, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
+    }),
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
   );
 
   return (
@@ -174,10 +196,12 @@ export function App() {
       <AppStateContext.Provider value={appState}>
         {client ? (
           <>
+            <ProjectBar />
             <Suspense fallback={<main className="main-span t3-tile empty" role="status">{t(view === "drawings" ? "app.loadingViewer" : "common.loading")}</main>}>
               <ActiveView />
             </Suspense>
             <ApprovalsDock />
+            {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>
         ) : (
           error ? <StartupError kind="core" detail={error} /> : <main className="main-span t3-tile empty">{t("app.starting")}</main>

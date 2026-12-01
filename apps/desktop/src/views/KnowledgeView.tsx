@@ -1,4 +1,4 @@
-import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval, type Project } from "@t3lab/protocol";
+import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { formatDate, type MessageKey, useT } from "../i18n";
@@ -9,6 +9,7 @@ import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
 import { Lead } from "./Sections";
 import { Segmented } from "./Segmented";
+import { NoFolderNote } from "./ProjectBar";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -401,20 +402,11 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
 export function KnowledgeView() {
   const t = useT();
   const core = useCore();
-  const { projectId, setProjectId } = useAppState();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { projectId, project } = useAppState();
   const [bases, setBases] = useState<KnowledgeBase[]>();
   const [selected, setSelected] = useState<string>();
   const [error, setError] = useState<string>();
   const [newName, setNewName] = useState<string>();
-
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
-  const project = projects.find((p) => p.id === projectId);
 
   const load = useCallback(() => {
     if (!projectId) return Promise.resolve();
@@ -457,21 +449,12 @@ export function KnowledgeView() {
 
   return (
     <>
-      <aside className="side t3-tile" aria-label={t("kb.bases")}>
-        <div className="proj">
-          <div className="side-head">
-            <span className="t3-label">{t("kb.bases")}</span>
-            <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
-              <i className="codicon codicon-add" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="proj-body">
-            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
+      <aside className="side side--list t3-tile" aria-label={t("kb.bases")}>
+        <div className="side-head">
+          <span className="t3-label">{t("kb.bases")}</span>
+          <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
+            <i className="codicon codicon-add" aria-hidden="true" />
+          </button>
         </div>
         <div className="side-body">
           {bases?.length === 0 && <p className="t3-muted side-empty">{t("kb.noBases")}</p>}
@@ -502,7 +485,7 @@ export function KnowledgeView() {
           <div className="empty-view">
             <div>
               <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <p className="t3-muted">{t("kb.noFolder")}</p>
+              <NoFolderNote text={t("kb.noFolder")} />
             </div>
           </div>
         )}

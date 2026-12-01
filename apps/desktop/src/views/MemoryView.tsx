@@ -129,18 +129,10 @@ export function MemoryView() {
   const t = useT();
   const core = useCore();
   const app = useAppState();
-  const { projectId, setProjectId } = app;
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { projectId, projects, project } = app;
   const [memories, setMemories] = useState<Memory[]>();
   const [error, setError] = useState<string>();
   const [formKey, setFormKey] = useState(0);
-
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
 
   const load = useCallback(() => {
     if (!projectId) return;
@@ -148,7 +140,6 @@ export function MemoryView() {
   }, [core, projectId]);
   useEffect(load, [load]);
 
-  const project = projects.find((p) => p.id === projectId);
   const groups = groupMemories(memories ?? []);
   const add = async (d: MemoryDraft) => {
     await core.call("memory.create", { projectId: d.inProject ? projectId : null, kind: d.kind, body: d.body });
@@ -166,14 +157,6 @@ export function MemoryView() {
       <Lead text={t("memory.lead")} />
       <div className="mem-cols">
       <div className="mem-main">
-      <div className="mem-project">
-        <label className="t3-field">
-          <span className="t3-label">{t("chat.project")}</span>
-          <select className="t3-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-      </div>
       <section className="t3-card mem-add" aria-label={t("memory.addMemoryAria")}>
         <MemoryForm key={formKey} initial={{ body: "", kind: "fact", inProject: true }} projectName={project?.name ?? ""} submitLabel={t("memory.addMemory")} primary onSave={add} />
       </section>

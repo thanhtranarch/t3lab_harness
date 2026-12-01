@@ -1,4 +1,5 @@
-import type { DrawingFile, DrawingSet, DrawingSheet, Project, SheetBox, VisionMode } from "@t3lab/protocol";
+import type { DrawingFile, DrawingSet, DrawingSheet, SheetBox, VisionMode } from "@t3lab/protocol";
+import { NoFolderNote } from "./ProjectBar";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
@@ -36,8 +37,7 @@ export function DrawingsView() {
   const t = useT();
   const core = useCore();
   const app = useAppState();
-  const { projectId, setProjectId, drawing, openDrawing } = app;
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { projectId, project, drawing, openDrawing } = app;
   const [files, setFiles] = useState<DrawingFile[]>();
   const [listError, setListError] = useState<string>();
   const [set, setSet] = useState<DrawingSet>();
@@ -58,13 +58,6 @@ export function DrawingsView() {
     setVision(v);
   };
 
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
-  const project = projects.find((p) => p.id === projectId);
 
   // PDFs in the project folder.
   useEffect(() => {
@@ -157,15 +150,8 @@ export function DrawingsView() {
               <i className="codicon codicon-refresh" aria-hidden="true" />
             </button>
           </div>
-          <div className="proj-body">
-            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
           <div className="side-body dwg-sets">
-            {project && !project.rootFolder && <p className="t3-muted side-empty">{t("dwg.noFolder")}</p>}
+            {project && !project.rootFolder && <NoFolderNote className="side-empty" text={t("dwg.noFolder")} />}
             {listError && <p className="hint err side-empty">{listError}</p>}
             {files?.length === 0 && <p className="t3-muted side-empty">{t("dwg.noPdf")}</p>}
             {files?.map((f) => (

@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, useT, t } from "../i18n";
 import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts } from "../models/clashView";
 import type { ModelFocus } from "./ModelsView";
+import { NoFolderNote } from "./ProjectBar";
 import { ExportButtons } from "./IssueExport";
 import { Segmented } from "./Segmented";
 
@@ -99,7 +100,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
         <div className="side-head"><span className="t3-label">{t("clash.importReport")}</span></div>
         <div className="proj-body clash-import">
           {!project.rootFolder ? (
-            <p className="t3-muted hint">{t("models.noFolder")}</p>
+            <NoFolderNote text={t("models.noFolder")} />
           ) : files.length ? (
             <>
               <select className="t3-select" aria-label={t("clash.reportFile")} value={pick} onChange={(e) => setPick(e.target.value)}>
