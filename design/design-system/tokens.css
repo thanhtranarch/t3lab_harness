@@ -13,16 +13,16 @@
 :root[data-theme="night"],
 :root[data-theme="dark"] {
   /* ── Surfaces: a near-black canvas with tiles floating on it ── */
-  --t3-canvas: #0E0E10;          /* app background, gaps between tiles */
-  --t3-surface-1: #17171A;       /* tiles: sidebar, editor, panel, chat */
-  --t3-surface-2: #1F1F23;       /* raised: inputs, cards inside tiles */
-  --t3-surface-3: #28282D;       /* hover, selected rows */
-  --t3-surface-4: #33333A;       /* pressed, active toggle */
-  --t3-overlay: #1C1C20;         /* menus, palette, dialogs */
+  --t3-canvas: #0A0A0A;          /* app background, gaps between tiles */
+  --t3-surface-1: #141416;       /* tiles: sidebar, editor, panel, chat */
+  --t3-surface-2: #1B1B1E;       /* raised: inputs, cards inside tiles */
+  --t3-surface-3: #242428;       /* hover, selected rows */
+  --t3-surface-4: #2E2E33;       /* pressed, active toggle */
+  --t3-overlay: #18181B;         /* menus, palette, dialogs */
 
   /* ── Lines ── */
-  --t3-line: #26262B;        /* hairline borders, dividers */
-  --t3-line-strong: #38383F; /* control borders */
+  --t3-line: #222226;        /* hairline borders, dividers */
+  --t3-line-strong: #34343A; /* control borders */
   --t3-grid: rgba(255, 255, 255, .055);       /* chart grids, lattices */
   --t3-focus: #3FD0E8;                        /* keyboard focus ring */
 
@@ -30,7 +30,7 @@
   --t3-text: #ECECEF;
   --t3-text-2: #A1A1AA;
   --t3-text-3: #8B8B95;        /* 5.3:1 on surface-1; lightest allowed text */
-  --t3-text-inverse: #0E0E10;
+  --t3-text-inverse: #0A0A0A;
 
   /* ── Data palette: categorical, in this order ── */
   --t3-data-1: #3FD0E8; /* cyan    */
@@ -81,7 +81,7 @@
 
   /* ── Buttons ── */
   --t3-btn-primary-bg: #F4F4F5;
-  --t3-btn-primary-fg: #0E0E10;
+  --t3-btn-primary-fg: #0A0A0A;
 
   /* ── Elevation: only overlays cast shadows ── */
   --t3-shadow-pop: 0 18px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .06);

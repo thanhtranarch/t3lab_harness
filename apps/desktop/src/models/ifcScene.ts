@@ -43,7 +43,7 @@ export class IfcScene {
   constructor(private readonly host: HTMLElement, model: IfcModel, private readonly onPick: (expressID: number | undefined) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor("#0E0E10");
+    this.renderer.setClearColor("#0A0A0A");
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 5000);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);

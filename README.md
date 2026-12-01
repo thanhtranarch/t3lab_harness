@@ -105,6 +105,10 @@ Each app keeps its own sign-in and plan (nothing is shared with the Harness). Th
 - **Apps working together:** `harness_agents` lists the agents here (the Assistant, Codex, Claude Code…), `harness_ask_agent` gives one a task and returns its answer, `harness_agent_result` reads an answer that took longer than the wait. So Claude Desktop can hand a Revit check to the Assistant, or Antigravity can ask Codex in the Harness to write a script. Each task runs in a chat named after the app (for example "Codex: Count the sheets"), which you can follow and continue; pass `conversationId` to keep talking in the same chat.
 - **Same rules:** tool calls that change data, and anything the asked agent changes, wait for your approval in the app. The IT policy's `cliAccess: "off"` turns it off (Connect is refused), and `externalAgents` still decides which agents may run. `T3_PROJECT=<id>` in the entry's `env` picks the project for new chats (else the first project with a folder).
 
+## Product site
+
+`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The Vercel preview build puts it at `/site/` and sends `/` there; the demo stays at `/?demo=1`. Release builds of the app do not contain it.
+
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 
 The Revit and AutoCAD add-ins live in their own repositories: [T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) (Revit 2022–2027) and [T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad) (AutoCAD and Civil 3D 2022–2027). This repo no longer builds or ships them; the app installs them with one click and talks to them.

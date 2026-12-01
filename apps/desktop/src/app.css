@@ -1113,14 +1113,18 @@ body:has(.remote-pair) { overflow: auto; }
 .chat--start {
   grid-template-rows: auto minmax(6rem, 1fr) auto minmax(1rem, 1fr);
   overflow: auto;
+  /* Dark: a soft, blurred blue light from above, like a sky behind the headline. */
   background:
-    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--t3-data-1) 7%, transparent), transparent 64%),
+    radial-gradient(55% 45% at 28% 8%, rgba(74, 112, 178, .30), transparent 70%),
+    radial-gradient(45% 40% at 78% 0%, rgba(140, 165, 210, .16), transparent 70%),
+    radial-gradient(70% 55% at 50% 105%, rgba(38, 66, 120, .22), transparent 70%),
     var(--t3-surface-1);
 }
 .chat--start > .msgs { display: grid; align-content: end; padding: 0 var(--t3-sp-4); }
 .chat--start .empty-view { padding: var(--t3-sp-3) 0 var(--t3-sp-6); }
 .chat--start .empty-view > div { display: grid; justify-items: center; gap: var(--t3-sp-5); }
-.chat--start h1 { color: var(--t3-text); font-size: clamp(var(--t3-fs-xl), 5vw, 2.75rem); letter-spacing: -.035em; line-height: 1.05; }
+.chat--start h1 { color: var(--t3-text); font-family: var(--t3-font-ui); font-weight: 450; font-size: clamp(var(--t3-fs-xl), 4.4vw, 2.6rem); letter-spacing: -.03em; line-height: 1.1; }
+.chat--start .box { background: color-mix(in srgb, var(--t3-surface-2) 82%, transparent); backdrop-filter: blur(14px); }
 /* The T3 mark over the headline, on a soft glow. */
 .start-mark { position: relative; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; color: var(--t3-text); }
 .start-mark::before {
@@ -1131,7 +1135,8 @@ body:has(.remote-pair) { overflow: auto; }
 /* Light theme: plain off-white with no colour wash, pill-shaped primary actions. */
 :root[data-theme="light"] .chat--start { background: var(--t3-canvas); }
 :root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .05); }
-:root[data-theme="light"] .t3-btn--primary { border-radius: 999px; }
+/* Primary actions are pills in both themes (white on dark, black on light). */
+.t3-btn--primary { border-radius: 999px; }
 .chat--start .composer { padding-top: 0; }
 .chat--start .box, .chat-start-actions { max-width: 48rem; margin-inline: auto; }
 .chat--start .box { border-radius: var(--t3-r-xl); border-color: var(--t3-line-strong); }
