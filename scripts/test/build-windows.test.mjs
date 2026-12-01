@@ -22,6 +22,15 @@ const linesWith = (text, needle) => text.split("\n").map((l) => l.trim()).filter
 describe("scripts/build-windows.ps1", () => {
   it("is ASCII only (Windows PowerShell 5.1 reads a file without a BOM in the system code page)", () => {
     assert.doesNotMatch(script, /[^\x00-\x7f]/);
+    assert.doesNotMatch(read("scripts/new-signing-certificate.ps1"), /[^\x00-\x7f]/);
+  });
+
+  it("-CertificateThumbprint signs with the same Tauri settings as CI's PFX mode, for the installer and the MSI", () => {
+    for (const s of ["certificateThumbprint = $thumb", 'digestAlgorithm = "sha256"', "timestampUrl = $TimestampUrl", "tsp = $true", '"http://timestamp.digicert.com"']) {
+      assert.ok(script.includes(s), `the signing overlay lacks ${s}`);
+    }
+    assert.equal(linesWith(script, 'if ($SignConfig) { $configs += @("--config", $SignConfig) }').length, 2);
+    assert.ok(script.includes("Get-AuthenticodeSignature"));
   });
 
   it("runs the action's commands, word for word", () => {

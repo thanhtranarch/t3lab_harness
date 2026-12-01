@@ -126,8 +126,26 @@ pub fn migrate_old_data_dir(app: &AppHandle) {
     }
 }
 
+/// The path without Windows' verbatim prefix: `\\?\C:\x` -> `C:\x`, `\\?\UNC\srv\share` -> `\\srv\share`.
+/// Tauri's resource_dir is verbatim on Windows, and Node cannot start a script from such a path
+/// (it fails with "EISDIR: illegal operation on a directory, lstat 'C:'"), nor can the other apps
+/// that later run the CLI from the same folder.
+pub fn plain_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        let b = rest.as_bytes();
+        if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            return PathBuf::from(rest);
+        }
+    }
+    p.to_path_buf()
+}
+
 fn core_command(app: &AppHandle) -> Result<Command, String> {
-    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let resources = plain_path(&app.path().resource_dir().map_err(|e| e.to_string())?);
     let (node, entry) = core_paths(&resources, !cfg!(debug_assertions));
     if !cfg!(debug_assertions) && !node.is_file() {
         return Err(format!("The bundled Node runtime is missing: {}", node.display()));
@@ -292,6 +310,15 @@ impl CoreProcess {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_path_drops_the_verbatim_prefix_that_node_cannot_start_from() {
+        assert_eq!(plain_path(Path::new(r"\\?\C:\Users\u\AppData\Local\T3Lab Harness")), PathBuf::from(r"C:\Users\u\AppData\Local\T3Lab Harness"));
+        assert_eq!(plain_path(Path::new(r"\\?\UNC\srv\share\T3Lab")), PathBuf::from(r"\\srv\share\T3Lab"));
+        assert_eq!(plain_path(Path::new(r"C:\Program Files\T3Lab Harness")), PathBuf::from(r"C:\Program Files\T3Lab Harness"));
+        assert_eq!(plain_path(Path::new(r"\\?\Volume{1234}\x")), PathBuf::from(r"\\?\Volume{1234}\x"));
+        assert_eq!(plain_path(Path::new("/opt/t3lab/resources")), PathBuf::from("/opt/t3lab/resources"));
+    }
 
     #[test]
     fn parses_the_ready_line() {

@@ -12,13 +12,23 @@ export interface ContextMeter {
   level: "ok" | "warn" | "full";
   label: string;
   title: string;
+  /** An empty chat: only the fixed part (instructions and tool definitions) that every request carries. */
+  baseline?: boolean;
 }
 
 /**
  * The composer's context meter: estimated tokens of the next request against the
  * model's window. The window comes from the Core's estimate, else from the model list.
  */
-export function contextMeter(snap: ContextSnapshot | undefined, modelWindow?: number): ContextMeter | undefined {
+export function contextMeter(snap: ContextSnapshot | undefined, modelWindow?: number, opts: { empty?: boolean } = {}): ContextMeter | undefined {
+  const m = meterOf(snap, modelWindow);
+  // An empty chat is not "already used": name the fixed part instead. Warnings near the limit stay.
+  if (!m || !opts.empty || m.level !== "ok") return m;
+  const tokens = fmtTokens(m.used);
+  return { ...m, baseline: true, label: t("context.baseLabel", { tokens }), title: t("context.baseTitle", { tokens }) };
+}
+
+function meterOf(snap: ContextSnapshot | undefined, modelWindow?: number): ContextMeter | undefined {
   if (!snap) return undefined;
   const used = snap.tokens;
   const window = snap.window ?? modelWindow;

@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { MEMORY_KIND_KEY, MemoryForm, type MemoryDraft } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const SECTIONS: { status: MemoryStatus; title: MessageKey; empty?: MessageKey }[] = [
   { status: "proposed", title: "memory.waiting" },
@@ -71,63 +72,49 @@ function ContextSettingsForm() {
   const save = () => core.call("context.setSettings", { settings: draft }).then((s) => (setDraft(s), setStatus({ ok: true, text: t("common.saved") })), (e: Error) => setStatus({ ok: false, text: e.message }));
   return (
     <>
-      <p className="t3-muted lead">
-        {t("memory.ctxLead")}
-      </p>
-      <table className="t3-table mem-settings">
-        <tbody>
-          <tr>
-            <td>{t("ctx.summariseAt")}</td>
-            <td className="t3-muted">{t("memory.shareWindow")}</td>
-            <td>
-              <span className="guard-num">
+      <Lead text={t("memory.ctxLead")} />
+      <div className="ctx-rows">
+        <label className="ctx-row">
+          <span className="ctx-label">{t("ctx.summariseAt")}</span>
+          <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={10} max={95} step={5} aria-label={t("ctx.summariseAt")} value={Math.round(draft.compactAt * 100)} onChange={(e) => set({ compactAt: Math.min(95, Math.max(10, Number(e.target.value) || 80)) / 100 })} />
                 <span className="t3-faint">%</span>
-              </span>
-            </td>
-          </tr>
-          <tr>
-            <td>{t("memory.recentTurns")}</td>
-            <td className="t3-muted">{t("memory.recentHint")}</td>
-            <td>
-              <span className="guard-num">
+                </span>
+          <span className="t3-faint ctx-hint" title={t("memory.shareWindow")}>{t("memory.shareWindow")}</span>
+        </label>
+        <label className="ctx-row">
+          <span className="ctx-label">{t("memory.recentTurns")}</span>
+          <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={5} max={80} step={5} aria-label={t("memory.recentAria")} value={Math.round(draft.keepShare * 100)} onChange={(e) => set({ keepShare: Math.min(80, Math.max(5, Number(e.target.value) || 30)) / 100 })} />
                 <span className="t3-faint">%</span>
-              </span>
-            </td>
-          </tr>
-          <tr>
-            <td>{t("memory.turnsKept")}</td>
-            <td className="t3-muted">{t("memory.turnsKeptHint2")}</td>
-            <td>
-              <span className="guard-num">
+                </span>
+          <span className="t3-faint ctx-hint" title={t("memory.recentHint")}>{t("memory.recentHint")}</span>
+        </label>
+        <label className="ctx-row">
+          <span className="ctx-label">{t("memory.turnsKept")}</span>
+          <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={1} max={20} aria-label={t("memory.turnsKept")} value={draft.keepTurns} onChange={(e) => set({ keepTurns: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
                 <span className="t3-faint">{t("memory.turnsUnit")}</span>
-              </span>
-            </td>
-          </tr>
-          <tr>
-            <td>{t("memory.ctxWindow")}</td>
-            <td className="t3-muted">{t("memory.ctxWindowHint")}</td>
-            <td>
-              <span className="guard-num">
+                </span>
+          <span className="t3-faint ctx-hint" title={t("memory.turnsKeptHint2")}>{t("memory.turnsKeptHint2")}</span>
+        </label>
+        <label className="ctx-row">
+          <span className="ctx-label">{t("memory.ctxWindow")}</span>
+          <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={256} step={1024} aria-label={t("memory.ctxWindow")} placeholder={t("common.model")} value={draft.windowOverride ?? ""} onChange={(e) => set({ windowOverride: Math.round(Number(e.target.value)) >= 256 ? Math.round(Number(e.target.value)) : null })} />
                 <span className="t3-faint">{t("memory.tokensUnit")}</span>
-              </span>
-            </td>
-          </tr>
-          <tr>
-            <td>{t("memory.attShare")}</td>
-            <td className="t3-muted">{t("memory.attShareHint")}</td>
-            <td>
-              <span className="guard-num">
+                </span>
+          <span className="t3-faint ctx-hint" title={t("memory.ctxWindowHint")}>{t("memory.ctxWindowHint")}</span>
+        </label>
+        <label className="ctx-row">
+          <span className="ctx-label">{t("memory.attShare")}</span>
+          <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={10} max={90} step={5} aria-label={t("memory.attShare")} value={Math.round(draft.attachmentShare * 100)} onChange={(e) => set({ attachmentShare: Math.min(90, Math.max(10, Number(e.target.value) || 50)) / 100 })} />
                 <span className="t3-faint">%</span>
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                </span>
+          <span className="t3-faint ctx-hint" title={t("memory.attShareHint")}>{t("memory.attShareHint")}</span>
+        </label>
+      </div>
       <div className="perm-actions mem-actions">
         <button className="t3-btn t3-btn--sm" onClick={() => void save()}>{t("memory.saveCtx")}</button>
         {defaults && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => set(defaults)}>{t("memory.defaults")}</button>}
@@ -142,18 +129,10 @@ export function MemoryView() {
   const t = useT();
   const core = useCore();
   const app = useAppState();
-  const { projectId, setProjectId } = app;
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { projectId, projects, project } = app;
   const [memories, setMemories] = useState<Memory[]>();
   const [error, setError] = useState<string>();
   const [formKey, setFormKey] = useState(0);
-
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
 
   const load = useCallback(() => {
     if (!projectId) return;
@@ -161,7 +140,6 @@ export function MemoryView() {
   }, [core, projectId]);
   useEffect(load, [load]);
 
-  const project = projects.find((p) => p.id === projectId);
   const groups = groupMemories(memories ?? []);
   const add = async (d: MemoryDraft) => {
     await core.call("memory.create", { projectId: d.inProject ? projectId : null, kind: d.kind, body: d.body });
@@ -176,17 +154,9 @@ export function MemoryView() {
   return (
     <main className="main-span t3-tile scroll-view memory-view" aria-label={t("app.railMemory")}>
       <h1 className="t3-display">{t("app.railMemory")}</h1>
-      <p className="t3-muted lead">
-        {t("memory.lead")}
-      </p>
-      <div className="mem-project">
-        <label className="t3-field">
-          <span className="t3-label">{t("chat.project")}</span>
-          <select className="t3-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-      </div>
+      <Lead text={t("memory.lead")} />
+      <div className="mem-cols">
+      <div className="mem-main">
       <section className="t3-card mem-add" aria-label={t("memory.addMemoryAria")}>
         <MemoryForm key={formKey} initial={{ body: "", kind: "fact", inProject: true }} projectName={project?.name ?? ""} submitLabel={t("memory.addMemory")} primary onSave={add} />
       </section>
@@ -194,18 +164,22 @@ export function MemoryView() {
       {SECTIONS.map((s) => {
         const list = groups[s.status];
         if (!list.length && !s.empty) return null;
+        if (!list.length) return <p key={s.status} className="t3-muted hint mem-empty">{t(s.empty!)}</p>;
         return (
           <section key={s.status}>
             <h2 className="t3-title section">{t(s.title)} <span className="t3-faint t3-data">{list.length}</span></h2>
-            {!list.length && s.empty && <p className="t3-muted hint">{t(s.empty)}</p>}
             <ul className="mem-list">
               {list.map((m) => <MemoryRow key={m.id} m={m} projects={projects} currentProjectId={projectId} onChange={load} onOpenChat={openChat} />)}
             </ul>
           </section>
         );
       })}
-      <h2 className="t3-title section">{t("ctx.title")}</h2>
-      <ContextSettingsForm />
+      </div>
+      <section className="mem-ctx" aria-label={t("ctx.title")}>
+        <h2 className="t3-title section">{t("ctx.title")}</h2>
+        <ContextSettingsForm />
+      </section>
+      </div>
     </main>
   );
 }

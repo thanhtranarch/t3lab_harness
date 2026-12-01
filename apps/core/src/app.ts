@@ -382,7 +382,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       if (!cliDir || !existsSync(join(cliDir, "t3lab.mjs"))) return undefined;
       return { command: process.execPath, args: [join(cliDir, "t3lab.mjs"), "mcp"], env: { T3_MCP_CLIENT: client, ...(cfg.dataDir !== ":memory:" ? { T3_DATA_DIR: cfg.dataDir } : {}) } };
     },
-    ...(opts.mcpHome ? { home: opts.mcpHome, env: {}, platform: "linux" as const } : {}),
+    // Tests: every app counts as installed in the fake home folder (detection is tested in mcpClients.test.ts).
+    ...(opts.mcpHome ? { home: opts.mcpHome, env: {}, platform: "linux" as const, installed: () => true } : {}),
   });
   const improve = new ImproveService(providers, store, opts.db ? {} : { dataDir: cfg.dataDir });
   // External agents: pre-filled known entries and agents.json, one generic ACP client, no code per vendor (5.5).

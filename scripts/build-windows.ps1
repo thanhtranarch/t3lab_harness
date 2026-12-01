@@ -21,15 +21,29 @@
 .PARAMETER Msi
   Also build the per-machine MSI for IT (src-tauri/tauri.msi.conf.json). Built last, as in CI.
 
+.PARAMETER CertificateThumbprint
+  Authenticode-sign the build with a code-signing certificate already in Cert:\CurrentUser\My (its
+  SHA-1 thumbprint): Tauri signs the app exe, the NSIS installer and uninstaller, and the MSI with
+  signtool (SHA-256, RFC 3161 time stamp), the same settings as CI's PFX mode. Each signed file is
+  then checked with Get-AuthenticodeSignature. scripts/new-signing-certificate.ps1 makes a free
+  self-signed certificate for testing and for PCs your company manages (docs/release.md).
+
+.PARAMETER TimestampUrl
+  The RFC 3161 time-stamp server used with -CertificateThumbprint. Default http://timestamp.digicert.com.
+
 .EXAMPLE
   pwsh -File scripts/build-windows.ps1 -Portable
+.EXAMPLE
+  pwsh -File scripts/build-windows.ps1 -Msi -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
 #>
 [CmdletBinding()]
 param(
   [switch]$Portable,
-  [switch]$Msi
+  [switch]$Msi,
+  [string]$CertificateThumbprint = "",
+  [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -115,7 +129,27 @@ if (Test-Path $vswhere) {
 }
 
 if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
-  Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build is unsigned and does not use it."
+  Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build does not use it."
+}
+
+# Optional Authenticode signing with a certificate in the user's store (no .pfx file, no password here).
+$SignConfig = $null
+if ($CertificateThumbprint) {
+  $thumb = ($CertificateThumbprint -replace "\s", "").ToUpperInvariant()
+  if ($thumb -notmatch "^[0-9A-F]{40}$") { Write-Bad "-CertificateThumbprint must be the 40 hex characters of the certificate's SHA-1 thumbprint." }
+  else {
+    $cert = Get-ChildItem "Cert:\CurrentUser\My\$thumb" -ErrorAction SilentlyContinue
+    if (-not $cert) { Write-Bad "No certificate $thumb in Cert:\CurrentUser\My. Run scripts/new-signing-certificate.ps1 or import your .pfx first." }
+    elseif (-not $cert.HasPrivateKey) { Write-Bad "Certificate $thumb has no private key on this PC, so it cannot sign." }
+    elseif (-not ($cert.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" })) { Write-Bad "Certificate $thumb is not a code-signing certificate (no Code Signing key usage)." }
+    elseif ($cert.NotAfter -lt (Get-Date)) { Write-Bad "Certificate $thumb expired on $($cert.NotAfter)." }
+    else {
+      $SignConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-signing-$PID.conf.json"
+      $overlay = @{ bundle = @{ windows = @{ certificateThumbprint = $thumb; digestAlgorithm = "sha256"; timestampUrl = $TimestampUrl; tsp = $true } } }
+      [System.IO.File]::WriteAllText($SignConfig, ($overlay | ConvertTo-Json -Depth 5))
+      Write-Ok "Signing with $($cert.Subject) ($thumb), valid until $($cert.NotAfter.ToString('yyyy-MM-dd')), time stamp $TimestampUrl"
+    }
+  }
 }
 
 if ($Problems.Count) {
@@ -141,6 +175,7 @@ Invoke-Native "The Core smoke test" { node scripts/smoke-core.mjs apps/desktop/s
 
 Write-Step "Build the per-user NSIS installer (tauri build)"
 $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
+if ($SignConfig) { $configs += @("--config", $SignConfig) }
 Invoke-Native "tauri build" { pnpm --filter @t3lab/desktop tauri build @configs }
 $setup = Get-ChildItem (Join-Path $Tauri "target\release\bundle\nsis") -Filter "*-setup.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $setup) { throw "tauri build finished but no *-setup.exe is in apps/desktop/src-tauri/target/release/bundle/nsis." }
@@ -165,12 +200,30 @@ if ($Msi) {
   Write-Step "Build the per-machine MSI (WiX)"
   $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
   $configs += @("--config", "src-tauri/tauri.msi.conf.json")
+  if ($SignConfig) { $configs += @("--config", $SignConfig) }
   Invoke-Native "The MSI build" { pnpm --filter @t3lab/desktop tauri build @configs }
   $msiFile = Get-ChildItem (Join-Path $Tauri "target\release\bundle\msi") -Filter "*.msi" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $msiFile) { throw "No .msi under apps/desktop/src-tauri/target/release/bundle/msi." }
   $made += $msiFile.FullName
 }
 
+if ($SignConfig) {
+  Remove-Item -Force $SignConfig -ErrorAction SilentlyContinue
+  Write-Step "Check the Authenticode signatures"
+  # The installers. Tauri signs the app exe it packs into them; the MSI build recompiles
+  # target\release\t3lab-harness.exe afterwards, so that copy is not checked here.
+  $signed = @($made | Where-Object { $_ -match "\.(exe|msi)$" })
+  foreach ($f in $signed) {
+    $sig = Get-AuthenticodeSignature -FilePath $f
+    if ($sig.Status -eq "NotSigned" -or -not $sig.SignerCertificate) { throw "$f is not signed." }
+    if ($sig.SignerCertificate.Thumbprint -ne $thumb) { throw "$f is signed by $($sig.SignerCertificate.Thumbprint), not $thumb." }
+    $ts = if ($sig.TimeStamperCertificate) { "time-stamped" } else { "NOT time-stamped" }
+    if ($sig.Status -eq "Valid") { Write-Ok "$(Split-Path $f -Leaf): Valid, $ts" }
+    else { Write-Note "$(Split-Path $f -Leaf): signed and $ts, status $($sig.Status) (a self-signed certificate is not trusted until it is in Trusted Root and Trusted Publishers)" }
+  }
+}
+
 Write-Host ""
-Write-Host "Done. Unsigned local build (SmartScreen will warn; no update address, so Settings says 'Updates are off'):" -ForegroundColor Green
+$kind = if ($SignConfig) { "Signed" } else { "Unsigned" }
+Write-Host "Done. $kind local build (SmartScreen warns unless the publisher is trusted; no update address, so Settings says 'Updates are off'):" -ForegroundColor Green
 foreach ($f in $made) { Write-Host "  $f" }

@@ -189,6 +189,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
+  "project.delete",
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
@@ -749,6 +751,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const updated = d.store.updateProject(id, patch);
           if (!updated) throw new RpcFailure("not_found", "Project not found");
           return updated;
+        }
+        case "project.delete": {
+          const { id } = RequestSchemas["project.delete"].parse(p);
+          if (!d.store.getProject(id)) throw new RpcFailure("not_found", "Project not found");
+          if (d.store.listProjects().length <= 1) throw new RpcFailure("bad_request", "The last project cannot be deleted");
+          // Knowledge bases first, so their documents, chunks and vectors are dropped the way knowledge.delete does it.
+          for (const b of d.kb.list(id)) d.kb.delete(b.id);
+          d.store.deleteProject(id);
+          return { ok: true as const };
         }
         case "conversation.events": {
           const q = p as unknown as { conversationId: string; afterSeq: number };

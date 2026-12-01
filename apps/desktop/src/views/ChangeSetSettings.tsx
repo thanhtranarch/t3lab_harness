@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /** Settings → Change sets (docs/architecture.md 5.8): stage the assistant's file writes for review. */
 export function ChangeSetSettings() {
@@ -20,9 +21,7 @@ export function ChangeSetSettings() {
 
   return (
     <>
-      <p className="t3-muted lead">
-        {t("changeSetSettings.lead")}
-      </p>
+      <Lead text={t("changeSetSettings.lead")} />
       <div className="guard-switch">
         <button type="button" className="t3-switch" role="switch" aria-checked={!!on} aria-label={t("changeSetSettings.switchLabel")} disabled={on === undefined} onClick={() => toggle(!on)} />
         <span>{on === undefined ? "…" : on ? t("changeSetSettings.on") : t("changeSetSettings.off")}</span>

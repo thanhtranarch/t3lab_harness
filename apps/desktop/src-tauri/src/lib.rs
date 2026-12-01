@@ -132,6 +132,8 @@ pub fn run() {
         .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new() })
         .manage(updates::UpdateState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Folder and file pickers for "Browse…"; the capability allows only `open` (no save, message or ask).
+        .plugin(tauri_plugin_dialog::init())
         .on_page_load(|webview, payload| {
             let what = match payload.event() {
                 PageLoadEvent::Started => "started",
@@ -157,7 +159,14 @@ pub fn run() {
             let devtools = diagnostics::devtools_allowed(env, &diagnostics::load_settings(&handle));
             app.manage(diagnostics::DevtoolsState(devtools));
             let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("tauri.conf.json has no \"main\" window")?;
-            let window = WebviewWindowBuilder::from_config(&handle, &config)?.devtools(devtools).build()?;
+            // Windows: no system title bar. The app's own 44 px title bar (DESIGN.md "Layout") is the
+            // drag area and has the minimise / maximise / close buttons, so the logo and name show once
+            // and the bar has the app's colours. Resizing and the window shadow stay (Tauri keeps both
+            // for an undecorated window on Windows). macOS and Linux keep their system title bar.
+            let window = WebviewWindowBuilder::from_config(&handle, &config)?
+                .devtools(devtools)
+                .decorations(!cfg!(target_os = "windows"))
+                .build()?;
             diagnostics::info(&format!("window created; DevTools {}", if devtools { "allowed" } else { "off" }));
             if env {
                 window.open_devtools();
@@ -245,6 +254,15 @@ mod tests {
         }
         // web-ifc (the IFC viewer) compiles WebAssembly.
         assert!(directive("script-src").contains("'wasm-unsafe-eval'"));
+    }
+
+    /// "Browse…" opens the native folder picker: the dialog plugin, with only its open command allowed.
+    #[test]
+    fn the_ui_may_open_the_folder_picker_and_nothing_else_of_the_dialog_plugin() {
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert!(perms.contains(&"dialog:allow-open"), "{perms:?}");
+        assert!(!perms.iter().any(|p| *p == "dialog:default" || *p == "dialog:allow-save"), "{perms:?}");
     }
 
     #[test]

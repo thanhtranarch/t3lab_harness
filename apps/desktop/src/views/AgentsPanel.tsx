@@ -2,23 +2,43 @@ import { isLocalWhere, type AgentCheck, type AgentDescriptor, type ProcessAgentC
 import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
 import { inShell, keychain } from "../core/secrets";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
+import type { CoreClient } from "../core/client";
 import type { MessageKey } from "../i18n";
-import { PipelinesPanel } from "./PipelinesPanel";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
 
-/** The notice (and any warning) the user reads and accepts before an agent's first use. */
-function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; onDone: (a: AgentDescriptor) => void; onCancel: () => void }) {
+/** Turns an agent on with its notice accepted: the one call the notice's button makes. */
+export const acceptNotice = (core: Pick<CoreClient, "call">, id: string) => core.call("agents.setEnabled", { id, enabled: true, acceptNotice: true });
+
+/** Agent rows with the open notice (or key form) right under the row it belongs to. */
+export function rowsWithNotice<T extends { id: string }>(agents: T[], open: string | undefined): { agent: T; notice: boolean }[] {
+  return agents.flatMap((a) => (a.id === open ? [{ agent: a, notice: false }, { agent: a, notice: true }] : [{ agent: a, notice: false }]));
+}
+
+/**
+ * The notice (and any warning) the user reads before an agent's first use, shown right under the
+ * agent's row. Its button is the acceptance: one click, no extra checkbox.
+ */
+export function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; onDone: (a: AgentDescriptor) => void; onCancel: () => void }) {
   const t = useT();
   const core = useCore();
-  const [read, setRead] = useState(false);
   const [error, setError] = useState<string>();
-  const turnOn = () => core.call("agents.setEnabled", { id: agent.id, enabled: true, acceptNotice: true }).then(onDone, (e: Error) => setError(e.message));
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+    box.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, []);
+  const turnOn = () => {
+    setBusy(true);
+    acceptNotice(core, agent.id).then(onDone, (e: Error) => (setError(e.message), setBusy(false)));
+  };
   return (
-    <div className="t3-card agent-notice" role="dialog" aria-label={t("agents.turnOnName", { name: agent.name })}>
+    <div ref={box} className="agent-notice agent-notice--row" role="dialog" aria-label={t("agents.turnOnName", { name: agent.name })}>
       <span className="t3-label">{t("agents.before", { name: agent.name })}</span>
       {agent.warning && (
         <div className="agent-warning">
@@ -27,13 +47,10 @@ function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; onDone: (
         </div>
       )}
       {agent.notice && <p className="agent-notice-text">{agent.notice}</p>}
-      <label className="agent-check">
-        <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} />
-        <span>{agent.kind === "remote" ? t("remote.readThis") : t("agents.readThis")}</span>
-      </label>
+      <p className="t3-muted hint">{agent.kind === "remote" ? t("remote.readThis") : t("agents.readThis")}</p>
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm" disabled={!read} onClick={() => void turnOn()}>{t("agents.turnOn")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={turnOn}>{t("nav.acceptTurnOn")}</button>
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
     </div>
@@ -105,9 +122,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
 
   return (
     <>
-      <p className="t3-muted lead">
-        {t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })}
-      </p>
+      <Lead text={t("nav.agentsLead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
       {configError && <div className="run-error notice" role="alert"><b>{t("agents.notLoaded")}</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <table className="t3-table">
@@ -115,11 +130,32 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           <tr><th>{t("common.agent")}</th><th>{t("agents.from")}</th><th>{t("agents.program")}</th><th>{t("common.status")}</th><th title={t("agents.delegTitle")}>{t("agents.delegatable")}</th><th /></tr>
         </thead>
         <tbody>
-          {agents.map((a) => {
+          {rowsWithNotice(agents, asking ?? keyFor?.id).map(({ agent: a, notice }) => {
+            if (notice) {
+              return (
+                <tr key={`${a.id}:notice`} className="agent-notice-row">
+                  <td colSpan={6}>
+                    {asking === a.id ? (
+                      <TurnOn agent={a} onDone={(x) => { replace(x); setAsking(undefined); }} onCancel={() => setAsking(undefined)} />
+                    ) : keyFor?.remote ? (
+                      <div className="agent-notice agent-notice--row" role="dialog" aria-label={t("remote.keyFor", { name: keyFor.name })}>
+                        <span className="t3-label">{t("remote.keyFor", { name: keyFor.name })}</span>
+                        <input className="t3-input t3-data" type="password" autoComplete="off" autoFocus value={keyText} onChange={(e) => setKeyText(e.target.value)} placeholder={t("remote.keyPh")} />
+                        <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
+                        <div className="perm-actions">
+                          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void saveKey()}>{keyText.trim() ? t("common.save") : t("remote.clearKey")}</button>
+                          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKeyFor(undefined)}>{t("common.cancel")}</button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            }
             const c = checks[a.id];
             const external = a.kind !== "native";
             return (
-              <tr key={a.id}>
+              <tr key={a.id} className={asking === a.id ? "agent-row--open" : undefined}>
                 <td>
                   {a.name} {a.vendor && <span className="t3-faint">{a.vendor}</span>}
                   {a.warning && <span className="t3-tag tag-write agent-tag">{t("agents.warning")}</span>}
@@ -138,7 +174,12 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                         {a.remote.auth !== "none" && <> · {a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
                       </div>
                     </>
-                  ) : !external ? <span className="t3-faint">-</span> : a.program ? <span className="t3-data t3-faint agent-path" title={a.program}>{a.program}</span> : <span className="t3-muted">{t("settings.notInstalled")}{a.install ? `. ${a.install}` : ""}</span>}
+                  ) : !external ? <span className="t3-faint">-</span> : a.program ? <span className="t3-data t3-faint agent-path" title={a.program}>{a.program}</span> : (
+                    <>
+                      <span className="t3-muted">{t("settings.notInstalled")}</span>
+                      {a.install && <details className="row-details"><summary>{t("nav.howInstall")}</summary><p className="t3-faint hint">{a.install}</p></details>}
+                    </>
+                  )}
                   {c && <div className="t3-data t3-faint">{c === "checking" ? t("upd.checking") : c.version ?? c.error}</div>}
                 </td>
                 <td>
@@ -152,9 +193,11 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
                 </td>
                 <td className="agent-actions">
                   {external && a.program && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => check(a.id)} disabled={c === "checking"}>{t("agents.checkVersion")}</button>}
-                  {external && <button className="t3-btn t3-btn--sm" disabled={!!a.managed && !isOn(a)} title={a.managed ? t("policy.agentManaged") : undefined} onClick={() => toggle(a)}>{isOn(a) ? t("dev.turnOff") : t("agents.turnOn")}</button>}
+                  {external && (asking === a.id
+                    ? <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded="true" onClick={() => setAsking(undefined)}>{t("nav.readNotice")}</button>
+                    : <button className="t3-btn t3-btn--sm" disabled={!!a.managed && !isOn(a)} title={a.managed ? t("policy.agentManaged") : undefined} onClick={() => toggle(a)}>{isOn(a) ? t("dev.turnOff") : t("agents.turnOn")}</button>)}
                   {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: a.id }).then(setProcForm, (e: Error) => setError(e.message))}>{t("common.edit")}</button>}
-                  {a.remote && a.remote.auth !== "none" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setKeyFor(a); setKeyText(""); }}>{t("remote.setKey")}</button>}
+                  {a.remote && a.remote.auth !== "none" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setAsking(undefined); setKeyFor(a); setKeyText(""); }}>{t("remote.setKey")}</button>}
                   {a.remote && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void removeRemote(a)}>{t("common.remove")}</button>}
                   {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: a.id }).then(() => setAgents((xs) => xs.filter((x) => x.id !== a.id)), (e: Error) => setError(e.message))}>{t("common.remove")}</button>}
                 </td>
@@ -163,27 +206,6 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           })}
         </tbody>
       </table>
-      {asking && agents.find((a) => a.id === asking) && (
-        <TurnOn
-          agent={agents.find((a) => a.id === asking)!}
-          onDone={(a) => {
-            replace(a);
-            setAsking(undefined);
-          }}
-          onCancel={() => setAsking(undefined)}
-        />
-      )}
-      {keyFor?.remote && (
-        <div className="t3-card agent-notice" role="dialog" aria-label={t("remote.keyFor", { name: keyFor.name })}>
-          <span className="t3-label">{t("remote.keyFor", { name: keyFor.name })}</span>
-          <input className="t3-input t3-data" type="password" autoComplete="off" value={keyText} onChange={(e) => setKeyText(e.target.value)} placeholder={t("remote.keyPh")} />
-          <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
-          <div className="perm-actions">
-            <button className="t3-btn t3-btn--sm" onClick={() => void saveKey()}>{keyText.trim() ? t("common.save") : t("remote.clearKey")}</button>
-            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKeyFor(undefined)}>{t("common.cancel")}</button>
-          </div>
-        </div>
-      )}
       {procForm ? (
         <ProcessAgentForm key={procForm === "new" ? "new" : procForm.id} {...(procForm !== "new" ? { initial: procForm } : {})} onClose={() => setProcForm(undefined)}
           onSaved={(a) => {
@@ -203,7 +225,6 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           <button className="t3-btn t3-btn--sm" onClick={() => setRemoteForm(true)}>{t("remote.add")}</button>
         </div>
       )}
-      <PipelinesPanel agents={agents} />
     </>
   );
 }

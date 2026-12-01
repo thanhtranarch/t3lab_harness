@@ -89,6 +89,19 @@ describe("per-machine MSI config", () => {
     assert.equal(merged.plugins.updater.pubkey, base.plugins.updater.pubkey);
   });
 
+  it("installs into Program Files even on a PC that had the per-user installer (own WiX template)", () => {
+    assert.equal(msi.bundle.windows.wix.template, "wix/main.wxs");
+    const wxs = readFileSync(join(tauriDir, "wix/main.wxs"), "utf8");
+    assert.match(wxs, /InstallScope="perMachine"/);
+    assert.match(wxs, /<Directory Id="INSTALLDIR" Name="\{\{product_name\}\}"\/>/);
+    // Tauri's template reads INSTALLDIR from the HKCU key the NSIS installer writes; ours must not.
+    assert.doesNotMatch(wxs, /<Property Id="INSTALLDIR"/);
+    assert.doesNotMatch(wxs, /PrevInstallDir/);
+    assert.match(wxs, /tauri-cli-v2\.12\.6/, "the header names the upstream version it was copied from");
+    const cli = read(join(root, "apps/desktop/node_modules/@tauri-apps/cli/package.json")).version;
+    assert.equal(cli, "2.12.6", "the Tauri CLI changed: compare wix/main.wxs with the new upstream template, then update this check and the header");
+  });
+
   it("the Windows build action runs it only when asked, after the NSIS steps", () => {
     const action = readFileSync(join(root, ".github/actions/windows-build/action.yml"), "utf8");
     assert.match(action, /\n  msi:\n/);

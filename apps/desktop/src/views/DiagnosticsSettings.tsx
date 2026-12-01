@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { shellDiag, type DiagInfo } from "../core/shell";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /**
  * Settings → Diagnostics: where the logs are, and the DevTools switch of the installed app.
@@ -25,7 +26,7 @@ export function DiagnosticsSettings() {
 
   return (
     <>
-      <p className="t3-muted lead">{t("diagnostics.lead")}</p>
+      <Lead text={t("diagnostics.lead")} />
       <table className="t3-table">
         <tbody>
           <tr>

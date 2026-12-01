@@ -18,6 +18,9 @@ describe("context meter", () => {
     expect(contextMeter(snap(7300, { window: 10_000, compactAt: 8000 }))!.level).toBe("warn");
     expect(contextMeter(snap(10_500, { window: 10_000, compactAt: 8000 }))).toMatchObject({ level: "full", pct: 105 });
     expect(contextMeter(snap(100, { window: 1000, windowSource: "override" }))!.title).toContain("set in Memory");
+    // An empty chat names the fixed part instead of looking used; a warning near the limit stays.
+    expect(contextMeter(snap(5700, { window: 32_000, compactAt: 25_600 }), undefined, { empty: true })).toMatchObject({ baseline: true, label: "System + tools 5.7K", pct: 18 });
+    expect(contextMeter(snap(7300, { window: 10_000, compactAt: 8000 }), undefined, { empty: true })).toMatchObject({ level: "warn", label: "7.3K / 10.0K (73%)" });
   });
 
   it("formats tokens", () => {

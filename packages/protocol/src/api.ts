@@ -85,10 +85,12 @@ export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
 export interface McpClientInfo {
   id: McpClientId;
   name: string;
-  /** The app's folder is on this PC. */
+  /** The app itself is installed on this PC (its program was found, not only a config folder). */
   found: boolean;
-  /** Its MCP config has the t3lab server. */
+  /** Installed, and its MCP config has the t3lab server. */
   connected: boolean;
+  /** Not installed, but its config still has a t3lab entry (left from an earlier Connect): Disconnect removes it. */
+  leftover?: boolean;
   configPath: string;
   /** The config could not be read (for example not valid JSON). */
   error?: string;
@@ -153,6 +155,8 @@ export const RequestSchemas = {
   "project.list": z.object({}),
   "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional() }),
   "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional() }),
+  /** Deletes a project with its knowledge bases and project memories; its chats stay, without a project. The last project cannot be deleted. Files on disk are not touched. */
+  "project.delete": z.object({ id: z.string().min(1).max(100) }),
   "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
@@ -767,6 +771,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "project.list": Project[];
   "project.create": Project;
   "project.update": Project;
+  "project.delete": { ok: true };
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };

@@ -167,6 +167,13 @@ pub fn limit_of_message(msg: u32) -> Option<&'static str> {
     }
 }
 
+/// True when the job's user time (100 ns units, as Windows counts it) is past the CPU limit.
+/// Windows checks the job time limit only now and then (seconds late); the runner also checks it
+/// itself on every 100 ms turn of its wait loop.
+pub fn cpu_over(total_user_time_100ns: i64, cpu_seconds: u64) -> bool {
+    total_user_time_100ns > 0 && (total_user_time_100ns as u64) > cpu_seconds.saturating_mul(10_000_000)
+}
+
 /// When the exe was started with [`FLAG`]: runs the program in a job and returns the exit code.
 pub fn main_if_requested() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -209,10 +216,10 @@ mod imp {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectAssociateCompletionPortInformation, JobObjectBasicUIRestrictions,
-        JobObjectEndOfJobTimeInformation, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
-        JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_END_OF_JOB_TIME_INFORMATION,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectAssociateCompletionPortInformation, JobObjectBasicAccountingInformation,
+        JobObjectBasicUIRestrictions, JobObjectEndOfJobTimeInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_END_OF_JOB_TIME_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     };
     use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED, THREAD_SUSPEND_RESUME};
     use windows_sys::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED};
@@ -234,6 +241,15 @@ mod imp {
     fn set<T>(job: HANDLE, class: i32, info: &T) -> Result<(), String> {
         let ok = unsafe { SetInformationJobObject(job, class, info as *const T as *const _, std::mem::size_of::<T>() as u32) };
         if ok == 0 { Err(last_error("SetInformationJobObject")) } else { Ok(()) }
+    }
+
+    /// The user time of all processes of the job so far, in 100 ns units; 0 when it cannot be read.
+    fn job_user_time(job: HANDLE) -> i64 {
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &mut info as *mut _ as *mut _, std::mem::size_of_val(&info) as u32, std::ptr::null_mut())
+        };
+        if ok == 0 { 0 } else { info.TotalUserTime }
     }
 
     /// Resumes the only thread of a process started suspended.
@@ -314,6 +330,10 @@ mod imp {
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 break status.code().unwrap_or(1);
             }
+            if hit.is_none() && cpu_over(job_user_time(job.0), req.limits.cpu_seconds) {
+                hit = Some("cpu");
+                unsafe { TerminateJobObject(job.0, EXIT_LIMIT) };
+            }
             if start.elapsed() > wall {
                 hit.get_or_insert("wall");
                 unsafe { TerminateJobObject(job.0, EXIT_LIMIT) };
@@ -346,6 +366,15 @@ mod tests {
     }
 
     const OK: &[&str] = &["--memory-mb", "512", "--cpu-seconds", "30", "--processes", "64", "--wall-ms", "35000", "--", "uv.exe", "run", "--", "x.py"];
+
+    #[test]
+    fn cpu_over_counts_100ns_units_against_whole_seconds() {
+        assert!(!cpu_over(0, 2));
+        assert!(!cpu_over(20_000_000, 2));
+        assert!(cpu_over(20_000_001, 2));
+        assert!(!cpu_over(-5, 2));
+        assert!(!cpu_over(i64::MAX, u64::MAX));
+    }
 
     #[test]
     fn parses_limits_and_keeps_the_program_arguments_as_given() {
