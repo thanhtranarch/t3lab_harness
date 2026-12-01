@@ -2886,7 +2886,7 @@ export const vi: Catalogue = {
     cliLead: "Tùy chọn: các agent chạy trong shell (Claude Code, Codex, Gemini CLI) có thể gọi các công cụ này qua lệnh t3lab.",
     mcpLead: "Các máy chủ MCP đã biết. Cài đặt tải phiên bản đã ghim, chỉ khi bạn bấm.",
     toolsLead: "Mô-đun có sẵn và máy chủ MCP. Công cụ chỉ đọc chạy ngay; công cụ thay đổi dữ liệu hỏi bạn trước.",
-    allTools: { other: "Hiện tất cả {count} công cụ" },
+    customMcp: "Thêm máy chủ MCP tùy chỉnh…",
     nAccounts: { other: "{count} tài khoản" },
     addins: "Revit và AutoCAD",
     notInstalled: "Chưa cài add-in",
@@ -2900,6 +2900,8 @@ export const vi: Catalogue = {
     howInstall: "Cách cài đặt",
     acceptTurnOn: "Tôi hiểu, bật lên",
     readNotice: "Đọc thông báo bên dưới",
+    installSummary: "Tải {name} {version} và {n} gói đã ghim vào thư mục dữ liệu của ứng dụng.",
+    usesInternet: "Máy chủ này dùng internet.",
     skillsLead: "Hướng dẫn dùng lại: gõ /tên trong khung soạn tin, hoặc cứ hỏi và trợ lý chọn đúng skill.",
   },
   greet: {

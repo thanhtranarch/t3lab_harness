@@ -2885,7 +2885,7 @@ export const en = {
     cliLead: "Optional: agents that run in a shell (Claude Code, Codex, Gemini CLI) can call these tools through the t3lab command.",
     mcpLead: "Known MCP servers. Install downloads the pinned version, only when you click.",
     toolsLead: "Built-in modules and MCP servers. Tools that only read run at once; tools that change data ask you first.",
-    allTools: { one: "Show {count} tool", other: "Show all {count} tools" },
+    customMcp: "Add a custom MCP server…",
     nAccounts: { one: "{count} account", other: "{count} accounts" },
     addins: "Revit and AutoCAD",
     notInstalled: "Add-ins not installed",
@@ -2899,6 +2899,8 @@ export const en = {
     howInstall: "How to install",
     acceptTurnOn: "I understand, turn on",
     readNotice: "Read the notice below",
+    installSummary: "Downloads {name} {version} and {n} pinned packages into the app's data folder.",
+    usesInternet: "The server uses the internet.",
     skillsLead: "Reusable instructions: type /name in the composer, or just ask and the assistant picks the right skill.",
   },
   greet: {

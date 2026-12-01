@@ -439,11 +439,10 @@ export function ConnectionsView() {
         {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
       </PolicyNote>
       <McpCatalogPanel onChange={loadTools} />
-
-      <h2 className="t3-title section" id="extensions">{t("ext.title")}</h2>
-      <Lead text={t("ext.lead")} />
-      <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
-      <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+      <Details summary={t("nav.customMcp")}>
+        <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
+        <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+      </Details>
 
       <h2 className="t3-title section">{t("conn.toolServers")}</h2>
       <Lead text={t("nav.toolsLead")} more={t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })} />
@@ -470,26 +469,6 @@ export function ConnectionsView() {
           ))}
         </tbody>
       </table>
-      <Details summary={t("nav.allTools", { count: tools.length })}>
-        <table className="t3-table">
-          <thead>
-            <tr>
-              <th>{t("imp.tool")}</th>
-              <th>{t("conn.access")}</th>
-              <th>{t("conn.whatItDoes")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tools.map((tl) => (
-              <tr key={tl.id}>
-                <td className="t3-data nowrap">{tl.server} · {tl.name}</td>
-                <td>{tl.risk === "read" ? <span className="t3-tag">{t("labels.riskRead")}</span> : <span className="t3-tag tag-write">{t("conn.asksFirst")}</span>}</td>
-                <td className="t3-muted">{tl.description}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Details>
 
       <h2 className="t3-title section">{t("ocr.worker")}</h2>
       <Lead text={t("conn.workerLead")} />
