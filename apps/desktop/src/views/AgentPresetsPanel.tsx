@@ -308,7 +308,7 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
   useEffect(() => {
     core.call("tools.list", {}).then(setTools).catch(() => {});
     core.call("tools.servers", {}).then(setServers).catch(() => {});
-    core.call("project.list", {}).then((ps) => { setProjects(ps); setKbProject((cur) => cur || ps[0]?.id || ""); }).catch(() => {});
+    core.call("project.list", {}).then((ps) => { setProjects(ps); setKbProject((cur) => cur || app.projectId || ps[0]?.id || ""); }).catch(() => {});
     core.call("improve.profile", {}).then((r) => setBaseMaxSteps(r.current?.profile.maxSteps)).catch(() => {});
   }, [core]);
   useEffect(() => {

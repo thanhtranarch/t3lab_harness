@@ -1,4 +1,4 @@
-import type { Project } from "@t3lab/protocol";
+import { NoFolderNote } from "./ProjectBar";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
@@ -30,8 +30,7 @@ export const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(
 export function ModelsView() {
   const t = useT();
   const core = useCore();
-  const { projectId, setProjectId } = useAppState();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const { project } = useAppState();
   const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#docs" ? "docs" : "model"));
   const [files, setFiles] = useState<{ path: string; size: number }[]>();
   const [listError, setListError] = useState<string>();
@@ -39,13 +38,6 @@ export function ModelsView() {
   const [focus, setFocus] = useState<ModelFocus>();
   const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
-  const project = projects.find((p) => p.id === projectId);
 
   useEffect(() => {
     setFiles(undefined);
@@ -73,7 +65,7 @@ export function ModelsView() {
         </button>
       </div>
       <div className="side-body">
-        {project && !project.rootFolder && <p className="t3-muted side-empty">{t("models.noFolder")}</p>}
+        {project && !project.rootFolder && <NoFolderNote className="side-empty" text={t("models.noFolder")} />}
         {listError && <p className="hint err side-empty">{listError}</p>}
         {files?.length === 0 && <p className="t3-muted side-empty">{t("models.noIfc")}</p>}
         {files?.map((f) => (
@@ -100,12 +92,6 @@ export function ModelsView() {
           <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
           <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
         </div>
-        <span className="grow" />
-        <select className="t3-select mdl-project" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
       </div>
       {tab === "model" && (
         <div className="mdl-body">

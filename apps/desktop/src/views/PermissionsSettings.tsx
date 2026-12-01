@@ -4,6 +4,7 @@ import {
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { PolicyNote } from "./PolicyNote";
 import type { MessageKey } from "../i18n";
@@ -242,7 +243,8 @@ export function PermissionsSettings() {
   const [data, setData] = useState<{ mode: PermissionMode; policy: PermissionPolicy; file?: string; rules: PermissionRule[] }>();
   const [tools, setTools] = useState<ToolPermissionRow[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState("");
+  // Tools are explained in the current project (the project bar) unless another one is picked here.
+  const [projectId, setProjectId] = useState(useAppState().projectId);
   const [error, setError] = useState<string>();
   const policy = usePolicy();
   const load = useCallback(async () => {

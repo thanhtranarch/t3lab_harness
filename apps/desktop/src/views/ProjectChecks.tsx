@@ -1,6 +1,5 @@
 import { CHECK_KIND_LABEL, type CheckDef, type CheckKind } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
-import { useCore } from "../core/useCore";
+import { useState } from "react";
 import { checkKindLabel } from "../i18n/labels";
 import { useT, t } from "../i18n";
 
@@ -61,7 +60,7 @@ export interface ProjectChecksViewProps {
   onChange: (checks: CheckDef[]) => void;
 }
 
-/** Checks after Apply, in the project settings: a list with on / off and Remove, and a form to add one. Changes save at once. */
+/** Checks after Apply, in the project dialog: a list with on / off and Remove, and a form to add one. Changes are kept with the rest of the dialog until Save. */
 export function ProjectChecksView({ checks, defaults, error, onChange }: ProjectChecksViewProps) {
   const t = useT();
   const [d, setD] = useState<Draft>(empty);
@@ -122,24 +121,5 @@ export function ProjectChecksView({ checks, defaults, error, onChange }: Project
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
     </div>
-  );
-}
-
-export function ProjectChecks({ projectId }: { projectId: string }) {
-  const core = useCore();
-  const [data, setData] = useState<{ checks: CheckDef[]; defaults: boolean }>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    core.call("checks.get", { projectId }).then(setData, (e: Error) => setError(e.message));
-  }, [core, projectId]);
-  if (!data) return error ? <p className="hint err">{error}</p> : null;
-  return (
-    <ProjectChecksView
-      {...data} {...(error ? { error } : {})}
-      onChange={(checks) => {
-        setError(undefined);
-        core.call("checks.set", { projectId, checks }).then(setData, (e: Error) => setError(e.message));
-      }}
-    />
   );
 }
