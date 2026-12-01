@@ -414,6 +414,36 @@ describe("Core API", () => {
     client.ws.close();
     cli.ws.close();
   });
+  it("compacts a chat on request: older turns become a summary, the recent ones stay whole", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [project] = (await client.call("project.list")) as { id: string }[];
+    const conv = (await client.call("conversation.create", { projectId: project!.id })) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    // Too little yet: one turn.
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "First question about the doors." });
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(await client.call("context.compact", { conversationId: conv.id })).toMatchObject({ compacted: false, reason: expect.stringMatching(/nothing older/) });
+    for (const w of ["Second", "Third", "Fourth"]) {
+      const before = events().filter((e) => e.type === "run.finished").length;
+      await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: `${w} question about the doors on level L02. ${"Fire rating and hardware. ".repeat(10)}` });
+      await client.until(() => events().filter((e) => e.type === "run.finished").length > before);
+    }
+    // The model comes from the chat's last run.
+    const r = (await client.call("context.compact", { conversationId: conv.id })) as { compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number };
+    expect(r).toMatchObject({ compacted: true, turns: 2 });
+    expect(r.tokensAfter).toBeLessThan(r.tokensBefore);
+    await client.until(() => events().some((e) => e.type === "context.compacted"));
+    expect(events().find((e) => e.type === "context.compacted")?.payload).toMatchObject({ method: "extract", turns: 2 });
+    await expect(client.call("context.compact", { conversationId: "nope" })).rejects.toThrow(/not found/);
+    const cli = connect(c.port, "cli-token");
+    await cli.open;
+    await expect(cli.call("context.compact", { conversationId: conv.id })).rejects.toThrow(/CLI token cannot/);
+    client.ws.close();
+    cli.ws.close();
+  });
   it("adds, edits and deletes memories, inspects the context and compacts, for the UI token only", async () => {
     const c = await boot();
     const client = connect(c.port, "secret-token");

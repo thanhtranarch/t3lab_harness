@@ -5,6 +5,9 @@
  * (<slug>/SKILL.md, scripts/, references/). Places, listed in this order (the first of a slug wins):
  *   project: <project folder>/.t3lab/skills/   then <project folder>/.claude/skills/ (Claude Code's)
  *   user:    <data>/skills/                     then ~/.claude/skills/ (the user's Claude Code skills)
+ * then command files (<name>.md, as in Claude Code), started with /name: <project>/.t3lab/commands/,
+ * <project>/.claude/commands/, <data>/commands/, ~/.claude/commands/. $ARGUMENTS and $1 … $9 take
+ * the text after /name.
  *   built-in: BUILTIN_SKILLS below (examples; copy one to change it)
  * Skills in a .claude folder are read only here: they are edited in Claude Code (or copied).
  * Only the person at the desktop creates, edits and deletes skills (`skills.save` / `skills.delete`
@@ -13,7 +16,7 @@
  */
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MAX_SKILL_CHARS, SKILL_SLUG, SkillInputSchema, renderSkill, type Skill, type SkillArgument, type SkillInput, type SkillSource } from "@t3lab/protocol";
 import { BUILTIN_SKILLS } from "./builtin.js";
 
@@ -163,7 +166,7 @@ export class SkillStore {
   }
 
   /** <slug>.md files and <slug>/SKILL.md folders (Claude Code's layout) of one skills folder. */
-  private readDir(dir: string | undefined | null, source: SkillSource, claude = false): Skill[] {
+  private readDir(dir: string | undefined | null, source: SkillSource, claude = false, command = false): Skill[] {
     if (!dir || !existsSync(dir)) return [];
     const out: Skill[] = [];
     let names: string[];
@@ -180,8 +183,8 @@ export class SkillStore {
         if (st.isFile() && n.toLowerCase().endsWith(".md")) {
           const slug = n.slice(0, -3).toLowerCase();
           if (!SKILL_SLUG.test(slug) || st.size > MAX_FILE) continue;
-          out.push({ ...parseSkill(readFileSync(full, "utf8"), slug, source, full), ...(claude ? { claude: true } : {}) });
-        } else if (st.isDirectory()) {
+          out.push({ ...parseSkill(readFileSync(full, "utf8"), slug, source, full), ...(claude ? { claude: true } : {}), ...(command ? { command: true } : {}) });
+        } else if (st.isDirectory() && !command) {
           const main = readdirSync(full).find((x) => x.toLowerCase() === "skill.md");
           const slug = n.toLowerCase();
           if (!main || !SKILL_SLUG.test(slug)) continue;
@@ -206,6 +209,11 @@ export class SkillStore {
       ...this.readDir(root ? join(root, ".claude", "skills") : undefined, "project", true),
       ...this.readDir(this.o.userDir, "user"),
       ...this.readDir(this.o.claudeUserDir, "user", true),
+      // Command files (commands/<name>.md, as in Claude Code): a skill of the same name wins.
+      ...this.readDir(root ? join(root, ".t3lab", "commands") : undefined, "project", false, true),
+      ...this.readDir(root ? join(root, ".claude", "commands") : undefined, "project", true, true),
+      ...this.readDir(this.o.userDir ? join(dirname(this.o.userDir), "commands") : undefined, "user", false, true),
+      ...this.readDir(this.o.claudeUserDir ? join(dirname(this.o.claudeUserDir), "commands") : undefined, "user", true, true),
       ...builtin,
     ];
     const seen = new Set<string>();

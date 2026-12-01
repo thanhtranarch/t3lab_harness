@@ -1,5 +1,6 @@
 import { LogoMark } from "./Brand";
-import { AUTO_AGENT_ID, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
+import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type Project, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -26,7 +27,7 @@ import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
 import { ChatTabs, ConsentCard, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
-import { formatDuration, formatNumber, type MessageKey, useT } from "../i18n";
+import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
@@ -197,6 +198,22 @@ function ProjectSettings({ project, onSave, onClose }: { project: Project; onSav
       </div>
     </div>
   );
+}
+
+/** Export as Markdown: the chat as a .md file the browser or the desktop app saves. */
+function exportMarkdown(thread: ThreadState, title: string, project: string | undefined) {
+  const text = chatToMarkdown(thread, {
+    title, ...(project ? { project } : {}),
+    labels: { you: tr("chat.mdYou"), assistant: tr("chat.mdAssistant"), tools: tr("run.tools"), summary: tr("chat.mdSummary"), exported: tr("chat.mdExported"), attachments: tr("chat.mdAttached") },
+  });
+  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = markdownFileName(title);
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function ChatView() {
@@ -721,19 +738,27 @@ export function ChatView() {
       setSkillForm({ skill: slashed.skill, args: skillArgs(slashed.skill) });
       return;
     }
-    if (slashed && !atts.some((a) => a.key === `skill:${slashed.skill.id}`)) atts.push({ key: `skill:${slashed.skill.id}`, ref: skillRef(slashed.skill, {}) });
+    if (slashed && !atts.some((a) => a.key === `skill:${slashed.skill.id}`)) atts.push({ key: `skill:${slashed.skill.id}`, ref: skillRef(slashed.skill, slashed.skill.command && slashed.rest ? { [COMMAND_ARGUMENTS]: slashed.rest } : {}) });
     const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
     const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
+    // Cleared first: drafts are kept per chat, so the text must not stay behind as the new-chat draft.
+    setDraft(() => ({ text: "", images: [], attachments: [] }));
+    const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : draft.attachments }));
     let conv = current;
     if (!conv) {
-      const c = await core.call("conversation.create", projectId ? { projectId } : {});
-      setConvs((x) => [c, ...x]);
-      setCurrent(c.id);
-      conv = c.id;
-      await core.subscribe(c.id);
+      try {
+        const c = await core.call("conversation.create", projectId ? { projectId } : {});
+        setConvs((x) => [c, ...x]);
+        setCurrent(c.id);
+        conv = c.id;
+        await core.subscribe(c.id);
+      } catch (err) {
+        giveBack();
+        setSendError(err instanceof Error ? err.message : String(err));
+        return;
+      }
     }
-    setDraft(() => ({ text: "", images: [], attachments: [] }));
     setSendError(undefined);
     setComposerNote(undefined);
     try {
@@ -928,6 +953,11 @@ export function ChatView() {
               <option value="">{t("chat.replayPick")}</option>
               {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
             </select>
+          )}
+          {!replay && current && liveThread.messages.length > 0 && (
+            <button className="t3-icon-btn" title={t("chat.exportMd")} aria-label={t("chat.exportMd")} onClick={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}>
+              <i className="codicon codicon-markdown" aria-hidden="true" />
+            </button>
           )}
         </div>
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
@@ -1283,6 +1313,7 @@ export function ChatView() {
             core={core}
             {...(usesModel && accountId && model ? { model: { key: modelKeyOf(accountId, model), label: selectedModel?.displayName ?? model } } : {})}
             onChanged={() => setCtxTick((t) => t + 1)}
+            {...(current && thread.messages.length ? { compact: { conversationId: current, ...(usesModel && !autoModel && accountId && model ? { accountId, model } : {}) } } : {})}
           />
         )}
       </main>

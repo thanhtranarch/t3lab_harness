@@ -529,6 +529,8 @@ export const RequestSchemas = {
     conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
     attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
   "context.settings": z.object({}),
+  /** Compact now: summarise the chat's older turns at once (Context Inspector). Model from the last run when left out. */
+  "context.compact": z.object({ conversationId: z.string().max(100), accountId: z.string().max(100).optional(), model: z.string().max(200).optional() }),
   /** UI settings for the user: UI language and the language the native agent answers in. UI token only. */
   "ui.settings": z.object({}),
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
@@ -891,6 +893,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
+  "context.compact": { compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
   "knowledge.importRevit": { path: string; title: string; categories: number; elements: number; truncated: boolean };

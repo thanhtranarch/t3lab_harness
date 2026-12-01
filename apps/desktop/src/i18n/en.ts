@@ -405,6 +405,12 @@ export const en = {
     send: "Send",
     modelOneFile: "This model takes one file or document per message.",
     modelMaxFiles: "This model takes at most {count} files and documents per message.",
+    exportMd: "Export as Markdown",
+    mdYou: "You",
+    mdAssistant: "Assistant",
+    mdSummary: "Summary of earlier turns",
+    mdExported: "Exported",
+    mdAttached: "Attached",
   },
   composer: {
     cmdNew: "Start a new chat in this project",
@@ -765,6 +771,11 @@ export const en = {
     pdfOn: "PDFs: send the file itself",
     pdfOff: "PDFs: send the text layer only",
     saveLimits: "Save limits",
+    compactNow: "Compact now",
+    compacting: "Summarising…",
+    compactHint: "Summarise the older turns now and keep the recent ones whole, to free room in the window.",
+    compacted: "Summarised {turns} turns: {before} → {after} tokens.",
+    notCompacted: "Nothing was summarised.",
   },
   cite: {
     sourceAt: "Source {n}: {place}",
@@ -1526,6 +1537,8 @@ export const en = {
     whatGets: "What the assistant gets",
     noSkills: "No skills yet.",
     required: "Required",
+    commandTag: "Command",
+    commandNote: "A command file (commands/{slug}.md, as in Claude Code). Type /{slug} and what to do: $ARGUMENTS in the file takes that text, $1, $2… its words.",
   },
   imp: {
     chModel: "model {model}",
@@ -2368,6 +2381,9 @@ export const en = {
     done: "Read {pages} with AI.",
     fromCache: "{pages} from the cache.",
     invalid: { one: "{count} answer was not valid JSON: nothing was stored for it.", other: "{count} answers were not valid JSON: nothing was stored for them." },
+    tiles: "Read large sheets in parts",
+    tilesHint: "A1 or A0 sheets are sent as a few overlapping parts, so small text stays readable. It costs more tokens.",
+    parts: "Large sheets go in parts: {n} images in all.",
   },
   route: {
     title: "Agent router",

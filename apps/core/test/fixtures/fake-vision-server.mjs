@@ -15,10 +15,12 @@ export function answerFor(body, corrections, pages = {}) {
   const parts = Array.isArray(user?.content) ? user.content : [{ type: "text", text: String(user?.content ?? "") }];
   const hasImage = parts.some((p) => p.type === "image_url" && String(p.image_url?.url ?? "").startsWith("data:image/"));
   const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-  const pageRead = /^Page (\d+): read (all text|the title block)\./.exec(text);
+  // A part of a large sheet: "Page N, part i of k: read all text in this part." answers "N:page:i", else "N:page".
+  const pageRead = /^Page (\d+)(?:, part (\d+) of \d+)?: read (all text|the title block)/.exec(text);
   if (pageRead) {
     if (!hasImage) return "I need the image of the page.";
-    const a = pages[`${pageRead[1]}:${pageRead[2] === "all text" ? "page" : "title-block"}`] ?? { lines: [], titleBlock: {} };
+    const key = `${pageRead[1]}:${pageRead[3] === "all text" ? "page" : "title-block"}`;
+    const a = (pageRead[2] ? pages[`${key}:${pageRead[2]}`] : undefined) ?? pages[key] ?? { lines: [], titleBlock: {} };
     return typeof a === "string" ? a : JSON.stringify(a);
   }
   const json = text.slice(text.lastIndexOf("Cells as JSON:") + "Cells as JSON:".length).trim();

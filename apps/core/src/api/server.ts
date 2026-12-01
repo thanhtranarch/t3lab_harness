@@ -1517,6 +1517,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
           return { ok: deleted };
         }
+        case "context.compact": {
+          if (!d.context) throw new RpcFailure("internal", "Context is not available");
+          const q = RequestSchemas["context.compact"].parse(raw);
+          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          const pick: { conversationId: string; accountId?: string; model?: string } = { ...q };
+          if (!pick.accountId || !pick.model) await fillFromLastRun(pick);
+          if (!pick.accountId || !pick.model) throw new RpcFailure("bad_request", "Pick a model first: the summary is written by the chat's model.");
+          return d.context.compactNow({ conversationId: q.conversationId, accountId: pick.accountId, model: pick.model, signal: life.signal });
+        }
         case "context.inspect": {
           if (!d.context) throw new RpcFailure("internal", "Context is not available");
           const { attachments: refs, ...q } = RequestSchemas["context.inspect"].parse(raw);

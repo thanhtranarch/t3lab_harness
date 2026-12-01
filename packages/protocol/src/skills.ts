@@ -48,6 +48,11 @@ export interface Skill {
   files?: string[];
   /** Read from a Claude Code skills folder (.claude/skills or ~/.claude/skills): edit it there, not here. */
   claude?: boolean;
+  /**
+   * A command file (commands/<name>.md, as in Claude Code): started with /name, and $ARGUMENTS,
+   * $1 … $9 in its text take what follows /name (whole, and word by word).
+   */
+  command?: boolean;
 }
 
 /** Most characters of one skill's instructions. */
@@ -81,17 +86,27 @@ export const SKILL_PLACEHOLDER = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
  * The instructions with the arguments filled in. A missing argument takes its default;
  * a required one with no value throws, as does a placeholder no argument declares.
  */
-export function renderSkill(skill: Pick<Skill, "name" | "body" | "arguments">, args: Record<string, string> = {}): string {
+export function renderSkill(skill: Pick<Skill, "name" | "body" | "arguments"> & { command?: boolean }, args: Record<string, string> = {}): string {
   const declared = new Map(skill.arguments.map((a) => [a.name, a]));
   for (const a of skill.arguments) {
     const v = args[a.name] ?? a.default;
     if (a.required && !v?.trim()) throw new Error(`The skill "${skill.name}" needs a value for ${a.name}.`);
   }
-  return skill.body.replace(SKILL_PLACEHOLDER, (_m, name: string) => {
+  const text = skill.body.replace(SKILL_PLACEHOLDER, (_m, name: string) => {
     const a = declared.get(name);
     if (!a) throw new Error(`The skill "${skill.name}" uses {{${name}}}, but declares no argument with that name.`);
     return args[name] ?? a.default ?? "";
   });
+  return skill.command ? fillCommandArguments(text, args[COMMAND_ARGUMENTS] ?? "") : text;
+}
+
+/** The argument a command gets: the text after /name. */
+export const COMMAND_ARGUMENTS = "ARGUMENTS";
+
+/** Claude Code's command placeholders: $ARGUMENTS is the whole text after /name, $1 … $9 its words. */
+export function fillCommandArguments(body: string, rest: string): string {
+  const words = rest.trim() ? rest.trim().split(/\s+/) : [];
+  return body.replace(/\$ARGUMENTS\b/g, rest.trim()).replace(/\$([1-9])(?!\d)/g, (_m, n: string) => words[Number(n) - 1] ?? "");
 }
 
 /** `$` in the composer: what the text before the caret opens. */

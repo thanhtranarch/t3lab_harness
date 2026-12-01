@@ -406,6 +406,12 @@ export const vi: Catalogue = {
     send: "Gửi",
     modelOneFile: "Model này chỉ nhận một file hoặc tài liệu mỗi tin nhắn.",
     modelMaxFiles: "Model này nhận tối đa {count} file và tài liệu mỗi tin nhắn.",
+    exportMd: "Xuất ra Markdown",
+    mdYou: "Bạn",
+    mdAssistant: "Trợ lý",
+    mdSummary: "Tóm tắt các lượt trước",
+    mdExported: "Xuất lúc",
+    mdAttached: "Đính kèm",
   },
   composer: {
     cmdNew: "Bắt đầu một chat mới trong dự án này",
@@ -766,6 +772,11 @@ export const vi: Catalogue = {
     pdfOn: "PDF: gửi chính file",
     pdfOff: "PDF: chỉ gửi lớp chữ",
     saveLimits: "Lưu giới hạn",
+    compactNow: "Thu gọn ngay",
+    compacting: "Đang tóm tắt…",
+    compactHint: "Tóm tắt ngay các lượt cũ và giữ nguyên các lượt gần đây, để giải phóng chỗ trong cửa sổ ngữ cảnh.",
+    compacted: "Đã tóm tắt {turns} lượt: {before} → {after} token.",
+    notCompacted: "Không có gì được tóm tắt.",
   },
   cite: {
     sourceAt: "Nguồn {n}: {place}",
@@ -1527,6 +1538,8 @@ export const vi: Catalogue = {
     whatGets: "Những gì trợ lý nhận",
     noSkills: "Chưa có kỹ năng nào.",
     required: "Bắt buộc",
+    commandTag: "Lệnh",
+    commandNote: "Một tệp lệnh (commands/{slug}.md, như trong Claude Code). Gõ /{slug} và việc cần làm: $ARGUMENTS trong tệp nhận đoạn văn đó, $1, $2… là từng từ.",
   },
   imp: {
     chModel: "model {model}",
@@ -2369,6 +2382,9 @@ export const vi: Catalogue = {
     done: "Đã đọc {pages} bằng AI.",
     fromCache: "{pages} từ bộ nhớ đệm.",
     invalid: { other: "{count} câu trả lời không phải JSON hợp lệ: không lưu gì cho chúng." },
+    tiles: "Đọc bản vẽ khổ lớn theo từng phần",
+    tilesHint: "Bản vẽ A1 hoặc A0 được gửi thành vài phần chồng nhau để chữ nhỏ vẫn đọc được. Tốn nhiều token hơn.",
+    parts: "Bản vẽ khổ lớn được gửi theo phần: tổng cộng {n} ảnh.",
   },
   route: {
     title: "Bộ định tuyến agent",

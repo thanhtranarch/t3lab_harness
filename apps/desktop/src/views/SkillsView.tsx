@@ -181,12 +181,13 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
             <>
               <div className="skills-head">
                 <div>
-                  <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">/{current.slug}</span>{current.claude && <span className="t3-tag skills-claude">Claude Code</span>}</h2>
+                  <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">/{current.slug}</span>{current.command && <span className="t3-tag">{t("skills.commandTag")}</span>}{current.claude && <span className="t3-tag skills-claude">Claude Code</span>}</h2>
                   <p className="t3-muted">{current.description}</p>
                   {current.agent && <p className="t3-faint hint">{t.rich("skills.writtenFor", { agent: <span className="t3-data">{current.agent}</span> })}</p>}
                   {current.warning && <p className="hint err">{current.warning}</p>}
                   {current.path && <p className="t3-faint hint t3-data">{current.path}</p>}
                   {current.claude && <p className="t3-faint hint">{t("skills.claudeNote")}</p>}
+                  {current.command && <p className="t3-faint hint">{t("skills.commandNote", { slug: current.slug })}</p>}
                   {current.files?.length ? <p className="t3-faint hint">{t("skills.files")} <span className="t3-data">{current.files.join(", ")}</span></p> : null}
                 </div>
                 <span className="grow" />
