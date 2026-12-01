@@ -1224,3 +1224,4 @@ body:has(.remote-pair) { overflow: auto; }
 /* Skills: the text the assistant gets wraps inside its card instead of pushing the page wider. */
 .skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .skills-detail { min-width: 0; }
+.skills-claude { margin-left: var(--t3-sp-3); vertical-align: middle; }

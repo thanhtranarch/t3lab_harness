@@ -44,6 +44,10 @@ export interface Skill {
   path?: string;
   /** Why the file could not be read fully; the skill is still listed when it has a body. */
   warning?: string;
+  /** A Claude-style folder skill (<name>/SKILL.md): the other files in its folder, relative to it. */
+  files?: string[];
+  /** Read from a Claude Code skills folder (.claude/skills or ~/.claude/skills): edit it there, not here. */
+  claude?: boolean;
 }
 
 /** Most characters of one skill's instructions. */

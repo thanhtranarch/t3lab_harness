@@ -2,7 +2,7 @@ import { AUTO_AGENT_ID, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACH
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
@@ -316,7 +316,8 @@ export function ChatView() {
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   const menuItems: MenuItem[] = useMemo(
     () =>
-      trigger?.kind === "slash" ? filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command }))
+      // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
+      trigger?.kind === "slash" ? [...filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
       : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
       : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
       : [],
@@ -327,7 +328,7 @@ export function ChatView() {
   }, [trigger?.kind, menuItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
-  const skillOpen = trigger?.kind === "skill";
+  const skillOpen = trigger?.kind === "skill" || trigger?.kind === "slash";
   useEffect(() => {
     if (!skillOpen) return;
     core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
@@ -693,7 +694,7 @@ export function ChatView() {
   const send = async () => {
     setHistoryTarget(undefined);
     const images = draft.images;
-    const atts = draft.attachments;
+    const atts = [...draft.attachments];
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
     if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
     // A group chat runs here: what the user writes goes to it (group.say), before its next turn.
@@ -712,7 +713,16 @@ export function ChatView() {
       }
       return;
     }
-    const body = text.trim() || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
+    // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
+    const slashed = slashSkill(text, skills);
+    if (slashed && slashed.skill.arguments.some((a) => a.required && !a.default)) {
+      setText(slashed.rest);
+      setSkillForm({ skill: slashed.skill, args: skillArgs(slashed.skill) });
+      return;
+    }
+    if (slashed && !atts.some((a) => a.key === `skill:${slashed.skill.id}`)) atts.push({ key: `skill:${slashed.skill.id}`, ref: skillRef(slashed.skill, {}) });
+    const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
+    const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
     let conv = current;
     if (!conv) {

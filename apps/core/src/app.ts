@@ -16,6 +16,7 @@ import { startServer, type RunningServer } from "./api/server.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { PdfServer } from "./tools/pdf.js";
+import { SkillsToolServer } from "./tools/skillsTool.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
@@ -452,11 +453,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const consents = new ConsentBroker();
   // PDFs kept for native input (7.3): <data>/blobs, memory only in tests.
   const blobs = new BlobStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "blobs"));
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs });
+  // Skills (`/name`, `$name` and skills.use): <data>/skills, <project>/.t3lab/skills, Claude Code's
+  // .claude/skills (project) and ~/.claude/skills (user), and the built-in examples.
+  const skills = new SkillStore({
+    userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"),
+    claudeUserDir: opts.skillsDir !== undefined || opts.db ? null : join(homedir(), ".claude", "skills"),
+    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+  });
+  // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
+  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined));
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined) });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
-  // Skills (`$`): <data>/skills, <project>/.t3lab/skills and the built-in examples.
-  const skills = new SkillStore({ userDir: opts.skillsDir !== undefined ? opts.skillsDir : opts.db ? null : join(cfg.dataDir, "skills"), projectFolder: (id) => store.getProject(id)?.rootFolder || null });
+
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
   // Team sync (v2): skills, checks, knowledge-base settings, prices and extensions (offered only)
   // through a shared folder; settings in team-sync.json, conflict copies in team-conflicts (memory only in tests).
