@@ -15,6 +15,7 @@ import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
+import { PdfServer } from "./tools/pdf.js";
 import { ToolHost } from "./tools/host.js";
 import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
@@ -332,6 +333,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if ((builtTools || opts.userTools) && policy.userTools()) userTools.attach(tools);
   if (builtTools) {
     tools.add(new FilesServer());
+    tools.add(new PdfServer());
     tools.add(new DrawingsServer(drawings, { reader: pageReader, projectOf: (root) => store.listProjects().find((p) => p.rootFolder === root)?.id }));
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));

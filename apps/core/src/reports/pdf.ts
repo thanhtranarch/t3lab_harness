@@ -22,7 +22,7 @@ const M = 36;
 const SWAP: Record<string, string> = { "\t": " ", "→": "->", "←": "<-", "↑": "^", "↓": "v", "≤": "<=", "≥": ">=", "≠": "!=", "×": "x", "✓": "v", "✗": "x" };
 
 /** One font of the PDF and the glyphs used from it (for the widths and the ToUnicode map). */
-class PdfFont {
+export class PdfFont {
   readonly used = new Map<number, string>();
   constructor(readonly font: TrueTypeFont) {}
 
@@ -64,12 +64,12 @@ class PdfFont {
   }
 }
 
-const hex = (gs: number[]) => "<" + gs.map((g) => g.toString(16).padStart(4, "0")).join("") + ">";
+export const hex = (gs: number[]) => "<" + gs.map((g) => g.toString(16).padStart(4, "0")).join("") + ">";
 /** A PDF text string in UTF-16BE (for the document info). */
-const utf16 = (s: string) => "<FEFF" + [...Buffer.from(s, "utf16le").swap16()].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase() + ">";
+export const utf16 = (s: string) => "<FEFF" + [...Buffer.from(s, "utf16le").swap16()].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase() + ">";
 
 /** Splits text into lines (glyph ids) that fit `width` points. */
-function wrapGlyphs(f: PdfFont, text: string, width: number, size: number): number[][] {
+export function wrapGlyphs(f: PdfFont, text: string, width: number, size: number): number[][] {
   const lines: number[][] = [];
   const space = f.glyphs(" ");
   for (const para of text.split("\n")) {
@@ -119,7 +119,7 @@ const COLS: Col[] = [
 ];
 
 /** The Type0 font, its CIDFontType2, descriptor, font file and ToUnicode map; returns the objects (first = the Type0 font). */
-function fontObjects(f: PdfFont, first: number, tag: string): string[] {
+export function fontObjects(f: PdfFont, first: number, tag: string): string[] {
   const t = f.font;
   const k = 1000 / t.unitsPerEm;
   const name = `${tag}+${t.postScriptName}`;
