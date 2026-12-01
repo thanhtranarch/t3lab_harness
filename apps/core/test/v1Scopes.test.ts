@@ -106,7 +106,8 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
       ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto-writes" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
       ["checks.get", { projectId: "x" }], ["checks.set", { projectId: "x", checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }], ["report.export", { source: { kind: "changeset", id: "cs_X" }, format: "csv" }],
     ] as const) await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
-    expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+    // agents.* (2026-12-01): other apps (Claude Desktop, Codex, Antigravity) give the Harness agents tasks through `t3lab mcp`.
+    expect([...CLI_METHODS].sort()).toEqual(["agents.ask", "agents.list", "agents.result", "core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
     cli.ws.close();
   });
 

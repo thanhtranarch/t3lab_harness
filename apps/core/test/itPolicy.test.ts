@@ -281,6 +281,27 @@ describe("cliAccess", () => {
     await expect(cli.call("tools.list")).resolves.toBeTruthy();
     cli.ws.close();
   });
+
+  it("another app asks a Harness agent with the CLI token and reads the answer in a chat named after it", async () => {
+    const c = await boot({}, { cliAccess: true });
+    const s = await ui(c);
+    // The ask uses the account and model of the last run; give it the mock.
+    const first = (await s.call("conversation.create", {})) as { id: string };
+    await s.call("chat.send", { conversationId: first.id, text: "hi", accountId: "mock", model: "mock-echo" });
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    const r = (await cli.call("agents.ask", { text: "Count the sheets", client: "Codex", waitMs: 10_000 })) as { status: string; text: string; conversationId: string; runId: string };
+    expect(r).toMatchObject({ status: "finished", conversationId: expect.any(String), runId: expect.any(String) });
+    expect(r.text.length).toBeGreaterThan(0);
+    const convs = (await s.call("conversation.list", {})) as { id: string; title: string }[];
+    expect(convs.find((x) => x.id === r.conversationId)?.title).toBe("Codex: Count the sheets");
+    await expect(cli.call("agents.result", { conversationId: r.conversationId, runId: r.runId })).resolves.toMatchObject({ status: "finished" });
+    await expect(cli.call("agents.ask", { text: "x", agentId: "nope" })).rejects.toMatchObject({ code: "not_found" });
+    // The CLI token never sees how an agent's program is started.
+    for (const a of (await cli.call("agents.list")) as Record<string, unknown>[]) expect(a).not.toHaveProperty("program");
+    cli.ws.close();
+    s.ws.close();
+  });
 });
 
 describe("remote agents (A2A)", () => {

@@ -51,6 +51,17 @@ import { TeamSettingsSchema, type TeamState } from "./team.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
+/** What agents.ask and agents.result give back. */
+export interface AgentAskResult {
+  conversationId: string;
+  runId: string;
+  status: "finished" | "failed" | "cancelled" | "running";
+  /** The agent's last answer in this run (empty while running). */
+  text: string;
+  /** Why it failed, when it did. */
+  error?: string;
+}
+
 /** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
 export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini"] as const;
 export type KeyProviderKind = (typeof KEY_PROVIDER_KINDS)[number];
@@ -559,6 +570,24 @@ export const RequestSchemas = {
   /** Claude, OpenAI or Gemini by API key, added or replaced at once (no restart). The desktop app also keeps the key in the OS keychain. UI token only. */
   "provider.setKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS), apiKey: z.string().trim().min(8).max(4000) }),
   "provider.removeKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS) }),
+  /**
+   * An app outside the Harness (Claude Desktop, Codex, Antigravity through `t3lab mcp`) gives an
+   * agent of the Harness a task. It runs in a chat of the Harness, so the user sees it and answers
+   * its approvals at the PC. Also for the UI. Waits up to waitMs for the answer.
+   */
+  "agents.ask": z.object({
+    text: z.string().trim().min(1).max(50_000),
+    /** An agent id from agents.list; the Assistant when left out. */
+    agentId: z.string().min(1).max(100).optional(),
+    /** Continue this chat (from an earlier answer); else a new chat in the project. */
+    conversationId: z.string().max(100).optional(),
+    projectId: z.string().max(100).optional(),
+    /** Who asks, shown in the chat title, e.g. "Claude Desktop". */
+    client: z.string().trim().min(1).max(60).default("Another app"),
+    waitMs: z.number().int().min(0).max(600_000).default(120_000),
+  }),
+  /** The answer of a run started by agents.ask, when it was still running. */
+  "agents.result": z.object({ conversationId: z.string().max(100), runId: z.string().max(100) }),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -867,6 +896,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "provider.addServer": ProviderAccount;
   "provider.setKey": ProviderAccount;
   "provider.removeKey": { ok: boolean };
+  "agents.ask": AgentAskResult;
+  "agents.result": AgentAskResult;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;

@@ -1,4 +1,4 @@
-import { AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
@@ -174,7 +174,7 @@ export interface ServerDeps {
 type Scope = "ui" | "cli" | "device";
 
 /** What an agent holding the CLI token may do: read the catalogue and call tools (which still ask the user). */
-export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call"]);
+export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "project.list", "tools.list", "tools.servers", "tools.call", "agents.list", "agents.ask", "agents.result"]);
 
 /**
  * Methods only the person at the desktop may call, with the UI token: the Revit / AutoCAD add-in install.
@@ -598,6 +598,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       Object.assign(q, { accountId: pick.id, model });
     };
 
+    /** Where a run of agents.ask is, and the agent's last answer in it. */
+    const askResult = (conversationId: string, runId: string): AgentAskResult => {
+      const events = d.store.events(conversationId).filter((e) => e.runId === runId);
+      const end = events.find((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled");
+      const answer = events.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant" && (e.payload as MessageCreatedPayload).text.trim()).at(-1);
+      const status = !end ? "running" : end.type === "run.finished" ? "finished" : end.type === "run.failed" ? "failed" : "cancelled";
+      const error = end?.type === "run.failed" ? (end.payload as { message?: string }).message : undefined;
+      return { conversationId, runId, status, text: answer ? (answer.payload as MessageCreatedPayload).text : "", ...(error ? { error } : {}) };
+    };
+
     /** memory.proposed events whose memory still waits, so a phone that connects late sees them. */
     const waitingProposals = (): BusEvent<MemoryProposedPayload>[] => {
       const out: BusEvent<MemoryProposedPayload>[] = [];
@@ -793,7 +803,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "agents.list": {
           const list = d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
           // A device sees what it needs to pick one: never where the program is installed.
-          return scope === "device" ? list.map(({ program: _p, ...a }) => a) : list;
+          return scope !== "ui" ? list.map(({ program: _p, ...a }) => a) : list;
         }
         case "agents.setDelegatable": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
@@ -1748,6 +1758,36 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "provider.removeKey": {
           const q = RequestSchemas["provider.removeKey"].parse(raw);
           return { ok: d.providers.remove(q.kind) };
+        }
+        case "agents.ask": {
+          const q = RequestSchemas["agents.ask"].parse(raw);
+          const agentId = q.agentId && q.agentId !== "native" ? q.agentId : undefined;
+          if (agentId && !d.runner.agents.list().some((a) => a.id === agentId)) throw new RpcFailure("not_found", `No agent ${agentId}. Call agents.list for the ids.`);
+          // A new chat in the project (named after the app that asks), or the chat of an earlier answer.
+          let conversationId = q.conversationId;
+          if (conversationId && !d.store.getConversation(conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          if (!conversationId) {
+            const projectId = q.projectId ?? d.store.listProjects().find((p) => p.rootFolder)?.id;
+            conversationId = d.store.createConversation(`${q.client}: ${q.text.replace(/\s+/g, " ").slice(0, 50)}`, projectId).id;
+          }
+          const send: { conversationId: string; agentId?: string; accountId?: string; model?: string } = { conversationId, ...(agentId ? { agentId } : {}) };
+          await fillFromLastRun(send);
+          let started: { runId: string; done: Promise<unknown> };
+          try {
+            started = d.runner.send({ ...send, text: q.text } as Parameters<Runner["send"]>[0]);
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+          let timeout: NodeJS.Timeout | undefined;
+          await Promise.race([started.done.catch(() => {}), new Promise((r) => (timeout = setTimeout(r, q.waitMs)))]);
+          clearTimeout(timeout);
+          return askResult(conversationId, started.runId);
+        }
+        case "agents.result": {
+          const q = RequestSchemas["agents.result"].parse(raw);
+          if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
+          return askResult(q.conversationId, q.runId);
         }
         case "provider.testServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");

@@ -2773,6 +2773,16 @@ export const en = {
     sumAllKb: "all knowledge",
     sumSomeKb: "{n} knowledge bases",
   },
+  apps: {
+    title: "Use T3Lab in other apps",
+    lead: "Claude Desktop, Codex, Antigravity and Claude Code can connect to T3Lab Harness as an MCP server. Each app keeps its own sign-in and plan; it gets the Harness's tools (Revit, drawings, knowledge, PDF, skills) and can give tasks to the agents here. Add the setting below to the app, then restart it.",
+    needsCli: "Turn on CLI access first (above): the apps connect through the t3lab command.",
+    whereClaudeDesktop: "Settings → Developer → Edit Config (claude_desktop_config.json)",
+    whereCodex: "~/.codex/config.toml",
+    whereAntigravity: "Agent panel → … → MCP Servers → Manage → View raw config (mcp_config.json)",
+    whereClaudeCode: "Run in a terminal",
+    together: "Working together: an app calls harness_agents, then harness_ask_agent to give the Assistant, Codex or Claude Code a task. The work runs in a chat here named after the app, and anything that changes data asks you first.",
+  },
   keys: {
     title: "Claude, OpenAI and Gemini",
     lead: "Add an API key and the provider appears above at once, with its models listed from the API. Keys are paid per use on the provider's account.",

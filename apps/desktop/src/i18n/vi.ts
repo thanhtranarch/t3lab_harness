@@ -2774,6 +2774,16 @@ export const vi: Catalogue = {
     sumAllKb: "mọi tri thức",
     sumSomeKb: "{n} kho tri thức",
   },
+  apps: {
+    title: "Dùng T3Lab trong ứng dụng khác",
+    lead: "Claude Desktop, Codex, Antigravity và Claude Code có thể kết nối T3Lab Harness như một MCP server. Mỗi ứng dụng giữ đăng nhập và gói của riêng nó; nó nhận các công cụ của Harness (Revit, bản vẽ, tri thức, PDF, skill) và có thể giao việc cho các agent ở đây. Thêm cấu hình bên dưới vào ứng dụng rồi khởi động lại.",
+    needsCli: "Hãy bật quyền truy cập CLI trước (ở trên): các ứng dụng kết nối qua lệnh t3lab.",
+    whereClaudeDesktop: "Settings → Developer → Edit Config (claude_desktop_config.json)",
+    whereCodex: "~/.codex/config.toml",
+    whereAntigravity: "Bảng Agent → … → MCP Servers → Manage → View raw config (mcp_config.json)",
+    whereClaudeCode: "Chạy trong terminal",
+    together: "Làm việc cùng nhau: ứng dụng gọi harness_agents, rồi harness_ask_agent để giao việc cho Assistant, Codex hoặc Claude Code. Công việc chạy trong một chat ở đây mang tên ứng dụng, và mọi thao tác thay đổi dữ liệu đều hỏi bạn trước.",
+  },
   keys: {
     title: "Claude, OpenAI và Gemini",
     lead: "Thêm API key là provider hiện ngay ở bảng trên, kèm danh sách model lấy từ API. Key tính phí theo lượng dùng trên tài khoản của nhà cung cấp.",

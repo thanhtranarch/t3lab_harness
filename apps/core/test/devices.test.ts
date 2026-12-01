@@ -237,7 +237,8 @@ describe("device scopes (allow-list per method)", () => {
     // Autodesk Docs: browse and search only; sign-in, downloads and the viewer token stay at the PC.
     for (const m of ["aps.status", "aps.browse", "aps.search"] as Method[]) expect(deviceMayCall(["read"], m), m).toBe(true);
     for (const m of ["aps.signIn", "aps.download", "aps.downloadInfo", "aps.viewerToken", "aps.setClient"] as Method[]) expect(deviceMayCall(["read", "approve", "send"], m), m).toBe(false);
-    expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+    // agents.* (2026-12-01): other apps (Claude Desktop, Codex, Antigravity) give the Harness agents tasks through `t3lab mcp`.
+    expect([...CLI_METHODS].sort()).toEqual(["agents.ask", "agents.list", "agents.result", "core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
   });
 
   it("each scope allows only its list", () => {
@@ -251,8 +252,10 @@ describe("device scopes (allow-list per method)", () => {
   });
 
   it("the CLI token gains no new method", () => {
-    expect([...CLI_METHODS].sort()).toEqual(["core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
-    for (const m of [...NEW_SEND, ...NEW_APPROVE]) expect(CLI_METHODS.has(m), m).toBe(false);
+    // agents.* (2026-12-01): other apps (Claude Desktop, Codex, Antigravity) give the Harness agents tasks through `t3lab mcp`.
+    expect([...CLI_METHODS].sort()).toEqual(["agents.ask", "agents.list", "agents.result", "core.info", "project.list", "tools.call", "tools.list", "tools.servers"]);
+    // agents.list is the CLI's too (without how a program is started); everything else stays off it.
+    for (const m of [...NEW_SEND, ...NEW_APPROVE].filter((x) => x !== "agents.list")) expect(CLI_METHODS.has(m), m).toBe(false);
   });
 
   it("each newly allowed method works with a device token; the never-list and the CLI token are refused by the server", async () => {
@@ -277,7 +280,7 @@ describe("device scopes (allow-list per method)", () => {
       // It may fail for its own reason (nothing with that id), but never because of the device scope.
       const r = await phone.call(m, params[m] ?? {}).then(() => "ok", (e: { code?: string; message: string }) => `${e.code}: ${e.message}`);
       expect(r, m).not.toMatch(/^forbidden/);
-      await expect(cli.call(m, params[m] ?? {}), `cli ${m}`).rejects.toMatchObject({ code: "forbidden" });
+      if (m !== "agents.list") await expect(cli.call(m, params[m] ?? {}), `cli ${m}`).rejects.toMatchObject({ code: "forbidden" });
     }
     // Real results: the lists, a live model, an `@` mention in the project folder.
     expect(((await phone.call("provider.models", { accountId: "mock" })) as { id: string }[]).map((x) => x.id)).toContain("mock-echo");

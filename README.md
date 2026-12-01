@@ -89,10 +89,34 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 
 - **Same rules as the app:** write tools ask in the app (the approval card appears wherever you are), and every call is recorded in the project's **Agent CLI** chat.
 - **Small output by default:** results are cut at 4000 characters with a note on how to read the next part (`--offset`).
-- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can only list and call tools: it cannot send chats or answer approvals, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
+- **Turn it on:** start the Core with `T3_CLI_ACCESS=1`. It then writes `core.json` (port and the **CLI token**, readable by your user only, deleted on exit) to the data folder. The CLI token can list and call tools and give the Harness agents tasks (`agents.ask`, below); it cannot answer approvals or change settings, so an agent can never approve its own write. Agents that the app starts later will get `T3_CORE_PORT` and `T3_CORE_TOKEN` (the CLI token) instead. In dev: start the Core with `T3_CLI_TOKEN=devcli`, then `T3_CORE_PORT=47321 T3_CORE_TOKEN=devcli pnpm t3lab tools`.
 - **Name:** the command is `t3lab`, not `t3`, because T3 Code (an unrelated product) ships a `t3` command.
 - **Token cost, measured:** the guide is 755 characters (about 190 tokens) and stays that size. The full schemas of today's 4 file tools are already 1,096 characters (about 275 tokens) and grow with every MCP tool you add; per-call output is capped. So the saving is small now and grows with the number of tools.
 - **When not to use it:** agents without a shell, or tools you want the model to see at every step. MCP and the in-app chat still work as before.
+
+## Use T3Lab in other apps (MCP)
+
+`t3lab mcp` runs the Harness as a stdio MCP server, so **Claude Desktop, Codex, Antigravity, Claude Code or Cursor** can use it. Each app keeps its own sign-in and plan (nothing is shared with the Harness); it gets the Harness tools and three tools for its agents. Connections → **Use T3Lab in other apps** has the setting for each app with a Copy button:
+
+```jsonc
+// Claude Desktop (claude_desktop_config.json) and Antigravity (mcp_config.json)
+{ "mcpServers": { "t3lab": { "command": "t3lab", "args": ["mcp"], "env": { "T3_MCP_CLIENT": "Claude Desktop" } } } }
+```
+
+```toml
+# Codex (~/.codex/config.toml)
+[mcp_servers.t3lab]
+command = "t3lab"
+args = ["mcp"]
+env = { T3_MCP_CLIENT = "Codex" }
+```
+
+```bash
+claude mcp add t3lab --env T3_MCP_CLIENT="Claude Code" -- t3lab mcp   # Claude Code
+```
+
+- **Apps working together:** `harness_agents` lists the agents here (the Assistant, Codex, Claude Code…), `harness_ask_agent` gives one a task and returns its answer, `harness_agent_result` reads an answer that took longer than the wait. So Claude Desktop can hand a Revit check to the Assistant, or Antigravity can ask Codex in the Harness to write a script. Each task runs in a chat named after the app (for example "Codex: Count the sheets"), which you can follow and continue; pass `conversationId` to keep talking in the same chat.
+- **Same rules:** CLI access must be on (above); tool calls that change data, and anything the asked agent changes, wait for your approval in the app. The IT policy's `cliAccess: "off"` turns it off, and `externalAgents` still decides which agents may run. `T3_PROJECT=<id>` picks the project for new chats (else the first project with a folder).
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 
