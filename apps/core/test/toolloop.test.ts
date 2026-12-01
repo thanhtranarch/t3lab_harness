@@ -1,4 +1,5 @@
 import type { ChatRequest, ProviderAdapter, StreamEvent } from "@t3lab/protocol";
+import { UI_BLOCKS_INSTRUCTIONS } from "@t3lab/protocol";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +62,9 @@ describe("tool loop", () => {
     await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "What height?" }).done;
 
     expect(seen[0]!.tools?.map((t) => t.name)).toContain("files__read");
-    expect(seen[0]!.messages[0]).toEqual({ role: "system", parts: [{ type: "text", text: "Answer in short sentences." }] });
+    // Drawing tools are there, so the harness adds the BIM UI block line (P5) before the project instructions.
+    expect(seen[0]!.messages[0]).toEqual({ role: "system", parts: [{ type: "text", text: UI_BLOCKS_INSTRUCTIONS }] });
+    expect(seen[0]!.messages[1]).toEqual({ role: "system", parts: [{ type: "text", text: "Answer in short sentences." }] });
     expect(seen[1]!.messages.slice(-2)).toEqual([
       { role: "assistant", parts: [{ type: "tool_call", id: "t1", name: "files__read", args: { path: "spec.txt" } }] },
       { role: "tool", parts: [{ type: "tool_result", callId: "t1", content: [{ type: "text", text: "Clear height 2.6 m" }], isError: false }] },

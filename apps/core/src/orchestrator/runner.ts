@@ -17,29 +17,42 @@ import {
   type PermissionRequestedPayload,
   type PermissionResolvedPayload,
   type ReasoningLevel,
-  type RevitDocumentRef,
   type RunFailedPayload,
   type RunFinishedPayload,
+  type RevitDocumentRef,
+  type RevitPreview,
   type RunStartedPayload,
   type ToolCallPayload,
   type ToolResultPayload,
   type KnowledgeToolResult,
+  type ToolInfo,
+  type ToolSpec,
+  type A2aPublishMode,
+  remoteCallVerdict,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
-import { AgentRegistry, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
+import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
-import type { AutocadRow, ChangeSets, RevitRow } from "../changesets/changesets.js";
-import { RunGuard, fmtDuration, limitsFor } from "./guards.js";
+import type { ChangeSets } from "../changesets/changesets.js";
+import type { PreviewRow } from "../hosts/preview.js";
+import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
-import type { ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide } from "@t3lab/protocol";
+import type { AutoPlanner } from "../agents/autoModel.js";
+import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+
+/** A call made by a Code Mode script: the harness__code_run call it belongs to. */
+export interface ToolParent {
+  eventId: string;
+  callId: string;
+}
 
 export interface SendInput {
   conversationId: string;
@@ -58,6 +71,8 @@ export interface SendInput {
   parentRunId?: string;
   /** "Answer only from sources" (Knowledge 3). */
   grounded?: boolean;
+  /** CLI mode (lean.ts). */
+  lean?: boolean;
   /**
    * Internal (Hub 2, parallel children): the run's writes are always staged, in the change sets
    * of its own chat, apart from its siblings'; an external agent's file writes are staged too.
@@ -69,14 +84,27 @@ export interface SendInput {
   preamble?: string;
   /** Internal (Hub 2): extra run.started fields. */
   startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+  /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
+  readOnly?: boolean;
+  /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
+  autoModel?: boolean;
 }
 
-/** A pipeline or parallel run the user started (Hub 2): the run the steps and children belong to. */
+/** A chat a remote A2A caller runs (9.8). */
+export interface RemoteChat {
+  mode: A2aPublishMode;
+  /** The caller key's name. */
+  caller: string;
+  /** The published agent's name. */
+  agent: string;
+}
+
+/** A pipeline, parallel run or group chat the user started (Hub 2): the run the steps, children and turns belong to. */
 export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
   /** The chat's model: what "same as the parent" means for native children. */
@@ -106,6 +134,8 @@ export interface RunnerOptions {
   nativeSettings?: () => NativeSettings | undefined;
   /** The line on the answer language for the native agent's harness instructions (12.2); none for "same as my message". */
   answerLanguage?: () => string | undefined;
+  /** CLI mode may run the native agent's tools from scripts (Code Mode): the user's setting and the IT policy. */
+  codeMode?: () => boolean;
   /** The run guard settings (5.6), read at the start of every run and tool call. */
   guards?: () => GuardSettings;
   /** Change sets (5.8): staged writes for our tools, snapshots and undo for external agents. */
@@ -118,11 +148,15 @@ export interface RunnerOptions {
   hub?: HubLink;
   /** Fallback lists and the consent questions for local → cloud (4.5). */
   fallback?: { store: FallbackStore; consents: ConsentBroker };
+  /** The user's model prices: cost per turn and the cost budget. */
+  prices?: () => PriceTable;
+  /** Auto model: the planner and the built-in Assistant's pool. */
+  autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model). */
 export class SendError extends Error {
-  constructor(readonly code: "not_found" | "bad_request", message: string) {
+  constructor(readonly code: "not_found" | "bad_request" | "forbidden", message: string) {
     super(message);
   }
 }
@@ -159,6 +193,13 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
+/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. */
+export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  if (!scope && !readOnly) return {};
+  const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+  return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
 /** Title of the per-project chat where CLI tool calls are recorded. */
 export const CLI_CHAT = "Agent CLI";
 
@@ -210,11 +251,15 @@ export interface RunInfo {
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
-  /** Set for a pipeline or parallel run the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel";
+  /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
+  coordinator?: "pipeline" | "parallel" | "group";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
+  /** The tools this run may use (an agent preset's list, a read-only test); undefined: all. Checked on every call. */
+  allowTool?: (tool: ToolInfo) => boolean;
+  /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
+  knowledgeBases?: string[];
 }
 
 /** Where one tool call runs: its own run, and the chat that approves it. */
@@ -241,11 +286,18 @@ export class Runner {
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
+  private readonly prices: (() => PriceTable) | undefined;
+
+  private withPrices(l: GuardLimits): GuardLimits {
+    const prices = this.prices?.();
+    return prices?.prices.length ? { ...l, prices } : l;
+  }
   private readonly changes: ChangeSets | undefined;
   private readonly priority: InferencePriority;
   private readonly context: ContextEngine | undefined;
   private hub: HubLink | undefined;
   private readonly fallback: RunnerOptions["fallback"];
+  private readonly autoModel: RunnerOptions["autoModel"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -254,6 +306,8 @@ export class Runner {
   private readonly consentBy = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
+  /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
+  private readonly remoteChats = new Map<string, RemoteChat>();
 
   constructor(
     private readonly store: Store,
@@ -265,14 +319,26 @@ export class Runner {
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
+    this.prices = opts.prices;
     this.changes = opts.changes;
     this.priority = opts.priority ?? "chat";
     this.context = opts.context;
     this.hub = opts.hub;
     this.fallback = opts.fallback;
+    this.autoModel = opts.autoModel;
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
+  }
+
+  /** Marks a chat as run by a remote A2A caller (9.8), or clears it. */
+  setRemoteChat(conversationId: string, info: RemoteChat | undefined): void {
+    if (info) this.remoteChats.set(conversationId, info);
+    else this.remoteChats.delete(conversationId);
+  }
+
+  remoteChat(conversationId: string): RemoteChat | undefined {
+    return this.remoteChats.get(conversationId);
   }
 
   /** Connects the Hub after both exist. */
@@ -304,9 +370,22 @@ export class Runner {
     const agentId = input.agentId ?? NATIVE_AGENT_ID;
     const agent = this.agents.get(agentId);
     if (!agent) throw new SendError("not_found", `Unknown agent: ${agentId}`);
-    const d: AgentDescriptor = agent.descriptor;
+    const d: AgentDescriptor = this.agents.describe(agent.descriptor);
+    if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
-    if (d.caps.choosesModel && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    // Auto model: an Auto preset always; the Assistant when the chat says "Auto".
+    let autoPool = agent.autoPool;
+    if (input.autoModel && agentId === NATIVE_AGENT_ID) {
+      if (!this.autoModel) throw new SendError("bad_request", "Auto model is not available. Pick a model.");
+      autoPool = this.autoModel.assistantPool();
+      if (!autoPool.models.length) throw new SendError("bad_request", "Auto has no models yet. Pick the models Auto may use in Improve → Agent router, or pick one model.");
+      input = { ...input };
+      delete input.accountId;
+      delete input.model;
+    }
+    if (d.caps.choosesModel && !autoPool && (!input.accountId || !input.model)) throw new SendError("bad_request", `${d.name} needs a provider account and a model`);
+    // An agent preset runs with its own account and model; they are recorded like a chosen one.
+    if (agent.fixedModel) input = { ...input, accountId: agent.fixedModel.accountId, model: agent.fixedModel.model };
     if (input.images?.length && !d.caps.images) throw new SendError("bad_request", `${d.name} does not accept images`);
     const conv = this.store.getConversation(input.conversationId);
     if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
@@ -318,18 +397,19 @@ export class Runner {
     const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
-    const target: Actor = d.caps.choosesModel ? { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! } : { kind: "agent", id: agentId, label: d.name };
+    const target: Actor = d.caps.choosesModel ? (autoPool ? { kind: "model", id: "auto", label: "Auto" } : { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model! }) : { kind: "agent", id: agentId, label: d.name };
     const asker: Actor = parent ? { kind: "agent", id: parent.agentId, label: parent.label } : USER;
 
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}) } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}) } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: asker, to: target,
       payload: {
         ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
+        ...(autoPool ? { autoModel: true } : {}),
         ...(input.startedExtra ?? {}),
       },
     });
@@ -342,7 +422,7 @@ export class Runner {
       if (parent.signal.aborted) ac.abort();
       else parent.signal.addEventListener("abort", onParentAbort, { once: true });
     }
-    const own = limitsFor(this.guardSettings(), input.accountId, agentId);
+    const own = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
     const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
     const rootFolder = project?.rootFolder ?? null;
     const info: RunInfo = {
@@ -357,6 +437,7 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
+      ...runScope(agent.scope, input.readOnly),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -386,7 +467,7 @@ export class Runner {
         const s = await session;
         this.hub?.bindRun(input.conversationId, agentId, runId);
         outcome = await s.prompt(
-          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}) },
+          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
             runId,
             conversationId: input.conversationId,
@@ -394,8 +475,10 @@ export class Runner {
             signal: ac.signal,
             emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
             history: () => this.history(input.conversationId),
+            ...(info.allowTool ? { tools: () => this.toolSpecs(info) } : {}),
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
-            runTool: (call, from) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false)),
+            runTool: (call, from, opts) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false), opts?.parent),
+            toolRisk: (name: string) => this.tools?.find(name)?.risk,
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
             ...(this.fallback ? { consent: (from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string) => this.askConsent(tc, from, to, reason, detail) } : {}),
             guards: guard,
@@ -471,7 +554,7 @@ export class Runner {
     });
     const ac = new AbortController();
     this.active.set(runId, ac);
-    const guard = new RunGuard(limitsFor(this.guardSettings(), input.accountId), ac);
+    const guard = new RunGuard(this.withPrices(limitsFor(this.guardSettings(), input.accountId)), ac);
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
     const info: RunInfo = {
       runId, conversationId: input.conversationId, agentId, actor: me, label: input.label, projectId: conv.projectId, rootFolder: project?.rootFolder ?? null,
@@ -505,6 +588,19 @@ export class Runner {
     return { runId, messageId: userMessageId, done };
   }
 
+  /**
+   * Ends one agent's session in one chat, when nothing runs there: for a child chat used once
+   * (a group chat turn), so an external agent's process does not stay open until shutdown.
+   */
+  async closeSession(conversationId: string, agentId: string): Promise<void> {
+    const key = `${conversationId}|${agentId}`;
+    const s = this.sessions.get(key);
+    if (!s || [...this.runInfo.values()].some((r) => r.conversationId === conversationId && r.agentId === agentId)) return;
+    this.sessions.delete(key);
+    this.hub?.revokeSession(conversationId, agentId);
+    await s.then((x) => x.close()).catch(() => {});
+  }
+
   /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
   async closeSessions(agentId?: string): Promise<void> {
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
@@ -529,38 +625,54 @@ export class Runner {
     return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args }, run.isolated || (this.changes?.settings().stageWrites ?? false));
   }
 
-  private async runTool(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false): Promise<ToolRunResult> {
-    const { base, rootFolder, signal, home } = tc;
+  private async runTool(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false, parent?: ToolParent): Promise<ToolRunResult> {
+    const { rootFolder, signal, home } = tc;
+    // A call made by a Code Mode script: its events point to the harness__code_run call.
+    const base = parent ? { ...tc.base, parentId: parent.eventId } : tc.base;
+    const nested = parent ? { parentCallId: parent.callId } : {};
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
     const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult) => {
       const durationMs = Date.now() - t0;
       const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r } });
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...nested } });
       return { text, isError, durationMs, ...r };
     };
 
     if (!tool || !this.tools) {
-      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write" } });
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write", ...nested } });
       return result(`Unknown tool: ${call.name}`, true, ev.id);
+    }
+    // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
+    if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nested } });
+      return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // Revit write tools always stage (also for CLI calls and with file staging off): the
-    // model never changes without the user's Apply.
-    const staged = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || (stage && !!rootFolder));
+    // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
+    // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
+    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit";
+    const staged = hostPreview || (!!tool.staged && !!this.changes && stage && !!rootFolder);
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
-    const verdict = this.permissions?.decide({
-      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
-      ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
-    });
+    const remote = this.remoteChats.get(home.conversationId);
+    const decide = (asStaged: boolean) => {
+      const decided = this.permissions?.decide({
+        toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
+        ...(asStaged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+      });
+      // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
+      return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
+    };
+    const verdict = decide(staged);
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
         callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
         ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+        ...nested,
       },
     });
 
@@ -571,16 +683,18 @@ export class Runner {
     if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
     const cliMustAsk = !!tool.cliAsk && !tc.run;
 
-    if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
-    if (cliMustAsk || (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read")) {
-      if (!this.permissions) {
-        return result("This tool changes data and no one is available to approve it.", true, callEv.id);
+    /** The verdict's prompt; a message when the call may not run. */
+    const gate = async (v: typeof verdict, asStaged: boolean): Promise<string | undefined> => {
+      if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
+      if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
+        if (!this.permissions) return "This tool changes data and no one is available to approve it.";
+        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...nested }, callEv.id, projectId, parent);
+        if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}) }, callEv.id, projectId);
-      if (d === "deny") {
-        return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
-      }
-    }
+      return undefined;
+    };
+    const blocked = await gate(verdict, staged);
+    if (blocked) return result(blocked, true, callEv.id);
 
     // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
     // Hub tools that wait for another agent or the user have their own limits.
@@ -592,7 +706,9 @@ export class Runner {
     else signal.addEventListener("abort", onAbort, { once: true });
     let timer: NodeJS.Timeout | undefined;
     let timedOut = false;
-    const late = new Promise<ToolOutput>((resolve) => {
+    // A clock per run of the tool (a Revit call that could not be previewed asks first, then runs again).
+    const clock = () => new Promise<ToolOutput>((resolve) => {
+      clearTimeout(timer);
       if (!limit) return;
       timer = setTimeout(() => {
         timedOut = true;
@@ -606,10 +722,19 @@ export class Runner {
       // A parallel child stages into its own chat's change set instead (Hub 2).
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
-      const changes = this.changes;
-      const revit = changes ? { revitStaging: { stage: (doc: RevitDocumentRef, rows: RevitRow[]) => changes.stageRevit(writeTo, doc, rows, model, base.runId) }, autocadStaging: { stage: (doc: RevitDocumentRef, rows: AutocadRow[]) => changes.stageAutocad(writeTo, doc, rows, model, base.runId) } } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...revit, ...hubCtx }), late]);
+      const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
+      const changes = this.changes;
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
+      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview }), clock()]);
+      if (out.previewUnavailable && !timedOut) {
+        // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
+        // direct write now, so it asks like any write, and then runs as one Undo step in Revit.
+        clearTimeout(timer);
+        const why = await gate(decide(false), false);
+        out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
+      }
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
@@ -617,6 +742,12 @@ export class Runner {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  /** The tools a scoped run may offer to its model. */
+  private toolSpecs(run: RunInfo): ToolSpec[] {
+    const all = this.tools?.list() ?? [];
+    return all.filter((t) => !run.allowTool || run.allowTool(t)).map((t) => ({ name: t.id, description: t.description || t.title || t.name, inputSchema: t.inputSchema }));
   }
 
   /** The run and the runs above it: waiting for the user pauses all their wall clocks. */
@@ -642,14 +773,15 @@ export class Runner {
    * Asks the user through the Permission Engine and records the question and the answer.
    * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
    */
-  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null): Promise<PermissionDecision> {
+  private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null, parent?: ToolParent): Promise<PermissionDecision> {
     const { home, run } = tc;
     const delegated = home.runId !== tc.base.runId;
     // In the parent chat, but still an event of the delegated run (its summary counts it).
-    const where = delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base;
+    const where = { ...(delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base), ...(parent ? { parentId: parent.eventId } : {}) };
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk });
+    // A remote caller's request is answered once: no rule is stored from it.
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).

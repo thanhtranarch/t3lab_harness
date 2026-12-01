@@ -3,19 +3,18 @@ import { join } from "node:path";
 import type { ChatRequest, ProviderAdapter, StreamEvent } from "@t3lab/protocol";
 import { NO_CAPS } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { HostBridge } from "../bridge/hostBridge.js";
+import { pinnedSnapshotServer } from "../hosts/snapshot.js";
 import { DrawingIndex } from "../drawings/index.js";
 import { ProviderRegistry } from "../providers/registry.js";
 import { DrawingsServer } from "../tools/drawings.js";
 import { ToolHost } from "../tools/host.js";
-import { RevitServer } from "../tools/revit.js";
 import { answerScope, argsMatch, buildRequest, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimRunFile } from "./bim.js";
 
 const setDir = join(fileURLToPath(new URL("../../../../", import.meta.url)), "evals", "bim");
 const set = loadBimSet(setDir);
 const specs = (() => {
   const host = new ToolHost();
-  host.add(new RevitServer(new HostBridge("t3lab-test-unused")));
+  host.add(pinnedSnapshotServer("revit"));
   host.add(new DrawingsServer(new DrawingIndex()));
   return host.specs();
 })();
@@ -58,8 +57,8 @@ describe("the BIM eval set (evals/bim)", () => {
   it("offers the real tool schemas of the Harness", () => {
     const item = set.groups.find((g) => g.group === "tool-use")!.items.find((i) => i.id === "tool-03")!;
     const req = buildRequest(set, item, "m", specs);
-    expect(req.tools?.map((t) => t.name)).toEqual(["revit__elements", "revit__levels", "revit__schedule"]);
-    expect(JSON.stringify(req.tools?.[0]?.inputSchema)).toContain("parameters");
+    expect(req.tools?.map((t) => t.name)).toEqual(["revit__query_elements", "revit__list_datums", "revit__get_schedule_data"]);
+    expect(JSON.stringify(req.tools?.[0]?.inputSchema)).toContain("fields");
     expect(req.messages[0]).toEqual({ role: "system", parts: [{ type: "text", text: set.system }] });
   });
 

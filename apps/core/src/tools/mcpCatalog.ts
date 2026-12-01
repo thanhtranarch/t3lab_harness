@@ -2,12 +2,13 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { KeyObject } from "node:crypto";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import type { McpCatalogFileInfo, McpCatalogItem, McpCatalogSources } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type McpCatalogFileInfo, type McpCatalogItem, type McpCatalogSources } from "@t3lab/protocol";
 import { z } from "zod";
 import { CatalogFileSchema, T3LAB_CATALOG, builtinPackages, isPackageEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry } from "./catalogEntries.js";
 import { CATALOG_PUBLIC_KEYS, keyId, publicKeyFrom, sha256, verifyCatalog } from "./catalogSign.js";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
+import { withNetworkEnv } from "../net/proxy.js";
 
 const FileSchema = z.object({ connected: z.array(z.object({ id: z.string(), bridgePath: z.string().optional(), projectId: z.string().optional() })).default([]) });
 
@@ -87,6 +88,8 @@ const runStep: StepRunner = (step, env) =>
 
 export interface McpCatalogOptions {
   tools: ToolHost;
+  /** The IT policy's mcpCatalog check: entries it does not allow are not started or connected. */
+  allowed?: (id: string) => boolean;
   /** mcp-catalog.json in the data folder; null keeps choices in memory (tests). */
   file: string | null;
   env?: NodeJS.ProcessEnv;
@@ -262,8 +265,34 @@ export class McpCatalog {
     for (const cfg of this.savedConfigs()) if (!this.o.tools.has(cfg.id)) this.o.tools.add(new McpStdioServer(cfg));
   }
 
+  /**
+   * After an IT policy change: stops the saved connections the policy no longer allows (they stay
+   * saved) and starts the ones it allows again. Returns the ids stopped and started.
+   */
+  async applyPolicy(): Promise<{ stopped: string[]; started: string[] }> {
+    const stopped: string[] = [];
+    const started: string[] = [];
+    for (const id of this.connected.keys()) {
+      if (this.o.allowed && !this.o.allowed(id) && this.o.tools.has(id) && !this.inMcpJson(id)) {
+        await this.o.tools.remove(id);
+        stopped.push(id);
+      }
+    }
+    for (const cfg of this.savedConfigs()) {
+      if (this.o.tools.has(cfg.id) || this.busy.has(cfg.id)) continue;
+      const server = new McpStdioServer(cfg);
+      this.o.tools.add(server);
+      await server.start();
+      started.push(cfg.id);
+    }
+    return { stopped, started };
+  }
+
   list(): McpCatalogItem[] {
-    return this.all().map((e) => this.item(e));
+    return this.all().map((e) => {
+      const item = this.item(e);
+      return this.o.allowed && !this.o.allowed(e.id) ? { ...item, managed: true, detail: POLICY_OFF_MESSAGE } : item;
+    });
   }
 
   /** Servers to hand to external agents in session/new (mcp.json servers are passed separately). */
@@ -275,7 +304,7 @@ export class McpCatalog {
     const out: McpServerConfig[] = [];
     for (const [id, saved] of this.connected) {
       const e = this.entry(id);
-      if (!e || !this.supported(e) || this.inMcpJson(id)) continue;
+      if (!e || !this.supported(e) || this.inMcpJson(id) || (this.o.allowed && !this.o.allowed(id))) continue;
       const cfg = isPackageEntry(e) ? this.packageConfig(e, saved.projectId).cfg : this.config(e, this.resolve(e, saved.bridgePath));
       if (cfg) out.push(cfg);
     }
@@ -307,7 +336,7 @@ export class McpCatalog {
         writeFileSync(join(plan.dir, "package.json"), `${JSON.stringify({ name: "t3lab-mcp-server", private: true, dependencies: { [r.package]: r.version } }, null, 2)}\n`);
         writeFileSync(join(plan.dir, "package-lock.json"), lockText);
       }
-      const env = { ...this.env, ...plan.env };
+      const env = withNetworkEnv({ ...this.env, ...plan.env });
       const log: string[] = [];
       for (const step of plan.steps) {
         const out = await (this.o.run ?? runStep)(step, env);

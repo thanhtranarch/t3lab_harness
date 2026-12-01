@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
-import type { DrawingFile, DrawingSet, WorkerScanTable } from "@t3lab/protocol";
+import type { DrawingFile, DrawingSet, VisionPageRead, WorkerScanTable } from "@t3lab/protocol";
 import { insideRoot } from "../tools/files.js";
 import { readPdfText } from "./pdf.js";
-import { indexSheets, type OutlineEntry, type PageText, type TextItem } from "./sheets.js";
+import { indexSheets, type OutlineEntry, type PageText, type TextItem, type VisionSheetFields } from "./sheets.js";
 
 const MAX_FILES = 500;
 /** Larger files are refused rather than read into memory. */
@@ -25,6 +25,30 @@ export interface OpenSet {
   key: string;
   /** SHA-256 of the file's content (scanned tables are kept under it, like the knowledge base's caches). */
   sha: string;
+  /** Answers of the page reader model per page (drawings/vision.ts): whole page text and title block fields. */
+  vision: Record<number, { page?: VisionPageRead; titleBlock?: VisionPageRead }>;
+}
+
+/**
+ * The lines of a vision read as text items. The model gives no positions, so each line gets a
+ * band down the page in reading order (marked `vision`, so a hit does not claim a place on the
+ * sheet); handwritten notes keep a "[handwritten]" mark in their text.
+ */
+export function visionItems(r: Pick<VisionPageRead, "lines">, width: number, height: number): TextItem[] {
+  const lines = r.lines.filter((l) => l.text.trim());
+  const step = height / Math.max(1, lines.length);
+  const h = Math.min(step * 0.8, 12);
+  return lines.map((l, i) => ({ str: l.handwritten ? `[handwritten] ${l.text.trim()}` : l.text.trim(), x: 0, y: i * step + (step - h) / 2, w: width, h, vision: true as const }));
+}
+
+/** Title block fields for the sheet index: a title block read wins over the fields of a whole page read. */
+export function visionFields(open: Pick<OpenSet, "vision" | "pages">): (VisionSheetFields | undefined)[] {
+  return open.pages.map((_, i) => {
+    const v = open.vision[i + 1];
+    if (!v?.page && !v?.titleBlock) return undefined;
+    const f = { ...(v.page?.fields ?? {}), ...(v.titleBlock?.fields ?? {}) };
+    return { model: (v.titleBlock ?? v.page)!.model, ...(f.number ? { number: f.number } : {}), ...(f.name ? { name: f.name } : {}), ...(f.revision ? { revision: f.revision } : {}) };
+  });
 }
 
 /** One page as the OCR worker returns it. */
@@ -54,6 +78,10 @@ export interface DrawingIndexOptions {
   ocr?: OcrEngine;
 }
 
+const reindex = (open: OpenSet) => {
+  open.set.sheets = indexSheets(open.pages, open.labels, open.outline, visionFields(open));
+};
+
 /**
  * Drawing sets of a project folder. Each PDF is read once and kept (a few at a
  * time) until its size or date changes, so tools and the viewer share one index.
@@ -68,6 +96,9 @@ export class DrawingIndex {
 
   /** Called for each page read with OCR (also from the cache), so its tables can be stored (tables/scan.ts). */
   onOcrPage: ((open: OpenSet, r: OcrPage) => void) | undefined;
+
+  /** Stored page reader answers of a file version (drawings/vision.ts), applied when a set opens. */
+  visionOf: ((sha: string) => VisionPageRead[]) | undefined;
 
   constructor(private readonly opts: DrawingIndexOptions = {}) {
     this.keep = opts.keep ?? 6;
@@ -134,12 +165,15 @@ export class DrawingIndex {
           layer: text.pages.map((pg) => pg.items),
           key,
           sha,
+          vision: {},
         };
+        for (const v of this.visionOf?.(sha) ?? []) if (v.page >= 1 && v.page <= text.pages.length) open.vision[v.page] = { ...open.vision[v.page], [v.mode === "page" ? "page" : "titleBlock"]: v };
         text.pages.forEach((_, i) => {
           const cached = this.readCache(key, i + 1);
           if (cached) this.apply(open, cached);
+          else this.applyVision(open, i + 1);
         });
-        open.set.sheets = indexSheets(open.pages, open.labels, open.outline);
+        reindex(open);
         for (const [k, v] of this.cache) if (v.file === file) this.cache.delete(k); // older versions of the file
         this.cache.set(key, open);
         while (this.cache.size > this.keep) this.cache.delete(this.cache.keys().next().value!);
@@ -169,8 +203,23 @@ export class DrawingIndex {
       this.onOcrPage?.(open, r);
       onPage?.(n, r);
     }
-    open.set.sheets = indexSheets(open.pages, open.labels, open.outline);
+    reindex(open);
     return open;
+  }
+
+  /** Keeps a page reader answer on the open set: its text replaces the page's OCR text, its fields fill the sheet index. */
+  setVision(open: OpenSet, r: VisionPageRead): void {
+    open.vision[r.page] = { ...open.vision[r.page], [r.mode === "page" ? "page" : "titleBlock"]: r };
+    this.applyVision(open, r.page);
+    reindex(open);
+  }
+
+  /** The page's text-layer items plus the vision lines, when the page reader read the whole page. */
+  private applyVision(open: OpenSet, page: number): void {
+    const r = open.vision[page]?.page;
+    const pg = open.pages[page - 1];
+    if (!r || !pg) return;
+    open.pages[page - 1] = { width: pg.width, height: pg.height, items: [...open.layer[page - 1]!, ...visionItems(r, pg.width, pg.height)], ...(pg.ocr ? { ocr: true } : {}), vision: true };
   }
 
   /** Adds OCR items to a page, scaled to the page size pdf.js reports. */
@@ -185,6 +234,8 @@ export class DrawingIndex {
     const onLayer = (t: TextItem) => layer.some((l) => t.x + t.w / 2 >= l.x && t.x + t.w / 2 <= l.x + l.w && t.y + t.h / 2 >= l.y - 2 && t.y + t.h / 2 <= l.y + l.h + 2);
     const items = r.items.map((t) => ({ str: t.str, x: t.x * sx, y: t.y * sy, w: t.w * sx, h: t.h * sy })).filter((t) => !layer.length || !onLayer(t));
     open.pages[i] = { width: page.width, height: page.height, items: [...layer, ...items], ocr: true };
+    // A page the page reader read keeps the model's text (OCR is kept for its tables).
+    this.applyVision(open, r.page);
   }
 
   private cacheFile(key: string, page: number): string | undefined {

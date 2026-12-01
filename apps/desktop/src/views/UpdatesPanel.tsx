@@ -1,18 +1,20 @@
-import type { ActiveRun } from "@t3lab/protocol";
+import type { ActiveRun, ItPolicyState } from "@t3lab/protocol";
+import { usePolicy } from "../core/policy";
+import { PolicyNote } from "./PolicyNote";
 import { useCallback, useEffect, useState } from "react";
-import { olderAddins, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
+import { updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
 
-type OldAddin = { app: string; version: string; addinVersion: string };
 
 export interface UpdatesPanelViewProps {
   state: UpdatesState;
+  /** The IT policy from the Core, when there is one. */
+  policy?: ItPolicyState | undefined;
   /** The app version; the Core version in the browser build. */
   appVersion: string;
   /** Runs in progress that block the install, when the user asked to install. */
   blockingRuns: ActiveRun[];
-  oldAddins: OldAddin[];
   onCheck: () => void;
   onDaily: (on: boolean) => void;
   onChannel: (c: UpdateChannel) => void;
@@ -113,9 +115,17 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
   const result = s.result;
   const showRelease = !!result?.available && ["available", "downloading", "downloaded", "installing", "error"].includes(s.phase);
   const pct = s.progress?.total ? Math.min(100, Math.round((s.progress.downloaded / s.progress.total) * 100)) : undefined;
+  // The IT policy (docs/it-deployment.md): the Shell enforces it (info.managed); the Core's copy covers the browser build.
+  const orgUpdates = p.policy?.policy.updates;
+  const managed = !!info?.managed || (!!orgUpdates && orgUpdates !== "on");
+  const channelLocked = !!info?.channelLocked || orgUpdates === "stable" || orgUpdates === "beta" || orgUpdates === "off";
+  const updatesOff = orgUpdates === "off" || (!!info?.managed && !info.channelLocked);
 
   return (
     <div className="updates" data-phase={s.phase}>
+      {managed && p.policy && (
+        <PolicyNote state={p.policy}>{updatesOff ? t("policy.updatesOff") : t("policy.updatesChannel", { channel: (info?.channel ?? orgUpdates ?? "stable") === "beta" ? "Beta" : t("upd.stable") })}</PolicyNote>
+      )}
       <table className="t3-table">
         <tbody>
           <tr>
@@ -127,7 +137,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
             <td className="updates-tags">
               <span className="t3-seg" role="group" aria-label={t("upd.channelAria")}>
                 {(["stable", "beta"] as const).map((c) => (
-                  <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
+                  <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info || channelLocked} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
                     {c === "stable" ? t("upd.stable") : "Beta"}
                   </button>
                 ))}
@@ -175,7 +185,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
         </p>
       ) : null}
 
-      {!enabled && info ? (
+      {!enabled && info && !managed ? (
         <p className="t3-muted hint" role="note">
           {t("upd.off", { reason: info.disabledReason ?? t("upd.cannotCheck") })}
         </p>
@@ -276,35 +286,22 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
 
       <OfflinePack {...p} />
 
-      <h3 className="t3-label updates-sub">{t("conn.revitAddin")}</h3>
-      {p.oldAddins.length ? (
-        <p className="t3-status t3-status--warn" role="alert">
-          {t(p.oldAddins.some((a) => a.app !== "Revit") ? "upd.oldAddin" : "upd.oldRevitAddin", { list: p.oldAddins.map((a) => `${a.app} ${a.version}: ${a.addinVersion}`).join(", "), v: p.appVersion, apps: [...new Set(p.oldAddins.map((a) => a.app))].join(` ${t("seq.and")} `) })}
-        </p>
-      ) : null}
-      <p className="t3-muted hint">
-        {t.rich("upd.addinLead", { path: <span className="t3-data">%APPDATA%\Autodesk\Revit\Addins\&lt;year&gt;\</span> })}
-      </p>
     </div>
   );
 }
 
-/** Settings → Updates with the shared controller and the Core (runs in progress, add-in versions). */
+/** Settings → Updates with the shared controller and the Core (runs in progress). */
 export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesController }) {
   const core = useCore();
   const [state, setState] = useState<UpdatesState>(controller.state);
   const [coreVersion, setCoreVersion] = useState("");
-  const [hosts, setHosts] = useState<{ app: string; version: string; addinVersion?: string }[]>([]);
   const [blockingRuns, setBlockingRuns] = useState<ActiveRun[]>([]);
+  const policy = usePolicy();
 
   useEffect(() => controller.subscribe(setState), [controller]);
   useEffect(() => {
     void controller.load();
     core.call("core.info", {}).then((i) => setCoreVersion(i.version)).catch(() => {});
-    core
-      .call("tools.servers", {})
-      .then((s) => setHosts(s.flatMap((x) => x.hosts ?? [])))
-      .catch(() => {});
   }, [controller, core]);
 
   const appVersion = state.info?.version || coreVersion;
@@ -319,9 +316,9 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   return (
     <UpdatesPanelView
       state={state}
+      policy={policy}
       appVersion={appVersion}
       blockingRuns={blockingRuns}
-      oldAddins={appVersion ? olderAddins(appVersion, hosts) : []}
       onCheck={() => void controller.check()}
       onDaily={(on) => void controller.setDaily(on)}
       onChannel={(c) => void controller.setChannel(c)}

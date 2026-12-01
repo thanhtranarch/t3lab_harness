@@ -21,10 +21,8 @@ import {
   isLocalWhere,
   scanTableConfidence,
   scanTableRows,
-  supportsImages,
   tableReadSettings,
   type ChunkSettings,
-  type ModelInfo,
   type ScanCell,
   type ScanTable,
   type ScanTablesFile,
@@ -41,6 +39,7 @@ import { pageTextSource } from "../drawings/sheets.js";
 import { tokensOf, type Chunk } from "../knowledge/chunk.js";
 import { csvTable, markdownTable } from "../knowledge/formats.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import { hostOf, listReaders, readerModel, type ReaderAccount } from "./readers.js";
 import { estimateTableTokens, imageLimits, keepDraft, mergeVerify, parseVerifyAnswer, verifyRequest } from "./verify.js";
 
 export class ScanTablesError extends Error {
@@ -84,13 +83,6 @@ interface SettingsFile {
 }
 
 const docKey = (projectId: string, path: string) => `${projectId}\n${path}`;
-const hostOf = (url: string | undefined) => {
-  try {
-    return url ? new URL(url).host : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 export async function sha256File(file: string): Promise<string> {
   const h = createHash("sha256");
@@ -312,7 +304,7 @@ export class ScanTables {
     if (next.reader) {
       const acc = this.opts.providers?.account(next.reader.accountId);
       if (!acc) throw new ScanTablesError("bad_request", "Unknown model account. Pick the table reader from the list.");
-      const m = await this.modelInfo(next.reader.accountId, next.reader.model);
+      const m = await readerModel(this.opts.providers, next.reader.accountId, next.reader.model);
       if (m && !m.images) throw new ScanTablesError("bad_request", `${next.reader.model} does not take images. Pick a model with image input.`);
       const host = hostOf(acc.baseUrl) ?? acc.label;
       const cloud = !isLocalWhere(acc.where);
@@ -338,43 +330,8 @@ export class ScanTables {
 
   /* ── Readers: models with image input from the live lists ── */
 
-  private async modelInfo(accountId: string, model: string): Promise<{ images: boolean } | undefined> {
-    const adapter = this.opts.providers?.get(accountId);
-    if (!adapter) return undefined;
-    let list: ModelInfo[];
-    try {
-      list = await adapter.listModels();
-    } catch {
-      return undefined; // the server is off: checked again when a run starts
-    }
-    const m = list.find((x) => x.id === model);
-    if (!m) return undefined;
-    return { images: await this.takesImages(accountId, m) };
-  }
-
-  private async takesImages(accountId: string, m: ModelInfo): Promise<boolean> {
-    if (supportsImages(m)) return true;
-    const probe = (this.opts.providers?.get(accountId) as { visionOf?: (model: string) => Promise<boolean | undefined> } | undefined)?.visionOf;
-    return probe ? (await probe(m.id).catch(() => undefined)) === true : false;
-  }
-
-  async readers(): Promise<{ accountId: string; label: string; where?: "this-pc" | "lan" | "cloud"; host?: string; models: ModelInfo[]; error?: string }[]> {
-    const reg = this.opts.providers;
-    if (!reg) return [];
-    return Promise.all(
-      reg.list().filter((a) => a.kind !== "mock").map(async (a) => {
-        const host = hostOf(a.baseUrl);
-        const base = { accountId: a.id, label: a.label, ...(a.where ? { where: a.where } : {}), ...(host ? { host } : {}) };
-        try {
-          const all = await reg.get(a.id)!.listModels();
-          const models: ModelInfo[] = [];
-          for (const m of all.slice(0, 200)) if (await this.takesImages(a.id, m)) models.push(m);
-          return { ...base, models };
-        } catch (err) {
-          return { ...base, models: [], error: err instanceof Error ? err.message : String(err) };
-        }
-      }),
-    );
+  readers(): Promise<ReaderAccount[]> {
+    return listReaders(this.opts.providers);
   }
 
   /* ── Stage 2 ── */
@@ -553,7 +510,7 @@ export class ScanTables {
 }
 
 /** Text and token use of a streamed answer. */
-async function collect(stream: AsyncIterable<StreamEvent>): Promise<{ text: string; usage?: { input: number; output: number }; error?: string }> {
+export async function collect(stream: AsyncIterable<StreamEvent>): Promise<{ text: string; usage?: { input: number; output: number }; error?: string }> {
   let text = "";
   let usage: { input: number; output: number } | undefined;
   for await (const ev of stream) {

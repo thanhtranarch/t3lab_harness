@@ -5,8 +5,8 @@
  * tools with the same Permission Engine for every kind of agent.
  */
 import type { RunGuards } from "../orchestrator/guards.js";
-import type { FallbackReason, FallbackSide } from "@t3lab/protocol";
-import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
+import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, ModelPool, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
 export interface ContextRequest {
@@ -51,6 +51,10 @@ export interface AgentPrompt {
    * from cited passages; external agents get the rule as text, which they may not follow.
    */
   grounded?: boolean;
+  /** CLI mode: short plain answers, no UI blocks, tighter token savers (lean.ts). */
+  lean?: boolean;
+  /** Auto model: the pool to pick this message's model from (the native agent; accountId and model are then not set). */
+  autoPool?: ModelPool;
 }
 
 export interface EmitInput<P = unknown> {
@@ -86,8 +90,20 @@ export interface TurnContext {
    * (7.4). Missing when the Core has no context engine: use history().
    */
   context?(opts: ContextRequest): Promise<ChatMessage[]>;
-  /** Runs a harness tool: tool.call, permission if it writes, tool.result. */
-  runTool(call: { id: string; name: string; args: unknown }, from: Actor): Promise<ToolRunResult>;
+  /**
+   * The harness tools this run may offer to its model: every tool, less what the agent's tool
+   * list (an agent preset) or the run (a wizard test: reads only) leaves out. Missing: all tools.
+   * The Runner also refuses a call to a tool outside it, so a model cannot call around the list.
+   */
+  tools?(): ToolSpec[];
+  /**
+   * Runs a harness tool: tool.call, permission if it writes, tool.result. `parent`: the call is made
+   * by a Code Mode script; its events point to the harness__code_run call (envelope parentId and
+   * payload parentCallId), and they never go back to the model as messages.
+   */
+  runTool(call: { id: string; name: string; args: unknown }, from: Actor, opts?: { parent?: { eventId: string; callId: string } }): Promise<ToolRunResult>;
+  /** The risk class of a harness tool (Code Mode: search results and the script's write policy). Missing: unknown. */
+  toolRisk?(name: string): ToolRisk | undefined;
   /**
    * The agent wants to do something itself (an ACP permission request, a file write
    * through the client). Asks the user through the Permission Engine; `causedBy` is
@@ -126,8 +142,25 @@ export interface AgentSession {
   alive?(): boolean;
 }
 
+/**
+ * What an agent may reach (agent presets, Builder → Agents). The Runner applies it to every run
+ * of the agent: the tools offered to the model, the tool calls it runs and knowledge search.
+ */
+export interface AgentScope {
+  /** Whether the agent may use this harness tool. */
+  allowsTool(tool: { id: string; server: string; risk: ToolRisk }): boolean;
+  /** Knowledge bases its knowledge search may read; undefined: every base of the chat's project. */
+  knowledgeBases?: string[];
+}
+
 export interface AgentRuntime {
   readonly descriptor: AgentDescriptor;
+  /** Limits on tools and knowledge (agent presets); none: everything. */
+  readonly scope?: AgentScope;
+  /** The account and model the agent always runs with (agent presets; caps.choosesModel is false). */
+  readonly fixedModel?: { accountId: string; model: string };
+  /** The pool an Auto agent preset picks its model from per message (caps.choosesModel is false). */
+  readonly autoPool?: ModelPool;
   /** The per-agent switch (external agents). */
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
   /** Passive health check (external agents). */
@@ -139,6 +172,35 @@ export interface AgentRuntime {
 /** The agents the Core knows, by id. */
 export class AgentRegistry {
   private readonly agents = new Map<string, AgentRuntime>();
+  /** The IT policy's externalAgents check; undefined allows every agent. */
+  private allowed?: (id: string) => boolean;
+
+  /** Sets the IT policy check. The built-in agent is always allowed. */
+  setPolicy(allowed: (id: string) => boolean): void {
+    this.allowed = allowed;
+  }
+
+  /**
+   * Why the IT policy does not allow this agent, or undefined when it may run. Native agents
+   * (the built-in one and agent presets) are not external agents: the policy's provider rules
+   * apply to their accounts instead.
+   */
+  blocked(id: string): string | undefined {
+    if (id === NATIVE_AGENT_ID || this.agents.get(id)?.descriptor.kind === "native") return undefined;
+    return this.allowed && !this.allowed(id) ? POLICY_OFF_MESSAGE : undefined;
+  }
+
+  /** The agent's descriptor with the policy applied, or undefined when there is no such agent. */
+  descriptor(id: string): AgentDescriptor | undefined {
+    const a = this.agents.get(id);
+    return a ? this.describe(a.descriptor) : undefined;
+  }
+
+  /** A descriptor with the policy applied: a blocked agent is unavailable, off and managed. */
+  describe(d: AgentDescriptor): AgentDescriptor {
+    const why = this.blocked(d.id);
+    return why ? { ...d, status: "unavailable", detail: why, enabled: false, managed: true } : d;
+  }
 
   add(agent: AgentRuntime): this {
     this.agents.set(agent.descriptor.id, agent);
@@ -155,7 +217,7 @@ export class AgentRegistry {
 
   /** The built-in agent first, then the others in the order they were added. */
   list(): AgentDescriptor[] {
-    const all = [...this.agents.values()].map((a) => a.descriptor);
+    const all = [...this.agents.values()].map((a) => this.describe(a.descriptor));
     return [...all.filter((a) => a.kind === "native"), ...all.filter((a) => a.kind !== "native")];
   }
 }

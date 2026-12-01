@@ -1,5 +1,10 @@
 # T3Lab Harness — Plugins, Skills and the Add-in Builder
 
+> **Note (2026-11-30):** the Revit and AutoCAD add-ins no longer live in this repo and no longer use a
+> named pipe. They are thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad (TCP on
+> 127.0.0.1, see docs/architecture.md 6.7). Where this draft talks about "the T3Lab add-in" and its
+> pipe, read it as background for the design, not as the current implementation.
+
 | | |
 |---|---|
 | Status | Draft v0.1 (design only, nothing is built) |

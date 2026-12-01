@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  IT_POLICY_FIELDS,
+  LOCKED_POLICY,
+  allowListAllows,
+  parseItPolicy,
+  policyAllowsAgent,
+  policyAllowsCatalogEntry,
+  policyAllowsCloudAccount,
+  policyAllowsCloudFallback,
+  policyAllowsLan,
+  policyAllowsRemote,
+  policyAllowsTeamPublish,
+  policyAllowsTeamSync,
+  policyManages,
+  policyUpdateChannels,
+} from "./itPolicy.js";
+
+interface Case {
+  name: string;
+  text: string;
+  locked: boolean;
+  updates: "on" | "off" | "stable" | "beta";
+}
+/** Shared with the Shell's test (apps/desktop/src-tauri/src/policy.rs), so both sides read files the same way. */
+const CASES = JSON.parse(readFileSync(new URL("../fixtures/it-policy-cases.json", import.meta.url), "utf8")) as Case[];
+
+describe("IT policy schema", () => {
+  it.each(CASES)("$name", (c) => {
+    const r = parseItPolicy(c.text);
+    expect(!!r.error).toBe(c.locked);
+    expect(r.policy.updates ?? "on").toBe(c.updates);
+    if (c.locked) expect({ ...r.policy, contact: undefined }).toEqual({ ...LOCKED_POLICY, contact: undefined });
+  });
+
+  it("a broken file is locked: everything it can turn off is off and the mode is Read-only", () => {
+    const { policy, error } = parseItPolicy("{ broken");
+    expect(error).toMatch(/Not valid JSON/);
+    expect(policy.maxMode).toBe("read-only");
+    expect(policyAllowsRemote(policy) || policyAllowsLan(policy) || policyAllowsCloudFallback(policy)).toBe(false);
+    expect(policyAllowsAgent(policy, "codex")).toBe(false);
+    expect(policyAllowsAgent(policy, "native")).toBe(true);
+    expect(policyAllowsCatalogEntry(policy, "filesystem")).toBe(false);
+    expect(policyAllowsCloudAccount(policy, { id: "anthropic", kind: "anthropic" })).toBe(false);
+    expect(policyUpdateChannels(policy)).toEqual([]);
+  });
+
+  it("keeps a valid contact of a broken file and names the bad field", () => {
+    const r = parseItPolicy(JSON.stringify({ contact: "IT, ext. 12", remoteClient: "off" }));
+    expect(r.error).toMatch(/remoteClient/);
+    expect(r.policy.contact).toBe("IT, ext. 12");
+    expect(r.policy.remoteClients).toBe("off");
+  });
+
+  it("keeps a valid proxy of a broken file, so the PC still reaches what IT allows", () => {
+    const proxy = { mode: "manual", url: "http://proxy.example.com:8080", noProxy: [".corp.example"] };
+    const r = parseItPolicy(JSON.stringify({ proxy, cliAcess: "off" }));
+    expect(r.error).toMatch(/cliAcess/);
+    expect(r.policy.proxy).toEqual(proxy);
+    expect(r.policy.cliAccess).toBe("off");
+    expect(parseItPolicy(JSON.stringify({ proxy: { mode: "manual" } })).policy.proxy).toBeUndefined();
+  });
+
+  it("a proxy alone manages the PC", () => {
+    expect(policyManages({ proxy: { mode: "system" } })).toBe(true);
+  });
+
+  it("allow-lists: absent or on allow all, off none, a list its ids, case-insensitive", () => {
+    expect(allowListAllows(undefined, "x")).toBe(true);
+    expect(allowListAllows("on", "x")).toBe(true);
+    expect(allowListAllows("off", "x")).toBe(false);
+    expect(allowListAllows([], "x")).toBe(false);
+    expect(allowListAllows(["Codex"], "codex")).toBe(true);
+    expect(allowListAllows(["azure"], "srv-1", "azure")).toBe(true);
+    expect(allowListAllows(["azure"], undefined)).toBe(false);
+  });
+
+  it("remote clients off also turns the LAN listener off; cloud providers off also turns cloud fallback off", () => {
+    expect(policyAllowsLan({ remoteClients: "off" })).toBe(false);
+    expect(policyAllowsLan({ lanListener: "off" })).toBe(false);
+    expect(policyAllowsRemote({ lanListener: "off" })).toBe(true);
+    expect(policyAllowsCloudFallback({ cloudProviders: "off" })).toBe(false);
+    expect(policyAllowsCloudFallback({ cloudProviders: ["anthropic"] })).toBe(true);
+  });
+
+  it("update channels", () => {
+    expect(policyUpdateChannels({})).toEqual(["stable", "beta"]);
+    expect(policyUpdateChannels({ updates: "stable" })).toEqual(["stable"]);
+    expect(policyUpdateChannels({ updates: "off" })).toEqual([]);
+  });
+
+  it("managed means some field limits something; contact alone does not", () => {
+    expect(policyManages({})).toBe(false);
+    expect(policyManages({ contact: "IT", version: 1, updates: "on" })).toBe(false);
+    expect(policyManages({ cliAccess: "off" })).toBe(true);
+    expect(policyManages({ externalAgents: [] })).toBe(true);
+  });
+
+  it("team sync: off, follow only, or a fixed folder; a broken file turns it off", () => {
+    expect(policyAllowsTeamSync({}) && policyAllowsTeamPublish({})).toBe(true);
+    expect(policyAllowsTeamSync({ teamSync: "follow" })).toBe(true);
+    expect(policyAllowsTeamPublish({ teamSync: "follow" })).toBe(false);
+    expect(policyAllowsTeamSync({ teamSync: "off" })).toBe(false);
+    expect(policyAllowsTeamSync(parseItPolicy("{").policy)).toBe(false);
+    expect(parseItPolicy(JSON.stringify({ teamFolder: "\\\\srv\\bim\\team" })).policy.teamFolder).toBe("\\\\srv\\bim\\team");
+    expect(parseItPolicy(JSON.stringify({ teamFolder: "  " })).error).toMatch(/teamFolder/);
+    expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
+  });
+
+  it("knows the eighteen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
+  });
+});

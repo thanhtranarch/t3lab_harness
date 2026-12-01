@@ -1,4 +1,4 @@
-import type { BusEvent, ServerMessage } from "@t3lab/protocol";
+import type { BusEvent, ChangeSet, ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -11,23 +11,26 @@ import { makePdf } from "./fixtures/makePdf.js";
 import { AcpAgent } from "../src/agents/acp.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { fileURLToPath } from "node:url";
-import { HostBridge } from "../src/bridge/hostBridge.js";
-import { RevitServer } from "../src/tools/revit.js";
-import { fakeModel, fakeRevit, until } from "./fakeRevit.js";
+import { HostClient } from "../src/hosts/client.js";
+import { HostToolServer } from "../src/hosts/tools.js";
+import { DRY_RUN_TOOLS, fakeAddin, fakeModel, freePorts, type FakeAddin } from "./fakeHostAddin.js";
 
 let core: Core | undefined;
+let addin: FakeAddin | undefined;
 afterEach(async () => {
   await core?.close();
   core = undefined;
+  await addin?.close();
+  addin = undefined;
 });
 
-async function boot(extra: { agents?: AgentRegistry; bridge?: HostBridge } = {}) {
+async function boot(extra: { agents?: AgentRegistry; revit?: HostToolServer; revitPorts?: { min: number; max: number } } = {}) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  if (extra.bridge) tools.add(new RevitServer(extra.bridge));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...extra });
+  if (extra.revit) tools.add(extra.revit);
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...(extra.agents ? { agents: extra.agents } : {}), ...(extra.revitPorts ? { hosts: { ports: { revit: extra.revitPorts }, tokenFile: null } } : {}) });
   return core;
 }
 
@@ -157,91 +160,120 @@ describe("Core API", () => {
     cli.ws.close();
   });
 
-  it("stages a Revit change from the chat and applies it only through the UI token", async () => {
-    const { mkdtempSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const bridge = new HostBridge(join(mkdtempSync(join(tmpdir(), "t3-srv-br-")), "b.sock"));
-    await bridge.start();
-    const model = fakeModel({ 1001: { category: "Walls", name: "Basic Wall", params: { Comments: { value: null } } }, 1002: { category: "Walls", name: "Basic Wall", params: { Comments: { value: "old" } } } });
-    const revit = await fakeRevit(bridge.path, model.doc, model.answers);
-    await until(() => bridge.sessions().length === 1);
-    const c = await boot({ bridge });
+  it("a Revit write from the chat asks first, then runs in the external add-in; the CLI token cannot answer the ask", async () => {
+    const ports = await freePorts(1);
+    addin = await fakeAddin(ports.min, {
+      tools: [{ name: "set_parameter", description: "Set parameter values", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } }],
+      onCall: (_name, args) => ({ changed: (args.element_ids as number[]).length, values: args.values }),
+    });
+    const revit = new HostToolServer(new HostClient("revit", { ports, tokenFile: null }));
+    await revit.refresh();
+    const c = await boot({ revit });
     const client = connect(c.port, "secret-token");
     await client.open;
     const conv = (await client.call("conversation.create")) as { id: string };
     await client.call("events.subscribe", { conversationId: conv.id });
-    // The offline mock turns this into revit.set_parameters.
+    // The offline mock turns this into revit__set_parameter.
     await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set Comments of 1001, 1002 to Checked" });
     const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
-    await client.until(() => events().some((e) => e.type === "run.finished"));
-    expect(events().some((e) => e.type === "permission.requested")).toBe(false);
-    const [set] = (await client.call("changeset.list", { conversationId: conv.id })) as { id: string; target: string; items: { id: string; after: string }[] }[];
-    expect(set).toMatchObject({ target: "revit", items: [{ after: "Checked" }, { after: "Checked" }] });
-    expect(revit.seen.map((x) => x.method)).toEqual(["changes.preview"]);
-
-    // The CLI token (external agents) can neither apply nor select.
+    await client.until(() => events().some((e) => e.type === "permission.requested"));
+    const ask = events().find((e) => e.type === "permission.requested")!.payload as { requestId: string; toolId: string };
+    expect(ask.toolId).toBe("revit__set_parameter");
+    expect(addin.calls.filter((x) => x.method === "tools/call")).toEqual([]);
     const cli = connect(c.port, "cli-token");
     await cli.open;
-    for (const m of ["changeset.apply", "changeset.select", "changeset.exclude", "changeset.discard"]) {
-      await expect(cli.call(m, { changeSetId: set!.id, itemId: set!.items[0]!.id, excluded: true })).rejects.toThrow(/CLI token cannot/);
-    }
-    expect(revit.seen.map((x) => x.method)).toEqual(["changes.preview"]);
-
-    expect(await client.call("changeset.select", { changeSetId: set!.id, itemIds: [set!.items[1]!.id] })).toEqual({ selected: 1, missing: [] });
-    expect(revit.seen.at(-1)).toEqual({ method: "selection.set", params: { ids: [1002], zoom: true, document: "C:\\Projects\\Riverside-ARC.rvt" } });
-    const applied = (await client.call("changeset.apply", { changeSetId: set!.id })) as { state: string; undoName: string };
-    expect(applied).toMatchObject({ state: "applied", undoName: "T3Lab: 2 changes" });
-    expect(model.elements[1001]!.params.Comments!.value).toBe("Checked");
-    await client.until(() => events().some((e) => e.type === "changeset.applied"));
+    await expect(cli.call("permission.respond", { requestId: ask.requestId, decision: "allow_once" })).rejects.toThrow(/CLI token cannot/);
+    await client.call("permission.respond", { requestId: ask.requestId, decision: "allow_once" });
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    const call = addin.calls.find((x) => x.method === "tools/call")!;
+    expect(call.params).toMatchObject({ name: "set_parameter", arguments: { element_ids: [1001, 1002], values: { Comments: "Checked" } } });
+    const result = events().find((e) => e.type === "tool.result")!.payload as { text?: string; isError?: boolean };
+    expect(JSON.stringify(result)).toContain('\\"changed\\":2');
+    // No change set: the add-in made the change (one Undo step in Revit).
+    expect(await client.call("changeset.list", { conversationId: conv.id })).toEqual([]);
     client.ws.close();
     cli.ws.close();
   });
 
-  it("lets an agent propose a batch through the CLI, but only the desktop app starts or applies one", async () => {
+  it("with an add-in that has dry_run, a Revit write from the chat is previewed without asking, staged, and applied from the change set", async () => {
+    const ports = await freePorts(1);
+    const model = fakeModel();
+    addin = await fakeAddin(ports.min, { tools: DRY_RUN_TOOLS, model, version: "1.2.0" });
+    const revit = new HostToolServer(new HostClient("revit", { ports, tokenFile: null }));
+    await revit.refresh();
+    const c = await boot({ revit, revitPorts: ports });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set Comments of 1001, 1002 to Checked" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    // A preview only proposes: no permission card, and the model is not changed.
+    expect(events().some((e) => e.type === "permission.requested")).toBe(false);
+    expect(events().find((e) => e.type === "tool.call")!.payload).toMatchObject({ toolId: "revit__set_parameter", staged: true });
+    expect(JSON.stringify(events().find((e) => e.type === "tool.result")!.payload)).toMatch(/Staged a preview of set_parameter/);
+    expect(model.elements.get(1001)!.params.Comments).toBeNull();
+    const [set] = (await client.call("changeset.list", { conversationId: conv.id })) as ChangeSet[];
+    expect(set).toMatchObject({ target: "revit", state: "open", preview: { tool: "set_parameter", canApply: true } });
+    const applied = (await client.call("changeset.apply", { changeSetId: set!.id })) as ChangeSet;
+    expect(applied.state).toBe("applied");
+    expect(model.elements.get(1001)!.params.Comments).toBe("Checked");
+    expect(addin.calls.filter((x) => x.method === "tools/call" && (x.params!.arguments as Record<string, unknown>).preview_token === set!.preview!.token)).toHaveLength(1);
+    // The default project checks ran after Apply (Revit warnings did not grow).
+    expect(applied.checks).toEqual([expect.objectContaining({ kind: "revit_warnings", status: "passed", before: 3, after: 3 })]);
+    client.ws.close();
+  });
+
+  it("when the add-in answers dry_run_unsupported, the Revit write asks first and then runs directly", async () => {
+    const ports = await freePorts(1);
+    const model = fakeModel();
+    model.unsupported = ["set_parameter"];
+    addin = await fakeAddin(ports.min, { tools: DRY_RUN_TOOLS, model, version: "1.2.0" });
+    const revit = new HostToolServer(new HostClient("revit", { ports, tokenFile: null }));
+    await revit.refresh();
+    const c = await boot({ revit, revitPorts: ports });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set Comments of 1001, 1002 to Checked" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "permission.requested"));
+    expect(model.elements.get(1001)!.params.Comments).toBeNull();
+    const ask = events().find((e) => e.type === "permission.requested")!.payload as { requestId: string };
+    await client.call("permission.respond", { requestId: ask.requestId, decision: "allow_once" });
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(addin.calls.filter((x) => x.method === "tools/call").map((x) => x.params!.arguments)).toEqual([
+      { element_ids: [1001, 1002], values: { Comments: "Checked" }, dry_run: true },
+      { element_ids: [1001, 1002], values: { Comments: "Checked" } },
+    ]);
+    expect(model.elements.get(1001)!.params.Comments).toBe("Checked");
+    expect(await client.call("changeset.list", { conversationId: conv.id })).toEqual([]);
+    client.ws.close();
+  });
+
+  it("refuses to start a batch over closed files with a clear message; the CLI token cannot touch batches", async () => {
     const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
-    const { fakeRevitApp } = await import("./fakeRevit.js");
     const dir = mkdtempSync(join(tmpdir(), "t3-srv-batch-"));
     const folder = join(dir, "models");
     mkdirSync(folder);
     for (const n of ["A.rvt", "B.rvt"]) writeFileSync(join(folder, n), "");
-    const bridge = new HostBridge(join(dir, "b.sock"));
-    await bridge.start();
-    const elements = { 1: { category: "Doors", name: "D", params: { Comments: { value: null } } } };
-    const revit = await fakeRevitApp(bridge.path, { docs: [], files: { [join(folder, "A.rvt")]: { format: "2025", elements }, [join(folder, "B.rvt")]: { format: "2025", elements } } });
-    await until(() => bridge.sessions().length === 1);
-    const c = await boot({ bridge });
+    const c = await boot();
     const cli = connect(c.port, "cli-token");
     const client = connect(c.port, "secret-token");
     await Promise.all([cli.open, client.open]);
-
-    const tools = (await cli.call("tools.list")) as { id: string; risk: string }[];
-    expect(tools.find((t) => t.id === "revit__propose_batch")).toMatchObject({ risk: "read" });
-    const out = (await cli.call("tools.call", { toolId: "revit.propose_batch", args: { folder, task: { kind: "check", checks: ["counts"] } }, client: "codex" })) as { text: string; isError: boolean };
-    expect(out).toMatchObject({ isError: false, text: expect.stringMatching(/^Proposed batch .*2 files, read-only check\)\. Nothing runs until the user presses Start/) });
-    const [proposed] = (await client.call("batch.list")) as { id: string; state: string; proposedBy: string }[];
-    expect(proposed).toMatchObject({ state: "proposed", proposedBy: "codex (CLI)" });
-
-    // The CLI token can neither start, apply, cancel nor read batches.
+    const tools = (await cli.call("tools.list")) as { id: string }[];
+    expect(tools.find((t) => t.id === "revit__propose_batch")).toBeUndefined();
     for (const m of ["batch.start", "batch.apply", "batch.cancel", "batch.list", "batch.scan", "batch.discard", "batch.subscribe"]) {
-      await expect(cli.call(m, { id: proposed!.id, save: { mode: "inPlace" }, folder })).rejects.toThrow(/CLI token cannot/);
+      await expect(cli.call(m, { id: "x", save: { mode: "inPlace" }, folder })).rejects.toThrow(/CLI token cannot/);
     }
-    expect(revit.methods()).toEqual([]);
-
-    // The user starts it from the app; progress is pushed.
-    await client.call("batch.subscribe");
-    await client.call("batch.start", { id: proposed!.id });
-    const pushed = () => client.inbox.flatMap((m) => ("type" in m && m.type === "batch" ? [m.batch] : []));
-    await client.until(() => pushed().some((b) => b.state === "done"));
-    expect(pushed().at(-1)!.files.map((f) => f.status)).toEqual(["done", "done"]);
-    expect(revit.methods().filter((m) => m === "batch.open")).toHaveLength(2);
-    const { csv } = (await client.call("batch.csv", { id: proposed!.id })) as { csv: string };
-    expect(csv).toContain("counts,elements,1");
+    expect(((await client.call("batch.scan", { folder })) as { files: unknown[] }).files).toHaveLength(2);
+    await expect(client.call("batch.start", { folder, task: { kind: "check", checks: ["counts"] } })).rejects.toThrow(/not available with the T3Lab Revit MCP add-in/);
     cli.ws.close();
     client.ws.close();
-    await bridge.stop();
   });
 
   it("validates params and names unknown methods", async () => {

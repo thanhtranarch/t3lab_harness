@@ -97,10 +97,10 @@ export function pickLabel(v: ModelPick | undefined, agents: AgentDescriptor[]): 
   return v.model || undefined;
 }
 
-/** The chat's "More" sheet: pipeline, parallel and handoff. */
-export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; onPick: (kind: "pipeline" | "parallel" | "handoff") => void }) {
+/** The chat's "More" sheet: pipeline, parallel, group chat and handoff. */
+export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; onPick: (kind: "pipeline" | "parallel" | "group" | "handoff") => void }) {
   const t = useT();
-  const row = (kind: "pipeline" | "parallel" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
+  const row = (kind: "pipeline" | "parallel" | "group" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
     <li>
       <button className="remote-row remote-action" disabled={disabled} onClick={() => onPick(kind)}>
         <span className="remote-row-title"><i className={`codicon ${icon}`} aria-hidden="true" /> {label}</span>
@@ -112,6 +112,7 @@ export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; o
     <ul className="remote-list">
       {row("pipeline", "codicon-list-ordered", t("hub.runPipeline"), t("phone.pipeSub"))}
       {row("parallel", "codicon-split-horizontal", t("phone.runParallel"), t("phone.parSub"))}
+      {row("group", "codicon-comment-discussion", t("run.group"), t("phone.groupSub"))}
       {row("handoff", "codicon-arrow-swap", t("chat.handOffTo"), canHandOff ? t("phone.handSub") : t("phone.sendFirst"), !canHandOff)}
     </ul>
   );
@@ -160,6 +161,9 @@ export function RevitReviewCards({ changeSet: cs, busy, error, note, onExclude, 
   const doc = cs.document;
   const elements = new Set(items.filter((i) => i.status === "pending" && !i.excluded).map((i) => i.elementId)).size;
   const applied = items.filter((i) => i.status === "applied").length;
+  // A preview of the external add-in is applied whole, by its token (no leaving rows out).
+  const preview = cs.preview;
+  const blocked = !!preview && (!preview.canApply || !!preview.stale);
   return (
     <div className="remote-rv" aria-label={doc ? t("changeBars.revitIn", { name: revitDocumentName(doc) }) : t("cs.revitChanges")} role="region">
       <p className="t3-muted hint">
@@ -183,7 +187,7 @@ export function RevitReviewCards({ changeSet: cs, busy, error, note, onExclude, 
                 <span className="remote-rv-foot">
                   <span className={`t3-status ${cls}`}>{label}</span>
                   <span className="grow" />
-                  {open && i.status === "pending" && (
+                  {open && i.status === "pending" && !preview && (
                     <label className="remote-tick">
                       <input type="checkbox" checked={!!i.excluded} disabled={busy} aria-label={t("phone.leaveOutOf", { field: i.parameter, id: i.elementId })} onChange={(e) => onExclude(i.id, e.target.checked)} /> {t("phone.leaveOut")}
                     </label>
@@ -196,11 +200,15 @@ export function RevitReviewCards({ changeSet: cs, busy, error, note, onExclude, 
           })}
         </section>
       ))}
+      {open && preview?.stale && <p className="hint warn" role="status">{t("cs.previewStale")}</p>}
+      {open && preview && !preview.canApply && (
+        <p className="hint err" role="alert">{t("cs.previewCannotApply")} {preview.errors.map((e) => e.message).join(" ")}</p>
+      )}
       {note && <p className="t3-muted hint" role="status">{note}</p>}
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
         {open && (
-          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0} onClick={onApply}>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0 || blocked} onClick={onApply}>
             {t("cs.applyRevit", { changes: t("run.changes", { count: sum.pending }), elements: t("run.elements", { count: elements }) })}
           </button>
         )}

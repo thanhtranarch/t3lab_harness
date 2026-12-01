@@ -266,6 +266,25 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
   const pages = docs.reduce((n, d) => n + (d.pages ?? 0), 0);
   const chunks = docs.reduce((n, d) => n + d.chunks, 0);
   const reading = docs.filter((d) => d.status === "queued" || d.status === "parsing").length;
+  const [importing, setImporting] = useState(false);
+  const [revitNote, setRevitNote] = useState<string>();
+  /** Reads the open Revit model into this base as one Markdown file (read only in Revit). */
+  const importRevit = async () => {
+    setError(undefined);
+    setRevitNote(undefined);
+    setImporting(true);
+    try {
+      const r = await core.call("knowledge.importRevit", { kbId: kb.id });
+      setRevitNote(t("kb.revitDone", { title: r.title, path: r.path, count: r.elements }) + (r.truncated ? ` ${t("kb.revitCut")}` : ""));
+      const list = await core.call("knowledge.list", { projectId });
+      const next = list.find((x) => x.id === kb.id);
+      if (next) onChange(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+    }
+  };
   const act = async (fn: () => Promise<KnowledgeBase>) => {
     setError(undefined);
     try {
@@ -285,6 +304,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
       <div className="kb-actions">
         {!picking && <button className="t3-btn t3-btn--primary" onClick={() => setPicking(true)}>{t("kb.addFiles")}</button>}
         <button className="t3-btn" disabled={!kb.sources.length || reading > 0} title={t("kb.reindexTitle")} onClick={() => void act(() => core.call("knowledge.reindex", { kbId: kb.id }))}>{t("kb.reindex")}</button>
+        <button className="t3-btn" disabled={importing || reading > 0} title={t("kb.revitTitle")} onClick={() => void importRevit()}>{importing ? t("kb.revitReading") : t("kb.revitAdd")}</button>
         <span className="grow" />
         {confirmDelete ? (
           <>
@@ -297,6 +317,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
         )}
       </div>
       {error && <p className="hint err">{error}</p>}
+      {revitNote && <p className="t3-muted hint">{revitNote}</p>}
       {picking && <SourcePicker projectId={projectId} kb={kb} onDone={(next) => (setPicking(false), next && onChange(next))} />}
 
       <WebPageForm kb={kb} onChange={onChange} />

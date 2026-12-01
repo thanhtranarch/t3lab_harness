@@ -1,10 +1,10 @@
 /**
  * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
- * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, handoff, memory_search and
+ * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
  * memory_save. knowledge_search is the knowledge__search tool it already has. External
  * agents reach the same code through the Hub's MCP server.
  */
-import { HUB2_DEFAULTS, MEMORY_KINDS, type ToolServerInfo } from "@t3lab/protocol";
+import { HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
 import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
 import type { Hub } from "./hub.js";
@@ -102,6 +102,26 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     selfApproval: true,
   },
   {
+    name: "group_chat",
+    title: "Start a group chat",
+    description:
+      `Let ${HUB2_DEFAULTS.groupMin} to ${HUB2_DEFAULTS.groupMax} agents discuss a task in one shared conversation, one speaker at a time. The moderator picks who speaks next: "${ROUND_ROBIN}" (the agents take turns), or an agent id (it reads the transcript and names the next speaker, or ends the chat). ` +
+      `It stops when the moderator says it is done or after maxTurns turns (default ${HUB2_DEFAULTS.groupTurns}, at most ${HUB2_DEFAULTS.groupTurnsMax}). Same rules as agent_delegate: changes go to this chat's change set, approvals are asked here, and every turn counts for this run's budget. Returns the conversation.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentIds: { type: "array", items: { type: "string" }, minItems: HUB2_DEFAULTS.groupMin, maxItems: HUB2_DEFAULTS.groupMax, description: "Different agent ids from agents_list" },
+        moderator: { type: "string", description: `"${ROUND_ROBIN}" (default), or the id of the agent that picks each speaker` },
+        task: { type: "string", description: "What the agents discuss or work out together" },
+        maxTurns: { type: "integer", minimum: 1, maximum: HUB2_DEFAULTS.groupTurnsMax, description: `Speaker turns at most (default ${HUB2_DEFAULTS.groupTurns})` },
+      },
+      required: ["agentIds", "task"],
+      additionalProperties: false,
+    },
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
     name: "handoff",
     title: "Hand the chat to another agent",
     description:
@@ -157,7 +177,7 @@ export class HubToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, handoff, ask the user, memories (5.4)", toolCount: HUB_TOOL_DEFS.length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, group chat, handoff, ask the user, memories (5.4)", toolCount: HUB_TOOL_DEFS.length };
   }
 
   listTools(): ToolDef[] {

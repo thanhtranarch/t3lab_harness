@@ -27,8 +27,8 @@ function artifacts(version) {
   writeFileSync(join(inDir, `win/T3Lab Harness_${version}_x64-setup.exe`), `installer ${version}`);
   writeFileSync(join(inDir, `win/T3Lab Harness_${version}_x64-setup.exe.sig`), SIG);
   writeFileSync(join(inDir, "win/T3Lab-Harness-portable-win-x64.zip"), "portable");
+  // An old add-in zip lying in the folder is not published: the add-ins come from their own repositories.
   writeFileSync(join(inDir, "win/t3lab-revit-addin-2026.zip"), "revit");
-  writeFileSync(join(inDir, "win/t3lab-autocad-plugin.zip"), "autocad");
   return { dir, inDir };
 }
 
@@ -44,13 +44,14 @@ describe("channels", () => {
   });
 
   it("marks a beta latest.json and points its page to the beta page", () => {
-    const input = { version: "0.3.0-beta.1", notes: "", pubDate: "2026-12-01T10:00:00Z", baseUrl: BASE, installer: { file: "a.exe", sha256: "aa", signature: SIG }, channel: "beta", offline: { file: "o.zip", sha256: "oo" }, autocad: { file: "c.zip", sha256: "cc" } };
+    const input = { version: "0.3.0-beta.1", notes: "", pubDate: "2026-12-01T10:00:00Z", baseUrl: BASE, installer: { file: "a.exe", sha256: "aa", signature: SIG }, channel: "beta", offline: { file: "o.zip", sha256: "oo" } };
     const j = buildLatestJson(input);
     assert.equal(j.channel, "beta");
     assert.equal(j.page, `${BASE}/beta/index.html`);
     assert.equal(j.platforms["windows-x86_64"].url, `${BASE}/0.3.0-beta.1/a.exe`);
     assert.deepEqual(j.offline, { url: `${BASE}/0.3.0-beta.1/o.zip`, sha256: "oo" });
-    assert.deepEqual(j.autocad, { url: `${BASE}/0.3.0-beta.1/c.zip`, sha256: "cc" });
+    assert.equal(j.addins, undefined);
+    assert.equal(j.autocad, undefined);
     assert.equal(buildLatestJson({ ...input, channel: "stable", version: "0.3.0" }).channel, undefined);
   });
 
@@ -63,7 +64,7 @@ describe("channels", () => {
     assert.ok(files.includes("beta/index.html"));
     assert.ok(!files.includes("latest.json"), "a beta does not write the stable latest.json");
     assert.ok(!files.includes("index.html"));
-    assert.ok(files.includes("0.3.0-beta.1/T3Lab-AutoCAD-Plugin-0.3.0-beta.1.zip"));
+    assert.ok(!files.some((f) => /addin|autocad/i.test(f)), files.join(", "));
     const latest = JSON.parse(readFileSync(join(out, "beta/latest.json"), "utf8"));
     assert.equal(latest.version, "0.3.0-beta.1");
     assert.equal(latest.channel, "beta");
@@ -91,20 +92,19 @@ describe("channels", () => {
 });
 
 describe("offline pack", () => {
-  it("has the installer, its signature, add-ins, knowledge files, offline.json and every hash", () => {
+  it("has the installer, its signature, knowledge files, offline.json and every hash (no add-ins)", () => {
     const l = offlinePackLayout({
       version: "0.3.0",
       created: "2026-11-27T10:00:00Z",
       installer: { src: "x", sha256: "11" },
       signature: { src: "y", sha256: "22" },
-      addins: [{ src: "a", name: "T3Lab-AutoCAD-Plugin-0.3.0.zip", sha256: "33" }],
       knowledge: [{ src: "k", name: "models/m/r/file.onnx", sha256: "44" }],
     });
     assert.equal(l.folder, "T3Lab-Harness-0.3.0-offline-win-x64");
-    assert.deepEqual(l.manifest, { format: "t3lab-offline-pack", version: "0.3.0", channel: "stable", created: "2026-11-27T10:00:00Z", installer: "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", contents: { addins: ["addins/T3Lab-AutoCAD-Plugin-0.3.0.zip"], knowledge: 1 } });
-    assert.deepEqual(l.entries.map((e) => e.dest), ["installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe.sig", "addins/T3Lab-AutoCAD-Plugin-0.3.0.zip", "knowledge/models/m/r/file.onnx"]);
+    assert.deepEqual(l.manifest, { format: "t3lab-offline-pack", version: "0.3.0", channel: "stable", created: "2026-11-27T10:00:00Z", installer: "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", contents: { knowledge: 1 } });
+    assert.deepEqual(l.entries.map((e) => e.dest), ["installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe.sig", "knowledge/models/m/r/file.onnx"]);
     const lines = l.sums.trim().split("\n");
-    assert.deepEqual(lines.map((x) => x.split("  ")[1]), ["README.txt", "addins/T3Lab-AutoCAD-Plugin-0.3.0.zip", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe.sig", "knowledge/models/m/r/file.onnx", "offline.json"]);
+    assert.deepEqual(lines.map((x) => x.split("  ")[1]), ["README.txt", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe", "installer/T3Lab-Harness-0.3.0-setup-win-x64.exe.sig", "knowledge/models/m/r/file.onnx", "offline.json"]);
     assert.ok(l.sums.includes(`${sha256(l.manifestText)}  offline.json`));
     assert.throws(() => offlinePackLayout({ version: "0.3.0", created: "2026-11-27", installer: { sha256: "1" } }), /signature/);
     assert.throws(() => offlinePackLayout({ version: "0.3.0", created: "2026-11-27", installer: { sha256: "1" }, signature: { sha256: "2" }, knowledge: [{ name: "../evil", sha256: "3" }] }), /Bad path/);
@@ -123,8 +123,6 @@ describe("offline pack", () => {
     assert.deepEqual(files, [
       "README.txt",
       "SHA256SUMS.txt",
-      "addins/T3Lab-AutoCAD-Plugin-0.3.0-beta.2.zip",
-      "addins/T3Lab-Revit-Addin-0.3.0-beta.2-Revit2026.zip",
       "installer/T3Lab-Harness-0.3.0-beta.2-setup-win-x64.exe",
       "installer/T3Lab-Harness-0.3.0-beta.2-setup-win-x64.exe.sig",
       "knowledge/uv-cache/wheels/rapidocr.whl",
@@ -155,8 +153,9 @@ describe("offline pack", () => {
     assert.match(wf, /case "\$v" in \*-\*\) echo "channel=beta"/);
     assert.match(wf, /--channel "\$CHANNEL"/);
     assert.match(wf, /sub="beta\/"/);
-    // No action that the workflow did not use before (new ones would have to be pinned to a full SHA).
+    // No action that the workflow did not use before (new ones would have to be pinned to a full SHA). Local
+    // workflows are ours; release-unix.yml uses only actions the Windows build action already uses.
     const used = new Set([...wf.matchAll(/uses:\s*([^\s#@]+)/g)].map((m) => m[1]));
-    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "actions/checkout", "actions/download-artifact", "actions/setup-dotnet", "actions/setup-node", "actions/upload-artifact"]);
+    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "./.github/workflows/release-unix.yml", "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact"]);
   });
 });

@@ -1,5 +1,6 @@
-import { checkLine, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
+import { checkLine, ROUND_ROBIN, type GroupEndReason, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
 import { formatDuration, formatNumber, t, type MessageKey } from "../i18n";
+import { switchReasonLabel } from "../i18n/labels";
 
 /** "350 ms", "2.4 s", "3 min 05 s". */
 export function fmtDuration(ms: number): string {
@@ -76,9 +77,11 @@ export function summaryRows(s: RunSummary): SummaryRow[] {
   }
   for (const c of s.changes?.sets ?? []) rows.push({ label: t("run.changesLabel"), value: changeLine(c), changeSetId: c.changeSetId, open: c.open });
   if (s.delegations.some((d) => d.kind === "delegate")) rows.push({ label: t("run.delegated"), value: delegationRows(s).join("; ") });
-  for (const o of s.orchestrations) rows.push({ label: o.kind === "pipeline" ? t("run.pipeline") : t("run.parallel"), value: orchestrationLine(o) });
+  for (const o of s.orchestrations) rows.push({ label: o.kind === "pipeline" ? t("run.pipeline") : o.kind === "group" ? t("run.group") : t("run.parallel"), value: orchestrationLine(o) });
   if (s.handoff?.in) rows.push({ label: t("run.continuedFrom"), value: t("run.fromHandoff", { name: s.handoff.in.fromLabel }) });
   if (s.handoff?.out) rows.push({ label: t("run.handedTo"), value: s.handoff.out.toLabel });
+  // Auto model: the model picked for the message, then each switch to a stronger one and why.
+  if (s.switches?.length) rows.push({ label: t("auto.summaryModels"), value: s.switches.map((w) => (w.fromLabel ? `${w.toLabel} (${switchReasonLabel(w.reason)})` : w.toLabel)).join(" → ") });
   // Fallback server (4.5): which account answered instead, and why.
   for (const f of s.fallbacks ?? []) {
     const why = f.reason === "unreachable" ? t("run.fbNoAnswer") : f.reason === "queue_wait" ? t("run.fbQueue") : t("run.fbError");
@@ -114,14 +117,28 @@ export const LANES: { lane: TimelineSpan["lane"]; label: MessageKey }[] = [
   { lane: "question", label: "run.questions" },
   { lane: "pipeline", label: "run.lanePipeline" },
   { lane: "judge", label: "run.laneJudge" },
+  { lane: "moderator", label: "run.laneModerator" },
+  { lane: "group", label: "run.laneGroup" },
 ];
 
 /** Letter of a parallel lane: A, B, C, D. */
 const letter = (i: number) => String.fromCharCode(65 + i);
 
-/** "Review: 3 of 3 steps finished" or "2 agents; Judge chose B: reason; 1 change set kept, 2 discarded". */
+const GROUP_END: Record<GroupEndReason, MessageKey> = { done: "run.groupDone", max_turns: "run.groupMax", guard: "run.groupGuard", failed: "run.groupFailed", cancelled: "run.stopped" };
+
+/** Why a group chat ended, in words. */
+export const groupEndText = (reason: GroupEndReason): string => t(GROUP_END[reason]);
+
+/** The moderator's name; round-robin in the UI language. */
+export const moderatorName = (label: string | undefined): string => (!label || label === ROUND_ROBIN ? t("hub.roundRobin") : label);
+
+/** "Review: 3 of 3 steps finished", "2 agents; Judge chose B: reason; 1 change set kept, 2 discarded" or "walls: 3 turns of at most 8, moderator: …; the moderator said it is done". */
 export function orchestrationLine(o: RunSummary["orchestrations"][number]): string {
   const fin = o.parts.filter((p) => p.status === "finished").length;
+  if (o.kind === "group") {
+    const line = t("run.groupLine", { name: o.name, turns: t("run.groupTurns", { count: fin }), max: o.maxTurns ?? o.parts.length, moderator: moderatorName(o.moderator) });
+    return `${line}${o.reason ? `; ${groupEndText(o.reason)}` : ""}${o.message && o.status === "failed" ? ` (${o.message})` : ""}`;
+  }
   if (o.kind === "pipeline") return `${t("run.pipeLine", { name: o.name, fin, steps: t("run.steps", { count: o.parts.length }) })}${o.status === "cancelled" ? `, ${t("run.stopped")}` : o.status === "failed" ? `, ${o.message ?? t("run.stoppedAtFailed")}` : ""}`;
   const parts = [t("run.parLine", { agents: t("run.agents", { count: o.parts.length }), list: o.parts.map((p, i) => `${letter(i)} ${p.label}`).join(", "), fin })];
   if (o.judge?.choice !== null && o.judge?.choice !== undefined) parts.push(t(o.judge.merged ? "run.judgeMerged" : "run.judgeChose", { judge: o.judge.label, letter: letter(o.judge.choice), reason: o.judge.reason }));

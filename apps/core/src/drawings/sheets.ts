@@ -8,6 +8,8 @@ import type { DrawingSheet, SheetBox, SheetSource } from "@t3lab/protocol";
 /** One run of text on a page. Box in points, origin top left, rotation applied. */
 export interface TextItem extends SheetBox {
   str: string;
+  /** Read by the page reader model: the box is only the line's place in reading order, not on the sheet. */
+  vision?: true;
 }
 
 export interface PageText {
@@ -16,12 +18,14 @@ export interface PageText {
   items: TextItem[];
   /** True when the items include text read with OCR. */
   ocr?: boolean;
+  /** True when the scanned text is the page reader model's (it replaces the OCR text of the page). */
+  vision?: boolean;
 }
 
 /** A page with fewer text runs than this is treated as a scan (a stamp or two is not a text layer). */
 export const MIN_TEXT_ITEMS = 3;
 
-export const pageTextSource = (p: PageText): "layer" | "ocr" | "none" => (p.ocr ? "ocr" : p.items.length >= MIN_TEXT_ITEMS ? "layer" : "none");
+export const pageTextSource = (p: PageText): "layer" | "ocr" | "vision" | "none" => (p.vision ? "vision" : p.ocr ? "ocr" : p.items.length >= MIN_TEXT_ITEMS ? "layer" : "none");
 
 /**
  * For matching only: lower case, no diacritics, đ as d. OCR often loses Vietnamese
@@ -60,7 +64,22 @@ export function isSheetNumber(s: string): boolean {
 const NUMBER_LABELS = ["SHEET NO", "SHEET NUMBER", "SHEET NR", "DRAWING NO", "DRAWING NUMBER", "DWG NO", "DWG NUMBER", "DRAWING", "SHEET", "SỐ BẢN VẼ", "SỐ HIỆU BẢN VẼ", "KÝ HIỆU BẢN VẼ"];
 const NAME_LABELS = ["SHEET TITLE", "SHEET NAME", "DRAWING TITLE", "DRAWING NAME", "TITLE", "TÊN BẢN VẼ"];
 const REV_LABELS = ["REVISION", "REV", "REV NO", "LẦN SỬA", "PHIÊN BẢN"];
-const ALL_LABELS = [...NUMBER_LABELS, ...NAME_LABELS, ...REV_LABELS, "SCALE", "DATE", "DRAWN BY", "CHECKED BY", "APPROVED BY", "PROJECT", "PROJECT NO", "CLIENT", "STATUS", "SIZE"];
+/** The other title block fields (drawing register), English and Vietnamese labels. */
+export const TITLE_BLOCK_FIELDS = ["project", "projectNo", "client", "scale", "date", "drawnBy", "checkedBy", "approvedBy", "status", "size"] as const;
+export type TitleBlockField = (typeof TITLE_BLOCK_FIELDS)[number];
+const FIELD_LABELS: Record<TitleBlockField, string[]> = {
+  project: ["PROJECT", "PROJECT NAME", "DỰ ÁN", "CÔNG TRÌNH", "TÊN CÔNG TRÌNH"],
+  projectNo: ["PROJECT NO", "PROJECT NUMBER", "JOB NO", "MÃ DỰ ÁN", "SỐ DỰ ÁN"],
+  client: ["CLIENT", "OWNER", "CHỦ ĐẦU TƯ"],
+  scale: ["SCALE", "TỶ LỆ", "TỈ LỆ"],
+  date: ["DATE", "ISSUE DATE", "NGÀY", "NGÀY PHÁT HÀNH"],
+  drawnBy: ["DRAWN BY", "DRAWN", "NGƯỜI VẼ", "VẼ"],
+  checkedBy: ["CHECKED BY", "CHECKED", "KIỂM TRA", "NGƯỜI KIỂM TRA"],
+  approvedBy: ["APPROVED BY", "APPROVED", "PHÊ DUYỆT", "CHỦ TRÌ", "DUYỆT"],
+  status: ["STATUS", "TRẠNG THÁI", "GIAI ĐOẠN"],
+  size: ["SIZE", "SHEET SIZE", "PAPER SIZE", "KHỔ GIẤY", "KHỔ"],
+};
+const ALL_LABELS = [...new Set([...NUMBER_LABELS, ...NAME_LABELS, ...REV_LABELS, ...Object.values(FIELD_LABELS).flat()])];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LABEL_RE = new Map(ALL_LABELS.map((l) => [l, new RegExp(`^\\s*${l.split(" ").map(escapeRe).join("[\\s.:#]*")}[\\s.:#-]*`, "iu")]));
@@ -170,6 +189,44 @@ export function readTitleBlock(page: PageText): TitleBlockFields {
   return out;
 }
 
+/** What a field's value may look like, so a neighbouring label or a sheet number is not taken. */
+const FIELD_ACCEPT: Record<TitleBlockField, (s: string) => boolean> = {
+  project: (s) => hasWords(s) && s.length <= 120,
+  projectNo: (s) => /\d/.test(s) && s.length <= 40,
+  client: (s) => hasWords(s) && s.length <= 120,
+  scale: (s) => /^(1\s*:\s*\d+|as shown|nts|n\.t\.s\.?|như hình|không tỷ lệ)/i.test(s.trim()),
+  date: (s) => /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}\s+\p{L}{3,}\s+\d{4}/u.test(s),
+  drawnBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  checkedBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  approvedBy: (s) => s.length <= 40 && /\p{L}/u.test(s) && !isSheetNumber(s),
+  status: (s) => s.length <= 40 && /\p{L}/u.test(s),
+  size: (s) => /^(A[0-4]|B[0-4]|ANSI\s*[A-E]|ARCH\s*[A-E])$/i.test(s.trim()),
+};
+
+/**
+ * Every title block field found on one page: number, name and revision (as readTitleBlock) plus
+ * project, client, scale, date, drawn / checked / approved by, status and paper size. A field
+ * whose label is not on the sheet is left out; nothing is guessed from position alone.
+ */
+export function readTitleBlockFields(page: PageText): TitleBlockFields & Partial<Record<TitleBlockField, string>> {
+  const out: TitleBlockFields & Partial<Record<TitleBlockField, string>> = { ...readTitleBlock(page) };
+  const items = titleBlockItems(page).filter((i) => i.str.trim());
+  for (const field of TITLE_BLOCK_FIELDS) {
+    const labels = FIELD_LABELS[field];
+    const accept = FIELD_ACCEPT[field];
+    for (const i of items) {
+      const l = labelOf(i, labels);
+      if (!l) continue;
+      const v = l.rest && accept(l.rest) ? l.rest : valueFor(i, items, (x) => accept(x.str.trim()))?.str.trim();
+      if (v) {
+        out[field] = v;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** "A-101 - Ground floor plan", "Sheet: A101 - Plan", "A101 Plan" → number and name. */
 export function parseSheetTitle(title: string): { number?: string; name?: string } {
   const t = title.replace(/^\s*(sheet|drawing|dwg)\s*[:-]\s*/i, "").trim();
@@ -180,8 +237,20 @@ export function parseSheetTitle(title: string): { number?: string; name?: string
   return { name: t };
 }
 
-/** Builds the sheet list. `labels` are PDF page labels (null when the file has none). */
-export function indexSheets(pages: PageText[], labels: string[] | null, outline: OutlineEntry[]): DrawingSheet[] {
+/** Title block fields the page reader model read for a page (drawings/vision.ts), and the model. */
+export interface VisionSheetFields {
+  number?: string;
+  name?: string;
+  revision?: string;
+  model: string;
+}
+
+/**
+ * Builds the sheet list. `labels` are PDF page labels (null when the file has none). `vision`
+ * (per page index) fills what labels, bookmarks and the title block text did not give, with
+ * source "vision".
+ */
+export function indexSheets(pages: PageText[], labels: string[] | null, outline: OutlineEntry[], vision: (VisionSheetFields | undefined)[] = []): DrawingSheet[] {
   // Labels "1", "2", "3"... say nothing about sheets.
   const plain = !labels || labels.every((l, i) => l.trim() === String(i + 1) || !l.trim());
   const byPage = new Map<number, OutlineEntry>();
@@ -192,21 +261,26 @@ export function indexSheets(pages: PageText[], labels: string[] | null, outline:
     const mark = byPage.get(idx);
     const fromMark = mark ? parseSheetTitle(mark.title) : {};
     const block = readTitleBlock(p);
+    const v = vision[idx];
 
     let number: string | undefined;
     let source: SheetSource = "none";
     if (fromLabel.number) [number, source] = [fromLabel.number, "page-label"];
     else if (fromMark.number) [number, source] = [fromMark.number, "bookmark"];
     else if (block.number) [number, source] = [block.number, "title-block"];
+    else if (v?.number) [number, source] = [v.number.trim().toUpperCase(), "vision"];
 
-    const name = fromLabel.name ?? fromMark.name ?? block.name;
+    const name = fromLabel.name ?? fromMark.name ?? block.name ?? v?.name;
+    const revision = block.revision ?? v?.revision;
+    const usedVision = !!v && (source === "vision" || (!!v.name && name === v.name) || (!!v.revision && revision === v.revision) || !!p.vision);
     return {
       page: idx + 1,
       ...(number ? { number } : {}),
       ...(name ? { name } : {}),
-      ...(block.revision ? { revision: block.revision } : {}),
+      ...(revision ? { revision } : {}),
       source,
       text: pageTextSource(p),
+      ...(usedVision ? { visionModel: v.model } : {}),
       width: Math.round(p.width),
       height: Math.round(p.height),
     };
@@ -242,6 +316,8 @@ export interface TextHit {
   page: number;
   text: string;
   box: SheetBox;
+  /** The line was read by the page reader model: its box is only its place in reading order. */
+  vision?: true;
 }
 
 /** Case-insensitive search; each hit is one line, boxed around the items that hold the match. */
@@ -265,7 +341,8 @@ export function findText(pages: PageText[], needle: string, max = 50): TextHit[]
       }
       const r = (n: number) => Math.round(n * 10) / 10;
       const b = union(under.length ? under : line.items);
-      hits.push({ page: idx + 1, text: line.text, box: { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h) } });
+      const vision = line.items.some((i) => i.vision);
+      hits.push({ page: idx + 1, text: line.text, box: { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h) }, ...(vision ? { vision: true as const } : {}) });
     }
   });
   return hits;

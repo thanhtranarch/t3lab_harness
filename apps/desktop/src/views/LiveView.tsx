@@ -3,10 +3,10 @@
  * beside the chat, the replay bar, and the event detail. Everything here is read from events;
  * replay only chooses how many of them are shown and never runs anything again.
  */
-import { type BusEvent, type ConsentDecision, type ConsentRequestedPayload, type ModelFallbackPayload } from "@t3lab/protocol";
+import { type BusEvent, type ConsentDecision, type ConsentRequestedPayload, type ModelFallbackPayload, type ModelSwitchedPayload } from "@t3lab/protocol";
 import { useEffect, type Dispatch } from "react";
 import { REPLAY_SPEEDS, replayClock, replayDelay, type ReplayAction, type ReplayState } from "../core/replay";
-import { fallbackNoteText } from "../i18n/labels";
+import { fallbackNoteText, switchNoteText } from "../i18n/labels";
 import { useT } from "../i18n";
 
 export type ChatTab = "chat" | "graph" | "sequence";
@@ -95,6 +95,9 @@ export function fallbackState(events: readonly BusEvent[]): { pending: ConsentRe
   const resolved = new Set(events.filter((e) => e.type === "consent.resolved").map((e) => (e.payload as { consentId: string }).consentId));
   const ended = new Set(events.filter((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled").map((e) => e.runId));
   const pending = events.filter((e) => e.type === "consent.requested" && !resolved.has((e.payload as ConsentRequestedPayload).consentId) && !ended.has(e.runId)).map((e) => e.payload as ConsentRequestedPayload);
-  const notes = events.filter((e) => e.type === "model.fallback").map((e) => ({ id: e.id, ...(e.runId ? { runId: e.runId } : {}), text: fallbackNoteText(e.payload as ModelFallbackPayload) }));
+  // Fallbacks (4.5) and Auto model switches to a stronger model ("Switched to X: tool errors"), in order.
+  const notes = events
+    .filter((e) => e.type === "model.fallback" || (e.type === "model.switched" && !!(e.payload as ModelSwitchedPayload).from))
+    .map((e) => ({ id: e.id, ...(e.runId ? { runId: e.runId } : {}), text: e.type === "model.fallback" ? fallbackNoteText(e.payload as ModelFallbackPayload) : switchNoteText(e.payload as ModelSwitchedPayload) }));
   return { pending, notes };
 }

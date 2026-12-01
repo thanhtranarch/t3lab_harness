@@ -39,7 +39,7 @@ export function RunGuardsSettings() {
       setDefaults(r.defaults);
     }).catch((e: Error) => setStatus({ ok: false, text: e.message }));
     core.call("providers.list", {}).then(setAccounts).catch(() => {});
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.kind !== "native"))).catch(() => {});
+    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id !== "native"))).catch(() => {});
   }, [core]);
 
   if (!draft) return status ? <p className="hint err" role="alert">{status.text}</p> : <p className="t3-faint hint">{t("guards.loading")}</p>;
@@ -86,6 +86,15 @@ export function RunGuardsSettings() {
         <span className="guard-num">
           <input className="t3-input t3-data" type="number" min={0} step={10000} aria-label={t("guards.budget")} placeholder={t("common.off")} value={draft.budgetTokens ?? ""} onChange={(e) => set({ budgetTokens: Math.round(Number(e.target.value)) > 0 ? Math.round(Number(e.target.value)) : null })} />
           <span className="t3-faint">{t("memory.tokensUnit")}</span>
+        </span>
+      ),
+    },
+    {
+      name: t("guards.budgetCost"),
+      rule: t("guards.budgetCostRule"),
+      control: (
+        <span className="guard-num">
+          <input className="t3-input t3-data" type="number" min={0} step="any" aria-label={t("guards.budgetCost")} placeholder={t("common.off")} value={draft.budgetCost ?? ""} onChange={(e) => set({ budgetCost: Number(e.target.value) > 0 ? Number(e.target.value) : null })} />
         </span>
       ),
     },

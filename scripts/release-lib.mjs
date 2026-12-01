@@ -10,8 +10,19 @@ import { join } from "node:path";
 export const PUBKEY_PLACEHOLDER = "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY";
 /** The updater target of the Windows build (tauri-plugin-updater: `<os>-<arch>`). */
 export const WINDOWS_TARGET = "windows-x86_64";
-export const REVIT_YEARS = ["2024", "2025", "2026", "2027"];
-export const AUTOCAD_YEARS = ["2024", "2025", "2026", "2027"];
+
+/**
+ * The Linux and macOS files (.github/workflows/release-unix.yml), without the Autodesk add-ins.
+ * `platforms`: the tauri-plugin-updater keys the file serves (it tries `<os>-<arch>-<installer>`, then
+ * `<os>-<arch>`); empty for a file the updater never installs (the .dmg is for a first install).
+ * The AppImage and the .deb each update themselves; the .app updates from its .app.tar.gz.
+ */
+export const UNIX_KINDS = [
+  { kind: "appimage", name: "appimage", platforms: ["linux-x86_64-appimage", "linux-x86_64"], label: "Linux AppImage (x86_64)", note: "Any recent x86_64 distribution: chmod +x, then run. Updates itself from Settings → Updates." },
+  { kind: "deb", name: "deb", platforms: ["linux-x86_64-deb"], label: "Linux .deb (Debian, Ubuntu, x86_64)", note: "sudo apt install ./<file>. Updates from Settings → Updates (asks for your password)." },
+  { kind: "dmg", name: "dmg", platforms: [], label: "macOS (Apple silicon)", note: "Open, drag T3Lab Harness to Applications. Updates itself from Settings → Updates." },
+  { kind: "macos-update", name: "macUpdate", platforms: ["darwin-aarch64-app", "darwin-aarch64"], label: "macOS update package (Apple silicon)", note: "What the macOS app downloads to update itself; not needed for a first install." },
+];
 
 // ── Channels ──────────────────────────────────────────────────────────────────
 
@@ -105,10 +116,6 @@ export const VERSION_FIELDS = [
   { file: "apps/cli/package.json", ...jsonVersion },
   { file: "packages/protocol/package.json", ...jsonVersion },
   { file: "apps/core/src/app.ts", ...regexField(/(export const VERSION = ")([^"]*)(")/) },
-  { file: "apps/revit-addin/T3Lab.Revit.csproj", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
-  { file: "apps/revit-addin/src/App.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
-  { file: "apps/autocad-addin/Directory.Build.props", ...regexField(/(<Version>)([^<]*)(<\/Version>)/) },
-  { file: "apps/autocad-addin/src/T3Lab.AutoCAD.Core/Bridge/Hello.cs", ...regexField(/(public const string AddinVersion = ")([^"]*)(")/) },
 ];
 
 /** { file: version } for every version field under `root`. */
@@ -200,9 +207,11 @@ export function releaseFileNames(version) {
   return {
     installer: `T3Lab-Harness-${version}-setup-win-x64.exe`,
     portable: `T3Lab-Harness-${version}-portable-win-x64.zip`,
-    addin: (year) => `T3Lab-Revit-Addin-${version}-Revit${year}.zip`,
-    autocad: `T3Lab-AutoCAD-Plugin-${version}.zip`,
     offline: `T3Lab-Harness-${version}-offline-win-x64.zip`,
+    appimage: `T3Lab-Harness-${version}-linux-x86_64.AppImage`,
+    deb: `T3Lab-Harness-${version}-linux-amd64.deb`,
+    dmg: `T3Lab-Harness-${version}-macos-arm64.dmg`,
+    macUpdate: `T3Lab-Harness-${version}-macos-arm64.app.tar.gz`,
   };
 }
 
@@ -222,10 +231,15 @@ function checkBase(baseUrl) {
 
 /**
  * latest.json for tauri-plugin-updater (static format), plus fields our UI reads:
- * `page` (download page), `installer` and `portable` (URL and SHA-256), `addins`.
+ * `page` (download page), `installer` and `portable` (URL and SHA-256), `offline`.
+ * The Revit and AutoCAD add-ins are not part of a release: they come from their own repositories.
  * Layout on the host: <base>/latest.json, <base>/index.html, <base>/<version>/<files>.
+ *
+ * `unix`: [{ kind (UNIX_KINDS), file, sha256, signature? }] from the Linux and macOS builds. A file with
+ * an updater signature is added under each of its updater keys in `platforms`; every file is listed in
+ * `downloads` with its SHA-256, which the Shell shows for that platform. The Windows entries stay as they are.
  */
-export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, addins = [], autocad, offline, channel = "stable" }) {
+export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, offline, channel = "stable", unix = [] }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   checkBase(baseUrl);
   if (!installer?.file || !installer.sha256) throw new Error("The installer is missing");
@@ -234,18 +248,28 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
   const date = new Date(pubDate);
   if (Number.isNaN(date.getTime())) throw new Error(`Bad pub_date: ${pubDate}`);
   const installerUrl = joinUrl(baseUrl, version, installer.file);
+  const platforms = { [WINDOWS_TARGET]: { signature, url: installerUrl } };
+  const downloads = unix.map((u) => {
+    const k = UNIX_KINDS.find((x) => x.kind === u.kind);
+    if (!k) throw new Error(`Unknown Linux/macOS file kind ${u.kind}`);
+    if (!u.file || !u.sha256) throw new Error(`The ${u.kind} file is missing`);
+    const url = joinUrl(baseUrl, version, u.file);
+    const sig = String(u.signature ?? "").trim();
+    if (k.platforms.length && !sig) throw new Error(`The ${u.kind} file has no updater signature (.sig). Was TAURI_SIGNING_PRIVATE_KEY set?`);
+    for (const p of k.platforms) platforms[p] = { signature: sig, url };
+    return { kind: u.kind, url, sha256: u.sha256 };
+  });
   return {
     version,
     notes: notes ?? "",
     pub_date: date.toISOString().replace(/\.\d{3}Z$/, "Z"),
-    platforms: { [WINDOWS_TARGET]: { signature, url: installerUrl } },
+    platforms,
     ...(channel === "beta" ? { channel: "beta" } : {}),
     page: [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
     installer: { url: installerUrl, sha256: installer.sha256 },
     ...(portable ? { portable: { url: joinUrl(baseUrl, version, portable.file), sha256: portable.sha256 } } : {}),
-    addins: addins.map((a) => ({ revit: a.revit, url: joinUrl(baseUrl, version, a.file), sha256: a.sha256 })),
-    ...(autocad ? { autocad: { url: joinUrl(baseUrl, version, autocad.file), sha256: autocad.sha256 } } : {}),
     ...(offline ? { offline: { url: joinUrl(baseUrl, version, offline.file), sha256: offline.sha256 } } : {}),
+    ...(downloads.length ? { downloads } : {}),
   };
 }
 
@@ -267,7 +291,10 @@ function size(bytes) {
  * A static download page in T3 Lattice styling (tokens inlined, no external requests).
  * `files`: [{ label, file, url, sha256, bytes, note }].
  */
-export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false, channel = "stable" }) {
+export function downloadPage({ version, pubDate, notes, files, tokensCss, signed = false, channel = "stable", unixKinds = [], macSigned = false }) {
+  const linux = unixKinds.some((k) => k === "appimage" || k === "deb");
+  const mac = unixKinds.includes("dmg");
+  const oses = ["Windows", ...(mac ? ["macOS"] : []), ...(linux ? ["Linux"] : [])].join(" · ");
   const rows = files
     .map(
       (f) => `      <tr>
@@ -309,7 +336,7 @@ ul { padding-left: var(--t3-sp-7); }
 </head>
 <body>
 <main>
-  <div class="label">T3Lab Harness · Windows · ${channel === "beta" ? "beta" : "stable"}</div>${
+  <div class="label">T3Lab Harness · ${oses} · ${channel === "beta" ? "beta" : "stable"}</div>${
     channel === "beta" ? '\n  <p class="muted">This is a beta: try it on one PC first. Settings → Updates → Beta gets these builds; switching back to Stable keeps this version until a newer stable one comes out.</p>' : ""
   }
   <h1>Version ${esc(version)}</h1>
@@ -326,12 +353,19 @@ ${rows}
   <ul class="muted">
     <li>${
       signed
-        ? "The installer, the app and the Revit add-in are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
+        ? "The installer and the app are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
         : 'The files are not code-signed yet, so Windows SmartScreen shows a warning on the first run. Choose <b>More info</b>, then <b>Run anyway</b>, after you have checked the SHA-256 above (PowerShell: <span class="data">Get-FileHash &lt;file&gt;</span>).'
     }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
-    <li>The installer also installs the T3Lab Revit add-in for you, for every Revit 2024–2027 it finds (no admin rights). If Revit is open, restart it afterwards. The portable build installs it from Settings → Connections → <b>Install / repair add-in</b>.</li>
-    <li>The add-in zips are for a manual install only: close Revit, unzip into <span class="data">%APPDATA%\\Autodesk\\Revit\\Addins\\&lt;year&gt;\\</span>, start Revit again.</li>
+    <li>The Revit and AutoCAD add-ins come from their own repositories (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad). Install them in the app: Connections → Revit and AutoCAD add-ins → <b>Install</b>.</li>${
+      mac
+        ? `\n    <li>macOS (Apple silicon, macOS 11 or later): ${macSigned ? "the app is signed and notarized by T3Lab." : 'the app is not notarized yet, so macOS says it cannot check it. After checking the SHA-256 (<span class="data">shasum -a 256 &lt;file&gt;</span>), open it once with right-click → <b>Open</b>, or run <span class="data">xattr -dr com.apple.quarantine "/Applications/T3Lab Harness.app"</span>.'} The Revit and AutoCAD add-ins are Windows only.</li>`
+        : ""
+    }${
+      linux
+        ? '\n    <li>Linux (x86_64): the AppImage runs from any folder (<span class="data">chmod +x</span> it first); the .deb installs for the whole system. Keys are kept in the Secret Service (GNOME Keyring or KWallet). The Revit and AutoCAD add-ins are Windows only.</li>'
+        : ""
+    }
   </ul>
   <h2>What is new</h2>
   <pre>${esc(notes || "See CHANGELOG.md.").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</pre>
@@ -351,9 +385,11 @@ export const OFFLINE_FORMAT = "t3lab-offline-pack";
  * SHA256SUMS.txt against its updater signature (SHA256SUMS.txt.sig, added by CI), every file
  * against SHA256SUMS.txt, and the installer's own signature and version.
  *
- * `files`: [{ src, kind: "installer" | "signature" | "addin" | "knowledge" | "doc", dest? , bytes, sha256 }]
+ * `files`: [{ src, kind: "installer" | "signature" | "knowledge" | "doc", dest? , bytes, sha256 }]
+ * The Revit and AutoCAD add-ins are not in the pack: IT copies their pinned release zips into each
+ * user's data/hosts/downloads/<tag>/ (docs/it-deployment.md).
  */
-export function offlinePackLayout({ version, created, installer, signature, addins = [], knowledge = [], readme }) {
+export function offlinePackLayout({ version, created, installer, signature, knowledge = [], readme }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
   if (!installer?.sha256 || !signature?.sha256) throw new Error("An offline pack needs the installer and its updater signature");
   const names = releaseFileNames(version);
@@ -365,7 +401,6 @@ export function offlinePackLayout({ version, created, installer, signature, addi
   const entries = [
     { ...installer, dest: `installer/${names.installer}` },
     { ...signature, dest: `installer/${names.installer}.sig` },
-    ...addins.map((a) => ({ ...a, dest: `addins/${safe(a.name)}` })),
     ...knowledge.map((k) => ({ ...k, dest: `knowledge/${safe(k.name)}` })),
   ];
   const manifest = {
@@ -375,7 +410,6 @@ export function offlinePackLayout({ version, created, installer, signature, addi
     created: new Date(created).toISOString().replace(/\.\d{3}Z$/, "Z"),
     installer: `installer/${names.installer}`,
     contents: {
-      addins: addins.map((a) => `addins/${safe(a.name)}`),
       knowledge: knowledge.length,
     },
   };

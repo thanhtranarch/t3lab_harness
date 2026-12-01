@@ -5,6 +5,7 @@
 //! Folders (docs/architecture.md 3.4):
 //!   %LOCALAPPDATA%\T3Lab\Harness\logs\shell.log   Shell start-up, page loads, UI errors, panics
 //!   %LOCALAPPDATA%\T3Lab\Harness\logs\core.log    the Core's stderr
+//! macOS: ~/Library/Application Support/T3Lab Harness/logs; Linux: $XDG_DATA_HOME (~/.local/share)/t3lab-harness/logs.
 //! Portable mode keeps `logs\` next to the exe. Each file is cut to `<name>.1` at 2 MB.
 
 use serde::{Deserialize, Serialize};

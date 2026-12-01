@@ -265,7 +265,7 @@ describe("catalogue install RPCs", () => {
     const cli = client(core.port, "cli");
     await Promise.all([ui.open, cli.open]);
     try {
-      for (const m of ["mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "autocadAddin.install", "skills.save"]) await expect(cli.call(m, { id: G })).rejects.toThrow(/forbidden/);
+      for (const m of ["mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "hostAddins.install", "skills.save"]) await expect(cli.call(m, { id: G })).rejects.toThrow(/forbidden/);
       const before = (await ui.call<McpCatalogItem[]>("mcpCatalog.list")).find((i) => i.id === G)!;
       expect(before).toMatchObject({ state: "not-installed", runtime: "uvx", license: "MIT", installCommands: [expect.stringContaining(" venv "), expect.stringContaining("--require-hashes")] });
       expect(await ui.call("mcpCatalog.install", { id: G })).toMatchObject({ installed: true });

@@ -1,0 +1,157 @@
+import { z } from "zod";
+import { ProxySettingsSchema } from "./network.js";
+import { PermissionModeSchema } from "./permissions.js";
+
+/**
+ * IT policy (v2, docs/it-deployment.md): one JSON file that a company puts on each PC to turn
+ * features off or limit them. The machine-wide file (`%ProgramData%\T3Lab\policy.json` on Windows)
+ * wins over the per-user `policy.json` in the data folder. A missing field means "the user decides".
+ * A file that cannot be read or does not match this schema counts as the strictest policy
+ * (LOCKED_POLICY): every feature it can turn off is off and the mode is Read-only.
+ */
+
+/** "off" turns the feature off; "on" is the same as leaving the field out. */
+const OnOffSchema = z.enum(["on", "off"]);
+/** "off", "on" (no limit) or a list of ids that are allowed (an empty list allows none). */
+const AllowListSchema = z.union([z.enum(["on", "off"]), z.array(z.string().trim().min(1).max(200)).max(500)]);
+
+export const ItPolicySchema = z
+  .object({
+    /** Optional. Only 1 exists. */
+    version: z.literal(1).optional(),
+    /** Shown to users next to every managed setting, e.g. "IT helpdesk, ext. 1234". */
+    contact: z.string().trim().max(500).optional(),
+    /** The loosest permission mode a chat may use (9.3): "read-only", "ask" or "auto-writes". */
+    maxMode: PermissionModeSchema.optional(),
+    /** "off": no phone pairing, no device tokens, no LAN listener and no Tailscale route (9.7). */
+    remoteClients: OnOffSchema.optional(),
+    /** "off": the direct Wi-Fi / LAN listener stays off; Tailscale may still be used. */
+    lanListener: OnOffSchema.optional(),
+    /** External agents (Codex, Claude Code, ACP and process agents): "off" or a list of agent ids. */
+    externalAgents: AllowListSchema.optional(),
+    /** "off": the `t3lab` CLI cannot reach the Core (no core.json, the CLI token is refused, agents get no CLI). */
+    cliAccess: OnOffSchema.optional(),
+    /** "off": no MCP servers added in the app (Connections → Extensions) and no servers from mcp.json. */
+    extensions: OnOffSchema.optional(),
+    /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
+    userTools: OnOffSchema.optional(),
+    /** "off": CLI mode never runs tools from scripts (Code Mode); the Settings switch is managed. */
+    codeMode: OnOffSchema.optional(),
+    /** Built-in MCP catalogue: "off" or a list of catalogue ids that may be connected. The ids t3lab-revit-mcp and t3lab-autocad also decide the one-click install of the Revit / AutoCAD add-ins (hostAddins.install). */
+    mcpCatalog: AllowListSchema.optional(),
+    /** Cloud model providers: "off" or a list of provider kinds or account ids. Local servers and the offline mock are never limited. */
+    cloudProviders: AllowListSchema.optional(),
+    /** "off": a request never falls back to a cloud account (4.5). */
+    cloudFallback: OnOffSchema.optional(),
+    /** In-app updates: "off", or the only channel allowed ("stable" / "beta"). */
+    updates: z.enum(["on", "off", "stable", "beta"]).optional(),
+    /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
+    a2aPublish: OnOffSchema.optional(),
+    /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
+    proxy: ProxySettingsSchema.optional(),
+    /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
+    teamSync: z.enum(["on", "off", "follow"]).optional(),
+    /** The only team folder allowed, e.g. "\\\\server\\bim\\T3Lab team". The user still opts in. */
+    teamFolder: z.string().trim().min(1).max(1000).optional(),
+  })
+  .strict();
+
+export type ItPolicy = z.infer<typeof ItPolicySchema>;
+export type ItPolicyAllowList = "on" | "off" | string[];
+
+/** Every field the schema knows; the Shell (src-tauri/src/policy.rs) keeps the same list. */
+export const IT_POLICY_FIELDS = Object.keys(ItPolicySchema.shape) as (keyof ItPolicy)[];
+
+/** What a broken machine policy means: everything the policy can turn off is off. */
+export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
+  maxMode: "read-only",
+  remoteClients: "off",
+  lanListener: "off",
+  externalAgents: "off",
+  cliAccess: "off",
+  extensions: "off",
+  userTools: "off",
+  codeMode: "off",
+  mcpCatalog: "off",
+  cloudProviders: "off",
+  cloudFallback: "off",
+  updates: "off",
+  a2aPublish: "off",
+  teamSync: "off",
+});
+
+/** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
+export const POLICY_OFF_MESSAGE = "Turned off by your organization's policy.";
+
+/** Where the policy in force came from. */
+export type ItPolicySource = "machine" | "user" | "none";
+
+/** `policy.get`: the policy in force, where it came from and why it is locked, if it is. */
+export interface ItPolicyState {
+  policy: ItPolicy;
+  source: ItPolicySource;
+  /** The file it was read from. */
+  file?: string;
+  /** The file was broken: this says why, and `policy` is LOCKED_POLICY (plus the old contact, if any). */
+  error?: string;
+  /** True when any field limits something (the UI shows "Managed by your organization"). */
+  managed: boolean;
+}
+
+/** Parses a policy file's text. Broken JSON or an unknown or invalid field gives LOCKED_POLICY with the reason. */
+export function parseItPolicy(text: string): { policy: ItPolicy; error?: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (err) {
+    return { policy: { ...LOCKED_POLICY }, error: `Not valid JSON: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  const r = ItPolicySchema.safeParse(raw);
+  if (r.success) return { policy: r.data };
+  const error = r.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
+  // Keep a valid contact so users still know whom to ask, and a valid proxy so the PC still reaches what IT allows.
+  const contact = raw && typeof raw === "object" ? ItPolicySchema.shape.contact.safeParse((raw as { contact?: unknown }).contact) : undefined;
+  const proxy = raw && typeof raw === "object" ? ItPolicySchema.shape.proxy.safeParse((raw as { proxy?: unknown }).proxy) : undefined;
+  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}), ...(proxy?.success && proxy.data ? { proxy: proxy.data } : {}) }, error };
+}
+
+/** True when the policy limits anything (contact and version alone do not). */
+export function policyManages(p: ItPolicy): boolean {
+  return IT_POLICY_FIELDS.some((k) => k !== "contact" && k !== "version" && p[k] !== undefined && p[k] !== "on");
+}
+
+/** An allow-list check: absent or "on" allows all, "off" none, a list its ids (case-insensitive). */
+export function allowListAllows(list: ItPolicyAllowList | undefined, ...ids: (string | undefined)[]): boolean {
+  if (list === undefined || list === "on") return true;
+  if (list === "off") return false;
+  const set = new Set(list.map((x) => x.toLowerCase()));
+  return ids.some((id) => id !== undefined && set.has(id.toLowerCase()));
+}
+
+/** Phones and other remote clients (9.7). */
+export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== "off";
+/** The LAN listener: needs remote clients too. */
+export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
+/** Publishing Harness agents over A2A (9.8). */
+export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
+export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
+export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
+export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
+export const policyAllowsCodeMode = (p: ItPolicy): boolean => p.codeMode !== "off";
+export const policyAllowsCloudFallback = (p: ItPolicy): boolean => p.cloudFallback !== "off" && p.cloudProviders !== "off";
+export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agentId === "native" || allowListAllows(p.externalAgents, agentId);
+export const policyAllowsCatalogEntry = (p: ItPolicy, id: string): boolean => allowListAllows(p.mcpCatalog, id);
+/** A cloud account by its kind ("anthropic", "bedrock", …) or its id. */
+export const policyAllowsCloudAccount = (p: ItPolicy, account: { id: string; kind: string }): boolean => allowListAllows(p.cloudProviders, account.kind, account.id);
+
+/** Team sync: allowed at all, and publishing allowed. */
+export const policyAllowsTeamSync = (p: ItPolicy): boolean => p.teamSync !== "off";
+export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== "off" && p.teamSync !== "follow";
+
+/** The update channels the policy allows, or none when updates are off. */
+export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {
+  if (p.updates === "off") return [];
+  if (p.updates === "stable" || p.updates === "beta") return [p.updates];
+  return ["stable", "beta"];
+}
+

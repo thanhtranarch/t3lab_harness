@@ -14,6 +14,7 @@ import { DEFAULT_GUARDS, type AgentDelegatedPayload, type AgentReturnedPayload, 
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpAgent } from "../src/agents/acp.js";
+import { MASK } from "../src/security/masker.js";
 import type { AcpAgentConfig } from "../src/agents/config.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { startCore, type Core } from "../src/app.js";
@@ -118,7 +119,7 @@ describe("Hub MCP server (5.4)", () => {
   it("gives an ACP agent the four tools over stdio; agents_list leaves out the caller and Google sign-ins; knowledge keeps its citations", async () => {
     const { core: c, ui, conv } = await boot();
     const r1 = await send(ui, c, conv.id, "hub tools", "fake");
-    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,handoff,memory_search,memory_save");
+    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,group_chat,handoff,memory_search,memory_save");
 
     const r2 = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
     const listed = answerOf(c, r2);
@@ -277,9 +278,16 @@ describe("Hub MCP server (5.4)", () => {
 
   it("Hub tokens: one per session, only for the run while it runs, deleted with the session; no other token opens the Hub", async () => {
     const { core: c, ui, conv } = await boot();
+    // The Core learns each Hub token so that events never store it (P2); catch it there.
+    const learned: string[] = [];
+    const add = c.masker.add.bind(c.masker);
+    c.masker.add = (v) => { if (v) learned.push(v); add(v); };
     const r = await send(ui, c, conv.id, "hub env", "fake");
     const spec = JSON.parse(answerOf(c, r)) as { env: { name: string; value: string }[] };
     const env = Object.fromEntries(spec.env.map((e) => [e.name, e.value]));
+    // The agent echoed its environment: the stored answer has the token masked.
+    expect(env.T3_HUB_TOKEN).toBe(MASK);
+    env.T3_HUB_TOKEN = learned.at(-1)!;
     expect(Number(env.T3_HUB_PORT)).toBe(c.hubPort);
     // The UI token, the CLI token and a wrong token do not open the Hub; a Hub token does not open the API.
     for (const t of ["ui-token", "cli-token", "wrong"]) await expect(connect(c.hubPort, t, "/hub").open).rejects.toThrow("HTTP 401");

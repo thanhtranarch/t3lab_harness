@@ -20,7 +20,7 @@ export const DEVICE_SCOPE_LABEL: Record<DeviceScope, string> = {
 export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
   read: "See conversations, their events, waiting approvals and change sets",
   approve: "Answer permission requests, handoffs, agents' questions and cloud fallback cards; accept memory proposals; apply file and Revit change sets and batch writes",
-  send: "Write prompts, pick the agent and model, run pipelines, parallel runs and batches, hand off a chat, stop a run",
+  send: "Write prompts, pick the agent and model, run pipelines, parallel runs, group chats and batches, hand off a chat, stop a run",
 };
 
 /**
@@ -50,7 +50,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
-    "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select",
+    "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "changeset.repreview",
     // Memory proposals of agents: accept (with or without edits) and reject. Checked per call: proposals only.
     "memory.update", "memory.delete",
     // Batch writes in review: leave a file out, apply, discard. Listing them is needed to review them.
@@ -64,8 +64,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "skills.list",
     // The agent, provider account and model of a chat: read-only lists, never keys or server addresses.
     "agents.list", "providers.list", "provider.models",
-    // Hub: saved pipelines (run, not edit), parallel + judge, handoff.
-    "pipeline.list", "pipeline.run", "parallel.run", "chat.handoff",
+    // Hub: saved pipelines (run, not edit), parallel + judge, group chat, handoff.
+    "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
     // Batch runs: start from a saved or recent configuration, follow, stop, read the report.
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel",
     // `/` commands and `@` mentions in the chat's project folder.
@@ -78,13 +78,15 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
 /** Methods no device may call whatever its scopes: the never-list of 9.7, checked by the tests. */
 export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "conversation.search",
-  "core.info", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
+  "core.info", "policy.get", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.testServer", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
-  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "changeset.settings", "changeset.setSettings",
+  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
-  "revitAddin.status", "revitAddin.install", "revitAddin.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
+  "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
   "agents.setEnabled", "agents.check", "agents.setDelegatable", "project.create", "project.update",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
@@ -94,11 +96,17 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "aps.setClient", "aps.signIn", "aps.cancelSignIn", "aps.signOut", "aps.downloadInfo", "aps.download", "aps.viewerToken", "models.list",
   // Scanned tables: the reader model and its consent, stage 1 again and stage 2 runs are at the PC only.
   "tables.scan.detect", "tables.scan.settings", "tables.scan.setSettings", "tables.scan.readers", "tables.scan.plan", "tables.scan.verify",
+  // The page reader model (vision OCR of pages and title blocks), its consent and runs: at the PC only.
+  "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
-  // MCP package installs, the AutoCAD plug-in and skill edits: at the PC only (a phone may list and send skills).
-  "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "autocadAddin.status", "autocadAddin.install", "autocadAddin.uninstall", "skills.save", "skills.delete",
+  // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
+  "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
+  // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
+  "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Auto model settings, stats and answer votes: at the PC only.
+  "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

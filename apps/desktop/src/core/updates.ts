@@ -32,6 +32,10 @@ export interface UpdateInfo {
   portable: boolean;
   settings: UpdateSettings;
   due: boolean;
+  /** The IT policy decides (docs/it-deployment.md): updates are off, or only `channel` is allowed. Shell only. */
+  managed?: boolean;
+  /** The IT policy allows only `channel`. */
+  channelLocked?: boolean;
 }
 
 export interface CheckResult {
@@ -159,7 +163,7 @@ export function mockBridge(scenario: MockScenario, opts: { stepMs?: number; now?
       calls.push(`offlineInspect:${path}`);
       await new Promise((r) => setTimeout(r, step));
       if (!/offline/i.test(path)) throw new Error("offline.json: No such file or directory. Pick the offline pack folder or its .zip file.");
-      return { version: "0.2.0", channel: "stable", created: "2026-12-01T10:00:00Z", files: 312, bytes: 412_000_000, newer: true, knowledgeFiles: 301, addins: ["addins/T3Lab-AutoCAD-Plugin-0.2.0.zip", "addins/T3Lab-Revit-Addin-0.2.0-Revit2026.zip"], dir: path };
+      return { version: "0.2.0", channel: "stable", created: "2026-12-01T10:00:00Z", files: 312, bytes: 412_000_000, newer: true, knowledgeFiles: 301, addins: [], dir: path };
     },
     async offlineInstall(path) {
       calls.push(`offlineInstall:${path}`);
@@ -240,10 +244,6 @@ export function compareVersions(a: string, b: string): number | undefined {
   return pa[4] < pb[4] ? -1 : 1;
 }
 
-/** Add-in versions (from the bridge hello) older than the app. */
-export function olderAddins(appVersion: string, hosts: { app: string; version: string; addinVersion?: string }[]): { app: string; version: string; addinVersion: string }[] {
-  return hosts.filter((h): h is { app: string; version: string; addinVersion: string } => !!h.addinVersion && compareVersions(h.addinVersion, appVersion) === -1);
-}
 
 // ── Controller ────────────────────────────────────────────────────────────────
 

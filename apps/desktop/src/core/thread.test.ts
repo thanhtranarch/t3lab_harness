@@ -9,6 +9,26 @@ const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> =
 });
 
 describe("reduceThread", () => {
+  it("puts the calls a Code Mode script made under the script's row, with their approval", () => {
+    const model = { kind: "model" as const, id: "p:m", label: "m" };
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "p", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "c1", name: "harness__code_run", args: { code: "print(1)" } }] }, { runId: "r1", from: model }));
+    s = reduceThread(s, ev("tool.call", { callId: "c1", toolId: "harness__code_run", server: "harness", name: "code_run", args: { code: "print(1)" }, risk: "read" }, { runId: "r1", from: model }));
+    s = reduceThread(s, ev("tool.call", { callId: "c1.1", toolId: "files__write", server: "files", name: "write", args: { path: "a" }, risk: "write", parentCallId: "c1" }, { runId: "r1", from: model, parentId: "x" }));
+    s = reduceThread(s, ev("permission.requested", { requestId: "p1", callId: "c1.1", toolId: "files__write", server: "files", name: "write", args: {}, risk: "write", parentCallId: "c1" }, { runId: "r1" }));
+    // No row of its own: it is a child of the script, and its approval is the pending one.
+    expect(s.messages.some((m) => m.toolCallIds?.includes("c1.1"))).toBe(false);
+    expect(s.tools.c1!.children).toEqual(["c1.1"]);
+    expect(pendingPermission(s)?.callId).toBe("c1.1");
+    s = reduceThread(s, ev("tool.result", { callId: "c1", toolId: "harness__code_run", text: "1\n[script: 1 tool call, 0.0 s]", isError: false, durationMs: 9, script: { calls: 1, failed: 0, denied: 0, cpuMs: 1 } }, { runId: "r1" }));
+    expect(s.tools.c1).toMatchObject({ status: "done", script: { calls: 1 } });
+  });
+
+  it("restores the answer view (CLI mode) from the user message", () => {
+    const s = reduceThread(emptyThread, ev("message.created", { messageId: "u1", role: "user", text: "x", lean: true }));
+    expect(s.messages[0]!.lean).toBe(true);
+  });
+
   it("builds a streamed reply and finalises it", () => {
     let s = emptyThread;
     s = reduceThread(s, ev("message.created", { messageId: "u1", role: "user", text: "hi" }));

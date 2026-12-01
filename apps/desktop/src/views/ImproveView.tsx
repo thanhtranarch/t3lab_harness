@@ -1,6 +1,7 @@
 import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, ModelInfo, PerfStats, ProfileVersion, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
+import { RouterPanel } from "./RouterPanel";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -329,6 +330,8 @@ export function ImproveView() {
         {run?.status === "running" && <button className="t3-btn t3-btn--ghost" onClick={() => act(async () => { await core.call("improve.cancel", { id: run.id }); })}>{t("common.stop")}</button>}
       </div>
       {run && <EvalTable run={run} cases={cases} />}
+
+      <RouterPanel accounts={accounts} evalCases={cases.length} />
 
       <h2 className="t3-title section">{t("imp.realUse")}</h2>
       <div className="improve-row">

@@ -150,6 +150,42 @@ const MIGRATIONS: string[] = [
    BEGIN
      DELETE FROM chat_search WHERE rowid = OLD.rowid;
    END;`,
+  // Draft journal (P4): the composer draft per key, so a crash does not lose it.
+  `CREATE TABLE IF NOT EXISTS draft (
+     key TEXT PRIMARY KEY,
+     body_json TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );`,
+  // Publishing agents over A2A (9.8): caller keys keep only the SHA-256 of the key; every remote call is audited (no message text).
+  `CREATE TABLE a2a_key (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     key_sha256 TEXT NOT NULL UNIQUE,
+     prefix TEXT NOT NULL,
+     agent_ids_json TEXT NOT NULL,
+     per_minute INTEGER NOT NULL,
+     max_concurrent INTEGER NOT NULL,
+     created_at TEXT NOT NULL,
+     last_used_at TEXT,
+     revoked_at TEXT
+   );
+   CREATE TABLE a2a_audit (
+     id INTEGER PRIMARY KEY,
+     ts TEXT NOT NULL,
+     key_id TEXT,
+     key_name TEXT,
+     agent_id TEXT,
+     method TEXT NOT NULL,
+     task_id TEXT,
+     outcome TEXT NOT NULL,
+     input_tokens INTEGER,
+     output_tokens INTEGER,
+     address TEXT NOT NULL,
+     duration_ms INTEGER,
+     chars INTEGER,
+     error TEXT
+   );
+   CREATE INDEX a2a_audit_ts ON a2a_audit(ts);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

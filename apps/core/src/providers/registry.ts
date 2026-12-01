@@ -27,7 +27,49 @@ export class ProviderRegistry {
     return !!a && a.kind !== "mock" && isLocalWhere(a.where);
   });
 
+  /** The IT policy's cloudProviders check; undefined allows every account. */
+  private allowed?: (a: ProviderAccount) => boolean;
+  /** Accounts the policy kept out, by id. */
+  readonly blocked = new Set<string>();
+  /** The accounts the policy keeps out, held so a later policy that allows them brings them back without a restart. */
+  private readonly held = new Map<string, Entry>();
+
+  /**
+   * Sets the IT policy check: drops the accounts it does not allow (they are held, never used) and
+   * brings back held accounts it allows again. Later adds of accounts it does not allow are held too.
+   * Returns the ids dropped and brought back.
+   */
+  setPolicy(allowed: (a: ProviderAccount) => boolean): { dropped: string[]; restored: string[] } {
+    this.allowed = allowed;
+    const dropped: string[] = [];
+    const restored: string[] = [];
+    for (const e of [...this.entries.values()]) {
+      if (!allowed(e.account)) {
+        this.entries.delete(e.account.id);
+        this.held.set(e.account.id, e);
+        this.blocked.add(e.account.id);
+        dropped.push(e.account.id);
+      }
+    }
+    for (const e of [...this.held.values()]) {
+      if (allowed(e.account)) {
+        this.held.delete(e.account.id);
+        this.blocked.delete(e.account.id);
+        this.entries.set(e.account.id, e);
+        restored.push(e.account.id);
+      }
+    }
+    return { dropped, restored };
+  }
+
   add(account: ProviderAccount, adapter: ProviderAdapter, consentKey = account.id): void {
+    if (this.allowed && !this.allowed(account)) {
+      this.blocked.add(account.id);
+      this.held.set(account.id, { account, adapter, consentKey });
+      return;
+    }
+    this.held.delete(account.id);
+    this.blocked.delete(account.id);
     this.entries.set(account.id, { account, adapter, consentKey });
   }
 
@@ -36,7 +78,9 @@ export class ProviderRegistry {
   }
 
   remove(accountId: string): boolean {
-    return this.entries.delete(accountId);
+    const held = this.held.delete(accountId);
+    if (held) this.blocked.delete(accountId);
+    return this.entries.delete(accountId) || held;
   }
 
   account(accountId: string): ProviderAccount | undefined {

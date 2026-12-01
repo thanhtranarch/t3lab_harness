@@ -59,6 +59,8 @@ export function eventToMessage(e: BusEvent): ChatMessage | undefined {
     return { role: p.role, parts };
   }
   if (e.type === "tool.result" || e.type === "tool.error") {
+    // A call a Code Mode script made: its result went to the script, not to the model.
+    if (e.parentId) return undefined;
     const p = e.payload as ToolResultPayload;
     return { role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }], isError: p.isError }] };
   }

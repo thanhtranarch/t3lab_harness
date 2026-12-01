@@ -1,5 +1,19 @@
-import { DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
-import { t } from "../i18n";
+import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { getLang, t } from "../i18n";
+import { translateCoreError } from "../i18n/coreErrors";
+
+/** The socket closed before the Core answered. */
+export class ConnectionClosedError extends Error {}
+
+/** An idempotency key; works on plain-HTTP phone pages too, where crypto.randomUUID is missing. */
+export function newRequestId(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c?.getRandomValues) c.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
 
 /** The desktop app: the Core on loopback with the UI token. */
 export interface Endpoint {
@@ -56,6 +70,8 @@ export class CoreClient {
   private readonly approvalListeners = new Set<(e: BusEvent) => void>();
   private approvals = false;
   private readonly batchListeners = new Set<(b: BatchRun) => void>();
+  /** The IT policy changed on disk (pushed to the desktop UI without a subscribe). */
+  private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -107,7 +123,7 @@ export class CoreClient {
     };
     ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)) as ServerMessage);
     ws.onclose = (ev) => {
-      for (const p of this.pending.values()) p.reject(new Error(t("app.connClosed")));
+      for (const p of this.pending.values()) p.reject(new ConnectionClosedError(t("app.connClosed")));
       this.pending.clear();
       // A revoked or changed device: reconnect at once; the ticket request tells which.
       if (ev.code === DEVICE_CLOSED_CODE) this.retry = 0;
@@ -154,8 +170,24 @@ export class CoreClient {
     });
   }
 
-  /** Calls made while (re)connecting wait for the socket instead of failing. */
+  /**
+   * Calls made while (re)connecting wait for the socket instead of failing. Actions that must
+   * not run twice (send, apply, start) get a clientRequestId and are sent once more with the
+   * same id when the connection drops before the answer: the Core answers a repeat with the
+   * first result (docs/review-opencode-harnessrouter.md P3).
+   */
   async call<M extends Method>(method: M, params: Params<M>): Promise<Results[M]> {
+    if (!IDEMPOTENT_METHODS.has(method)) return this.send(method, params);
+    const p = { clientRequestId: newRequestId(), ...(params as object) } as Params<M>;
+    try {
+      return await this.send(method, p);
+    } catch (err) {
+      if (!(err instanceof ConnectionClosedError) || this.closedByUser) throw err;
+      return this.send(method, p);
+    }
+  }
+
+  private async send<M extends Method>(method: M, params: Params<M>): Promise<Results[M]> {
     await this.whenOpen();
     const ws = this.ws!;
     const id = this.nextId++;
@@ -202,6 +234,12 @@ export class CoreClient {
     return () => this.batchListeners.delete(cb);
   }
 
+  /** The IT policy in force after it changed (docs/it-deployment.md section 5). */
+  onPolicy(cb: (s: ItPolicyState) => void): () => void {
+    this.policyListeners.add(cb);
+    return () => this.policyListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -227,6 +265,10 @@ export class CoreClient {
         for (const cb of this.batchListeners) cb(m.batch);
         return;
       }
+      if (m.type === "policy") {
+        for (const cb of this.policyListeners) cb(m.state);
+        return;
+      }
       if (m.type !== "event") return;
       const e = m.event;
       const seen = this.lastSeq.get(e.conversationId) ?? 0;
@@ -239,7 +281,7 @@ export class CoreClient {
     const p = this.pending.get(m.id);
     if (!p) return;
     this.pending.delete(m.id);
-    if ("error" in m) p.reject(new Error(m.error.message));
+    if ("error" in m) p.reject(new Error(translateCoreError(m.error.message, getLang())));
     else p.resolve(m.result);
   }
 }

@@ -194,7 +194,7 @@ describe("Clash RPCs", () => {
     const made = await call<{ created: Issue[] }>("clash.makeIssues", { projectId: project.id, setId: set.id, clashIds: ["MEP vs STR/Clash1"] });
     expect((await call<Issue[]>("issues.list", { projectId: project.id })).map((i) => i.id)).toEqual(made.created.map((i) => i.id));
     await expect(call("clash.showInRevit", { projectId: project.id, setId: set.id, clashId: "ARC vs STR/Clash1" })).rejects.toThrow(/no Revit ElementId/);
-    await expect(call("clash.showInRevit", { projectId: project.id, setId: set.id, clashId: "MEP vs STR/Clash1" })).rejects.toThrow(/Revit is not connected/);
+    await expect(call("clash.showInRevit", { projectId: project.id, setId: set.id, clashId: "MEP vs STR/Clash1" })).rejects.toThrow(/Revit is not running with the T3Lab Revit MCP add-in/);
     ws.close();
   });
 });

@@ -6,6 +6,9 @@
 import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
+import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
+import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
+import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
@@ -14,10 +17,9 @@ import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
-import type { AutocadAddinResult, AutocadAddinStatus } from "./autocad.js";
+import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill } from "./skills.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
-import type { RevitAddinResult, RevitAddinStatus } from "./revitAddin.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
@@ -29,14 +31,23 @@ import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
+import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
+import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
+import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
+import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
+import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
+import type { ItPolicyState } from "./itPolicy.js";
+import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
+import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
+import { TeamSettingsSchema, type TeamState } from "./team.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 export const ImageAttachmentSchema = z.object({
@@ -65,6 +76,24 @@ export const KnowledgeSettingsSchema = z.object({
   groundedDefault: z.boolean(),
 });
 
+const RouteTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("native"), accountId: z.string().min(1).max(200), model: z.string().min(1).max(300), label: z.string().max(200).optional(), local: z.boolean().optional() }),
+  z.object({ kind: z.literal("agent"), agentId: z.string().min(1).max(100), label: z.string().max(200).optional() }),
+]);
+const RoutingTableSchema = z.object({
+  routes: z.record(z.enum(["naming", "revit", "search", "sheets", "files", "knowledge", "other"]), RouteTargetSchema),
+  fallback: RouteTargetSchema.optional(),
+});
+
+/**
+ * Optional idempotency key (docs/review-opencode-harnessrouter.md P3). A client that resends a
+ * request after a reconnect or a double click with the same key gets the first result back; the
+ * action does not run twice. Keys live for 10 minutes in the Core, across connections.
+ */
+export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
+/** Methods that take `clientRequestId`. */
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start"]);
+
 export const RequestSchemas = {
   "core.info": z.object({}),
   "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
@@ -77,6 +106,7 @@ export const RequestSchemas = {
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
   "chat.send": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     /** The agent that answers; the native agent when left out. */
     agentId: z.string().min(1).max(100).optional(),
@@ -90,6 +120,10 @@ export const RequestSchemas = {
     reasoning: z.enum(["off", "low", "medium", "high"]).optional(),
     /** "Answer only from sources": the native agent searches first and answers from cited passages only; external agents get the rule as text. */
     grounded: z.boolean().optional(),
+    /** CLI mode: short plain answers without visual blocks, and fewer tokens per request (lean.ts). */
+    lean: z.boolean().optional(),
+    /** Auto model (the native agent): the Core picks a model of the Assistant's pool per message; accountId and model are not needed. */
+    autoModel: z.boolean().optional(),
   }),
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
@@ -97,6 +131,14 @@ export const RequestSchemas = {
   "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
   /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
   "permissions.get": z.object({}),
+  /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */
+  "policy.get": z.object({}),
+  /** Settings → Network: the proxy and TLS settings, what is in force and whether the IT policy decides. UI token only. */
+  "network.get": z.object({}),
+  /** Saves the proxy settings and applies them at once. A password left as •••• keeps the saved one. Refused while the IT policy sets the proxy. */
+  "network.set": z.object({ settings: ProxySettingsSchema }),
+  /** One GET to an http(s) address with the settings in force, to check them (the user's click). */
+  "network.test": z.object({ url: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u), "Use an http:// or https:// address") }),
   "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
@@ -130,6 +172,7 @@ export const RequestSchemas = {
    * action: UI, and devices with send. accountId / model: the chat's model, for native steps without their own.
    */
   "pipeline.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     pipelineId: z.string().optional(),
     steps: z.array(PipelineStepSchema).min(1).max(HUB2_DEFAULTS.pipelineMaxSteps).optional(),
@@ -139,6 +182,7 @@ export const RequestSchemas = {
   }),
   /** The same task to 2 to 4 agents in parallel, then a judge agent compares the answers. UI, and devices with send. */
   "parallel.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
     agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.parallelMin).max(HUB2_DEFAULTS.parallelMax),
     judgeId: z.string().min(1).max(100),
@@ -148,6 +192,32 @@ export const RequestSchemas = {
     model: z.string().min(1).optional(),
     /** Per-agent model for native children (the judge too, by its agent id). */
     models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * A group chat: 2 to 5 agents share one conversation on a task; the moderator ("round-robin",
+   * or an agent id) decides who speaks next, up to maxTurns turns. UI, and devices with send.
+   */
+  "group.run": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    agentIds: z.array(z.string().min(1).max(100)).min(HUB2_DEFAULTS.groupMin).max(HUB2_DEFAULTS.groupMax),
+    moderator: z.string().min(1).max(100),
+    task: z.string().trim().min(1).max(20_000),
+    maxTurns: z.number().int().min(1).max(HUB2_DEFAULTS.groupTurnsMax).optional(),
+    accountId: z.string().optional(),
+    model: z.string().min(1).optional(),
+    /** Per-agent model for native participants (the moderator too, by its agent id). */
+    models: z.record(z.string(), ModelChoiceSchema).optional(),
+  }),
+  /**
+   * The user writes to the group chat running in this chat (group.said): the message goes into
+   * the shared transcript before the next turn. Refused when no group chat runs there. Same
+   * callers as group.run (UI, and devices with send).
+   */
+  "group.say": z.object({
+    clientRequestId: ClientRequestIdSchema,
+    conversationId: z.string(),
+    text: z.string().trim().min(1).max(HUB2_DEFAULTS.groupSayChars),
   }),
   /**
    * Hands the chat to another agent: it continues in the same chat with a budgeted summary.
@@ -188,12 +258,14 @@ export const RequestSchemas = {
   "mcpCatalog.sources": z.object({}),
   /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
   "mcpCatalog.reload": z.object({}),
-  /** The T3Lab AutoCAD plug-in: AutoCAD years found, what is installed for this Windows user. User only. */
-  "autocadAddin.status": z.object({}),
-  /** Installs or repairs the plug-in bundle for the AutoCAD years found (side by side when AutoCAD has the old DLL open). User only. */
-  "autocadAddin.install": z.object({}),
-  /** Removes our bundle from the per-user ApplicationPlugins folder. User only. */
-  "autocadAddin.uninstall": z.object({}),
+  /** The Revit and AutoCAD add-ins (external repos): pinned release, installed version, running instances, job. Reads only. User only. */
+  "hostAddins.status": z.object({}),
+  /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
+  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional() }),
+  /** Runs the add-in's own check (installer -Check) and asks the running add-ins for `health`. User only. */
+  "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
+  /** Removes the add-in with its own uninstaller. User only. */
+  "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /** Creates or replaces a user or project skill file. User only. */
@@ -202,12 +274,6 @@ export const RequestSchemas = {
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
-  /** The T3Lab Revit add-in: Revit years found, what is installed for this Windows user. Reads files only. User only. */
-  "revitAddin.status": z.object({}),
-  /** Installs or repairs the add-in for every Revit year found (side by side when Revit has the old DLL open). User only. */
-  "revitAddin.install": z.object({}),
-  /** Removes our manifest and files from every Revit year (other add-ins are not touched). User only. */
-  "revitAddin.uninstall": z.object({}),
   /** PDF files in the project folder (all subfolders). */
   "drawings.list": z.object({ projectId: z.string() }),
   /** Sheet index of one PDF: number, name and revision per page. Cached until the file changes. */
@@ -243,6 +309,11 @@ export const RequestSchemas = {
   "knowledge.addSources": z.object({ kbId: z.string(), paths: z.array(z.string().min(1).max(1000)).min(1).max(200) }),
   /** Reads the sources again: new and changed files are indexed, unchanged ones skipped (unless force), gone ones removed. */
   "knowledge.reindex": z.object({ kbId: z.string(), force: z.boolean().optional() }),
+  /**
+   * Reads the open Revit model (read only) and adds it to a knowledge base as one Markdown file in
+   * the project folder (T3Lab/Revit export/<model>.md). Run again to refresh. UI token only.
+   */
+  "knowledge.importRevit": z.object({ kbId: z.string(), document: z.string().max(1000).optional() }),
   /** Removes one document; it is not read again on re-index. */
   "knowledge.removeDocument": z.object({ kbId: z.string(), documentId: z.string() }),
   "knowledge.delete": z.object({ kbId: z.string() }),
@@ -317,15 +388,17 @@ export const RequestSchemas = {
   /** Both sides of one item, for the diff. UI only. */
   "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
   /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
-  "changeset.apply": z.object({ changeSetId: z.string() }),
+  "changeset.apply": z.object({ changeSetId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
   /** Leaves one staged item out of Apply, or puts it back. UI only. */
   "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
   /** Restores the file as it was before an external agent wrote it. UI only. */
-  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string() }),
+  "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
   "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
+  /** Runs the dry run of a Revit preview set again (after stale_preview) and replaces its rows and token. Changes nothing in the model. UI only. */
+  "changeset.repreview": z.object({ changeSetId: z.string() }),
   "changeset.settings": z.object({}),
   /** Batch runs over closed .rvt files, newest first (stored in data/batches). UI only. */
   "batch.list": z.object({}),
@@ -337,6 +410,7 @@ export const RequestSchemas = {
    * paired device with send (from a saved or recent configuration only); never the CLI token.
    */
   "batch.start": z.object({
+    clientRequestId: ClientRequestIdSchema,
     id: z.string().optional(),
     title: z.string().trim().min(1).max(200).optional(),
     folder: z.string().max(1000).optional(),
@@ -409,6 +483,50 @@ export const RequestSchemas = {
   /** Saves the UI settings; a partial patch. UI token only, not in CLI_METHODS or the device scopes. */
   "ui.setSettings": z.object({ settings: UiSettingsSchema.partial() }),
   "context.setSettings": z.object({ settings: ContextSettingsSchema }),
+  /** The user's model prices (per million tokens): run cost, the cost budget and the router. UI token only. */
+  "prices.get": z.object({}),
+  "prices.set": z.object({ table: PriceTableSchema }),
+  /** Extensions: MCP servers for Revit, AutoCAD and other tools, added in the app. UI token only (they run programs). */
+  "extensions.list": z.object({}),
+  /** Reads a pasted Claude Desktop / Cursor / VS Code config or a command line. Runs nothing. */
+  "extensions.parse": z.object({ text: z.string().max(100_000) }),
+  /** Starts the server once, lists its tools and stops it. Nothing is saved. */
+  "extensions.test": z.object({ extension: ExtensionInputSchema }),
+  /** Saves and starts it; replaces an extension with the same id. */
+  "extensions.save": z.object({ extension: ExtensionInputSchema }),
+  "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
+  "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
+  /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
+  "team.get": z.object({}),
+  /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
+  "team.set": z.object({ settings: TeamSettingsSchema }),
+  /** Pulls (and, for a publisher, pushes) now. UI token only. */
+  "team.sync": z.object({}),
+  /** A conflict copy: "use" writes it on this PC (a publisher then shares it), "dismiss" deletes the copy. */
+  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]) }),
+  /** Adds an extension the team offers, after the user clicked Add. Secrets (env values, headers) are left empty. */
+  "team.addExtension": z.object({ id: z.string().min(1).max(40) }),
+  /** Agent router (P1): the routing table and the latest comparison. UI token only. */
+  "routing.get": z.object({}),
+  /** Runs the BIM eval cases on 1 to 6 targets and proposes a table; returns at once, poll routing.eval. */
+  "routing.evaluate": z.object({ targets: z.array(RouteTargetSchema).min(1).max(6), caseIds: z.array(z.string()).max(50).optional() }),
+  "routing.eval": z.object({ id: z.string() }),
+  "routing.cancel": z.object({ id: z.string() }),
+  /** Saves the table the user accepted (the proposal, or edited). */
+  "routing.apply": z.object({ table: RoutingTableSchema }),
+  /** Auto model: the Assistant's pool, the token savers, escalation and learning settings. UI token only. */
+  "autoModel.get": z.object({}),
+  "autoModel.set": z.object({ settings: AutoModelSettingsSchema }),
+  /** What Auto runs used and saved, and what real runs taught per tag and model. UI token only. */
+  "autoModel.stats": z.object({}),
+  /** Thumbs up / down on an answer (null takes the vote back); it teaches the router's per-tag scores. UI token only. */
+  "autoModel.feedback": z.object({ runId: z.string().min(1).max(100), vote: z.enum(["up", "down"]).nullable() }),
+  /**
+   * Draft journal (docs/review-opencode-harnessrouter.md P4): the composer draft is kept in the
+   * Core so a crash or a frozen Revit does not lose it. UI token only. `draft: null` clears it.
+   */
+  "draft.get": z.object({ key: z.string().min(1).max(100) }),
+  "draft.save": z.object({ key: z.string().min(1).max(100), draft: z.record(z.string(), z.unknown()).nullable() }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -454,8 +572,12 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
+  ...UserToolRequestSchemas,
   /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
   ...ScanTableRequestSchemas,
+  /** Vision OCR of whole pages and title blocks with the page reader model (pageReader.ts). */
+  ...PageReaderRequestSchemas,
   /** Clash reports and the issues made from them (clash.ts). */
   ...ClashRequestSchemas,
   /** Fallback lists per model account and the projects' stored cloud consents (4.5). UI only. */
@@ -474,6 +596,27 @@ export const RequestSchemas = {
   "agents.removeProcess": z.object({ id: z.string().min(1).max(40) }),
   /** The process agent's saved settings, for the edit form. UI only. */
   "agents.processConfig": z.object({ id: z.string().min(1).max(40) }),
+  /** Agent presets made in Builder → Agents (agent-presets.json). UI only. */
+  "agentPresets.list": z.object({}),
+  /** Adds (no id) or replaces a preset; it is listed by agents.list at once. UI only. */
+  "agentPresets.save": z.object({ preset: AgentPresetSchema }),
+  /** Removes a preset; its running sessions end. UI only. */
+  "agentPresets.remove": z.object({ id: z.string().min(1).max(60) }),
+  /**
+   * Runs a saved preset once on a sample message in a new chat (of the project, if given) and
+   * waits for the answer. Only its read tools are offered (no Hub), so a test never writes. UI only.
+   */
+  "agentPresets.test": z.object({ id: z.string().min(1).max(60), text: z.string().trim().min(1).max(4000), projectId: z.string().optional() }),
+  /** Fetches a remote agent's A2A Agent Card (the user pressed Test). Sends no key and no message. UI only. */
+  "agents.testA2a": z.object({ url: z.string().min(1).max(2000) }),
+  /** Adds a remote A2A agent: fetches its card again and saves it off (a2a-agents.json). The key stays in memory; the desktop app also puts it in the keychain. UI only. */
+  "agents.saveA2a": z.object({ url: z.string().min(1).max(2000), name: z.string().trim().max(80).optional(), auth: A2aAuthSchema.default({ kind: "none" }), apiKey: z.string().max(8000).optional(), timeoutMs: z.number().int().min(5_000).max(3_600_000).optional() }),
+  /** Sets (or, with an empty value, clears) a remote agent's key for this run of the Core. UI only. */
+  "agents.setA2aKey": z.object({ id: z.string().regex(A2A_ID_RE), apiKey: z.string().max(8000) }),
+  /** Removes a remote agent and what it remembered per chat. UI only. */
+  "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
+  /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
+  ...A2aPublishRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -523,7 +666,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -533,6 +676,14 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "agents.saveProcess": AgentDescriptor;
   "agents.removeProcess": { ok: boolean };
   "agents.processConfig": ProcessAgentConfig;
+  "agentPresets.list": AgentPreset[];
+  "agentPresets.save": { preset: AgentPreset; agent: AgentDescriptor };
+  "agentPresets.remove": { ok: boolean };
+  "agentPresets.test": AgentPresetTestResult;
+  "agents.testA2a": A2aCardTest;
+  "agents.saveA2a": AgentDescriptor;
+  "agents.setA2aKey": AgentDescriptor;
+  "agents.removeA2a": { ok: boolean };
   "conversation.create": Conversation;
   "conversation.list": Conversation[];
   "conversation.search": ConversationSearchHit[];
@@ -542,11 +693,15 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };
-  "chat.send": { runId: string; messageId: string };
+  "chat.send": { runId: string; messageId: string; route?: RouteDecision };
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };
   "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "policy.get": ItPolicyState;
+  "network.get": NetworkState;
+  "network.set": NetworkState;
+  "network.test": NetworkTestResult;
   "permissions.addRule": PermissionRule;
   "permissions.updateRule": PermissionRule;
   "permissions.deleteRule": { ok: boolean };
@@ -566,6 +721,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "pipeline.delete": { ok: boolean };
   "pipeline.run": { runId: string; messageId: string };
   "parallel.run": { runId: string; messageId: string };
+  "group.run": { runId: string; messageId: string };
+  "group.say": { messageId: string };
   "chat.handoff": { runId: string; handoffId: string };
   "hub.settings": { settings: HubSettings; defaults: HubSettings };
   "hub.setSettings": HubSettings;
@@ -581,15 +738,13 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "mcpCatalog.uninstall": McpCatalogItem;
   "mcpCatalog.sources": McpCatalogSources;
   "mcpCatalog.reload": McpCatalogSources;
-  "autocadAddin.status": AutocadAddinStatus;
-  "autocadAddin.install": AutocadAddinResult;
-  "autocadAddin.uninstall": AutocadAddinResult;
+  "hostAddins.status": HostAddinStatus[];
+  "hostAddins.install": HostAddinResult;
+  "hostAddins.check": HostAddinResult;
+  "hostAddins.uninstall": HostAddinResult;
   "skills.list": Skill[];
   "skills.save": Skill;
   "skills.delete": { ok: true };
-  "revitAddin.status": RevitAddinStatus;
-  "revitAddin.install": RevitAddinResult;
-  "revitAddin.uninstall": RevitAddinResult;
   "drawings.list": DrawingFile[];
   "drawings.open": DrawingSet;
   "drawings.ocr": DrawingSet;
@@ -639,6 +794,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "changeset.exclude": ChangeSet;
   "changeset.undo": ChangeSet;
   "changeset.select": { selected: number; missing: number[] };
+  "changeset.repreview": ChangeSet;
   "changeset.settings": ChangeSetSettings;
   "batch.list": BatchRun[];
   "batch.get": BatchRun;
@@ -662,6 +818,31 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults {
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "ui.settings": UiSettings;
   "ui.setSettings": UiSettings;
+  "knowledge.importRevit": { path: string; title: string; categories: number; elements: number; truncated: boolean };
+  "prices.get": PriceTable;
+  "prices.set": PriceTable;
+  "extensions.list": Extension[];
+  "extensions.parse": ParsedSnippet;
+  "extensions.test": ExtensionTestResult;
+  "extensions.save": Extension;
+  "extensions.remove": { ok: true };
+  "extensions.restart": Extension;
+  "team.get": TeamState;
+  "team.set": TeamState;
+  "team.sync": TeamState;
+  "team.conflict": TeamState;
+  "team.addExtension": TeamState;
+  "routing.get": { table: RoutingTable; latest?: RoutingEval };
+  "routing.evaluate": RoutingEval;
+  "routing.eval": RoutingEval;
+  "routing.cancel": RoutingEval;
+  "routing.apply": RoutingTable;
+  "autoModel.get": AutoModelSettings;
+  "autoModel.set": AutoModelSettings;
+  "autoModel.stats": { stats: AutoModelStats; learned: LearnedRow[]; evalRows: number };
+  "autoModel.feedback": { ok: boolean; vote: "up" | "down" | null };
+  "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
+  "draft.save": { ok: true };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];
@@ -704,6 +885,8 @@ export type ServerMessage =
   | { type: "event"; event: BusEvent }
   /** Permission events of any conversation, after approvals.subscribe. Separate from "event" so per-chat replay is not affected. */
   | { type: "approval"; event: BusEvent }
+  /** The IT policy changed on disk and was applied (UI token only; docs/it-deployment.md). */
+  | { type: "policy"; state: ItPolicyState }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
   | { type: "hello"; version: string };

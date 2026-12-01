@@ -27,6 +27,7 @@ import { findProgram } from "./acp.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent } from "./known.js";
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
+import { withNetworkEnv } from "../net/proxy.js";
 
 /** Most output read from one run. */
 const MAX_OUTPUT = 5_000_000;
@@ -131,7 +132,7 @@ export class ProcessJsonAgent implements AgentRuntime {
     if (ctx.signal.aborted) return { finishReason: "cancelled" };
     const messageId = `msg_${ulid()}`;
     const args = processArgs(this.cfg, input.text);
-    const env = { ...process.env, ...this.opts.env?.(), ...this.cfg.env };
+    const env = { ...withNetworkEnv({ ...process.env, ...this.opts.env?.() }), ...this.cfg.env };
     const p = spawn(program, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly, detached: process.platform !== "win32" });
     let stdout = "";
     let stderr = "";

@@ -86,7 +86,7 @@ export function tauriSigningConfig(mode, env) {
   throw new Error(`Unknown signing mode ${mode}`);
 }
 
-/** The command that signs other files (the Revit add-in DLLs) the same way, before they are packaged. */
+/** The command that signs other files the same way, before they are packaged. */
 export function signFilesCommand(mode, env, files, signtool = "signtool.exe") {
   if (!files.length) throw new Error("No files to sign");
   if (mode === "pfx") {
@@ -109,7 +109,7 @@ export function pickSigntool(kitsBin, entries) {
 
 /** One line for the workflow summary. */
 export function signingSummary(mode) {
-  if (mode === "pfx") return "Code signing: **signed** with the PFX certificate (Authenticode, SHA-256, time-stamped): app exe, NSIS installer and uninstaller, Revit add-in DLLs.";
-  if (mode === "trusted-signing") return "Code signing: **signed** with Azure Trusted Signing (Authenticode): app exe, NSIS installer and uninstaller, Revit add-in DLLs.";
+  if (mode === "pfx") return "Code signing: **signed** with the PFX certificate (Authenticode, SHA-256, time-stamped): app exe, NSIS installer and uninstaller.";
+  if (mode === "trusted-signing") return "Code signing: **signed** with Azure Trusted Signing (Authenticode): app exe, NSIS installer and uninstaller.";
   return "Code signing: **unsigned: SmartScreen will warn** on the first install (no WINDOWS_CERTIFICATE or Trusted Signing secrets; see docs/release.md).";
 }

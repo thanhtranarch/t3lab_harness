@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { DEFAULT_GUARDS, GuardSettingsSchema, type GuardCode, type GuardSettings, type RunFailedPayload } from "@t3lab/protocol";
+import { DEFAULT_GUARDS, GuardSettingsSchema, type GuardCode, type GuardSettings, type PriceTable, type RunFailedPayload } from "@t3lab/protocol";
 
 /**
  * The limits of one run, after the per-account switch. `maxSteps` is set only for a run
@@ -17,6 +17,8 @@ export type GuardLimits = Omit<GuardSettings, "disabledAccounts"> & {
   maxSteps?: number;
   /** Said after a budget stop: where the budget came from (a parallel child's share, Hub 2). */
   budgetNote?: string;
+  /** The user's model prices, for the cost of each model turn and budgetCost. */
+  prices?: PriceTable;
 };
 
 /** Limits for a run with this provider account or external agent. */
@@ -24,7 +26,7 @@ export function limitsFor(s: GuardSettings, ...ids: (string | undefined)[]): Gua
   const { disabledAccounts, ...limits } = s;
   if (!ids.some((id) => id && disabledAccounts.includes(id))) return limits;
   // Unusual servers: the model guards are off; tool timeouts and the wall clock stay.
-  return { ...limits, toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, budgetTokens: null };
+  return { ...limits, toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, budgetTokens: null, budgetCost: null };
 }
 
 /** "90 s", "2 min", "1.5 h". */
@@ -82,6 +84,9 @@ export interface RunGuards {
   /** Tokens (in + out) the run has used, for the budget; delegated runs add theirs when they end. */
   readonly spent: number;
   spend(tokens: number): void;
+  /** Estimated cost so far, from the user's prices (models without a price add nothing). */
+  readonly cost: number;
+  spendCost(value: number): void;
   /** Model turns so far, and the native agent's turn limit (for what a delegated run inherits). */
   readonly steps: number;
   step(limit: number): void;
@@ -96,6 +101,7 @@ export interface RunGuards {
 export class RunGuard implements RunGuards {
   failure: RunFailedPayload | undefined;
   spent = 0;
+  cost = 0;
   steps = 0;
   private stepLimit: number | undefined;
   private waits = 0;
@@ -123,6 +129,10 @@ export class RunGuard implements RunGuards {
     this.spent += Math.max(0, tokens);
   }
 
+  spendCost(value: number): void {
+    this.cost += Math.max(0, value);
+  }
+
   step(limit: number): void {
     this.steps++;
     this.stepLimit = limit;
@@ -148,6 +158,9 @@ export class RunGuard implements RunGuards {
       ...base,
       ...(left !== undefined ? { runTimeoutMs: Math.max(1, base.runTimeoutMs ? Math.min(base.runTimeoutMs, left) : left) } : {}),
       budgetTokens: tokens,
+      // A delegated run may spend what is left of the cost budget (parallel children split it).
+      budgetCost: this.limits.budgetCost ? Math.max(1e-9, (this.limits.budgetCost - this.cost) / (share?.parts ?? 1)) : base.budgetCost,
+      ...(this.limits.prices ? { prices: this.limits.prices } : {}),
       ...(steps !== undefined ? { maxSteps: steps } : {}),
       ...(share && remaining !== undefined ? { budgetNote: share.note } : {}),
     };
@@ -157,6 +170,7 @@ export class RunGuard implements RunGuards {
   exhausted(): string | undefined {
     if (this.remainingMs() === 0) return "the run has no time left";
     if (this.limits.budgetTokens && this.spent >= this.limits.budgetTokens) return "the run's token budget is used up";
+    if (this.limits.budgetCost && this.cost >= this.limits.budgetCost) return "the run's cost budget is used up";
     if (this.stepLimit !== undefined && this.steps >= this.stepLimit) return "the run has no model turns left";
     return undefined;
   }

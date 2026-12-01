@@ -1,5 +1,5 @@
-import type { AutocadChangeItem, DrawingRef, JsonSchema, KnowledgeToolResult, RevitChangeItem, RevitDocumentRef, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
-import type { AutocadRow, RevitRow } from "../changesets/changesets.js";
+import type { ChangeSet, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
   name: string;
@@ -7,7 +7,10 @@ export interface ToolDef {
   description: string;
   inputSchema: JsonSchema;
   risk: ToolRisk;
-  /** Writes go to the change set when the call context has one (5.8). */
+  /**
+   * Writes go to the change set when the call context has one (5.8). For a Revit add-in tool: it has
+   * review before apply (preview_token in its schema, and the running add-in lists "dry_run").
+   */
   staged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
   selfApproval?: boolean;
@@ -22,6 +25,11 @@ export interface ToolOutput {
   refs?: DrawingRef[];
   /** knowledge.search: queries and numbered passages, stored in the tool.result event. */
   knowledge?: KnowledgeToolResult;
+  /**
+   * A staged Revit call could not be previewed (the add-in lacks "dry_run", or answered
+   * dry_run_unsupported). Nothing ran: the runner asks the user and calls the tool directly.
+   */
+  previewUnavailable?: boolean;
 }
 
 export interface CallContext {
@@ -33,24 +41,19 @@ export interface CallContext {
   staging?: Staging;
   /** Who calls, as the UI names them ("Claude Sonnet", "codex (CLI)"). */
   actorLabel?: string;
-  /** The chat's Revit change set. Revit write tools only stage through it; without it they refuse. */
-  revitStaging?: RevitStaging;
-  /** The chat's AutoCAD change set (one per drawing). AutoCAD write tools only stage through it. */
-  autocadStaging?: AutocadStaging;
   /** The run the call belongs to and its tool.call event (Hub tools act for that run; knowledge citations are numbered per run). Missing for CLI calls. */
   runId?: string;
   callEventId?: string;
   callId?: string;
+  /** Knowledge bases knowledge search may read (an agent preset's list); undefined: every base of the project. */
+  knowledgeBases?: string[];
+  /** The chat's Revit change sets: a Revit write tool with review before apply previews and stages through it instead of writing. */
+  hostPreview?: HostPreviewStaging;
 }
 
-/** The Revit change set as a Revit write tool sees it. */
-export interface RevitStaging {
-  stage(document: RevitDocumentRef, rows: RevitRow[]): RevitChangeItem[];
-}
-
-/** The AutoCAD change set as an AutoCAD write tool sees it. */
-export interface AutocadStaging {
-  stage(drawing: RevitDocumentRef, rows: AutocadRow[]): AutocadChangeItem[];
+/** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */
+export interface HostPreviewStaging {
+  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[]): ChangeSet;
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

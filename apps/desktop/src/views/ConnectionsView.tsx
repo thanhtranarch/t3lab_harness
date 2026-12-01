@@ -4,13 +4,16 @@ import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parse
 import { useCallback, useEffect, useState } from "react";
 import { BimEvalBadges } from "./BimEvalBadges";
 import { AgentsPanel } from "./AgentsPanel";
+import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
 import { McpCatalogPanel } from "./McpCatalogPanel";
+import { ExtensionsPanel } from "./ExtensionsPanel";
+import { PolicyNote } from "./PolicyNote";
+import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
-import { RevitAddinPanel } from "./RevitAddinPanel";
-import { AutocadAddinPanel } from "./AutocadAddinPanel";
+import { HostAddinsPanel } from "./HostAddinsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
@@ -209,6 +212,10 @@ export function ConnectionsView() {
   /** Fallback lists (4.5); read from the Core's own file, no network. */
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
   const [editingFallback, setEditingFallback] = useState<string>();
+  /** The IT policy (docs/it-deployment.md): notes in the sections it limits. */
+  const policy = usePolicy();
+  const pol = policy?.policy;
+  const listText = (v: string[]) => (v.length ? v.join(", ") : t("policy.nothing"));
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
   useEffect(loadFallback, [loadFallback]);
   // The queues change while chats run; a local call, so polling while the page is open is cheap.
@@ -238,11 +245,12 @@ export function ConnectionsView() {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
     core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
   }, [core]);
+  // Again when the IT policy changes while the page is open: accounts, servers and the CLI state follow it.
   useEffect(() => {
     core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
     loadTools();
     core.call("core.info", {}).then(setInfo).catch(() => {});
-  }, [core, loadTools]);
+  }, [core, loadTools, policy]);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));
@@ -256,6 +264,10 @@ export function ConnectionsView() {
       <h1 className="t3-display">{t("app.railConnections")}</h1>
       <h2 className="t3-title section">{t("conn.providers")}</h2>
       <p className="t3-muted lead">{t.rich("conn.lead", { env: <span className="t3-data">.env</span> })}</p>
+      <PolicyNote state={policy} show={!!pol?.cloudProviders && pol.cloudProviders !== "on"}>
+        {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
+      </PolicyNote>
+      <PolicyNote state={policy} show={pol?.cloudFallback === "off" && pol.cloudProviders !== "off"}>{t("policy.fallbackOff")}</PolicyNote>
       <table className="t3-table">
         <thead>
           <tr>
@@ -337,19 +349,20 @@ export function ConnectionsView() {
       <BimEvalBadges />
 
       <h2 className="t3-title section">{t("conn.agents")}</h2>
+      <PolicyNote state={policy} show={!!pol?.externalAgents && pol.externalAgents !== "on"}>
+        {pol?.externalAgents === "off" ? t("policy.agentsOff") : Array.isArray(pol?.externalAgents) ? t("policy.agentsOnly", { list: listText(pol.externalAgents) }) : null}
+      </PolicyNote>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
 
+      <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
+      <PublishAgentsPanel />
+
       <h2 className="t3-title section">Autodesk</h2>
-      <h3 className="t3-label subsection">{t("conn.revitAddin")}</h3>
+      <h3 className="t3-label subsection" id="addins">{t("conn.hostAddins")}</h3>
       <p className="t3-muted lead">
-        {t("conn.revitLead")}
+        {t("conn.hostLead")}
       </p>
-      <RevitAddinPanel />
-      <h3 className="t3-label subsection">{t("conn.acadPlugin")}</h3>
-      <p className="t3-muted lead">
-        {t("conn.acadLead")}
-      </p>
-      <AutocadAddinPanel />
+      <HostAddinsPanel />
 
       <h2 className="t3-title section" id="autodesk">Autodesk (APS / ACC)</h2>
       <p className="t3-muted lead">
@@ -361,7 +374,15 @@ export function ConnectionsView() {
       <p className="t3-muted lead">
         {t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })}
       </p>
+      <PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
+        {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
+      </PolicyNote>
       <McpCatalogPanel onChange={loadTools} />
+
+      <h2 className="t3-title section" id="extensions">{t("ext.title")}</h2>
+      <p className="t3-muted lead">{t("ext.lead")}</p>
+      <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
+      <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
 
       <h2 className="t3-title section">{t("conn.toolServers")}</h2>
       <p className="t3-muted lead">
@@ -399,6 +420,7 @@ export function ConnectionsView() {
       <p className="t3-muted lead">
         {t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })}
       </p>
+      <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
       <div className="cli-state">
         {info?.cli.enabled ? (
           <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>

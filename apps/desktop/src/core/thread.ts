@@ -1,5 +1,6 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  ScriptReport,
   AgentHandoffPayload,
   Memory,
   PermissionWhy,
@@ -7,6 +8,13 @@ import type {
   MemoryRejectedPayload,
   MemoryWritePayload,
   OrchestrationStatus,
+  GroupEndReason,
+  GroupFinishedPayload,
+  GroupModeratedPayload,
+  GroupSaidPayload,
+  GroupPick,
+  GroupStartedPayload,
+  GroupTurnPayload,
   ParallelChildPayload,
   ParallelJudgedPayload,
   ParallelStartedPayload,
@@ -67,8 +75,16 @@ export interface ThreadTool {
   staged?: boolean;
   /** A delegated agent asks (Hub): its approval is shown here, "via" this agent. */
   via?: string;
+  /** A remote A2A caller started the run (9.8): only Allow once / Deny. */
+  remote?: { caller: string; agent: string };
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
+  /** Code Mode: the harness__code_run call whose script made this call. */
+  parentCallId?: string;
+  /** Code Mode: the calls this script made, in order (a harness__code_run row). */
+  children?: string[];
+  /** Code Mode: what the script did. */
+  script?: ScriptReport;
 }
 
 /** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
@@ -112,12 +128,18 @@ export interface ThreadPart {
   /** Parallel children: kept open for review, or discarded with a note, after the judge. */
   sets?: "kept" | "discarded";
   note?: string;
+  /** Group chat turns: how the speaker was picked. */
+  pick?: GroupPick;
 }
 
-/** A pipeline or a parallel + judge run, as the chat shows it (Hub 2). */
+/** A pipeline, a parallel + judge run or a group chat, as the chat shows it (Hub 2). */
 export interface ThreadOrchestration {
   id: string;
-  kind: "pipeline" | "parallel";
+  kind: "pipeline" | "parallel" | "group";
+  /** Group chats: the moderator's name ("round-robin" when none), the turn limit and why it ended. */
+  moderator?: string;
+  maxTurns?: number;
+  reason?: GroupEndReason;
   name: string;
   task: string;
   rubric?: string;
@@ -129,6 +151,18 @@ export interface ThreadOrchestration {
   budgetShare?: number;
   text?: string;
   message?: string;
+  /** Group chats: what the user wrote while it ran (group.said), after `afterTurns` turns had started. */
+  said?: ThreadGroupSaid[];
+  /** Group chats: every moderator run (group.moderated), the one that said DONE too. */
+  moderators?: { index: number; childConversationId: string; childRunId: string; status: OrchestrationStatus }[];
+}
+
+/** A message the user wrote to a running group chat, shown in its card where it was sent. */
+export interface ThreadGroupSaid {
+  messageId: string;
+  text: string;
+  /** Turns started when it was sent: it is shown after them (it reaches the next turn). */
+  afterTurns: number;
 }
 
 /** An agent's memory proposal (memory_save) and what the user did with it. */
@@ -148,6 +182,8 @@ export interface ThreadMessage {
   attachments?: MessageAttachment[];
   /** User messages sent with "Answer only from sources" on. */
   grounded?: boolean;
+  /** User messages sent with CLI mode on. */
+  lean?: boolean;
   /** Images the user attached. */
   images?: ImageAttachment[];
   model?: string;
@@ -241,10 +277,20 @@ export function pendingQuestion(state: ThreadState): ThreadQuestion | undefined 
   return state.questions.find((q) => q.status === "open");
 }
 
+/**
+ * The group chat the user can write to now (group.say): one that runs in this chat, in the run
+ * that is active (started with /group, or by the agent answering here).
+ */
+export function runningGroup(state: ThreadState): ThreadOrchestration | undefined {
+  const run = state.activeRun?.runId;
+  if (!run) return undefined;
+  return Object.values(state.orchestrations).find((o) => o.kind === "group" && o.status === "running" && o.runId === run);
+}
+
 /** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
 export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
   const evs = Object.values(state.runEvents).flat();
-  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started") && (e.payload as { callId?: string }).callId === callId);
+  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started" || e.type === "group.started") && (e.payload as { callId?: string }).callId === callId);
   return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
 }
 
@@ -358,6 +404,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
         ...(p.images?.length ? { images: p.images } : {}),
         ...(p.attachments?.length ? { attachments: p.attachments } : {}),
         ...(p.grounded ? { grounded: true } : {}),
+        ...(p.lean ? { lean: true } : {}),
         // An external agent answers under its own name.
         ...(p.role === "assistant" && e.from.kind === "agent" ? { who: e.from.label ?? e.from.id } : {}),
         ...(e.meta?.tokensIn !== undefined ? { tokensIn: e.meta.tokensIn } : {}),
@@ -385,8 +432,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}) }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}), ...(p.parentCallId ? { parentCallId: p.parentCallId } : {}) }, base);
       if (state.tools[p.callId]) return next;
+      // A call a Code Mode script made: it goes under the script's row, not in a row of its own.
+      if (p.parentCallId) {
+        const parent = next.tools[p.parentCallId];
+        return parent ? { ...next, tools: { ...next.tools, [p.parentCallId]: { ...parent, children: [...(parent.children ?? []), p.callId] } } } : next;
+      }
       // An external agent reports its own tool calls: put them under the message it is writing.
       const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
       if (streaming && e.from.kind === "agent") {
@@ -402,7 +454,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       if (p.via && !state.tools[p.callId]) {
         return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}) });
     }
     case "agent.delegated": {
       const p = e.payload as AgentDelegatedPayload;
@@ -433,7 +485,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}) });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}), ...(p.script ? { script: p.script } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {
@@ -539,6 +591,40 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
           return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
         }),
       }));
+    }
+    case "group.started": {
+      const p = e.payload as GroupStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      // Turns are added as they start: who speaks is only known then.
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: "group", name: t("run.group"), task: p.task, by: p.by, ...(e.runId ? { runId: e.runId } : {}), status: "running", parts: [],
+        moderator: p.moderator.label, maxTurns: p.maxTurns,
+      };
+      const messages = p.callId ? state.messages : [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })];
+      return { ...state, messages, orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "group.turn": {
+      const p = e.payload as GroupTurnPayload;
+      return setOrch(state, p.orchestrationId, (o) => {
+        const part: ThreadPart = {
+          ...(o.parts.find((x) => x.index === p.index) ?? {}), index: p.index, agentId: p.agentId, label: p.agentLabel, status: p.status, childConversationId: p.childConversationId, childRunId: p.childRunId, pick: p.pick,
+          ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}),
+        };
+        const parts = o.parts.some((x) => x.index === p.index) ? o.parts.map((x) => (x.index === p.index ? part : x)) : [...o.parts, part].sort((a, b) => a.index - b.index);
+        return { ...o, parts };
+      });
+    }
+    case "group.moderated": {
+      const p = e.payload as GroupModeratedPayload;
+      return setOrch(state, p.orchestrationId, (o) => (o.moderators?.some((m) => m.childRunId === p.childRunId) ? o : { ...o, moderators: [...(o.moderators ?? []), { index: p.index, childConversationId: p.childConversationId, childRunId: p.childRunId, status: p.status }] }));
+    }
+    case "group.said": {
+      const p = e.payload as GroupSaidPayload;
+      return setOrch(state, p.orchestrationId, (o) => (o.said?.some((x) => x.messageId === p.messageId) ? o : { ...o, said: [...(o.said ?? []), { messageId: p.messageId, text: p.text, afterTurns: o.parts.length }] }));
+    }
+    case "group.finished": {
+      const p = e.payload as GroupFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({ ...o, status: p.status, reason: p.reason, text: p.text, ...(p.message ? { message: p.message } : {}), parts: o.parts.map((x) => (x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : x.status } : x)) }));
     }
     case "agent.handoff": {
       const p = e.payload as AgentHandoffPayload;

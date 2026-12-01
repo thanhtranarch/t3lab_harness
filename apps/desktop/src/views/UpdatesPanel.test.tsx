@@ -30,7 +30,7 @@ const release: CheckResult = {
 
 const noop = () => {};
 function render(state: UpdatesState, patch: Partial<UpdatesPanelViewProps> = {}) {
-  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], oldAddins: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
+  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
   return renderToStaticMarkup(<UpdatesPanelView {...props} />);
 }
 
@@ -103,12 +103,6 @@ describe("Settings → Updates", () => {
     expect(html).not.toContain("Download and install");
   });
 
-  it("warns when the Revit add-in is older than the app", () => {
-    const html = render({ phase: "idle", info: info({ version: "0.2.0" }) }, { appVersion: "0.2.0", oldAddins: [{ app: "Revit", version: "2025", addinVersion: "0.1.0" }] });
-    expect(html).toContain("Revit add-in is older than the app (Revit 2025: 0.1.0; app 0.2.0). Restart Revit after updating.");
-    expect(render({ phase: "idle", info: info() })).not.toContain("older than the app");
-  });
-
   it("has a Stable / Beta switch and says switching back never downgrades", () => {
     const html = render({ phase: "idle", info: info() });
     expect(html).toMatch(/aria-label="Update channel"/);
@@ -138,5 +132,21 @@ describe("Settings → Updates", () => {
   it("formats the last check", () => {
     expect(formatChecked(null)).toBe("Never");
     expect(formatChecked(1000, 1000 + 20_000)).toMatch(/^Just now/);
+  });
+
+  it("IT policy: updates off shows the managed note and keeps the controls off", () => {
+    const html = render({ phase: "idle", info: info({ enabled: false, endpoint: null, disabledReason: "Turned off by your organization's policy.", managed: true }) }, { policy: { policy: { updates: "off", contact: "IT, ext. 12" }, source: "machine", managed: true } });
+    expect(html).toContain("Managed by your organization");
+    expect(html).toContain("In-app updates are turned off");
+    expect(html).toContain("Questions: IT, ext. 12");
+    expect(html).not.toContain("Updates are off:");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
+  });
+
+  it("IT policy: one channel only locks the channel switch", () => {
+    const html = render({ phase: "idle", info: info({ managed: true, channelLocked: true }) }, { policy: { policy: { updates: "stable" }, source: "machine", managed: true } });
+    expect(html).toContain("Only the Stable channel is allowed.");
+    expect(html).toMatch(/aria-pressed="true" disabled=""/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
   });
 });

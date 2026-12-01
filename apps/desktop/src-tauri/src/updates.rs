@@ -57,6 +57,10 @@ pub struct UpdateInfo {
     pub settings: UpdateSettings,
     /// A daily check is on and the last one is a day old or more.
     pub due: bool,
+    /// The IT policy decides: updates are off, or `channel` is the only one allowed.
+    pub managed: bool,
+    /// The IT policy allows only this channel; the switch is locked.
+    pub channel_locked: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -161,6 +165,20 @@ fn str_at<'a>(v: &'a serde_json::Value, path: &[&str]) -> Option<String> {
     cur.as_str().map(str::to_string)
 }
 
+/// The SHA-256 of the file this platform downloads. Windows: `installer.sha256`. Linux and macOS: the
+/// `downloads` entry with the same URL (scripts/release-lib.mjs), never the Windows installer's sum.
+pub fn download_sha256(raw: &serde_json::Value, download_url: &str, windows: bool) -> Option<String> {
+    if windows {
+        return str_at(raw, &["installer", "sha256"]);
+    }
+    raw.get("downloads")?.as_array()?.iter().find(|d| d.get("url").and_then(|u| u.as_str()) == Some(download_url)).and_then(|d| str_at(d, &["sha256"]))
+}
+
+/// The portable zip is the Windows build's; other platforms get no portable link.
+pub fn portable_field(raw: &serde_json::Value, key: &str, windows: bool) -> Option<String> {
+    if windows { str_at(raw, &["portable", key]) } else { None }
+}
+
 pub fn load_settings(file: &Path) -> UpdateSettings {
     std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
@@ -186,10 +204,62 @@ fn endpoint(app: &AppHandle) -> Result<String, String> {
     updater_endpoint(app.config().plugins.0.get("updater"))
 }
 
+/// The IT policy's `updates` field: the machine file, else policy.json in the data folder.
+fn org_updates(app: &AppHandle) -> crate::policy::Updates {
+    let user = crate::core_process::data_dir(app).map(|d| d.join("policy.json"));
+    crate::policy::updates(&crate::policy::machine_path(), user.as_deref())
+}
+
+/// Settings → Network (or the IT policy's `proxy`) for the update check and download: a manual
+/// proxy, its no-proxy list and an extra root certificate. With none set, the updater keeps the
+/// system proxy and the OS certificate store.
+fn with_network(app: &AppHandle, builder: tauri_plugin_updater::UpdaterBuilder, url: &str) -> Result<tauri_plugin_updater::UpdaterBuilder, String> {
+    let data = crate::core_process::data_dir(app);
+    let user_policy = data.as_ref().map(|d| d.join("policy.json"));
+    let (settings, managed) = crate::netcfg::settings(
+        crate::policy::proxy(&crate::policy::machine_path(), user_policy.as_deref()),
+        crate::netcfg::read_network_json(data.as_deref()).as_deref(),
+    );
+    let password = if managed { None } else { crate::secrets::get(crate::netcfg::PROXY_PASSWORD) };
+    let net = crate::netcfg::for_updater(&settings, managed, password.as_deref(), url);
+    let mut builder = builder;
+    if net.direct {
+        builder = builder.no_proxy();
+    } else if let Some(p) = &net.proxy {
+        builder = builder.proxy(Url::parse(p).map_err(|_| "The proxy address in Settings → Network is not valid.".to_string())?);
+    }
+    if let Some(file) = &net.ca_file {
+        let pem = std::fs::read(file).map_err(|e| format!("The root certificate file {file} cannot be read: {e}"))?;
+        let certs = reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| format!("The root certificate file {file} has no valid certificate: {e}"))?;
+        if certs.is_empty() {
+            return Err(format!("The root certificate file {file} has no certificate."));
+        }
+        builder = builder.configure_client(move |c| certs.iter().cloned().fold(c, |c, cert| c.add_root_certificate(cert)));
+    }
+    Ok(builder)
+}
+
+/// Err when the IT policy turned updates off.
+fn require_updates(app: &AppHandle) -> Result<(), String> {
+    if org_updates(app) == crate::policy::Updates::Off {
+        return Err(crate::policy::POLICY_OFF.into());
+    }
+    Ok(())
+}
+
+/// The channel to use: the policy's only channel, else the user's.
+pub fn effective_channel(settings: &UpdateSettings, org: crate::policy::Updates) -> &'static str {
+    match org {
+        crate::policy::Updates::Only(c) => c,
+        _ => channel_of(settings),
+    }
+}
+
 fn info(app: &AppHandle) -> Result<UpdateInfo, String> {
     let settings = load_settings(&settings_file(app)?);
-    let channel = channel_of(&settings);
-    let ep = endpoint(app).and_then(|e| channel_endpoint(&e, channel));
+    let org = org_updates(app);
+    let channel = effective_channel(&settings, org);
+    let ep = if org == crate::policy::Updates::Off { Err(crate::policy::POLICY_OFF.to_string()) } else { endpoint(app).and_then(|e| channel_endpoint(&e, channel)) };
     let enabled = ep.is_ok();
     let version = app.package_info().version.to_string();
     Ok(UpdateInfo {
@@ -202,6 +272,8 @@ fn info(app: &AppHandle) -> Result<UpdateInfo, String> {
         portable: crate::core_process::is_portable(),
         due: check_due(&settings, enabled, now_ms()),
         settings,
+        managed: org != crate::policy::Updates::Any,
+        channel_locked: matches!(org, crate::policy::Updates::Only(_)),
     })
 }
 
@@ -221,6 +293,9 @@ pub fn update_info(app: AppHandle) -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool) -> Result<UpdateInfo, String> {
+    if on {
+        require_updates(&app)?;
+    }
     record(&app, &state, |s| s.check_daily = on)?;
     info(&app)
 }
@@ -230,6 +305,11 @@ pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool)
 pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel: String) -> Result<UpdateInfo, String> {
     if !CHANNELS.contains(&channel.as_str()) {
         return Err(format!("Unknown channel {channel}"));
+    }
+    match org_updates(&app) {
+        crate::policy::Updates::Off => return Err(crate::policy::POLICY_OFF.into()),
+        crate::policy::Updates::Only(c) if c != channel => return Err(crate::policy::POLICY_OFF.into()),
+        _ => {}
     }
     record(&app, &state, |s| {
         s.channel = Some(channel.clone());
@@ -245,19 +325,19 @@ pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel
 /// One request to the update address. Only called after a user action or with the daily switch on.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<CheckResult, String> {
+    require_updates(&app)?;
     let settings = load_settings(&settings_file(&app)?);
-    let url = channel_endpoint(&endpoint(&app)?, channel_of(&settings))?;
+    let url = channel_endpoint(&endpoint(&app)?, effective_channel(&settings, org_updates(&app)))?;
     let handle = app.clone();
-    let updater = app
+    let builder = app
         .updater_builder()
         .endpoints(vec![Url::parse(&url).map_err(|e| e.to_string())?])
         .map_err(|e| e.to_string())?
         // Never a downgrade: only a newer version is offered, on either channel.
         .version_comparator(|current, remote| offer(&current.to_string(), &remote.version.to_string()))
         // Runs on Windows after the package is verified, right before the installer starts and the app exits.
-        .on_before_exit(move || crate::stop_core(&handle))
-        .build()
-        .map_err(|e| e.to_string())?;
+        .on_before_exit(move || crate::stop_core(&handle));
+    let updater = with_network(&app, builder, &url)?.build().map_err(|e| e.to_string())?;
     let checked_ms = now_ms();
     let current_version = app.package_info().version.to_string();
     match updater.check().await {
@@ -270,10 +350,10 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
                     notes: u.body.clone(),
                     date: u.date.map(|d| d.to_string()),
                     page_url: str_at(&u.raw_json, &["page"]),
-                    portable_url: str_at(&u.raw_json, &["portable", "url"]),
-                    portable_sha256: str_at(&u.raw_json, &["portable", "sha256"]),
+                    portable_url: portable_field(&u.raw_json, "url", cfg!(windows)),
+                    portable_sha256: portable_field(&u.raw_json, "sha256", cfg!(windows)),
                     installer_url: Some(u.download_url.to_string()),
-                    installer_sha256: str_at(&u.raw_json, &["installer", "sha256"]),
+                    installer_sha256: download_sha256(&u.raw_json, u.download_url.as_str(), cfg!(windows)),
                     checked_ms,
                 },
                 None => CheckResult {
@@ -317,6 +397,7 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
 /// `update-progress`. Nothing is installed yet: the UI checks again that no run is in progress.
 #[tauri::command]
 pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. Download the new portable zip instead; it does not update itself.".into());
     }
@@ -348,6 +429,7 @@ pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>) -> R
 /// Only after a click, and the UI made sure no agent run is in progress.
 #[tauri::command]
 pub fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. It does not update itself.".into());
     }
@@ -394,6 +476,8 @@ pub fn update_offline_install(app: AppHandle, path: String) -> Result<crate::off
     if !info.newer {
         return Ok(info);
     }
+    // The knowledge files are copied either way; the installer only when the IT policy allows updates.
+    require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. Use the portable zip of the new version instead; the knowledge files were copied.".into());
     }
@@ -533,6 +617,9 @@ mod tests {
         assert_eq!(channel_endpoint(stable, "beta").unwrap(), "https://dl.example.test/harness/beta/latest.json");
         assert_eq!(channel_endpoint("https://dl.example.test/latest.json", "beta").unwrap(), "https://dl.example.test/beta/latest.json");
         assert_eq!(channel_of(&UpdateSettings::default()), "stable");
+        let beta = UpdateSettings { channel: Some("beta".into()), ..Default::default() };
+        assert_eq!(effective_channel(&beta, crate::policy::Updates::Any), "beta");
+        assert_eq!(effective_channel(&beta, crate::policy::Updates::Only("stable")), "stable");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("beta".into()), ..Default::default() }), "beta");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("nightly".into()), ..Default::default() }), "stable");
     }
@@ -553,5 +640,25 @@ mod tests {
         assert_eq!(str_at(&raw, &["portable", "url"]).as_deref(), Some("https://dl.example.test/0.2.0/p.zip"));
         assert_eq!(str_at(&raw, &["page"]).as_deref(), Some("https://dl.example.test/index.html"));
         assert_eq!(str_at(&raw, &["installer", "sha256"]), None);
+    }
+
+    #[test]
+    fn each_platform_shows_the_sha256_of_its_own_file() {
+        let raw = json!({
+            "installer": { "url": "https://dl.example.test/0.2.0/s.exe", "sha256": "win" },
+            "portable": { "url": "https://dl.example.test/0.2.0/p.zip", "sha256": "zip" },
+            "downloads": [
+                { "kind": "appimage", "url": "https://dl.example.test/0.2.0/a.AppImage", "sha256": "appimage" },
+                { "kind": "macos-update", "url": "https://dl.example.test/0.2.0/m.app.tar.gz", "sha256": "mac" }
+            ]
+        });
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/s.exe", true).as_deref(), Some("win"));
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/a.AppImage", false).as_deref(), Some("appimage"));
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/m.app.tar.gz", false).as_deref(), Some("mac"));
+        // Never the Windows installer's sum on another platform, also not for an older latest.json.
+        assert_eq!(download_sha256(&raw, "https://dl.example.test/0.2.0/other", false), None);
+        assert_eq!(download_sha256(&json!({ "installer": { "sha256": "win" } }), "x", false), None);
+        assert_eq!(portable_field(&raw, "url", true).as_deref(), Some("https://dl.example.test/0.2.0/p.zip"));
+        assert_eq!(portable_field(&raw, "url", false), None);
     }
 }
