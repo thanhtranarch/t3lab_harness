@@ -6,6 +6,7 @@ import { ExportButtons } from "./IssueExport";
 import { fmtDuration } from "../core/runView";
 import { useT, t } from "../i18n";
 import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -162,10 +163,10 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
 
       <section className="t3-card batch-step" aria-label={t("hub.task")}>
         <span className="t3-label">2 · {t("hub.task")}</span>
-        <div className="t3-seg" role="group" aria-label={t("batch.taskKind")}>
+        <Segmented label={t("batch.taskKind")}>
           <button type="button" aria-pressed={kind === "check"} onClick={() => setKind("check")}>{t("batch.readOnly")}</button>
           <button type="button" aria-pressed={kind === "write"} onClick={() => setKind("write")}>{t("batch.staged")}</button>
-        </div>
+        </Segmented>
         {kind === "check" ? (
           <>
             <div className="batch-row batch-wrap">

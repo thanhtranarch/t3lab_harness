@@ -30,6 +30,7 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
+import { Segmented } from "./Segmented";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
 
@@ -238,6 +239,12 @@ export function ChatView() {
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
   const [tab, setTab] = useState<ChatTab>("chat");
+  // The graph and sequence pane stays mounted once opened (no remount, no lost scroll on switching).
+  const [lastView, setLastView] = useState<Exclude<ChatTab, "chat">>("graph");
+  const [viewsOpened, setViewsOpened] = useState(false);
+  useEffect(() => {
+    if (tab !== "chat") (setLastView(tab), setViewsOpened(true));
+  }, [tab]);
   /** Replay of a finished run is a read-only selection of events. */
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const openHistory = (conversationId: string, messageId?: string) => {
@@ -965,14 +972,14 @@ export function ChatView() {
         </div>
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
-        {tab !== "chat" && current && (
-          <div className="msgs msgs--views">
+        {(tab !== "chat" || viewsOpened) && current && (
+          <div className={`msgs msgs--views${tab === "chat" ? " pane-off" : ""}`} aria-hidden={tab === "chat"}>
             <Suspense fallback={<p className="t3-muted hint" role="status">{t("common.loading")}</p>}>
-              <RunViews tab={tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
+              <RunViews tab={tab === "chat" ? lastView : tab} events={shownEvents} conversationId={current} title={convs.find((c) => c.id === current)?.title ?? t("chat.chatWord")} live={live} />
             </Suspense>
           </div>
         )}
-        <div className="msgs" ref={scroller} hidden={tab !== "chat" && !!current}>
+        <div className={`msgs${tab !== "chat" && current ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat" && !!current}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
@@ -1254,14 +1261,14 @@ export function ChatView() {
               )}
               {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
               {/* One answer-view control: Visual, or CLI (plain answers, fewer tokens, tools from scripts). */}
-              <div className="view-mode" role="group" aria-label={t("chat.viewMode")} title={viewTitle}>
+              <Segmented className="view-mode" label={t("chat.viewMode")} title={viewTitle}>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={!lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))}>
                   <i className="codicon codicon-table" aria-hidden="true" /> {t("chat.viewVisual")}
                 </button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: true }))}>
                   <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
                 </button>
-              </div>
+              </Segmented>
               <span className="grow" />
               {usesModel && meter && (
                 <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
+import { Segmented } from "./Segmented";
 
 
 export interface UpdatesPanelViewProps {
@@ -135,13 +136,13 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
           <tr>
             <td>{t("upd.channel")}</td>
             <td className="updates-tags">
-              <span className="t3-seg" role="group" aria-label={t("upd.channelAria")}>
+              <Segmented label={t("upd.channelAria")}>
                 {(["stable", "beta"] as const).map((c) => (
                   <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info || channelLocked} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
                     {c === "stable" ? t("upd.stable") : "Beta"}
                   </button>
                 ))}
-              </span>
+              </Segmented>
               {info?.portable ? <span className="t3-tag">portable</span> : null}
               <span className="t3-muted hint updates-channel-note">
                 {(info?.channel ?? "stable") === "beta"

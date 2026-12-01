@@ -154,7 +154,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                 {(showInstall || confirmInstall === s.id || pathFor === s.id || error || (s.detail && s.state !== "connected" && s.state !== "unsupported")) && (
                   <tr className="catalog-more">
                     <td colSpan={5}>
-                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
+                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && confirmInstall !== s.id && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
                       {error && error !== s.detail && <p className="hint err" role="alert">{error}</p>}
                       {s.python && s.state !== "connected" && <p className="t3-faint hint">Python: <span className="t3-data">{s.python}</span></p>}
                       {confirmInstall === s.id && s.package && (

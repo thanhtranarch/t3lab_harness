@@ -4,6 +4,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { formatDuration, useT, t } from "../i18n";
 import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
 
 /** Categorical colours in the design system's order; red is for errors only, so it is left out. */
 export const PALETTE = ["var(--t3-data-1)", "var(--t3-data-4)", "var(--t3-data-3)", "var(--t3-data-6)", "var(--t3-data-5)", "var(--t3-data-7)", "var(--t3-data-2)"];
@@ -240,10 +241,10 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
       <Lead text={t("vm.lead2")} />
       {kb.embedding && kb.embedding.where !== "this-pc" && <p className="t3-muted hint">{t("vm.probeSent", { to: kb.embedding.label })}</p>}
       <div className="kb-chunk-filters">
-        <div className="t3-seg" role="group" aria-label={t("vm.projection")}>
+        <Segmented label={t("vm.projection")}>
           <button type="button" aria-pressed={map?.method === "pca" || (!map && method === "pca")} disabled={busy} onClick={() => void load("pca")}>PCA</button>
           <button type="button" aria-pressed={map?.method === "umap"} disabled={busy} onClick={() => void load("umap")} title={t("vm.umapTitle")}>UMAP</button>
-        </div>
+        </Segmented>
         <select className="t3-select" aria-label={t("vm.colourBy")} value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorBy)}>
           <option value="document">{t("vm.byDoc")}</option>
           <option value="type">{t("vm.byType")}</option>

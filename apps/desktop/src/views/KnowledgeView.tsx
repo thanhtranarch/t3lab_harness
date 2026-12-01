@@ -8,6 +8,7 @@ import { VectorMapSection } from "./KnowledgeMap";
 import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
 import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -169,11 +170,11 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
         {mode === "agent" && away && ` ${t("kb.awayLead", { to: away.label })}`}
       </p>
       <form className="kb-search" onSubmit={(e) => (e.preventDefault(), void search())}>
-        <div className="t3-seg" role="group" aria-label={t("kb.searchMode")}>
+        <Segmented label={t("kb.searchMode")}>
           <button type="button" aria-pressed={mode === "agent"} onClick={() => setMode("agent")}>{t("kb.asAgent")}</button>
           {kb.embedding && <button type="button" aria-pressed={mode === "hybrid"} onClick={() => setMode("hybrid")}>{t("kb.hybrid")}</button>}
           <button type="button" aria-pressed={mode === "keyword"} onClick={() => setMode("keyword")}>{t("kb.keyword")}</button>
-        </div>
+        </Segmented>
         <input className="t3-input" type="search" placeholder={t("kb.searchPh")} aria-label={t("kb.searchAria")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? t("kb.searching") : t("common.search")}</button>
       </form>

@@ -1307,3 +1307,41 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* An empty chat: the meter names the fixed part (system and tools) in a quieter colour. */
 .ctx-meter--base .t3-meter { --c: var(--t3-line-strong); }
+
+/* Batch steps and extension cards are cards with content: inner padding from the spacing scale,
+   the step label as the card header, fields at a sensible width, the segmented control as wide
+   as its labels. */
+.batch-step { padding: var(--t3-sp-6) var(--t3-sp-7); gap: var(--t3-sp-5); margin-top: var(--t3-sp-4); }
+.batch-step > .t3-label:first-child { margin-bottom: var(--t3-sp-1); }
+.batch-step .t3-seg { align-self: flex-start; width: auto; }
+.batch-row .t3-input.grow { flex: 0 1 60ch; }
+.batch-wrap { row-gap: var(--t3-sp-3); column-gap: var(--t3-sp-6); }
+.batch-new > .t3-btn--primary, .batch-new > .batch-start { margin-top: var(--t3-sp-6); }
+.ext-card { padding: var(--t3-sp-6) var(--t3-sp-7); }
+.batch-step .t3-seg { background: var(--t3-surface-1); }
+
+/* Segmented control: one highlight that slides to the pressed option. Labels keep their weight and
+   size when pressed, so nothing moves but the highlight. No slide on mount or with reduced motion. */
+.seg-pill { position: relative; isolation: isolate; }
+.seg-pill::before {
+  content: ""; position: absolute; z-index: -1; top: 2px; bottom: 2px; left: 0;
+  width: var(--seg-w, 0); transform: translateX(var(--seg-x, 0));
+  border-radius: 5px; background: var(--t3-surface-4);
+}
+.seg-pill[data-ready]::before { transition: transform 160ms var(--t3-ease), width 160ms var(--t3-ease); }
+.seg-pill > button, .seg-pill > button[aria-pressed="true"] { background: none; }
+.seg-pill > button { transition: color var(--t3-dur-fast) ease; }
+.seg-pill > button:hover:not([aria-pressed="true"]) { color: var(--t3-text); background: color-mix(in srgb, var(--t3-surface-3) 60%, transparent); }
+.seg-pill > button[aria-pressed="true"] { color: var(--t3-text); }
+.seg-pill > button:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.seg-pill.view-mode { border: 1px solid var(--t3-line); }
+.seg-pill.view-mode .t3-btn { height: 24px; border: 0; }
+.seg-pill.view-mode .t3-btn[aria-pressed="true"] { background: none; }
+@media (prefers-reduced-motion: reduce) { .seg-pill[data-ready]::before { transition: none; } }
+
+/* Chat / Live graph / Sequence: the panes share one area and stay mounted, so switching keeps
+   the header, the height and each pane's scroll. */
+.chat > .msgs--views { grid-row: 2; }
+.msgs--views { padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-3); }
+.chat > .msgs.pane-off { visibility: hidden; pointer-events: none; }
+.chat > .msgs.pane-off * { visibility: hidden; }
