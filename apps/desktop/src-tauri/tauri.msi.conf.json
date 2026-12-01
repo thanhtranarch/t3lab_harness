@@ -6,7 +6,8 @@
     "windows": {
       "wix": {
         "upgradeCode": "86de2881-5e83-4c5e-8f4e-ac802056b769",
-        "language": "en-US"
+        "language": "en-US",
+        "template": "wix/main.wxs"
       }
     }
   },

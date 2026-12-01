@@ -37,6 +37,10 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
 - The UpgradeCode is fixed in `apps/desktop/src-tauri/tauri.msi.conf.json`
   (`86de2881-5e83-4c5e-8f4e-ac802056b769`). Never change it, or Windows sees a different product.
 - `INSTALLDIR` is the property for another folder (`msiexec /i … INSTALLDIR="D:\Apps\T3Lab Harness"`).
+  Without it the MSI always installs into `C:\Program Files\T3Lab Harness`, also on a PC where
+  someone used the per-user installer before: the MSI's own WiX template
+  (`apps/desktop/src-tauri/wix/main.wxs`) does not reuse the per-user folder the way Tauri's
+  default template does.
 - The release workflow installs the MSI with `/qn`, starts the installed Core, checks the
   machine policy and uninstalls it again on `windows-latest`. Nobody has installed it on a real
   company PC yet **[VERIFY]**.
