@@ -1369,3 +1369,20 @@ body:has(.remote-pair) { overflow: auto; }
 .run-line { display: grid; gap: var(--t3-sp-3); }
 .run-line-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
 .run-line .run-sum { margin-top: var(--t3-sp-2); }
+
+/* The chat list and the run views share one cell (row 2, column 1). Without an explicit column the
+   hidden pane was auto-placed in a new column, which narrowed the tile and moved the header, the
+   panes and the composer sideways on every switch. */
+.chat > .msgs, .chat > .msgs--views, .chat > .chat-top, .chat > .composer { grid-column: 1; }
+.chat:not(.chat--review) { grid-template-columns: minmax(0, 1fr); }
+
+/* Graph and sequence content sits in the same centred column as the chat, so switching tabs moves
+   nothing but the content. */
+.msgs--views > * { max-width: var(--chat-col); margin-inline: auto; }
+
+/* Improve: the profile and the search side by side on a wide window; cards fill their column. */
+.improve-cols { display: grid; gap: var(--t3-sp-6); align-items: start; margin-top: var(--t3-sp-6); }
+.improve-col { min-width: 0; }
+.improve-cols .improve-card { max-width: none; margin-bottom: 0; }
+.improve-cols .improve-card + .improve-card { margin-top: var(--t3-sp-6); }
+@media (min-width: 1280px) { .improve-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }

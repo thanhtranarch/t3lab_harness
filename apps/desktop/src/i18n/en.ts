@@ -2903,6 +2903,7 @@ export const en = {
     readNotice: "Read the notice below",
     installSummary: "Downloads {name} {version} and {n} pinned packages into the app's data folder.",
     usesInternet: "The server uses the internet.",
+    saveProfileFirst: "Save the agent profile first; the search starts from it.",
     skillsLead: "Reusable instructions: type /name in the composer, or just ask and the assistant picks the right skill.",
   },
   greet: {

@@ -2904,6 +2904,7 @@ export const vi: Catalogue = {
     readNotice: "Đọc thông báo bên dưới",
     installSummary: "Tải {name} {version} và {n} gói đã ghim vào thư mục dữ liệu của ứng dụng.",
     usesInternet: "Máy chủ này dùng internet.",
+    saveProfileFirst: "Hãy lưu hồ sơ agent trước; việc tìm kiếm bắt đầu từ hồ sơ đó.",
     skillsLead: "Hướng dẫn dùng lại: gõ /tên trong khung soạn tin, hoặc cứ hỏi và trợ lý chọn đúng skill.",
   },
   greet: {
