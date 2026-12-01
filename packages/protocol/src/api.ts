@@ -395,6 +395,8 @@ export const RequestSchemas = {
   "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */
   "changeset.select": z.object({ changeSetId: z.string(), itemIds: z.array(z.string()).max(2000).optional() }),
+  /** Runs the dry run of a Revit preview set again (after stale_preview) and replaces its rows and token. Changes nothing in the model. UI only. */
+  "changeset.repreview": z.object({ changeSetId: z.string() }),
   "changeset.settings": z.object({}),
   /** Batch runs over closed .rvt files, newest first (stored in data/batches). UI only. */
   "batch.list": z.object({}),
@@ -790,6 +792,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "changeset.exclude": ChangeSet;
   "changeset.undo": ChangeSet;
   "changeset.select": { selected: number; missing: number[] };
+  "changeset.repreview": ChangeSet;
   "changeset.settings": ChangeSetSettings;
   "batch.list": BatchRun[];
   "batch.get": BatchRun;

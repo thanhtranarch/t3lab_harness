@@ -19,6 +19,8 @@ import {
   type ReasoningLevel,
   type RunFailedPayload,
   type RunFinishedPayload,
+  type RevitDocumentRef,
+  type RevitPreview,
   type RunStartedPayload,
   type ToolCallPayload,
   type ToolResultPayload,
@@ -38,6 +40,7 @@ import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
+import type { PreviewRow } from "../hosts/preview.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
@@ -634,16 +637,22 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    const staged = !!tool.staged && !!this.changes && stage && !!rootFolder;
+    // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
+    // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
+    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit";
+    const staged = hostPreview || (!!tool.staged && !!this.changes && stage && !!rootFolder);
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
-    const decided = this.permissions?.decide({
-      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
-      ...(staged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
-    });
-    // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
     const remote = this.remoteChats.get(home.conversationId);
-    const verdict = remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
+    const decide = (asStaged: boolean) => {
+      const decided = this.permissions?.decide({
+        toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
+        ...(asStaged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+      });
+      // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
+      return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
+    };
+    const verdict = decide(staged);
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
@@ -659,16 +668,18 @@ export class Runner {
     if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
     const cliMustAsk = !!tool.cliAsk && !tc.run;
 
-    if (verdict?.decision === "deny") return result(`Not allowed: ${verdict.reason} Do not try it again; ask the user what to do instead.`, true, callEv.id);
-    if (cliMustAsk || (verdict ? verdict.decision === "ask" : !staged && !tool.selfApproval && tool.risk !== "read")) {
-      if (!this.permissions) {
-        return result("This tool changes data and no one is available to approve it.", true, callEv.id);
+    /** The verdict's prompt; a message when the call may not run. */
+    const gate = async (v: typeof verdict, asStaged: boolean): Promise<string | undefined> => {
+      if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
+      if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
+        if (!this.permissions) return "This tool changes data and no one is available to approve it.";
+        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}) }, callEv.id, projectId);
+        if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
       }
-      const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(verdict ? { reason: verdict.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}) }, callEv.id, projectId);
-      if (d === "deny") {
-        return result("The user did not allow this tool call. Do not try it again; ask the user what to do instead.", true, callEv.id);
-      }
-    }
+      return undefined;
+    };
+    const blocked = await gate(verdict, staged);
+    if (blocked) return result(blocked, true, callEv.id);
 
     // Tool timeout (5.6): the clock starts after the approval. Revit tools get a longer limit.
     // Hub tools that wait for another agent or the user have their own limits.
@@ -680,7 +691,9 @@ export class Runner {
     else signal.addEventListener("abort", onAbort, { once: true });
     let timer: NodeJS.Timeout | undefined;
     let timedOut = false;
-    const late = new Promise<ToolOutput>((resolve) => {
+    // A clock per run of the tool (a Revit call that could not be previewed asks first, then runs again).
+    const clock = () => new Promise<ToolOutput>((resolve) => {
+      clearTimeout(timer);
       if (!limit) return;
       timer = setTimeout(() => {
         timedOut = true;
@@ -696,7 +709,17 @@ export class Runner {
       const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
-      const out = await Promise.race([this.tools.call(tool.id, call.args, { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb }), late]);
+      const changes = this.changes;
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
+      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview }), clock()]);
+      if (out.previewUnavailable && !timedOut) {
+        // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
+        // direct write now, so it asks like any write, and then runs as one Undo step in Revit.
+        clearTimeout(timer);
+        const why = await gate(decide(false), false);
+        out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
+      }
       const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
