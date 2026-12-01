@@ -1356,3 +1356,16 @@ body:has(.remote-pair) { overflow: auto; }
 .ctx-row .guard-num .t3-input { width: 96px; }
 .ctx-hint { font-size: var(--t3-fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mem-ctx .mem-actions { margin-top: var(--t3-sp-4); }
+
+/* Answers: the text alone. Details, Remember, Draft a skill and the votes show on hover or keyboard
+   focus of the message (always on touch screens); a pressed vote stays visible. */
+.msg-actions { display: inline-flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--t3-dur-fast) ease; }
+.turn:hover .msg-actions, .turn:focus-within .msg-actions, .msg-actions:has([aria-expanded="true"]), .msg-actions:has([aria-pressed="true"]) { opacity: 1; }
+.msg-actions .remember-btn { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } }
+.msg-details { margin-top: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); display: grid; gap: var(--t3-sp-4); max-width: 75ch; }
+.msg-details .run-sum { border: 0; padding: 0; }
+/* Under an answer that did work: one line, the full card on request. */
+.run-line { display: grid; gap: var(--t3-sp-3); }
+.run-line-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.run-line .run-sum { margin-top: var(--t3-sp-2); }

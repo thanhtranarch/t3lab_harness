@@ -2924,4 +2924,12 @@ export const vi: Catalogue = {
     any9: "Cùng dọn dẹp mô hình nhé.",
     any10: "Hôm nay cần phối hợp những gì?",
   },
+  msg: {
+    detailsTitle: "Agent, model, token và chi tiết lượt chạy",
+    tools: { other: "{count} công cụ" },
+    toReview: { other: "{count} bộ thay đổi cần xem" },
+    changeSets: { other: "{count} bộ thay đổi" },
+    checks: { other: "{count} cảnh báo" },
+    agents: { other: "đã nhờ {count} agent" },
+  },
 };

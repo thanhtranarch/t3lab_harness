@@ -16,7 +16,7 @@ import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
 import { ProjectChecks } from "./ProjectChecks";
 import { ChangeBars } from "./ChangeBars";
-import { RunSummaryCard } from "./RunSummaryCard";
+import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
@@ -280,6 +280,8 @@ export function ChatView() {
   const [autoPoolSize, setAutoPoolSize] = useState(0);
   /** Thumbs up / down per run (they teach the router's scores). */
   const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
+  /** The answer whose Details (agent, model, tokens, speed, plain run summary) are open. */
+  const [infoFor, setInfoFor] = useState<string>();
   const vote = (runId: string, v: "up" | "down") => {
     const next = votes[runId] === v ? null : v;
     core.call("autoModel.feedback", { runId, vote: next }).then(() => setVotes((x) => {
@@ -1019,11 +1021,8 @@ export function ChatView() {
             {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
             <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}
               {...(historyTarget?.conversationId === current && historyTarget?.messageId === m.id ? { ref: historyMessage, tabIndex: -1 } : {})}>
-              {m.role === "assistant" && (
-                <div className="who">
-                  <b>{m.who ?? t("common.assistant")}</b>
-                  {m.model && <span className="t3-data t3-faint">{m.model}</span>}
-                </div>
+              {m.role === "assistant" && m.who && m.who !== t("common.assistant") && (
+                <div className="who"><b>{m.who}</b></div>
               )}
               {m.reasoning && (
                 <details className="reasoning">
@@ -1062,30 +1061,48 @@ export function ChatView() {
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
-                  {m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
-                    <span className="t3-data">{t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
-                      {m.timing?.ttftMs != null && ` · ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
-                      {m.timing?.tokensPerSec != null && ` · ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
-                      {!!m.timing?.queuedMs && ` · ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
-                    </span>
-                  )}
-                  {m.text && current && !m.id.startsWith("call:") && (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
-                      <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
-                    </button>
-                  )}
-                  {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
-                      app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
-                      app.setView("skills");
-                    }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
-                  )}
-                  {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
-                    <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
-                    </span>
-                  )}
+                  {/* Shown on hover or keyboard focus of the message, not under every answer. */}
+                  <span className="msg-actions">
+                    {m.role === "assistant" && (m.model || (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 || cards.get(m.id)) && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost msg-info-btn" aria-expanded={infoFor === m.id} title={t("msg.detailsTitle")} onClick={() => setInfoFor((x) => (x === m.id ? undefined : m.id))}>
+                        <i className="codicon codicon-info" aria-hidden="true" /> {t("summary.details")}
+                      </button>
+                    )}
+                    {m.text && current && !m.id.startsWith("call:") && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
+                        <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
+                      </button>
+                    )}
+                    {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
+                        app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
+                        app.setView("skills");
+                      }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
+                    )}
+                    {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
+                      <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
+                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+              {infoFor === m.id && (
+                <div className="msg-details" role="region" aria-label={t("msg.detailsTitle")}>
+                  <dl className="run-kv">
+                    <div className="run-kv-row"><dt className="t3-label">{t("common.agent")}</dt><dd>{m.who ?? t("common.assistant")}</dd></div>
+                    {m.model && <div className="run-kv-row"><dt className="t3-label">{t("common.model")}</dt><dd className="t3-data">{m.model}</dd></div>}
+                    {(m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
+                      <div className="run-kv-row"><dt className="t3-label">{t("summary.tokens")}</dt><dd className="t3-data">
+                        {t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
+                        {m.timing?.ttftMs != null && `, ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
+                        {m.timing?.tokensPerSec != null && `, ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
+                        {!!m.timing?.queuedMs && `, ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
+                      </dd></div>
+                    )}
+                  </dl>
+                  {cards.get(m.id) && isPlainRun(cards.get(m.id)!) && <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} />}
                 </div>
               )}
               {remembering === m.id && (
@@ -1096,9 +1113,9 @@ export function ChatView() {
                 </div>
               )}
             </div>
-            {cards.get(m.id) && (
+            {cards.get(m.id) && !isPlainRun(cards.get(m.id)!) && (
               <div className="turn">
-                <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
+                <RunSummaryLine summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
                   onOpenSource={(src) => {
                     const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
                     if (c) (setReviewing(null), setInspecting(false), setSource(c));

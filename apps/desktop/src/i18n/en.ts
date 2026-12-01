@@ -2923,4 +2923,12 @@ export const en = {
     any9: "Let's tidy up the model.",
     any10: "What's on the coordination list?",
   },
+  msg: {
+    detailsTitle: "Agent, model, tokens and run details",
+    tools: { one: "{count} tool", other: "{count} tools" },
+    toReview: { one: "{count} change set to review", other: "{count} change sets to review" },
+    changeSets: { one: "{count} change set", other: "{count} change sets" },
+    checks: { one: "{count} warning", other: "{count} warnings" },
+    agents: { one: "asked {count} agent", other: "asked {count} agents" },
+  },
 };
