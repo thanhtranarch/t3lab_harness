@@ -877,7 +877,7 @@ export function ChatView() {
       <span>{n.text}</span>
     </div>
   );
-  const meter = contextMeter(snap, selectedModel?.contextWindow);
+  const meter = contextMeter(snap, selectedModel?.contextWindow, { empty: thread.messages.length === 0 && !draft.text.trim() && !draft.images.length && !draft.attachments.length });
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
   const grounded = groundedPick[current ?? ""] ?? (lastUser ? !!lastUser.grounded : groundedDefault);
@@ -1264,7 +1264,7 @@ export function ChatView() {
               </div>
               <span className="grow" />
               {usesModel && meter && (
-                <button className={`ctx-meter ctx-meter--${meter.level}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
+                <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
                 </button>

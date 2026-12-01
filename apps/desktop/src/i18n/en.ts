@@ -532,6 +532,8 @@ export const en = {
   },
   context: {
     estimate: "Estimate: about 4 characters per token.",
+    baseLabel: "System + tools {tokens}",
+    baseTitle: "Instructions and tool definitions sent with every request: about {tokens} tokens. Nothing from this chat yet.",
     meterLabel: "{tokens} context",
     noWindow: "The model does not report its context window.",
     tooBig: "The next request is larger than the model's context window.",

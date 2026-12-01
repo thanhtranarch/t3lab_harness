@@ -533,6 +533,8 @@ export const vi: Catalogue = {
   },
   context: {
     estimate: "Ước tính: khoảng 4 ký tự cho mỗi token.",
+    baseLabel: "Hệ thống + công cụ {tokens}",
+    baseTitle: "Hướng dẫn và định nghĩa công cụ đi kèm mọi yêu cầu: khoảng {tokens} token. Chat này chưa có nội dung nào.",
     meterLabel: "{tokens} ngữ cảnh",
     noWindow: "Model không cho biết cửa sổ ngữ cảnh của nó.",
     tooBig: "Yêu cầu tiếp theo lớn hơn cửa sổ ngữ cảnh của model.",
