@@ -29,6 +29,7 @@ import { ChatTabs, ConsentCard, ReplayBar, fallbackState, type ChatTab } from ".
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
+import { pickGreeting } from "../core/greetings";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
 
@@ -894,6 +895,8 @@ export function ChatView() {
   const hasReview = !!(reviewed || inspecting || source);
   const start = live && tab === "chat" && !hasReview && !thread.parent &&
     !thread.activeRun && !thread.lastError && thread.messages.length === 0;
+  // One greeting per new chat: picked again only when another chat opens, never on a re-render.
+  const greeting = useMemo(() => pickGreeting(new Date().getHours()), [current, projectId]);
   const startTasks = [
     { icon: "layers", label: t("chat.startDrawings"), prompt: t("chat.startDrawingsPrompt") },
     { icon: "symbol-structure", label: t("chat.startModel"), prompt: t("chat.startModelPrompt") },
@@ -981,7 +984,7 @@ export function ChatView() {
             <div className="empty-view">
               <div>
                 {start && <span className="start-mark"><LogoMark /></span>}
-                <h1 className="t3-display">{start ? t("chat.startTitle") : t("chat.emptyTitle")}</h1>
+                <h1 className="t3-display">{start ? t(greeting) : t("chat.emptyTitle")}</h1>
                 {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
             </div>

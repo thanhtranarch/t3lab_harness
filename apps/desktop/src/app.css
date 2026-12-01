@@ -1121,7 +1121,7 @@ body:has(.remote-pair) { overflow: auto; }
 .chat--start > .msgs { display: grid; align-content: end; padding: 0 var(--t3-sp-4); }
 .chat--start .empty-view { padding: var(--t3-sp-3) 0 var(--t3-sp-6); }
 .chat--start .empty-view > div { display: grid; justify-items: center; gap: var(--t3-sp-5); }
-.chat--start h1 { color: var(--t3-text); font-family: var(--t3-font-ui); font-weight: 450; font-size: clamp(var(--t3-fs-xl), 4.4vw, 2.6rem); letter-spacing: -.03em; line-height: 1.1; }
+.chat--start h1 { color: var(--t3-text); font-family: var(--t3-font-display); font-weight: 700; font-size: clamp(var(--t3-fs-xl), 4.4vw, 2.6rem); letter-spacing: var(--t3-track-display); line-height: 1.1; text-align: center; }
 .chat--start .box { background: color-mix(in srgb, var(--t3-surface-2) 82%, transparent); backdrop-filter: blur(14px); }
 /* The T3 mark over the headline, on a soft glow. */
 .start-mark { position: relative; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; color: var(--t3-text); }
