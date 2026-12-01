@@ -64,14 +64,23 @@ export interface AgentAskResult {
 
 /** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
 /** Apps that "Connect" adds T3Lab Harness to as an MCP server (Connections → Use T3Lab in other apps). */
-export const MCP_CLIENT_IDS = ["claude-desktop", "codex", "antigravity", "claude-code", "cursor"] as const;
+export const MCP_CLIENT_IDS = ["claude-desktop", "claude-code", "codex", "antigravity", "gemini-cli", "cursor", "vscode", "cline", "windsurf", "copilot-cli", "opencode", "kiro", "amazon-q", "lm-studio"] as const;
 export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
 export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
   { id: "claude-desktop", name: "Claude Desktop" },
+  { id: "claude-code", name: "Claude Code" },
   { id: "codex", name: "Codex" },
   { id: "antigravity", name: "Antigravity" },
-  { id: "claude-code", name: "Claude Code" },
+  { id: "gemini-cli", name: "Gemini CLI" },
   { id: "cursor", name: "Cursor" },
+  { id: "vscode", name: "VS Code (Copilot)" },
+  { id: "cline", name: "Cline" },
+  { id: "windsurf", name: "Windsurf" },
+  { id: "copilot-cli", name: "GitHub Copilot CLI" },
+  { id: "opencode", name: "OpenCode" },
+  { id: "kiro", name: "Kiro" },
+  { id: "amazon-q", name: "Amazon Q Developer CLI" },
+  { id: "lm-studio", name: "LM Studio" },
 ];
 export interface McpClientInfo {
   id: McpClientId;

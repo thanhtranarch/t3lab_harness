@@ -2784,6 +2784,13 @@ export const vi: Catalogue = {
     notFound: "Không thấy trên máy này",
     restart: "khởi động lại {name} để dùng",
     together: "Làm việc cùng nhau: ứng dụng đã kết nối có thể giao việc cho Assistant, Codex hoặc Claude Code ở đây. Việc chạy trong một chat mang tên ứng dụng, và mọi thao tác thay đổi dữ liệu đều hỏi bạn trước.",
+    localTitle: "Model chạy cục bộ (Ollama, LM Studio)",
+    localLead: "Ollama và các model server khác không kết nối như ứng dụng: model của chúng chạy bên trong T3Lab Harness. Ollama trên máy này được tự tìm thấy; thêm LM Studio hoặc server khác ở mục Providers phía trên (LM Studio: http://127.0.0.1:1234/v1). LM Studio cũng dùng được công cụ của T3Lab: bấm Kết nối ở danh sách trên.",
+    checking: "Đang kiểm tra…",
+    localReady: "Đang chạy: model của nó có trong danh sách model",
+    ollamaOff: "Chưa chạy. Hãy mở Ollama rồi kiểm tra lại",
+    localOff: "Không kết nối được. Hãy mở server rồi kiểm tra lại",
+    checkAgain: "Kiểm tra",
   },
 
   keys: {

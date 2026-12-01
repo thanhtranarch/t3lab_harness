@@ -449,7 +449,7 @@ export function ConnectionsView() {
         <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
       </div>
 
-      <OtherApps onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
+      <OtherApps accounts={accounts} onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
 
       <h2 className="t3-title section">{t("run.tools")}</h2>
       <table className="t3-table">

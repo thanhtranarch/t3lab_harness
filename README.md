@@ -96,7 +96,9 @@ echo '{"path":"a.md","text":"..."}' | t3lab call files.write --input -
 
 ## Use T3Lab in other apps (MCP)
 
-Connections → **Use T3Lab in other apps** lists **Claude Desktop, Codex, Antigravity, Claude Code and Cursor** with a **Connect** button each. Connect adds a `t3lab` MCP server to that app's own config file (`claude_desktop_config.json`, `~/.codex/config.toml`, `~/.gemini/antigravity/mcp_config.json`, `~/.claude.json`, `~/.cursor/mcp.json`), keeping everything else in it, and turns CLI access on (it stays on after a restart). Restart the app and it is connected. Disconnect removes only that entry. A config that is not valid JSON is never overwritten.
+Connections → **Use T3Lab in other apps** lists **Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q Developer CLI and LM Studio** with a **Connect** button each, connected and installed apps first. Connect adds a `t3lab` MCP server to that app's own config file, in the app's own format (for example `mcpServers` in `claude_desktop_config.json`, `~/.claude.json`, `~/.gemini/settings.json` or `~/.cursor/mcp.json`; `servers` in VS Code's `mcp.json`; `[mcp_servers.t3lab]` in `~/.codex/config.toml`; `mcp` in OpenCode's `opencode.json`), keeping everything else in it, and turns CLI access on (it stays on after a restart). Restart the app and it is connected. Disconnect removes only that entry. A config that is not valid JSON (for example one with comments) is never overwritten: Connect says so.
+
+**Ollama and other model servers** are not apps that connect: their models run inside the Harness. Ollama on this PC is found by itself; LM Studio, llama.cpp or an office server are added under Providers. The same page shows under **Local models** whether each one is running.
 
 Each app keeps its own sign-in and plan (nothing is shared with the Harness). The entry runs `t3lab mcp` from the CLI that ships with the app (`node <app>/cli/t3lab.mjs mcp`), which gives the app the Harness tools and three tools for its agents:
 

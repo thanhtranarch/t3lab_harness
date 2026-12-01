@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCKED_POLICY, POLICY_OFF_MESSAGE, type AgentDescriptor, type ItPolicy, type ItPolicyState, type McpCatalogItem, type ProviderAccount, type ServerMessage, type StreamEvent } from "@t3lab/protocol";
+import { LOCKED_POLICY, MCP_CLIENT_IDS, POLICY_OFF_MESSAGE, type AgentDescriptor, type ItPolicy, type ItPolicyState, type McpCatalogItem, type ProviderAccount, type ServerMessage, type StreamEvent } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -293,7 +293,7 @@ describe("cliAccess", () => {
     expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain(`args = [${JSON.stringify(join(cliDir, "t3lab.mjs"))}, "mcp"]`);
     expect(((await s.call("core.info")) as { cli: { enabled: boolean } }).cli.enabled).toBe(true);
     const list = (await s.call("mcpClients.list")) as { id: string; connected: boolean }[];
-    expect(list.map((x) => x.id)).toEqual(["claude-desktop", "codex", "antigravity", "claude-code", "cursor"]);
+    expect(list.map((x) => x.id)).toEqual([...MCP_CLIENT_IDS]);
     expect(list.find((x) => x.id === "codex")?.connected).toBe(true);
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;

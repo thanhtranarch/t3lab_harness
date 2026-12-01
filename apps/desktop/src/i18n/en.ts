@@ -2783,6 +2783,13 @@ export const en = {
     notFound: "Not found on this PC",
     restart: "restart {name} to use it",
     together: "Working together: a connected app can give the Assistant, Codex or Claude Code here a task. It runs in a chat named after the app, and anything that changes data asks you first.",
+    localTitle: "Local models (Ollama, LM Studio)",
+    localLead: "Ollama and other model servers do not connect as apps: their models run inside T3Lab Harness. Ollama on this PC is found by itself; add LM Studio or another server under Providers above (for LM Studio: http://127.0.0.1:1234/v1). LM Studio can also use T3Lab's tools: Connect it in the list above.",
+    checking: "Checking…",
+    localReady: "Running: its models are in the model list",
+    ollamaOff: "Not running. Start Ollama, then check again",
+    localOff: "Not reachable. Start the server, then check again",
+    checkAgain: "Check",
   },
 
   keys: {

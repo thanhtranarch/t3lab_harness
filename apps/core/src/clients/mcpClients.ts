@@ -1,6 +1,7 @@
 /**
  * One-click "Connect" for other apps: writes the `t3lab` MCP server into the app's own MCP config
- * (Claude Desktop, Codex, Antigravity, Claude Code, Cursor), so the user copies nothing. The entry
+ * (Claude Desktop and Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code, Cline, Windsurf,
+ * Copilot CLI, OpenCode, Kiro, Amazon Q, LM Studio), so the user copies nothing. The entry
  * runs the CLI that ships with this app (`node t3lab.mjs mcp`) and names the app, so tasks it
  * gives the Harness agents show up in chats named after it.
  *
@@ -35,31 +36,70 @@ interface Target {
   appDir: string;
   file: string;
   format: Format;
+  /** JSON: the object that holds the servers ("mcpServers" for most apps). */
+  key: string;
+  /** JSON: the server entry in the app's own shape. */
+  shape: (e: McpEntry) => unknown;
 }
+
+const plain = (e: McpEntry) => e;
 
 export function targetFor(id: McpClientId, o: Pick<McpClientsOptions, "home" | "env" | "platform">): Target {
   const { home, env, platform } = o;
+  /** An app's settings folder: %APPDATA% on Windows, Application Support on macOS, ~/.config on Linux. */
+  const appData = (name: string) => platform === "win32" ? join(env.APPDATA ?? join(home, "AppData", "Roaming"), name)
+    : platform === "darwin" ? join(home, "Library", "Application Support", name)
+    : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), name);
+  const json = (appDir: string, file: string, key = "mcpServers", shape: Target["shape"] = plain): Target => ({ appDir, file, format: "json", key, shape });
   switch (id) {
     case "claude-desktop": {
-      const dir = platform === "win32" ? join(env.APPDATA ?? join(home, "AppData", "Roaming"), "Claude")
-        : platform === "darwin" ? join(home, "Library", "Application Support", "Claude")
-        : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "Claude");
-      return { appDir: dir, file: join(dir, "claude_desktop_config.json"), format: "json" };
-    }
-    case "codex": {
-      const dir = env.CODEX_HOME || join(home, ".codex");
-      return { appDir: dir, file: join(dir, "config.toml"), format: "toml" };
-    }
-    case "antigravity": {
-      const dir = join(home, ".gemini", "antigravity");
-      return { appDir: dir, file: join(dir, "mcp_config.json"), format: "json" };
+      const dir = appData("Claude");
+      return json(dir, join(dir, "claude_desktop_config.json"));
     }
     case "claude-code":
       // User scope: every project of this user sees it.
-      return { appDir: join(home, ".claude"), file: join(home, ".claude.json"), format: "json" };
-    case "cursor": {
-      const dir = join(home, ".cursor");
-      return { appDir: dir, file: join(dir, "mcp.json"), format: "json" };
+      return json(join(home, ".claude"), join(home, ".claude.json"));
+    case "codex": {
+      const dir = env.CODEX_HOME || join(home, ".codex");
+      return { appDir: dir, file: join(dir, "config.toml"), format: "toml", key: "mcp_servers", shape: plain };
+    }
+    case "antigravity": {
+      const dir = join(home, ".gemini", "antigravity");
+      return json(dir, join(dir, "mcp_config.json"));
+    }
+    case "gemini-cli":
+      return json(join(home, ".gemini", "settings.json"), join(home, ".gemini", "settings.json"));
+    case "cursor":
+      return json(join(home, ".cursor"), join(home, ".cursor", "mcp.json"));
+    case "vscode": {
+      const dir = join(appData("Code"), "User");
+      return json(dir, join(dir, "mcp.json"), "servers", (e) => ({ type: "stdio", ...e }));
+    }
+    case "cline": {
+      const dir = join(appData("Code"), "User", "globalStorage", "saoudrizwan.claude-dev");
+      return json(dir, join(dir, "settings", "cline_mcp_settings.json"));
+    }
+    case "windsurf": {
+      const dir = join(home, ".codeium", "windsurf");
+      return json(dir, join(dir, "mcp_config.json"));
+    }
+    case "copilot-cli": {
+      const dir = join(home, ".copilot");
+      return json(dir, join(dir, "mcp-config.json"), "mcpServers", (e) => ({ type: "local", ...e, tools: ["*"] }));
+    }
+    case "opencode": {
+      const dir = join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "opencode");
+      return json(dir, join(dir, "opencode.json"), "mcp", (e) => ({ type: "local", command: [e.command, ...e.args], environment: e.env, enabled: true }));
+    }
+    case "kiro":
+      return json(join(home, ".kiro"), join(home, ".kiro", "settings", "mcp.json"));
+    case "amazon-q": {
+      const dir = join(home, ".aws", "amazonq");
+      return json(dir, join(dir, "mcp.json"));
+    }
+    case "lm-studio": {
+      const dir = join(home, ".lmstudio");
+      return json(dir, join(dir, "mcp.json"));
     }
   }
 }
@@ -92,14 +132,14 @@ export class McpClients {
     if (!entry) throw new McpClientError("This build has no t3lab command to connect apps to. Install T3Lab Harness, or set T3_CLI_DIR in development.");
     const t = targetFor(id, this.o);
     const text = readText(t.file);
-    write(t.file, t.format === "json" ? setJson(text, t.file, entry) : setToml(text, entry));
+    write(t.file, t.format === "json" ? setJson(text, t.file, t.shape(entry), t.key) : setToml(text, entry));
     return this.info(id);
   }
 
   disconnect(id: McpClientId): McpClientInfo {
     const t = targetFor(id, this.o);
     const text = readText(t.file);
-    if (text !== undefined && hasEntry(t, text)) write(t.file, t.format === "json" ? removeJson(text, t.file) : removeToml(text));
+    if (text !== undefined && hasEntry(t, text)) write(t.file, t.format === "json" ? removeJson(text, t.file, t.key) : removeToml(text));
     return this.info(id);
   }
 }
@@ -119,7 +159,7 @@ function write(file: string, text: string): void {
 function hasEntry(t: Target, text: string | undefined): boolean {
   if (text === undefined) return false;
   if (t.format === "toml") return TOML_HEADER.test(text);
-  const servers = parseJson(text, t.file).mcpServers;
+  const servers = parseJson(text, t.file)[t.key];
   return !!servers && typeof servers === "object" && SERVER_NAME in servers;
 }
 
@@ -135,18 +175,19 @@ function parseJson(text: string, file: string): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
-export function setJson(text: string | undefined, file: string, entry: McpEntry): string {
+export function setJson(text: string | undefined, file: string, entry: unknown, key = "mcpServers"): string {
   const doc = parseJson(text ?? "", file);
-  const servers = doc.mcpServers && typeof doc.mcpServers === "object" && !Array.isArray(doc.mcpServers) ? (doc.mcpServers as Record<string, unknown>) : {};
-  doc.mcpServers = { ...servers, [SERVER_NAME]: entry };
+  const cur = doc[key];
+  const servers = cur && typeof cur === "object" && !Array.isArray(cur) ? (cur as Record<string, unknown>) : {};
+  doc[key] = { ...servers, [SERVER_NAME]: entry };
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
-export function removeJson(text: string, file: string): string {
+export function removeJson(text: string, file: string, key = "mcpServers"): string {
   const doc = parseJson(text, file);
-  const servers = { ...(doc.mcpServers as Record<string, unknown>) };
+  const servers = { ...(doc[key] as Record<string, unknown>) };
   delete servers[SERVER_NAME];
-  doc.mcpServers = servers;
+  doc[key] = servers;
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 

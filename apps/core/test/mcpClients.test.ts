@@ -78,6 +78,32 @@ describe("Connect other apps (MCP config files)", () => {
     expect(targetFor("codex", { home: "/h", env: { CODEX_HOME: "/c" }, platform: "linux" }).file).toBe("/c/config.toml");
   });
 
+  it("each app gets the entry in its own shape: VS Code `servers` with type stdio, OpenCode `mcp` with one command list, Copilot CLI with every tool", () => {
+    const { home, c } = setup();
+    c.connect("vscode");
+    expect(JSON.parse(readFileSync(join(home, ".config", "Code", "User", "mcp.json"), "utf8")).servers.t3lab).toEqual({ type: "stdio", ...entry("VS Code (Copilot)") });
+    c.connect("opencode");
+    expect(JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8")).mcp.t3lab).toEqual({
+      type: "local", command: ["/app/node", "/app/cli/t3lab.mjs", "mcp"], environment: { T3_MCP_CLIENT: "OpenCode", T3_DATA_DIR: "/data" }, enabled: true,
+    });
+    c.connect("copilot-cli");
+    expect(JSON.parse(readFileSync(join(home, ".copilot", "mcp-config.json"), "utf8")).mcpServers.t3lab).toMatchObject({ type: "local", command: "/app/node", tools: ["*"] });
+    for (const id of ["vscode", "opencode", "copilot-cli"] as const) {
+      expect(c.info(id).connected).toBe(true);
+      expect(c.disconnect(id).connected).toBe(false);
+    }
+  });
+
+  it("every app has a config file, and Connect works for each", () => {
+    const { c } = setup();
+    for (const a of c.list()) {
+      expect(a.configPath).toBeTruthy();
+      expect(c.connect(a.id).connected, a.id).toBe(true);
+    }
+    // Gemini CLI and Antigravity share ~/.gemini but not a file.
+    expect(targetFor("gemini-cli", { home: "/h", env: {}, platform: "linux" }).file).not.toBe(targetFor("antigravity", { home: "/h", env: {}, platform: "linux" }).file);
+  });
+
   it("a build without the CLI says so instead of writing a broken entry", () => {
     const { home, c } = setup(false);
     expect(() => c.connect("codex")).toThrow(/no t3lab command/);
