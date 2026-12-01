@@ -50,6 +50,15 @@ import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "
 import { TeamSettingsSchema, type TeamState } from "./team.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
+
+/** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
+export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini"] as const;
+export type KeyProviderKind = (typeof KEY_PROVIDER_KINDS)[number];
+export const KEY_PROVIDERS: Record<KeyProviderKind, { label: string; env: string; keyUrl: string }> = {
+  anthropic: { label: "Anthropic Claude", env: "ANTHROPIC_API_KEY", keyUrl: "https://console.anthropic.com/settings/keys" },
+  openai: { label: "OpenAI", env: "OPENAI_API_KEY", keyUrl: "https://platform.openai.com/api-keys" },
+  gemini: { label: "Gemini API", env: "GEMINI_API_KEY", keyUrl: "https://aistudio.google.com/apikey" },
+};
 export const ImageAttachmentSchema = z.object({
   mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),
   data: z.string().min(1).max(MAX_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
@@ -547,6 +556,9 @@ export const RequestSchemas = {
     where: z.enum(["lan", "cloud"]).optional(),
   }),
   "provider.removeServer": z.object({ accountId: z.string() }),
+  /** Claude, OpenAI or Gemini by API key, added or replaced at once (no restart). The desktop app also keeps the key in the OS keychain. UI token only. */
+  "provider.setKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS), apiKey: z.string().trim().min(8).max(4000) }),
+  "provider.removeKey": z.object({ kind: z.enum(KEY_PROVIDER_KINDS) }),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -853,6 +865,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "provider.saveCloudSettings": { ok: true };
   "provider.removeCloudSettings": { ok: true };
   "provider.addServer": ProviderAccount;
+  "provider.setKey": ProviderAccount;
+  "provider.removeKey": { ok: boolean };
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;

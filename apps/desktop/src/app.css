@@ -1204,3 +1204,14 @@ body:has(.remote-pair) { overflow: auto; }
 /* Preview demo (demo/start.ts): a small fixed note in the title bar. */
 .demo-note { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 3px 10px; border-radius: 999px; background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); font-style: italic; text-decoration: none; white-space: nowrap; }
 .demo-note:hover { color: var(--t3-text); }
+
+/* Connections: Claude, OpenAI and Gemini by API key. */
+.key-providers { display: grid; gap: var(--t3-sp-3); margin: var(--t3-sp-6) 0; max-width: 880px; }
+.key-providers > p { margin: 0; }
+.key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--t3-line); }
+.key-row { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) 0; border-bottom: 1px solid var(--t3-line); }
+.key-head { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.key-link { font-size: var(--t3-fs-sm); }
+.key-form { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.key-form .t3-input { flex: 1 1 280px; max-width: 420px; }
+.key-where { flex-basis: 100%; }

@@ -29,7 +29,7 @@ import type { GuardStore } from "../orchestrator/guards.js";
 import { ChangeSetError, type ChangeSets } from "../changesets/changesets.js";
 import { BatchError, type BatchService } from "../batch/batch.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
-import type { ProviderRegistry } from "../providers/registry.js";
+import { keyProvider, type ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
 import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
@@ -1735,6 +1735,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const id = (p as unknown as { accountId: string }).accountId;
           if (!d.providers.account(id)?.custom) throw new RpcFailure("not_found", "Not a model server you added");
           return { ok: d.servers?.remove(id) ?? false };
+        }
+        case "provider.setKey": {
+          const q = RequestSchemas["provider.setKey"].parse(raw);
+          // Kept for this run of the Core; the desktop app also saves it in the keychain, so it is back after a restart.
+          const { account, adapter } = keyProvider(q.kind, q.apiKey, "session");
+          if (!policy.account(account)) throw new PolicyError();
+          d.providers.remove(account.id);
+          d.providers.add(account, adapter);
+          return d.providers.account(account.id) ?? account;
+        }
+        case "provider.removeKey": {
+          const q = RequestSchemas["provider.removeKey"].parse(raw);
+          return { ok: d.providers.remove(q.kind) };
         }
         case "provider.testServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");

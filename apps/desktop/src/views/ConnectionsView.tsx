@@ -1,4 +1,5 @@
 import { CloudProviderForm } from "./CloudProviderForm";
+import { KeyProviders } from "./KeyProviders";
 import type { HealthResult, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -340,6 +341,7 @@ export function ConnectionsView() {
       {info?.accountsError && (
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
+      <KeyProviders accounts={accounts} onChange={(x) => setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]))} />
       {adding ? (
         <AddServer
           core={core}

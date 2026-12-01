@@ -1,4 +1,4 @@
-import { classifyHost, isLocalWhere, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { KEY_PROVIDER_KINDS, KEY_PROVIDERS, classifyHost, isLocalWhere, type KeyProviderKind, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import type { CoreConfig } from "../config.js";
 import { AnthropicAdapter } from "./anthropic.js";
 import { GeminiAdapter } from "./gemini.js";
@@ -7,6 +7,18 @@ import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
 import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
+
+/**
+ * A cloud provider by API key (Claude, OpenAI, Gemini): from the environment or the keychain at
+ * start, or added in Connections (provider.setKey). Gemini is the API with a key only: Google
+ * consumer sign-in (Gemini CLI, Antigravity) is not allowed (docs/architecture.md 4.3 B).
+ */
+export function keyProvider(kind: KeyProviderKind, apiKey: string, credential: ProviderAccount["credential"]): { account: ProviderAccount; adapter: ProviderAdapter } {
+  const label = KEY_PROVIDERS[kind].label;
+  if (kind === "anthropic") return { account: { id: "anthropic", kind: "anthropic", label, credential, baseUrl: "https://api.anthropic.com", where: "cloud" }, adapter: new AnthropicAdapter({ apiKey }) };
+  if (kind === "openai") return { account: { id: "openai", kind: "openai", label, credential, baseUrl: "https://api.openai.com/v1", where: "cloud" }, adapter: new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey }) };
+  return { account: { id: "gemini", kind: "gemini", label, credential, baseUrl: "https://generativelanguage.googleapis.com/v1beta", where: "cloud" }, adapter: new GeminiAdapter({ apiKey }) };
+}
 export interface SecretSource {
   get(name: string): string | undefined;
 }
@@ -108,15 +120,13 @@ export class ProviderRegistry {
   /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */
   static fromConfig(cfg: CoreConfig, secrets: SecretSource): ProviderRegistry {
     const r = new ProviderRegistry();
-    const anthropicKey = secrets.get("ANTHROPIC_API_KEY");
-    if (anthropicKey)
-      r.add({ id: "anthropic", kind: "anthropic", label: "Anthropic Claude", credential: "env", baseUrl: "https://api.anthropic.com", where: "cloud" }, new AnthropicAdapter({ apiKey: anthropicKey }));
-    const openaiKey = secrets.get("OPENAI_API_KEY");
-    if (openaiKey)
-      r.add({ id: "openai", kind: "openai", label: "OpenAI", credential: "env", baseUrl: "https://api.openai.com/v1", where: "cloud" }, new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey: openaiKey }));
-    // Gemini API with an API key only. Google consumer sign-in (Gemini CLI OAuth) is not allowed (section 4.3 B).
-    const geminiKey = secrets.get("GEMINI_API_KEY");
-    if (geminiKey) r.add({ id: "gemini", kind: "gemini", label: "Gemini API", credential: "env", baseUrl: "https://generativelanguage.googleapis.com/v1beta", where: "cloud" }, new GeminiAdapter({ apiKey: geminiKey }));
+    for (const kind of KEY_PROVIDER_KINDS) {
+      const key = secrets.get(KEY_PROVIDERS[kind].env);
+      if (key) {
+        const { account, adapter } = keyProvider(kind, key, "env");
+        r.add(account, adapter);
+      }
+    }
     const ollamaWhere = (() => {
       try {
         return classifyHost(new URL(cfg.ollamaUrl).hostname);

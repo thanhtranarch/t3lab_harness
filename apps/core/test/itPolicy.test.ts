@@ -205,6 +205,25 @@ describe("remoteClients and lanListener", () => {
     s.ws.close();
   });
 
+  it("adds Claude, OpenAI or Gemini by API key at once, replaces and removes it, and follows cloudProviders", async () => {
+    const c = await boot({});
+    const s = await ui(c);
+    const a = (await s.call("provider.setKey", { kind: "anthropic", apiKey: "sk-ant-test-1234" })) as ProviderAccount;
+    expect(a).toMatchObject({ id: "anthropic", kind: "anthropic", where: "cloud", credential: "session" });
+    await s.call("provider.setKey", { kind: "anthropic", apiKey: "sk-ant-test-5678" });
+    expect(((await s.call("providers.list")) as ProviderAccount[]).filter((x) => x.id === "anthropic")).toHaveLength(1);
+    await expect(s.call("provider.setKey", { kind: "openai", apiKey: "short" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(s.call("provider.removeKey", { kind: "anthropic" })).resolves.toEqual({ ok: true });
+    expect(((await s.call("providers.list")) as ProviderAccount[]).some((x) => x.id === "anthropic")).toBe(false);
+    s.ws.close();
+
+    const locked = await boot({ cloudProviders: ["openai"] });
+    const l = await ui(locked);
+    await expect(l.call("provider.setKey", { kind: "gemini", apiKey: "AIza-test-1234" })).rejects.toMatchObject(OFF);
+    await expect(l.call("provider.setKey", { kind: "openai", apiKey: "sk-test-12345678" })).resolves.toMatchObject({ id: "openai" });
+    l.ws.close();
+  });
+
   it("without a policy the LAN listener can be turned on", async () => {
     const c = await boot({});
     const s = await ui(c);
