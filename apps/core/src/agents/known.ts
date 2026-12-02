@@ -12,6 +12,8 @@ export interface AgentMeta {
   /** The vendor's own CLI, for the passive `--version` check (falls back to the ACP program). */
   cli?: string;
   install?: string;
+  /** Programs with the same name that are not this agent (VS Code's `copilot` stand-in): found, they still count as not installed. */
+  standIns?: RegExp;
   notice?: string;
   warning?: string;
 }
@@ -70,7 +72,8 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
   },
   {
     config: { id: "copilot", name: "Your GitHub Copilot CLI", vendor: "GitHub", command: "copilot", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed GitHub Copilot CLI as an ACP server (copilot --acp), with your Copilot plan." },
-    meta: { source: "known", install: "Install the Copilot CLI (npm install -g @github/copilot) and sign in once by running copilot.", notice: planNotice("GitHub Copilot CLI", "GitHub Copilot plan") },
+    // VS Code puts a `copilot` on PATH (bin\copilot-shim) that only says the Copilot CLI is not installed.
+    meta: { source: "known", standIns: /[\\/]copilot-shim[\\/]/i, install: "Install the Copilot CLI (npm install -g @github/copilot) and sign in once by running copilot.", notice: planNotice("GitHub Copilot CLI", "GitHub Copilot plan") },
   },
   {
     config: { id: "mistral-vibe", name: "Your Mistral Vibe", vendor: "Mistral AI", command: "vibe-acp", args: [], env: {}, enabled: false, description: "Runs your installed Mistral Vibe through its ACP program (vibe-acp)." },
