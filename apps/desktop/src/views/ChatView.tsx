@@ -29,7 +29,7 @@ import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
-import { ChatTabs, ConsentCard, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
+import { ChatTabs, ConsentCard, PanelToggle, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
@@ -251,7 +251,6 @@ export function ChatView() {
   const [showStartSidebar, setShowStartSidebar] = useState(loadPanelOpen);
   /** Chat is kept mounted while another view shows (App.tsx): this says whether it is on screen. */
   const visible = app.view === "chat";
-  const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [historyTarget, setHistoryTarget] = useState<{ conversationId: string; messageId: string }>();
   const historyMessage = useRef<HTMLDivElement>(null);
@@ -279,11 +278,6 @@ export function ChatView() {
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
-  /** Live graph and Sequence draw runs: the switch shows once the open chat has one (else Sequence would show the empty start). */
-  const hasRun = !!current && (!!replay || !!liveThread.activeRun || allEvents.some((e) => e.type === "run.started"));
-  useEffect(() => {
-    if (!hasRun) setTab("chat");
-  }, [hasRun]);
   const replayThread = useMemo(() => (replay ? shownEvents.filter((e) => e.conversationId === current).reduce(reduceThread, emptyThread) : undefined), [replay, shownEvents, current]);
   const thread = replayThread ?? liveThread;
   /** A group chat running in this chat: the composer writes to it (group.say). */
@@ -1221,15 +1215,13 @@ export function ChatView() {
 
   return (
     <>
+      <PanelToggle open={showStartSidebar} onToggle={togglePanel} />
       <aside id="chat-sidebar" className={`side side--list t3-tile ${showStartSidebar ? "side--open" : "side--closed"}`} aria-label={t("chat.chats")} aria-hidden={!showStartSidebar} {...(showStartSidebar ? {} : { inert: "" })}>
         <div className="side-head">
           <span className="t3-label">{t("chat.chats")}</span>
           <span>
             <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
               <i className="codicon codicon-add" aria-hidden="true" />
-            </button>
-            <button className="t3-icon-btn" aria-label={t("panel.hide")} title={`${t("panel.hide")} (Ctrl+B)`} aria-controls="chat-sidebar" aria-expanded="true" onClick={() => { togglePanel(); startSidebarToggle.current?.focus(); }}>
-              <i className="codicon codicon-layout-sidebar-left-off" aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -1239,14 +1231,9 @@ export function ChatView() {
       <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
-        {(hasRun || (!!current && liveThread.messages.length > 0)) && (
+        {/* Chat, Live graph and Sequence are always one click away, also before the first message. */}
           <div className="chat-head">
-            {!showStartSidebar && (
-              <button type="button" className="t3-icon-btn panel-toggle" aria-controls="chat-sidebar" aria-expanded={false} aria-label={t("panel.show")} title={`${t("panel.show")} (Ctrl+B)`} onClick={togglePanel}>
-                <i className="codicon codicon-layout-sidebar-left" aria-hidden="true" />
-              </button>
-            )}
-            {hasRun && <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />}
+            <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
             <span className="grow" />
             {!replay && runsToReplay.length > 0 && (
               <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
@@ -1260,9 +1247,11 @@ export function ChatView() {
               </button>
             )}
           </div>
-        )}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
+        {tab !== "chat" && !current && (
+          <div className="msgs msgs--views"><p className="t3-muted empty-note">{t("live.noRuns")}</p></div>
+        )}
         {(tab !== "chat" || viewsOpened) && current && (
           <div className={`msgs msgs--views${tab === "chat" ? " pane-off" : ""}`} aria-hidden={tab === "chat"}>
             <Suspense fallback={<p className="t3-muted hint" role="status">{t("common.loading")}</p>}>
@@ -1270,7 +1259,7 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
-        <div className={`msgs${tab !== "chat" && current ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat" && !!current}>
+        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"}>
           {thread.parent && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
@@ -1639,11 +1628,6 @@ export function ChatView() {
           {start && (
             <div className="chat-start-actions">
               <div className="chat-start-tools">
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" ref={startSidebarToggle} aria-controls="chat-sidebar"
-                  aria-label={showStartSidebar ? t("panel.hide") : t("panel.show")} title="Ctrl+B" aria-expanded={showStartSidebar} onClick={togglePanel}>
-                  <i className="codicon codicon-history" aria-hidden="true" />
-                  {t("chat.chats")}
-                </button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => fileInput.current?.click()}>
                   <i className="codicon codicon-file-add" aria-hidden="true" />
                   {t("chat.startAttach")}

@@ -1593,7 +1593,21 @@ body:has(.remote-pair) { overflow: auto; }
   .chat { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) { .app.panel-anim, .app.panel-anim .chat { transition: none; } }
-.panel-toggle { margin-right: var(--t3-sp-2); }
+/* One chats-panel toggle, pinned to the top-left corner of the panel's column (the same spot open
+   or closed: the column narrows to 0 and the chat tile moves into it). The panel head and, while
+   the panel is closed, the chat head leave room for it. */
+.app { position: relative; }
+.panel-toggle { position: absolute; grid-row: 2; grid-column: 2; top: var(--t3-sp-3); left: var(--t3-sp-4); z-index: 6; }
+.panel-toggle .panel-icon { width: 18px; height: 18px; }
+.panel-icon-frame { fill: none; stroke: currentColor; stroke-width: 1; }
+.panel-icon-left { fill: transparent; transition: fill var(--t3-dur) var(--t3-ease); }
+.panel-toggle--open { color: var(--t3-text); }
+.panel-toggle--open .panel-icon-left { fill: currentColor; }
+#chat-sidebar .side-head { padding-top: var(--t3-sp-3); padding-left: 46px; min-height: 42px; }
+.chat.chat--wide .chat-head { padding-left: 46px; }
+@media (max-width: 860px) { .chat .chat-head { padding-left: 46px; } }
+@media (max-width: 640px) { .panel-toggle { grid-column: 1; } }
+@media (prefers-reduced-motion: reduce) { .panel-icon-left { transition: none; } }
 
 /* Messages waiting for the answer: a numbered stack above the composer. */
 .queue-stack { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: grid; gap: 2px; }
