@@ -137,9 +137,15 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   );
 }
 
+/** "45 s" under a minute, then "2:30". */
+export function elapsedLabel(secs: number): string {
+  return secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
 /**
  * Where the answer will appear, before its first word: "Starting Your Claude Code…" while an
  * external agent's program and session start, then "Thinking…", with the time after 2 s.
+ * Later in a run: "Still running: <action>" or "Still working, no output yet" for an external agent.
  */
 function RunProgress({ label, since }: { label: string; since?: number }) {
   const [now, setNow] = useState(() => Date.now());
@@ -152,7 +158,7 @@ function RunProgress({ label, since }: { label: string; since?: number }) {
     <div className="turn run-progress" role="status" aria-live="polite">
       <span className="t3-status t3-status--run" aria-hidden="true" />
       <span>{label}</span>
-      {secs >= 2 && <span className="t3-faint t3-data">{secs} s</span>}
+      {secs >= 2 && <span className="t3-faint t3-data">{elapsedLabel(secs)}</span>}
     </div>
   );
 }
@@ -1265,8 +1271,11 @@ export function ChatView() {
             )}
             </Fragment>
           ))}
-          {thread.activeRun && !thread.activeRun.queued && !thread.activeRun.messageId && !Object.values(thread.tools).some((x) => x.status === "running" || x.status === "asking") && (
+          {thread.activeRun && !thread.activeRun.queued && !thread.activeRun.working && !thread.activeRun.messageId && !Object.values(thread.tools).some((x) => x.status === "running" || x.status === "asking") && (
             <RunProgress label={thread.activeRun.starting ? t("progress.starting", { name: thread.activeRun.model || t("chat.thisAgent") }) : t("progress.thinking")} {...(thread.activeRun.startedAt ? { since: thread.activeRun.startedAt } : {})} />
+          )}
+          {thread.activeRun?.working && !thread.activeRun.queued && !pendingPermission(thread) && (
+            <RunProgress label={thread.activeRun.working.name ? t("progress.stillRunning", { name: errorLine(thread.activeRun.working.name) }) : t("progress.stillWorking", { name: thread.activeRun.model || t("chat.thisAgent") })} since={thread.activeRun.working.since} />
           )}
           {thread.activeRun?.queued && (
             <div className="queue-wait" role="status">

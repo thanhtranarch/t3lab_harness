@@ -228,6 +228,12 @@ export interface ThreadState {
     startedAt?: number;
     /** An external agent's program and session are still starting. */
     starting?: boolean;
+    /**
+     * An external agent's last "still working" report: the action that is still open (`name`),
+     * or none when the agent has gone quiet, and when that began (ms). Any other event of the
+     * run clears it.
+     */
+    working?: { name?: string; since: number };
   };
   /** The last model.response, until the assistant message it belongs to arrives. */
   pendingTiming?: ThreadMessage["timing"];
@@ -324,7 +330,12 @@ export function runCards(state: ThreadState, childEvents: readonly BusEvent[] = 
 
 /** Keeps the stored events of runs, then folds the event into the chat state. */
 export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
-  const next = foldThread(state, e);
+  let next = foldThread(state, e);
+  // Something else of the run arrived: the "still working" line is out of date.
+  if (next.activeRun?.working && e.type !== "agent.status" && e.runId === next.activeRun.runId) {
+    const { working: _w, ...run } = next.activeRun;
+    next = { ...next, activeRun: run };
+  }
   if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
   return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
 }
@@ -525,6 +536,10 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "agent.status": {
       const p = e.payload as AgentStatusPayload;
       if (!state.activeRun || (e.runId && e.runId !== state.activeRun.runId)) return state;
+      if (p.state === "working") {
+        const since = (Date.parse(e.ts) || Date.now()) - (p.elapsedMs ?? 0);
+        return { ...state, activeRun: { ...state.activeRun, working: { ...(p.tool ? { name: p.tool.name } : {}), since } } };
+      }
       return { ...state, activeRun: { ...state.activeRun, starting: p.state === "starting" } };
     }
     case "run.finished":
