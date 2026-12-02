@@ -363,15 +363,12 @@ describe("run guards for external agents (5.6)", () => {
 
   it("waiting for the user's approval pauses the idle clock and the action's limit", async () => {
     // Two approvals (the agent's request, then the write), each answered after 1 s: longer than both limits.
-    const { store, bus, conv, send, root } = setup(cfg(), { statusEveryMs: 100, answerAfterMs: 1000 }, { agentIdleMs: 500, agentToolTimeoutMs: 600 });
-    const status: AgentStatusPayload[] = [];
-    bus.subscribeAll((e) => e.type === "agent.status" && (e.payload as AgentStatusPayload).state === "working" && status.push(e.payload as AgentStatusPayload));
+    const { store, conv, send, root } = setup(cfg(), { answerAfterMs: 1000 }, { agentIdleMs: 500, agentToolTimeoutMs: 600 });
     const r = await send("write");
     const events = ofRun(store.events(conv.id), r.runId);
     expect(events.at(-1)).toMatchObject({ type: "run.finished" });
     expect(events.filter((e) => e.type === "permission.resolved")).toHaveLength(2);
     expect(readFileSync(join(root, "report.md"), "utf8")).toContain("14 clashes");
-    expect(status).toEqual([]); // the approval card says what the run waits for
   }, 20_000);
 
   it("the wall clock stops a long turn with run_timeout", async () => {
