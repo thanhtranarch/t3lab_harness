@@ -37,13 +37,13 @@ jobs:
     # The oldest supported Ubuntu with WebKitGTK 4.1: the AppImage then runs on distributions with glibc 2.35 or newer.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: System libraries for Tauri (WebKitGTK 4.1) and the keychain (D-Bus Secret Service)
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libssl-dev file xvfb
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -110,7 +110,7 @@ jobs:
           chmod +x "out/T3Lab-Harness-$VERSION-linux-x86_64.AppImage"
           export XDG_DATA_HOME="$RUNNER_TEMP/appimage-data" APPIMAGE_EXTRACT_AND_RUN=1
           xvfb-run -a node scripts/smoke-app.mjs "out/T3Lab-Harness-$VERSION-linux-x86_64.AppImage" "$XDG_DATA_HOME/t3lab-harness"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: out/*
@@ -124,9 +124,9 @@ jobs:
     outputs:
       signing: ${{ steps.sign.outputs.mode }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -258,7 +258,7 @@ jobs:
           node scripts/smoke-core.mjs "$res/node/node" "$res/core/main.mjs" "$res/cli/t3lab.mjs"
           exe="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
           node scripts/smoke-app.mjs "$exe" "$HOME/Library/Application Support/T3Lab Harness"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: out/*

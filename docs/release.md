@@ -437,7 +437,9 @@ before.
 (`dtolnay/rust-toolchain` runs bash steps and installs rustup if missing), the Visual Studio Build
 Tools with "Desktop development with C++". Node, pnpm and Rust are installed by the
 setup actions. For signed builds: signtool (Windows SDK), and for Azure Trusted Signing also .NET
-and the Azure CLI.
+and the Azure CLI. The actions in the workflows run on Node.js 24 (checkout v5, setup-node v6,
+pnpm/action-setup v6, upload-artifact v7, download-artifact v7, setup-uv v7): the runner must be
+version 2.327.1 or later. Runners update themselves unless that was turned off.
 
 **The PC is not a fresh machine.** The Windows build installs the app silently for the runner's
 user, smoke-tests it and uninstalls it; `release.yml` also installs the MSI for all users and writes
