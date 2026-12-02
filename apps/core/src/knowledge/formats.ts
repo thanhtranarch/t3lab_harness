@@ -76,7 +76,7 @@ export interface TablesExtract {
 export class FormatsError extends Error {}
 
 export const FORMATS_MISSING = "CAD/IFC formats are not installed. Turn on \"CAD/IFC formats\" in Connections, Knowledge worker (a one-time download), then try again.";
-export const DWG_NOTE = "DWG is not supported: it is a closed format. Export the drawing as DXF from AutoCAD (or use the AutoCAD plug-in), then add the DXF.";
+export const DWG_NOTE = "DWG is not supported here: it is a closed format. To read or change the drawing, open it in AutoCAD and work on the open drawing with the AutoCAD tools.";
 
 export function isDwg(path: string): boolean {
   return /\.dwg$/i.test(path);

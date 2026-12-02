@@ -17,7 +17,15 @@ export class PriceStore {
     } catch {
       return;
     }
-    const r = PriceTableSchema.safeParse(JSON.parse(raw));
+    // A broken prices.json must not stop the Core: no prices (costs unknown), and the reason is kept.
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch (err) {
+      this.loadError = `${this.file}: not valid JSON (${err instanceof Error ? err.message : String(err)}). No model prices are used until it is saved again.`;
+      return;
+    }
+    const r = PriceTableSchema.safeParse(json);
     if (r.success) this.table = r.data;
     else this.loadError = `${this.file}: ${r.error.message}`;
   }
