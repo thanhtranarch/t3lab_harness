@@ -215,9 +215,9 @@ describe("external agents: start, stop and environment", () => {
     const { bus, runner, send, events } = setup(agent(cfg()));
     const first = send("wait");
     await nextEvent(bus, first.runId, saidWorking);
-    const second = send("hello");
-    await second.done;
-    expect(events(second.runId).at(-1)!.payload as RunFailedPayload).toMatchObject({ code: "busy", retryable: true });
+    // The Runner refuses it before it reaches the agent (the chat's queue is for that); the
+    // session's own busy answer stays as a second line of defence.
+    expect(() => send("hello")).toThrow(/still answering/);
     runner.cancel(first.runId);
     await first.done;
     expect(events(first.runId).at(-1)!.type).toBe("run.cancelled");

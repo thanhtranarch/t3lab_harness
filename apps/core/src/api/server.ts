@@ -1236,7 +1236,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
-          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}), caller: scope });
+          try {
+            return await d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}), caller: scope });
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
