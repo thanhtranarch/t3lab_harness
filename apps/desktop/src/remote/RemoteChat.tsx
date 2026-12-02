@@ -298,8 +298,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             <div key={m.id} className="turn">
               {canApprove ? (
                 <ProposalCard p={thread.proposals[m.proposalId]!}
-                  onAccept={() => core.call("memory.update", { id: m.proposalId!, status: "active" }).then(() => {})}
-                  onEdit={(body, kind, inProject) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? (thread.proposals[m.proposalId!]!.memory.projectId ?? null) : null, status: "active" }).then(() => {})}
+                  onAccept={(acceptFlagged) => core.call("memory.update", { id: m.proposalId!, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
+                  onEdit={(body, kind, inProject, acceptFlagged) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? (thread.proposals[m.proposalId!]!.memory.projectId ?? null) : null, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
                   onReject={() => core.call("memory.delete", { id: m.proposalId! }).then(() => {})} />
               ) : (
                 <p className="t3-muted hint">{t("phone.proposalAtPc")}</p>

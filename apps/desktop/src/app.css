@@ -413,6 +413,16 @@ td > .t3-status { white-space: nowrap; }
 .ctx-facts dd { margin: 0; }
 .ctx-warnings { display: grid; gap: var(--t3-sp-3); }
 .ctx-warning { margin: 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+/* Safety scanner findings (9.5) and learning from use (7.3, 7.6, 11). */
+.scan-flags { display: grid; gap: 6px; margin: var(--t3-sp-3) 0 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+.scan-flags p { margin: 0; }
+.scan-flags ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.scan-flags li { overflow-wrap: anywhere; }
+.skill-proposal .diff { max-height: 320px; overflow: auto; }
+.skills-waiting { display: grid; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-6); }
+.mem-budget { display: grid; gap: var(--t3-sp-3); margin: var(--t3-sp-5) 0; }
+.mem-plan { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
+.team-held { display: grid; gap: 4px; margin-top: 6px; }
 .ctx-limits-form { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); }
 .msg-meta { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-top: 2px; }
 /* A question's only meta is "Remember this", shown on hover: it sits in the free space left of the

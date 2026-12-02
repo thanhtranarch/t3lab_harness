@@ -9,6 +9,7 @@ import { fmtDuration, groupEndText, moderatorName } from "../core/runView";
 import type { ThreadGroupSaid, ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { MEMORY_KIND_KEY, MemoryForm } from "./MemoryForm";
+import { ScanFlags, flagsOf, isFlaggedError } from "./LearningParts";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 
@@ -140,11 +141,21 @@ export function HandoffNote({ h }: { h: AgentHandoffPayload }) {
 }
 
 /** An agent's memory proposal: Accept, Edit or Reject. It is not used until the user accepts it. */
-export function ProposalCard({ p, projectName, onAccept, onEdit, onReject }: { p: ThreadProposal; projectName?: string; onAccept: () => Promise<void>; onEdit: (body: string, kind: ThreadProposal["memory"]["kind"], inProject: boolean) => Promise<void>; onReject: () => Promise<void> }) {
+export function ProposalCard({ p, projectName, onAccept, onEdit, onReject }: {
+  p: ThreadProposal;
+  projectName?: string;
+  /** acceptFlagged: the user's "Accept anyway" for text the scanner flagged (9.5). */
+  onAccept: (acceptFlagged: boolean) => Promise<void>;
+  onEdit: (body: string, kind: ThreadProposal["memory"]["kind"], inProject: boolean, acceptFlagged: boolean) => Promise<void>;
+  onReject: () => Promise<void>;
+}) {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string>();
+  // An edit the scanner refused: shown with its findings and "Accept anyway".
+  const [held, setHeld] = useState<{ body: string; kind: ThreadProposal["memory"]["kind"]; inProject: boolean }>();
   const run = (f: () => Promise<void>) => void f().catch((e: Error) => setError(e.message));
+  const flags = held ? flagsOf(held.body) : (p.memory.flags ?? []);
   return (
     <section className="t3-card remember proposal" aria-label={t("hub.proposal")}>
       <div className="perm-head">
@@ -157,15 +168,26 @@ export function ProposalCard({ p, projectName, onAccept, onEdit, onReject }: { p
       {editing ? (
         <MemoryForm initial={{ body: p.memory.body, kind: p.memory.kind, inProject: !!p.memory.projectId }} {...(projectName ? { projectName } : {})} submitLabel={t("hub.saveAccept")}
           onCancel={() => setEditing(false)} onSave={async (d) => {
-            await onEdit(d.body, d.kind, d.inProject);
+            try {
+              await onEdit(d.body, d.kind, d.inProject, false);
+              setHeld(undefined);
+            } catch (e) {
+              if (!isFlaggedError((e as Error).message)) throw e;
+              setHeld(d);
+            }
             setEditing(false);
           }} />
       ) : (
-        <p className={`mem-body${p.status === "rejected" ? " t3-faint" : ""}`}>{p.memory.body}</p>
+        <p className={`mem-body${p.status === "rejected" ? " t3-faint" : ""}`}>{held?.body ?? p.memory.body}</p>
       )}
+      {p.status === "proposed" && !editing && <ScanFlags flags={flags} />}
       {p.status === "proposed" && !editing && (
         <div className="perm-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => run(onAccept)}>{t("hub.accept")}</button>
+          {flags.length > 0 ? (
+            <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => run(() => (held ? onEdit(held.body, held.kind, held.inProject, true) : onAccept(true)))}>{t("learn.acceptAnyway")}</button>
+          ) : (
+            <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => run(() => onAccept(false))}>{t("hub.accept")}</button>
+          )}
           <button className="t3-btn t3-btn--sm" onClick={() => setEditing(true)}>{t("common.edit")}</button>
           <span className="grow" />
           <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => run(onReject)}>{t("hub.reject")}</button>

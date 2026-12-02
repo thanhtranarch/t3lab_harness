@@ -7,6 +7,7 @@ import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
+import { LearningSettingsPanel } from "./LearningParts";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -294,6 +295,7 @@ export function SettingsView() {
   const sections: Section[] = [
     { id: "general", label: t("settings.general"), render: general },
     { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
+    { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },

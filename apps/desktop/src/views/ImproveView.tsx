@@ -199,6 +199,9 @@ function PerfTables({ stats }: { stats: PerfStats }) {
   return (
     <>
       <p className="t3-muted hint">{t("imp.runsSince", { n: stats.runs, date: formatDate(stats.since) })}</p>
+      {stats.learning && (
+        <p className="t3-muted hint"><span className="t3-label">{t("learn.realUse")}</span> {t("learn.realUseRow", { reviews: stats.learning.reviews, in: k(stats.learning.tokensIn), out: k(stats.learning.tokensOut), memories: stats.learning.memories, skills: stats.learning.skills })}</p>
+      )}
       <table className="t3-table">
         <thead><tr><th>{t("imp.modelOrAgent")}</th><th className="n">{t("imp.runs")}</th><th className="n">{t("imp.avgTime")}</th><th className="n">p95</th><th className="n">{t("imp.tokIn")}</th><th className="n">{t("imp.tokOut")}</th><th className="n">{t("imp.queueWait")}</th><th className="n">{t("imp.firstToken")}</th><th className="n">{t("imp.tps")}</th><th className="n">{t("common.failed")}</th></tr></thead>
         <tbody>

@@ -1,4 +1,5 @@
 import { TEAM_ITEM_KINDS, toTeamKey, type ItPolicyState, type Project, type TeamAuthor, type TeamItemKind, type TeamItemStatus, type TeamSettings, type TeamState } from "@t3lab/protocol";
+import { ScanFlags } from "./LearningParts";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
@@ -77,7 +78,7 @@ export function TeamSettings() {
       }}
       onSave={() => void act(() => core.call("team.set", { settings: draft }), t("team.saved"))}
       onSync={() => void act(() => core.call("team.sync", {}))}
-      onConflict={(id, action) => void act(() => core.call("team.conflict", { id, action }))}
+      onConflict={(id, action, acceptFlagged) => void act(() => core.call("team.conflict", { id, action, ...(acceptFlagged ? { acceptFlagged } : {}) }))}
       onAdd={(id) => void act(() => core.call("team.addExtension", { id }))}
     />
   );
@@ -93,7 +94,7 @@ export interface TeamSettingsViewProps {
   onDraft: (patch: Partial<TeamSettings>) => void;
   onSave: () => void;
   onSync: () => void;
-  onConflict: (id: string, action: "use" | "dismiss") => void;
+  onConflict: (id: string, action: "use" | "dismiss", acceptFlagged?: boolean) => void;
   onAdd: (id: string) => void;
 }
 
@@ -191,11 +192,13 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
             <tbody>
               {state.conflicts.map((c) => (
                 <tr key={c.id}>
-                  <td>{c.label} <span className="t3-tag">{t(KIND_LABEL[c.kind])}</span></td>
+                  <td>{c.label} <span className="t3-tag">{t(KIND_LABEL[c.kind])}</span>{c.held && <div className="team-held"><span className="t3-status t3-status--warn">{t("learn.held")}</span><p className="t3-faint hint">{t("learn.heldHint")}</p><ScanFlags flags={c.flags ?? []} /></div>}</td>
                   <td>{c.copyOf === "mine" ? t("team.copyMine") : t("team.copyTheirs")} <span className="t3-faint">{who(c.copyBy)}{c.copyAt ? ` · ${formatDateTime(c.copyAt)}` : ""}</span>{c.file && <div className="t3-data t3-faint">{c.file}</div>}</td>
                   <td className="t3-faint">{who(c.winnerBy)}{c.winnerAt ? ` · ${formatDateTime(c.winnerAt)}` : ""}</td>
                   <td className="row-actions">
-                    {state.role === "publish" && c.kind !== "extension" && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onConflict(c.id, "use")}>{t("team.useThis")}</button>}
+                    {c.held
+                      ? <button className="t3-btn t3-btn--sm t3-btn--danger" disabled={busy} onClick={() => onConflict(c.id, "use", true)}>{t("learn.acceptAnyway")}</button>
+                      : state.role === "publish" && c.kind !== "extension" && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onConflict(c.id, "use")}>{t("team.useThis")}</button>}
                     <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onConflict(c.id, "dismiss")}>{t("team.dismiss")}</button>
                   </td>
                 </tr>
