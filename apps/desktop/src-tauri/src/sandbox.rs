@@ -357,9 +357,131 @@ mod imp {
     }
 }
 
+/// The Core's Job Object: kill on close and nothing else (no limits, no breakaway). The Core is put
+/// in it right after it starts, so every process it starts later (agents, MCP servers, workers,
+/// script runners) is in it too. Closing the handle, by `stop` or by the Shell exiting or
+/// crashing, ends all of them: nothing the Core started outlives the app.
+pub struct KillOnCloseJob {
+    /// The job handle as a number (HANDLE is a raw pointer, which is not Send).
+    #[cfg(windows)]
+    handle: usize,
+}
+
+#[cfg(windows)]
+impl KillOnCloseJob {
+    pub fn new() -> Result<Self, String> {
+        use windows_sys::Win32::System::JobObjects::{CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION};
+        let h = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if h.is_null() {
+            return Err(format!("CreateJobObjectW: {}", std::io::Error::last_os_error()));
+        }
+        let job = Self { handle: h as usize };
+        let mut ext: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        ext.BasicLimitInformation.LimitFlags = win::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let ok = unsafe { SetInformationJobObject(h, JobObjectExtendedLimitInformation, &ext as *const _ as *const _, std::mem::size_of_val(&ext) as u32) };
+        if ok == 0 {
+            return Err(format!("SetInformationJobObject: {}", std::io::Error::last_os_error()));
+        }
+        Ok(job)
+    }
+
+    /// Puts a started process in the job.
+    pub fn assign(&self, child: &std::process::Child) -> Result<(), String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        let ok = unsafe { AssignProcessToJobObject(self.handle as windows_sys::Win32::Foundation::HANDLE, child.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE) };
+        if ok == 0 { Err(format!("AssignProcessToJobObject: {}", std::io::Error::last_os_error())) } else { Ok(()) }
+    }
+
+    /// The ids of the processes in the job now.
+    #[cfg(test)]
+    pub fn pids(&self) -> Vec<usize> {
+        use windows_sys::Win32::System::JobObjects::{JobObjectBasicProcessIdList, QueryInformationJobObject};
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST: two u32 counts, then the ids.
+        let mut buf = vec![0usize; 2 + 256];
+        let ok = unsafe {
+            QueryInformationJobObject(self.handle as windows_sys::Win32::Foundation::HANDLE, JobObjectBasicProcessIdList, buf.as_mut_ptr() as *mut _, (buf.len() * std::mem::size_of::<usize>()) as u32, std::ptr::null_mut())
+        };
+        if ok == 0 {
+            return Vec::new();
+        }
+        let listed = (buf[0] >> 32) as usize; // NumberOfProcessIdsInList, the second u32
+        buf[1..1 + listed.min(256)].to_vec()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for KillOnCloseJob {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle as windows_sys::Win32::Foundation::HANDLE) };
+    }
+}
+
+/// Job Objects exist only on Windows. Elsewhere the Core runs its children in its own process
+/// group and stops them itself.
+#[cfg(not(windows))]
+impl KillOnCloseJob {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {})
+    }
+
+    pub fn assign(&self, _child: &std::process::Child) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Whether a process is still running (Windows; tests).
+#[cfg(all(windows, test))]
+pub fn process_alive(pid: usize) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+    if h.is_null() {
+        return false;
+    }
+    let mut code = 0u32;
+    let ok = unsafe { GetExitCodeProcess(h, &mut code) };
+    unsafe { CloseHandle(h) };
+    ok != 0 && code == STILL_ACTIVE as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Core's job: a process it starts and the process that one starts both end when the job closes.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_core_job_ends_the_core_and_everything_it_started() {
+        let job = KillOnCloseJob::new().unwrap();
+        // cmd starts ping: a child and a grandchild, like the Core and an agent.
+        let mut child = std::process::Command::new("cmd")
+            .args(["/d", "/c", "ping -n 60 127.0.0.1 >nul"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        job.assign(&child).unwrap();
+        let mut pids = Vec::new();
+        for _ in 0..50 {
+            pids = job.pids();
+            if pids.len() >= 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(pids.len() >= 2, "cmd and ping are in the job: {pids:?}");
+        assert!(pids.iter().all(|p| process_alive(*p)));
+        drop(job);
+        let start = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(5), "cmd still runs after the job closed");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for p in pids {
+            assert!(!process_alive(p), "process {p} outlived the job");
+        }
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

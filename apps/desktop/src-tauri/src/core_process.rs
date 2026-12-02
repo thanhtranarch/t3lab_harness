@@ -1,7 +1,9 @@
-//! Starts the Node Core as a child process and reads the one READY line it prints.
+//! Starts the Node Core as a child process and reads the one READY line it prints. The Core and
+//! everything it starts run in one Job Object that ends them all when it closes (sandbox.rs).
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -19,7 +21,17 @@ pub struct CoreProcess {
     child: Child,
     /// Kept open: the Core exits when its stdin closes, so it never outlives the Shell.
     _stdin: Option<ChildStdin>,
+    /// The Core and its children (agents, MCP servers, workers). Closing it ends what is left.
+    job: Option<crate::sandbox::KillOnCloseJob>,
     pub endpoint: CoreEndpoint,
+}
+
+/// What a start takes over from the Core before it, after that one stopped on its own: the UI
+/// token (so the UI's socket reconnects with the token it has) and, when it is still free, the port.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reuse {
+    pub token: Option<String>,
+    pub port: Option<u16>,
 }
 
 const READY: &str = "T3_CORE_READY ";
@@ -61,12 +73,19 @@ const NODE_EXE: &str = if cfg!(windows) { "node.exe" } else { "node" };
 /// Where the Node runtime and the Core come from.
 /// Dev: `node` on PATH and `<repo>/apps/core/dist/main.js`.
 /// Release: the pinned Node and the bundled Core shipped as resources (scripts/package-resources.mjs).
-/// T3_NODE and T3_CORE_ENTRY override both, for testing a build.
+/// T3_NODE and T3_CORE_ENTRY override both in a debug build, for testing a build. A release build
+/// ignores them: the signed app never runs another program with the keychain's keys.
 pub fn core_paths(resource_dir: &Path, release: bool) -> (PathBuf, PathBuf) {
-    let node = std::env::var_os("T3_NODE").map(PathBuf::from).unwrap_or_else(|| {
+    core_paths_from(resource_dir, release, std::env::var_os("T3_NODE"), std::env::var_os("T3_CORE_ENTRY"))
+}
+
+/// `core_paths` with the overrides given, for tests.
+pub fn core_paths_from(resource_dir: &Path, release: bool, node_override: Option<OsString>, entry_override: Option<OsString>) -> (PathBuf, PathBuf) {
+    let usable = |o: Option<OsString>| o.filter(|v| !release && !v.is_empty()).map(PathBuf::from);
+    let node = usable(node_override).unwrap_or_else(|| {
         if release { resource_dir.join("node").join(NODE_EXE) } else { PathBuf::from("node") }
     });
-    let entry = std::env::var_os("T3_CORE_ENTRY").map(PathBuf::from).unwrap_or_else(|| {
+    let entry = usable(entry_override).unwrap_or_else(|| {
         if release {
             resource_dir.join("core").join("main.mjs")
         } else {
@@ -179,10 +198,23 @@ pub fn start_error(reason: &str, tail: &str) -> String {
     }
 }
 
+/// How long `stop` waits for the Core to shut down on its own before it is ended.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
 impl CoreProcess {
     /// Starts the Core and waits for its READY line. Blocks: call it off the main thread.
-    pub fn start(app: &AppHandle) -> Result<Self, String> {
+    /// `on_exit` runs once if the Core exits after READY, whatever the reason; the caller tells a
+    /// crash from a stop it asked for.
+    pub fn start(app: &AppHandle, reuse: &Reuse, on_exit: Box<dyn FnOnce() + Send>) -> Result<Self, String> {
         let mut cmd = core_command(app)?;
+        // A release Core ignores T3_POLICY_FILE (apps/core/src/policy/policy.ts machinePolicyPath).
+        if !cfg!(debug_assertions) {
+            cmd.env("T3_PACKAGED", "1");
+        }
+        // After a crash: the same UI token, so the UI's socket reconnects by itself.
+        if let Some(token) = &reuse.token {
+            cmd.env("T3_CORE_TOKEN", token);
+        }
         // Keys from the keychain reach the Core as environment variables of its own process only.
         for name in crate::secrets::startup_names() {
             if let Some(v) = crate::secrets::get(&name) {
@@ -240,7 +272,8 @@ impl CoreProcess {
             cmd.env("T3_SANDBOX_HELPER", exe);
         }
         // stderr is piped into core.log: a GUI program has no console to inherit.
-        cmd.env("T3_CORE_PORT", "0").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let port = reuse.port.map(|p| p.to_string()).unwrap_or_else(|| "0".into());
+        cmd.env("T3_CORE_PORT", port).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -249,7 +282,22 @@ impl CoreProcess {
         }
 
         crate::diagnostics::info(&format!("starting the Core: {:?}", cmd.get_program()));
+        let job = match crate::sandbox::KillOnCloseJob::new() {
+            Ok(job) => Some(job),
+            Err(e) => {
+                crate::diagnostics::warn(&format!("no Job Object for the Core: {e}"));
+                None
+            }
+        };
         let mut child = cmd.spawn().map_err(|e| format!("Could not start the Core ({:?}): {e}", cmd.get_program()))?;
+        // At once, before the Core can start anything: its children are in the job from the start.
+        let job = job.and_then(|job| match job.assign(&child) {
+            Ok(()) => Some(job),
+            Err(e) => {
+                crate::diagnostics::warn(&format!("the Core is not in its Job Object: {e}"));
+                None
+            }
+        });
         let tail: Tail = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(stderr) = child.stderr.take() {
             let tail = tail.clone();
@@ -268,15 +316,21 @@ impl CoreProcess {
         let stdout = child.stdout.take().ok_or("Core has no stdout")?;
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
+            let mut ready = false;
             // Keep reading after READY: the Core sends secret lines later, and a closed pipe would fail its writes.
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Some(ep) = parse_ready_line(&line) {
+                    ready = true;
                     let _ = tx.send(ep);
                 } else if let Some(secret) = parse_secret_line(&line) {
                     store_secret(&secret);
                 }
             }
             crate::diagnostics::info("the Core closed its output (it has exited)");
+            // Before READY, `start` reports the failure itself.
+            if ready {
+                on_exit();
+            }
         });
         let endpoint = match rx.recv_timeout(START_TIMEOUT) {
             Ok(ep) => ep,
@@ -292,18 +346,35 @@ impl CoreProcess {
             }
         };
         let stdin = child.stdin.take();
-        Ok(Self { child, _stdin: stdin, endpoint })
+        Ok(Self { child, _stdin: stdin, job, endpoint })
     }
 
+    /// Stops the Core and everything it started: closing stdin asks it to shut down (it stops its
+    /// agents and MCP servers), after `STOP_WAIT` it is ended, and closing the job ends whatever is left.
     pub fn stop(&mut self) {
-        self._stdin.take(); // closing stdin asks the Core to shut down
-        for _ in 0..20 {
+        self._stdin.take();
+        let start = std::time::Instant::now();
+        while start.elapsed() < STOP_WAIT {
             if let Ok(Some(_)) = self.child.try_wait() {
-                return;
+                break;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        let _ = self.child.kill();
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            crate::diagnostics::warn("the Core did not stop within 5 seconds; ending it");
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+        self.job.take();
+    }
+
+    /// After the Core exited on its own: collects its exit status and ends what it left running
+    /// (agents and MCP servers of a crashed Core would otherwise go on without it).
+    pub fn reap(&mut self) -> String {
+        self._stdin.take();
+        let code = self.child.wait().map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
+        self.job.take();
+        code
     }
 }
 
@@ -336,6 +407,21 @@ mod tests {
             assert_eq!(node, res.join("node").join(NODE_EXE));
             assert_eq!(entry, res.join("core").join("main.mjs"));
         }
+    }
+
+    #[test]
+    fn release_ignores_t3_node_and_t3_core_entry() {
+        let res = Path::new("C:/T3Lab/app");
+        let other = || (Some(OsString::from("C:/evil/node.exe")), Some(OsString::from("C:/evil/main.js")));
+        let (n, e) = other();
+        let (node, entry) = core_paths_from(res, true, n, e);
+        assert_eq!(node, res.join("node").join(NODE_EXE));
+        assert_eq!(entry, res.join("core").join("main.mjs"));
+        // A debug build still takes them, for testing a build.
+        let (n, e) = other();
+        let (node, entry) = core_paths_from(res, false, n, e);
+        assert_eq!(node, PathBuf::from("C:/evil/node.exe"));
+        assert_eq!(entry, PathBuf::from("C:/evil/main.js"));
     }
 
     #[test]

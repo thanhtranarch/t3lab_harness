@@ -140,11 +140,18 @@ pub fn updates_from_text(text: &str) -> Updates {
     }
 }
 
-/// The machine-wide file: T3_POLICY_FILE, else %ProgramData%\T3Lab\policy.json (Windows),
+/// The machine-wide file: %ProgramData%\T3Lab\policy.json (Windows),
 /// /Library/Application Support/T3Lab/policy.json (macOS) or /etc/t3lab/policy.json.
-/// The same rule as machinePolicyPath in apps/core/src/policy/policy.ts.
+/// T3_POLICY_FILE replaces it in debug builds only: in a release build a user cannot turn the IT
+/// policy off with an environment variable. The same rule as machinePolicyPath in
+/// apps/core/src/policy/policy.ts (the Shell starts a release Core with T3_PACKAGED=1).
 pub fn machine_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("T3_POLICY_FILE").filter(|p| !p.is_empty()) {
+    machine_path_for(!cfg!(debug_assertions), std::env::var_os("T3_POLICY_FILE"))
+}
+
+/// `machine_path` with the build kind and the override given, for tests.
+pub fn machine_path_for(release: bool, override_file: Option<std::ffi::OsString>) -> PathBuf {
+    if let Some(p) = override_file.filter(|p| !p.is_empty() && !release) {
         return PathBuf::from(p);
     }
     if cfg!(windows) {
@@ -206,6 +213,18 @@ mod tests {
         }
         let in_schema = src.lines().filter(|l| l.starts_with("    ") && !l.starts_with("     ") && l.contains(": ") && l.trim_end().ends_with(".optional(),")).count();
         assert_eq!(in_schema, FIELDS.len());
+    }
+
+    #[test]
+    fn a_release_build_ignores_t3_policy_file() {
+        let custom = std::ffi::OsString::from("C:/Users/u/no-policy.json");
+        assert_eq!(machine_path_for(false, Some(custom.clone())), PathBuf::from("C:/Users/u/no-policy.json"));
+        let machine = machine_path_for(true, Some(custom));
+        assert_ne!(machine, PathBuf::from("C:/Users/u/no-policy.json"));
+        assert_eq!(machine, machine_path_for(true, None));
+        assert!(machine.ends_with("policy.json"));
+        // An empty override counts as none in either build.
+        assert_eq!(machine_path_for(false, Some(std::ffi::OsString::new())), machine);
     }
 
     #[test]
