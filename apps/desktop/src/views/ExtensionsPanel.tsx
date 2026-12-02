@@ -152,27 +152,30 @@ export function ExtensionsPanel({ onChange, locked = false }: { onChange: () => 
   return (
     <div className="ext">
       {items.length > 0 && (
-        <table className="t3-table">
-          <thead><tr><th>{t("ext.host")}</th><th>{t("ext.name")}</th><th>{t("ext.command")}</th><th>{t("common.status")}</th><th className="n">{t("run.tools")}</th><th /></tr></thead>
-          <tbody>
-            {items.map((x) => (
-              <tr key={x.id}>
-                <td>{t(HOST_LABEL[x.host])}</td>
-                <td>{x.label} <span className="t3-data t3-faint">{x.id}</span></td>
-                <td className="t3-data t3-muted ext-cmd" title={x.url ?? [x.command, ...x.args].join(" ")}>{x.url ?? [x.command, ...x.args].join(" ")}</td>
-                <td><span className={`t3-status ${STATUS[x.status][0]}`}>{x.detail ?? t(STATUS[x.status][1])}</span></td>
-                <td className="n">{x.toolCount}</td>
-                <td className="ext-actions">
+        <ul className="conn-list t3-card" aria-label={t("conn.yourMcp")}>
+          {items.map((x) => {
+            const cmd = x.url ?? [x.command, ...x.args].join(" ");
+            return (
+              <li key={x.id} className="conn-row">
+                <span className="conn-name">
+                  <span title={x.label}>{x.label}</span>
+                  <span className="conn-name-sub">{t(HOST_LABEL[x.host])}</span>
+                </span>
+                <span className="conn-state">
+                  <span className={`t3-status ${STATUS[x.status][0]}`} title={x.detail}>{x.detail ?? t(STATUS[x.status][1])}</span>
+                  <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>
+                </span>
+                <span className="conn-actions">
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); refresh(); onChange(); })}>{t("common.remove")}</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </span>
+                <div className="conn-sub"><span className="conn-line t3-data" title={cmd}>{cmd}</span></div>
+              </li>
+            );
+          })}
+        </ul>
       )}
-
       {!open && !locked && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
 
       {open && (

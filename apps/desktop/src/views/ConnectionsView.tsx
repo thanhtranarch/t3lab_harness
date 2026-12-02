@@ -199,8 +199,9 @@ function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n
 }
 
 /**
- * Everything the agents can connect to, one section at a time: providers, the Revit and AutoCAD
- * add-ins with Autodesk Docs, agents, other apps that use T3Lab, and tools.
+ * Everything the agents can connect to, one section at a time: providers, design apps (the Revit
+ * and AutoCAD add-ins, SketchUp and Archicad, Autodesk Docs), MCP servers (the catalogue and the
+ * user's own), agents, other apps that use T3Lab, and the tools they all add up to.
  */
 export function ConnectionsView() {
   const t = useT();
@@ -296,64 +297,59 @@ export function ConnectionsView() {
         {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
       </PolicyNote>
       <PolicyNote state={policy} show={pol?.cloudFallback === "off" && pol.cloudProviders !== "off"}>{t("policy.fallbackOff")}</PolicyNote>
-      <table className="t3-table">
-        <thead>
-          <tr>
-            <th>{t("common.provider")}</th>
-            <th>{t("conn.runsOn")}</th>
-            <th>{t("conn.signIn")}</th>
-            <th>{t("common.status")}</th>
-            <th>{t("conn.queue")}</th>
-            <th title={t("conn.fbTitle")}>{t("run.fallback")}</th>
-            <th className="n">{t("models.models")}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {accounts.map((a) => {
-            const h = health[a.id];
-            return (
-              <tr key={a.id}>
-                <td>{a.label}</td>
-                <td><RunsOn a={a} /></td>
-                <td className="t3-muted">{signIn(a)}</td>
-                <td className="prov-status">
-                  {h === undefined ? <span className="t3-status t3-status--ring">{t("conn.notChecked")}</span> : h === "checking" ? <span className="t3-status t3-status--run">{t("ocr.checking")}</span> : (
-                    <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`} title={h.detail}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
-                  )}
-                </td>
-                <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">{t("conn.noQueue")}</span>}</td>
-                <td><div className="fallback-cell">
-                  <span className={fallback.accounts[a.id]?.list.length ? "" : "t3-faint"}>{fallbackSummary(fallback.accounts[a.id], accounts)}</span>
-                  {!!fallback.accounts[a.id]?.queueWaitMs && <span className="t3-faint t3-data">{t("conn.afterQueue", { s: Math.round(fallback.accounts[a.id]!.queueWaitMs! / 1000) })}</span>}
-                  <span><button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>{t("conn.setFallback")}</button></span>
-                </div></td>
-                <td className="n">{models[a.id]?.length ?? ""}</td>
-                <td className="row-actions">
-                  <button className="t3-btn t3-btn--sm" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
-                  {a.custom &&
-                    (confirmRemove === a.id ? (
-                      <>
-                        <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>{t("composer.removeName", { name: a.label })}</button>
-                        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
-                      </>
-                    ) : (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
-                    ))}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {editingFallback && accounts.find((a) => a.id === editingFallback) && (
-        <FallbackForm key={editingFallback} account={accounts.find((a) => a.id === editingFallback)!} accounts={accounts} entry={fallback.accounts[editingFallback]} hasQueue={!!queues[editingFallback]}
-          onClose={() => setEditingFallback(undefined)}
-          onSaved={() => {
-            setEditingFallback(undefined);
-            loadFallback();
-          }} />
-      )}
+      <ul className="conn-list t3-card prov-list" aria-label={t("conn.providers")}>
+        {accounts.map((a) => {
+          const h = health[a.id];
+          const fb = fallback.accounts[a.id];
+          const q = queues[a.id];
+          const n = models[a.id]?.length;
+          return (
+            <li key={a.id} className="conn-row" data-account={a.id}>
+              <span className="conn-name">
+                <span title={a.label}>{a.label}</span>
+                <span className="conn-name-sub">{signIn(a)}</span>
+              </span>
+              <span className="conn-state">
+                {h === undefined ? <span className="t3-status t3-status--ring">{t("conn.notChecked")}</span> : h === "checking" ? <span className="t3-status t3-status--run">{t("ocr.checking")}</span> : (
+                  <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`} title={h.detail}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
+                )}
+                {n !== undefined && <span className="t3-faint">{t("conn.nModels", { count: n })}</span>}
+              </span>
+              <span className="conn-actions">
+                <button className="t3-btn t3-btn--sm prov-check" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>{t("conn.setFallback")}</button>
+                {a.custom &&
+                  (confirmRemove === a.id ? (
+                    <>
+                      <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>{t("composer.removeName", { name: a.label })}</button>
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
+                    </>
+                  ) : (
+                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
+                  ))}
+              </span>
+              <div className="conn-sub">
+                <RunsOn a={a} />
+                {q && <QueueCell q={q} label={a.label} onSet={(m) => setMax(a.id, m)} />}
+                <span className="conn-line">
+                  <span className="t3-faint">{t("run.fallback")}:</span> <span className={fb?.list.length ? "" : "t3-faint"}>{fallbackSummary(fb, accounts)}</span>
+                  {!!fb?.queueWaitMs && <span className="t3-faint t3-data"> {t("conn.afterQueue", { s: Math.round(fb.queueWaitMs / 1000) })}</span>}
+                </span>
+              </div>
+              {editingFallback === a.id && (
+                <div className="conn-more">
+                  <FallbackForm key={a.id} account={a} accounts={accounts} entry={fb} hasQueue={!!q}
+                    onClose={() => setEditingFallback(undefined)}
+                    onSaved={() => {
+                      setEditingFallback(undefined);
+                      loadFallback();
+                    }} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
       <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
       {info?.accountsError && (
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
@@ -388,10 +384,9 @@ export function ConnectionsView() {
     </>
   );
 
-  const addins = () => (
+  const addins = (go: (id: string) => void) => (
     <>
-      <Lead text={t("conn.hostLead")} />
-      <HostAddinsPanel />
+      <HostAddinsPanel lead={<Lead text={t("conn.designLead")} more={t("conn.hostLead")} />} onOpenMcp={() => go("mcp")} />
       <h2 className="t3-title section" id="autodesk">{t("nav.apsTitle")}</h2>
       <Lead text={t("conn.apsLead")} />
       <AutodeskPanel />
@@ -434,44 +429,38 @@ export function ConnectionsView() {
     </>
   );
 
-  const toolsSection = () => (
+  const mcpSection = () => (
     <>
-      <h2 className="t3-title section first">{t("conn.mcpCat")}</h2>
       <Lead text={t("nav.mcpLead")} more={t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })} />
       <PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
         {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
       </PolicyNote>
       <McpCatalogPanel onChange={loadTools} />
-      <Details summary={t("nav.customMcp")}>
-        <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
-        <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
-      </Details>
+      <h2 className="t3-title section" id="extensions">{t("conn.yourMcp")}</h2>
+      <Lead text={t("conn.yourMcpLead")} />
+      <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
+      <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+    </>
+  );
 
-      <h2 className="t3-title section">{t("conn.toolServers")}</h2>
+  const toolsSection = () => (
+    <>
       <Lead text={t("nav.toolsLead")} more={t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })} />
       {info?.mcpConfigError && (
         <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
       )}
-      <table className="t3-table">
-        <thead>
-          <tr>
-            <th>{t("emb.serverShort")}</th>
-            <th>{t("aps.type")}</th>
-            <th>{t("common.status")}</th>
-            <th className="n">{t("run.tools")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {servers.map((s) => (
-            <tr key={s.id}>
-              <td>{s.label} <span className="t3-data t3-faint">{s.id}</span></td>
-              <td className="t3-muted">{s.kind === "builtin" ? t("conn.builtIn") : t("conn.mcpLocal")}</td>
-              <td><span className={`t3-status ${SERVER_STATUS[s.status][0]}`}>{s.detail ?? t(SERVER_STATUS[s.status][1])}</span></td>
-              <td className="n">{s.toolCount}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ul className="conn-list t3-card" aria-label={t("conn.toolServers")}>
+        {servers.map((s) => (
+          <li key={s.id} className="conn-row">
+            <span className="conn-name">
+              <span title={s.label}>{s.label}</span>
+              <span className="conn-name-sub">{s.kind === "builtin" ? t("conn.builtIn") : t("conn.mcpLocal")}</span>
+            </span>
+            <span className="conn-state"><span className={`t3-status ${SERVER_STATUS[s.status][0]}`} title={s.detail}>{s.detail ?? t(SERVER_STATUS[s.status][1])}</span></span>
+            <span className="conn-actions t3-data t3-faint">{t("nav.nTools", { count: s.toolCount })}</span>
+          </li>
+        ))}
+      </ul>
 
       <h2 className="t3-title section">{t("ocr.worker")}</h2>
       <Lead text={t("conn.workerLead")} />
@@ -482,16 +471,19 @@ export function ConnectionsView() {
   const installed = (hosts ?? []).filter((h) => h.installed);
   const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready").length;
   const connectedApps = apps_?.filter((a) => a.connected).length;
+  const mcpServers = servers.filter((s) => s.kind !== "builtin");
+  const mcpReady = mcpServers.filter((s) => s.status === "ready").length;
   const wait = "…";
   const sections: Section[] = [
     { id: "providers", label: t("conn.providers"), meta: loaded.accounts ? t("nav.nAccounts", { count: accounts.length }) : wait, render: providers },
     {
       id: "addins",
-      label: t("nav.addins"),
+      label: t("nav.designApps"),
       meta: !hosts ? wait : hosts.length ? (installed.length ? installed.map((h) => h.app).join(", ") : t("nav.notInstalled")) : undefined,
       status: hosts?.length ? (installed.some((h) => h.updateAvailable || h.versionNote) ? "warn" : installed.length ? "ok" : "ring") : undefined,
       render: addins,
     },
+    { id: "mcp", label: t("nav.mcpServers"), meta: loaded.tools ? t("nav.nConnected", { count: mcpReady }) : wait, ...(loaded.tools ? { status: mcpReady ? "ok" as const : "ring" as const } : {}), render: mcpSection },
     { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
     { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
     { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
@@ -502,7 +494,7 @@ export function ConnectionsView() {
       id="connections"
       title={t("app.railConnections")}
       sections={sections}
-      aliases={{ autodesk: "addins", publish: "agents", extensions: "tools", cli: "apps" }}
+      aliases={{ autodesk: "addins", design: "addins", publish: "agents", extensions: "mcp", catalog: "mcp", cli: "apps" }}
       onPick={loadSummary}
     />
   );

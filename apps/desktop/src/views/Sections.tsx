@@ -59,7 +59,8 @@ export interface Section {
   /** A short status under the label, so it is seen without opening the section. */
   meta?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
-  render: () => ReactNode;
+  /** The section's page; `go` opens another section (a link from inside a section). */
+  render: (go: (id: string) => void) => ReactNode;
 }
 
 const remembered = (key: string) => {
@@ -118,7 +119,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
       </aside>
       <section className="t3-tile scroll-view sect-body" key={section.id} aria-label={section.label}>
         <h1 className="t3-display">{section.label}</h1>
-        {section.render()}
+        {section.render(pick)}
       </section>
     </main>
   );

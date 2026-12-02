@@ -1715,6 +1715,10 @@ export const en = {
     keychainFail: "The server was added, but the key could not be saved in the keychain: {error}. It is kept until the app closes.",
     keyShell: "Saved in the OS keychain (Windows Credential Manager) and given to the Core at start. It is never written to accounts.json, and the app cannot show it again.",
     keyBrowser: "Browser mode has no keychain: the key is kept in the Core's memory until it stops, and never written to disk. Add it again after a restart, or use the desktop app.",
+    nModels: { one: "{count} model", other: "{count} models" },
+    designLead: "Let the assistant work in the model or drawing open in Revit, AutoCAD, SketchUp or Archicad.",
+    yourMcp: "Your own MCP servers",
+    yourMcpLead: "Add any MCP server by pasting its JSON or filling in its command. It runs on this PC; tools that change data ask you first.",
   },
   guards: {
     loading: "Loading…",
@@ -2196,6 +2200,8 @@ export const en = {
     restartB: "Restart {app}",
     windowsOnly: "Windows only",
     windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-ins. The Autodesk cloud (APS / ACC) connection below works here.",
+    mcpBridge: "T3Lab MCP bridge",
+    setUp: "Set up",
   },
   phone: {
     demoLink: "View a demo with sample data (no PC connected)",
@@ -2919,9 +2925,7 @@ export const en = {
     cliLead: "Optional: agents that run in a shell (Claude Code, Codex, Gemini CLI) can call these tools through the t3lab command.",
     mcpLead: "Known MCP servers. Install downloads the pinned version, only when you click.",
     toolsLead: "Built-in modules and MCP servers. Tools that only read run at once; tools that change data ask you first.",
-    customMcp: "Add a custom MCP server…",
     nAccounts: { one: "{count} account", other: "{count} accounts" },
-    addins: "Revit and AutoCAD",
     notInstalled: "Add-ins not installed",
     nReady: { one: "{count} ready", other: "{count} ready" },
     nConnected: { one: "{count} connected", other: "{count} connected" },
@@ -2937,6 +2941,8 @@ export const en = {
     usesInternet: "The server uses the internet.",
     saveProfileFirst: "Save the agent profile first; the search starts from it.",
     skillsLead: "Reusable instructions: type /name in the composer, or just ask and the assistant picks the right skill.",
+    designApps: "Design apps",
+    mcpServers: "MCP servers",
   },
   greet: {
     morning1: "Good morning. Where do we start?",

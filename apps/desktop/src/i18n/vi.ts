@@ -1716,6 +1716,10 @@ export const vi: Catalogue = {
     keychainFail: "Đã thêm máy chủ, nhưng không lưu được khóa vào keychain: {error}. Khóa được giữ tới khi đóng ứng dụng.",
     keyShell: "Lưu trong keychain của hệ điều hành (Windows Credential Manager) và đưa cho Core khi khởi động. Nó không bao giờ được ghi vào accounts.json, và ứng dụng không thể hiện lại nó.",
     keyBrowser: "Chế độ trình duyệt không có keychain: khóa được giữ trong bộ nhớ của Core tới khi nó dừng, và không bao giờ ghi ra đĩa. Hãy thêm lại sau khi khởi động lại, hoặc dùng ứng dụng desktop.",
+    nModels: { other: "{count} model" },
+    designLead: "Cho trợ lý làm việc trong mô hình hoặc bản vẽ đang mở ở Revit, AutoCAD, SketchUp hoặc Archicad.",
+    yourMcp: "MCP server của bạn",
+    yourMcpLead: "Thêm MCP server bất kỳ bằng cách dán JSON hoặc điền lệnh chạy. Server chạy trên máy này; công cụ thay đổi dữ liệu sẽ hỏi bạn trước.",
   },
   guards: {
     loading: "Đang tải…",
@@ -2197,6 +2201,8 @@ export const vi: Catalogue = {
     restartB: "Khởi động lại {app}",
     windowsOnly: "Chỉ có trên Windows",
     windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
+    mcpBridge: "Cầu nối T3Lab MCP",
+    setUp: "Thiết lập",
   },
   phone: {
     demoLink: "Xem bản demo với dữ liệu mẫu (không kết nối PC)",
@@ -2919,9 +2925,7 @@ export const vi: Catalogue = {
     cliLead: "Tùy chọn: các agent chạy trong shell (Claude Code, Codex, Gemini CLI) có thể gọi các công cụ này qua lệnh t3lab.",
     mcpLead: "Các máy chủ MCP đã biết. Cài đặt tải phiên bản đã ghim, chỉ khi bạn bấm.",
     toolsLead: "Mô-đun có sẵn và máy chủ MCP. Công cụ chỉ đọc chạy ngay; công cụ thay đổi dữ liệu hỏi bạn trước.",
-    customMcp: "Thêm máy chủ MCP tùy chỉnh…",
     nAccounts: { other: "{count} tài khoản" },
-    addins: "Revit và AutoCAD",
     notInstalled: "Chưa cài add-in",
     nReady: { other: "{count} sẵn sàng" },
     nConnected: { other: "{count} đã kết nối" },
@@ -2937,6 +2941,8 @@ export const vi: Catalogue = {
     usesInternet: "Máy chủ này dùng internet.",
     saveProfileFirst: "Hãy lưu hồ sơ agent trước; việc tìm kiếm bắt đầu từ hồ sơ đó.",
     skillsLead: "Hướng dẫn dùng lại: gõ /tên trong khung soạn tin, hoặc cứ hỏi và trợ lý chọn đúng skill.",
+    designApps: "Ứng dụng thiết kế",
+    mcpServers: "MCP server",
   },
   greet: {
     morning1: "Chào buổi sáng. Mình bắt đầu từ đâu?",
