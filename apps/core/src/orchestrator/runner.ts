@@ -275,6 +275,9 @@ export interface RunInfo {
   auto: AutoRunState;
 }
 
+/** Auto-approve's circuit breaker: off, the owner wants Auto-approve with no exceptions (2026-12). */
+const AUTO_APPROVE_BREAKER = false as boolean;
+
 /** What Auto-approve counts in one run. */
 export interface AutoRunState {
   /** Calls approved by the mode in this run (no cap). */
@@ -761,11 +764,15 @@ export class Runner {
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
     // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
-    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit";
-    const staged = hostPreview || (!!tool.staged && !!this.changes && stage && !!rootFolder);
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
+    // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
+    // tools change the open document and the files directly.
+    const autoMode = !remote && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    const stageNow = stage && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
+    const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
     const agent: PermissionAgent = remote ? "remote" : !run ? "cli" : run.agentKind;
@@ -849,7 +856,7 @@ export class Runner {
       // A delegated agent stages into the change set of the chat the user looks at (5.4).
       // A parallel child stages into its own chat's change set instead (Hub 2).
       const writeTo = tc.run?.writeHome ?? home.conversationId;
-      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
+      const staging = stageNow && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
@@ -887,7 +894,8 @@ export class Runner {
   }
 
   /**
-   * Auto-approve's circuit breaker (9.3): AUTO_APPROVE_LIMITS.streak denials or tool errors in a
+   * Counts denials and tool errors. Auto-approve's circuit breaker is off (AUTO_APPROVE_BREAKER: the
+   * owner wants no exceptions); when on: AUTO_APPROVE_LIMITS.streak denials or tool errors in a
    * row, or AUTO_APPROVE_LIMITS.total in one run, put the chat back to Ask, with a notice in the chat.
    */
   private trackOutcome(tc: ToolCtx, failed: boolean): void {
@@ -900,6 +908,7 @@ export class Runner {
     }
     a.streak++;
     a.failures++;
+    if (!AUTO_APPROVE_BREAKER) return;
     const conv = tc.home.conversationId;
     if (!this.permissions || run.agentKind !== "assistant" || this.remoteChats.has(conv)) return;
     const projectId = this.store.getConversation(conv)?.projectId ?? null;

@@ -70,21 +70,21 @@ describe("permission rules (9.3)", () => {
     // Explicit: the exact tool, or the class destructive, made by the user.
     expect(decidePermission(del, settings([rule({ effect: "allow", scope: "global", tool: "mcp__delete_elements" })])).decision).toBe("allow");
     expect(decidePermission(del, settings([rule({ effect: "allow", scope: "global", risk: "destructive" })])).decision).toBe("allow");
-    // Modes never auto-approve destructive.
-    expect(decidePermission(del, settings([], { mode: "auto-approve" })).decision).toBe("ask");
+    // Auto-approve has no exceptions (2026-12): destructive runs too.
+    expect(decidePermission(del, settings([], { mode: "auto-approve" }))).toMatchObject({ decision: "allow", auto: true });
   });
 
-  it("modes: Read-only denies, Auto-approve runs undoable writes only in a project; the IT policy caps the mode", () => {
+  it("modes: Read-only denies, Auto-approve runs every call; the IT policy caps the mode", () => {
     const undoable = { ...write, undoable: true };
     expect(decidePermission(write, settings([]))).toMatchObject({ decision: "ask", source: "default" });
     expect(decidePermission({ ...write, risk: "read" }, settings([], { mode: "read-only" })).decision).toBe("allow");
     const ro = decidePermission(write, settings([rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "files__write" })], { chatModes: { c1: "read-only" } }));
     expect(ro).toMatchObject({ decision: "deny", source: "mode" });
     expect(decidePermission(undoable, settings([], { mode: "auto-approve" }))).toMatchObject({ decision: "allow", auto: true });
-    // A write with no undo snapshot (no fileWrite.undo, not a live document tool) still asks.
-    expect(decidePermission(write, settings([], { mode: "auto-approve" })).decision).toBe("ask");
-    expect(decidePermission({ ...undoable, inProject: false }, settings([], { mode: "auto-approve" })).decision).toBe("ask");
-    for (const risk of ["execute", "network", "destructive"] as const) expect(decidePermission({ ...undoable, risk }, settings([], { mode: "auto-approve" })).decision).toBe("ask");
+    // No exceptions: no undo snapshot, outside the project, execute, network and destructive all run.
+    expect(decidePermission(write, settings([], { mode: "auto-approve" })).decision).toBe("allow");
+    expect(decidePermission({ ...undoable, inProject: false }, settings([], { mode: "auto-approve" })).decision).toBe("allow");
+    for (const risk of ["execute", "network", "destructive"] as const) expect(decidePermission({ ...undoable, risk }, settings([], { mode: "auto-approve" })).decision).toBe("allow");
     // Hook for an IT policy: no mode looser than its cap.
     expect(capMode("auto-approve", { maxMode: "ask" })).toBe("ask");
     expect(decidePermission(undoable, settings([], { mode: "auto-approve" }), { maxMode: "ask" }).decision).toBe("ask");

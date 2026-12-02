@@ -37,12 +37,11 @@ describe("the permission mode chip in the composer", () => {
     }
   });
 
-  it("external agents always ask: Auto-approve is not offered and the chip stays off", () => {
-    const html = renderToStaticMarkup(<PermissionModeChip mode="auto-approve" policy={{}} external running onPick={noop} onStop={noop} />);
-    expect(html).not.toContain("Auto-approve on");
-    expect(html).toContain("External agents always ask");
-    const ask = renderToStaticMarkup(<PermissionModeChip mode="ask" policy={{}} external onPick={noop} onStop={noop} />);
-    expect(ask).toMatch(/<option value="auto-approve" disabled=""/);
+  it("Auto-approve is offered for every agent, with no exceptions", () => {
+    const ask = renderToStaticMarkup(<PermissionModeChip mode="ask" policy={{}} onPick={noop} onStop={noop} />);
+    expect(ask).not.toMatch(/<option value="auto-approve" disabled=""/);
+    const html = renderToStaticMarkup(<PermissionModeChip mode="auto-approve" policy={{}} running onPick={noop} onStop={noop} />);
+    expect(html).not.toContain("always ask");
   });
 
   it("in Vietnamese it is Tự duyệt", async () => {

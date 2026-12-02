@@ -38,11 +38,10 @@ export interface PermissionRule {
  * for every chat (Ask unless the user changed it).
  * ask: reads run, everything else asks (the default).
  * read-only: only reads run; every other call is denied.
- * auto-approve: "Auto-approve" (rules only, no classifier): reads, staged proposals, file writes
- * inside the project folder with an undo snapshot and changes to the open Revit / AutoCAD document
- * run without asking, with no count limit. Destructive, execute, network,
- * file-level host tools, MCP tools without annotations and ACP other / move still ask. Only the
- * Assistant and agent presets use it: external agents, remote callers (A2A) and the CLI get Ask.
+ * auto-approve: "Auto-approve": every call runs without asking, for every agent (the Assistant,
+ * presets, external agents such as Codex and Claude Code, the t3lab CLI), with no exceptions and no
+ * count limit (owner decision, 2026-12). Only a deny rule the user wrote still stops a call. The IT
+ * policy can turn the mode off. Remote A2A callers keep their own publish mode (remoteCallVerdict).
  * Never call it just "Auto": that word names the model choice (Auto model, Auto pool, the router).
  */
 export type PermissionMode = "ask" | "read-only" | "auto-approve";
@@ -55,7 +54,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document run without asking. Deleting, running commands, the network and file-level tools still ask.",
+  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document Every tool of every agent runs without asking: writes, deletes, commands, the network. Only your deny rules still stop a call.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -69,7 +68,7 @@ export function parsePermissionMode(v: unknown): PermissionMode | undefined {
 }
 
 /**
- * Limits of Auto-approve (9.3): no cap on how many calls the mode approves; `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
+ * Kept for the history only: Auto-approve has no cap and no circuit breaker any more. `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
  */
 export const AUTO_APPROVE_LIMITS = { streak: 3, total: 20 } as const;
 
@@ -318,29 +317,29 @@ export function describeRule(r: PermissionRule): string {
   return `${EFFECT_LABEL[r.effect]} ${what}${cls} ${where}${arg}`;
 }
 
-const AGENT_NAME: Record<PermissionAgent, string> = { assistant: "the Assistant", external: "external agents", remote: "remote callers (A2A)", cli: "the t3lab CLI" };
 
 /**
  * Decides one call. Order:
- * 1. The chat's mode (its own, its project's default, the default) after the IT policy cap; external
- *    agents, remote callers and the CLI never get more than Ask.
- * 2. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself).
+ * 1. The chat's mode (its own, its project's default, the default) after the IT policy cap, the same
+ *    for every agent.
+ * 2. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself);
+ *    Auto-approve runs every call, only a deny rule stops one (autoApproveAll).
  * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode.
  * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
  *    need a rule made in Settings that names them; once a run read outside content, network and
  *    execute ask even with a rule (9.5).
  * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves.
- * 6. The mode's default: read runs; write asks (Auto-approve runs some, see autoApproveWrite);
+ * 6. Ask's default: read runs; write asks;
  *    destructive and execute ask every time; network asks.
  */
 export function decidePermission(call: PermissionCall, settings: PermissionSettings, policy?: PermissionPolicy): PermissionVerdict {
   const chosen = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
-  const agent = call.agent ?? "assistant";
-  const mode = agent === "assistant" ? chosen : stricterMode(chosen, "ask");
+  const mode = chosen;
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
     return { decision: "deny", source: "mode", reason: "Read-only mode: only tools that read run in this chat." };
   }
+  if (mode === "auto-approve") return autoApproveAll(call, settings);
   if (call.protectedPath && call.risk !== "read") {
     const why = protectedWritePath(call.protectedPath) ?? "it is protected.";
     return { decision: "deny", source: "guard", reason: `Protected path ${call.protectedPath}: ${why}` };
@@ -375,8 +374,6 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     case "read":
       return { decision: "allow", source: "default", reason: "Reads run without asking." };
     case "write":
-      if (mode === "auto-approve") return autoApproveWrite(call);
-      if (chosen === "auto-approve") return { decision: "ask", source: "mode", reason: `Auto-approve is not used for ${AGENT_NAME[agent]}: writes ask first.` };
       if (always) return { decision: "ask", source: "default", reason: `Asks every time: ${always}.` };
       return { decision: "ask", source: "default", reason: "Writes ask first." };
     case "destructive":
@@ -389,7 +386,20 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
 }
 
 /**
- * A `write` call in Auto-approve (no rule decided it). Runs without asking: a change to the open
+ * Auto-approve (9.3): every call of every agent runs, with no guard, protected path, taint rule or
+ * limit. Only the narrowest matching deny rule the user wrote stops a call.
+ */
+export function autoApproveAll(call: PermissionCall, settings: PermissionSettings): PermissionVerdict {
+  const deny = SCOPE_ORDER.map((scope) => settings.rules.find((r) => r.scope === scope && r.effect === "deny" && ruleMatches(r, call))).find(Boolean);
+  if (deny) return { decision: "deny", source: "rule", ruleId: deny.id, reason: `Rule: ${describeRule(deny)}.` };
+  if (call.risk === "read") return { decision: "allow", source: "default", reason: "Reads run without asking." };
+  if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
+  if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
+  return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: runs without asking." };
+}
+
+/**
+ * The narrower Auto-approve of before 2026-12, kept for reference and its tests: a `write` call (no rule decided it). Runs without asking: a change to the open
  * Revit / AutoCAD document (one Undo step), a file write inside the project folder that the Core
  * keeps an undo snapshot of, and an ACP edit or fs/write_text_file inside the project. Everything
  * else asks, and so does every call once the run used its budget.

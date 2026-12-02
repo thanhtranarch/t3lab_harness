@@ -252,10 +252,11 @@ describe("Builder tools store, tool server and permissions", () => {
     };
     expect(decide("user__echo")).toBe("ask");
     expect(decide("user__calc")).toBe("ask");
-    perms.setMode("auto-approve");
-    expect(decide("user__calc")).toBe("ask");
     perms.addRule({ effect: "allow", scope: "global", tool: "user__calc" });
     expect(decide("user__calc")).toBe("allow");
+    // Auto-approve has no exceptions: execute runs too.
+    perms.setMode("auto-approve");
+    expect(decide("user__echo")).toBe("allow");
   });
 
   it("the Builder RPCs are for the UI token only, never the CLI or a device", () => {

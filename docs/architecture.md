@@ -1609,10 +1609,10 @@ Rules:
   `changeset.discarded`), so it is in the audit trail and in the run summary.
 - The permission prompt (9.3) and the change set work together: **Ask** decides whether a tool
   may *propose* or run; the change set decides when a proposal *reaches* the folder or the model.
-  No mode skips the review: a Revit write tool with review before apply (the add-in's dry run)
-  always previews and stages, also in **Auto-approve** (9.3), where the staged proposal runs
-  without a prompt but still waits for Apply. With file staging on, file writes stage in every
-  mode; Auto-approve does not force staging and does not turn it off. `destructive` operations
+  In Ask and Read-only a Revit write tool with review before apply (the add-in's dry run) always
+  previews and stages, and with file staging on file writes stage. **Auto-approve** (9.3) has no
+  exceptions: it turns the Revit preview and file staging off, and writes go straight to the open
+  document and the files. `destructive` operations
   always ask.
 - Be honest in the UI: for external agents that use their own file tools, the Harness gives
   review and undo **after** the write, not isolation.
@@ -2999,45 +2999,31 @@ read as `auto-approve` in `permissions.json` and `policy.json`, and `permissions
 with the new id. A chat's mode comes from the chat (the mode chip in the composer), else its
 project's default (Settings → Permissions), else the default.
 
-**Auto-approve (built).** Rules only, no classifier. It is for the Assistant and agent presets; it
-never applies to external agents (Codex, Claude Code and other ACP, process or A2A agents we call:
-they always get Ask in this release), remote A2A callers or the `t3lab` CLI, and a phone or another
-device cannot set it (`permissions.setMode` is a desktop RPC). In Auto-approve these run without
-asking:
+**Auto-approve (built; no exceptions since 2026-12, owner decision).** Every call of every agent
+runs without asking: the Assistant, agent presets, external agents over ACP (Codex, Claude Code,
+Gemini CLI …) and the `t3lab` CLI. That includes `destructive`, `execute` and `network` calls,
+host tools that work on files, MCP tools without annotations, ACP `other` / `move`, writes outside
+the project folder and to the protected paths (`.git`, `.claude`, `mcp.json`, `*.rvt`, `*.dwg`,
+`*.dxf` …; those stay denied in Ask). Revit writes are not previewed and file writes are not staged:
+they change the open document and the files directly (`autoApproveAll`; the Runner turns staging and
+the Revit preview off for the chat). Only a **deny rule the user wrote** still stops a call. There is
+no count limit, no circuit breaker (`AUTO_APPROVE_BREAKER` is off) and no taint rule in this mode.
+Reads, staged proposals and self-approving Hub tools behave as in Ask. Auto-approved file writes of
+`files.write` still go through the change set as `written` items with Undo in the run summary. A
+phone or another device cannot set the mode (`permissions.setMode` is a desktop RPC). Remote A2A
+callers keep their published mode (Read-only or Ask, `remoteCallVerdict`). The agents' own guide
+still tells them to draw in the open Revit / AutoCAD document and never through DXF / DWG / RVT files.
 
-- `read` tools, staged proposals (Apply stays the user's), self-approving Hub tools;
-- file writes inside the project folder that the Core keeps an undo snapshot of (`files.write`:
-  `ToolDef.fileWrite.undo`; the write goes through the change set as a `written` item, with Undo
-  in the run summary and the change set panel); staging is not forced;
-- an external agent's ACP `edit` and `fs/write_text_file` inside the project and not protected
-  (for the Assistant only, so not in this release);
-- live host tools of class `write` on the open Revit or AutoCAD document (`hostScope: "document"`,
-  one Undo step in the host).
-
-These **always ask**, and a rule from an approval card cannot unlock them (only a rule the user adds
-in Settings that names the tool exactly, or for execute / network the class, can): `destructive`
-(delete elements, entities or layers, purge, delete files), `execute` (run_command,
-send_code_to_revit, script tools, an external agent's shell, package installs), `network` (fetch,
-upload, APS download, the cloud page reader), host tools that work on files (`hostScope: "file"`:
-open, new, save, close, rename, import_from_drawing, attach_xref and underlays, export_*, publish_*,
-load_family, manage_document, reload_addin, …), MCP tools without annotations, ACP kinds `other` and
-`move`, writes outside the project folder or without an undo snapshot (PDF export and combine),
-and everything that has its own card: handoffs, memory proposals, cloud fallback consent,
-credentials and settings. **Protected paths are denied** (not asked) in every mode, for every file
-write a tool or an agent names: `.git`, `.claude`, `.codex`, `.agents` (any folder level),
-`mcp.json`, `permissions.json`, `policy.json`, and writing `*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`
-(agents work in the open document instead; reading a DXF is fine). "Inside the project" means every
-target path resolves inside the project folder.
-
-Limits per run (`AUTO_APPROVE_LIMITS`): no cap on how many calls the mode approves (the owner
-asked for none); a **circuit breaker**: 3 denials or tool errors in a
-row, or 20 in one run, put the chat back to Ask and publish `permission.mode` (`by: "breaker"`), shown
-under the composer. The **taint rule** (9.5): once a run read outside content (a PDF, a web page, an
-MCP result, Revit or AutoCAD text), `network` and `execute` calls ask even with an allow rule. While
-Auto-approve is on, the composer shows an "Auto-approve on" chip with Stop (cancels the run). Every
-auto-approved call has `permission.auto: true` in `tool.call`; the run summary lists them in an
-"Auto-approved (N)" row (tool, arguments, reason, Undo for file writes). The IT policy can turn it
+While Auto-approve is on, the composer shows an "Auto-approve on" chip with Stop (cancels the run).
+Every auto-approved call has `permission.auto: true` in `tool.call`; the run summary lists them in
+an "Auto-approved (N)" row (tool, arguments, reason, Undo for file writes). The IT policy can turn it
 off (`autoApprove: "off"` caps every chat at Ask; `maxMode` still caps too).
+
+In **Ask**, the guards below still apply: `destructive`, `execute`, `network`, file-level host
+tools, MCP tools without annotations and ACP `other` / `move` always ask, and a rule from an approval
+card cannot unlock them (only a rule the user adds in Settings that names the tool, or for execute /
+network the class); once a run read outside content (9.5) network and execute ask even with an allow
+rule; protected paths are denied.
 
 **Built (v1).** The decision is a pure function, `decidePermission` in `packages/protocol`, so the
 Core decides with it and Settings shows the same reason for every tool:

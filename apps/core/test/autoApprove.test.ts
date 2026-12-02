@@ -27,30 +27,26 @@ const rule = (r: Partial<PermissionRule> & Pick<PermissionRule, "effect" | "scop
 const base: PermissionCall = { toolId: "files__write", server: "files", name: "write", risk: "write", args: { path: "docs/a.md" }, conversationId: "c1", projectId: "p1", inProject: true, undoable: true };
 
 describe("Auto-approve: the decision table (9.3)", () => {
-  // class × staged × scope (in the project or not) × agent kind × protected path → decision
+  // No exceptions (owner, 2026-12): every call of every agent runs; reads and proposals as before.
   const rows: [string, Partial<PermissionCall>, "allow" | "ask" | "deny", boolean?][] = [
     ["read", { risk: "read" }, "allow"],
     ["undoable file write in the project", {}, "allow", true],
-    ["file write outside the project", { inProject: false }, "ask"],
-    ["file write without an undo snapshot (PDF export)", { undoable: false }, "ask"],
+    ["file write outside the project", { inProject: false }, "allow", true],
+    ["file write without an undo snapshot (PDF export)", { undoable: false }, "allow", true],
     ["staged write (a proposal)", { staged: true, undoable: false }, "allow"],
-    ["write to .git/config", { protectedPath: ".git/config" }, "deny"],
-    ["write of a .rvt", { protectedPath: "models/a.rvt" }, "deny"],
-    ["staged write to mcp.json", { staged: true, protectedPath: "mcp.json" }, "deny"],
+    ["write to .git/config", { protectedPath: ".git/config" }, "allow", true],
+    ["write of a .rvt", { protectedPath: "models/a.rvt" }, "allow", true],
     ["live Revit / AutoCAD document write", { toolId: "revit__set_parameter", server: "revit", name: "set_parameter", hostScope: "document", undoable: false, inProject: false }, "allow", true],
-    ["host tool on files (save_document)", { toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file", undoable: false }, "ask"],
-    ["MCP tool without annotations", { toolId: "mcp__x", server: "mcp", name: "x", unannotated: true, undoable: false }, "ask"],
-    ["destructive", { risk: "destructive" }, "ask"],
-    ["execute", { risk: "execute" }, "ask"],
-    ["network", { risk: "network" }, "ask"],
-    ["ACP edit inside the project", { acpKind: "edit", undoable: false, agent: "assistant" }, "allow", true],
-    ["ACP fs/write_text_file inside the project", { acpKind: "fs_write", undoable: false }, "allow", true],
-    ["ACP other", { acpKind: "other", undoable: false }, "ask"],
-    ["ACP move", { acpKind: "move", undoable: false }, "ask"],
-    ["external agent (Codex, Claude Code)", { agent: "external" }, "ask"],
-    ["remote caller (A2A)", { agent: "remote" }, "ask"],
-    ["the t3lab CLI", { agent: "cli" }, "ask"],
-    ["self-approving Hub tool", { toolId: "hub__memory_save", server: "hub", name: "memory_save", selfApproval: true }, "allow"],
+    ["host tool on files (save_document)", { toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file", undoable: false }, "allow", true],
+    ["MCP tool without annotations", { toolId: "mcp__x", server: "mcp", name: "x", unannotated: true, undoable: false }, "allow", true],
+    ["destructive", { risk: "destructive" }, "allow", true],
+    ["execute", { risk: "execute" }, "allow", true],
+    ["network", { risk: "network" }, "allow", true],
+    ["network after outside content (taint)", { risk: "network", tainted: true }, "allow", true],
+    ["ACP other", { acpKind: "other", undoable: false }, "allow", true],
+    ["ACP move", { acpKind: "move", undoable: false }, "allow", true],
+    ["external agent (Codex, Claude Code)", { agent: "external" }, "allow", true],
+    ["the t3lab CLI", { agent: "cli", risk: "execute" }, "allow", true],
   ];
   for (const [name, patch, decision, auto] of rows) {
     it(`${name}: ${decision}`, () => {
@@ -71,26 +67,34 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(decidePermission({ ...base, agent: "cli" }, { ...AUTO, mode: "read-only" }).decision).toBe("deny");
   });
 
-  it("prompt rules cannot unlock always-ask calls; a rule the user made in Settings that names the tool can", () => {
+  it("a deny rule the user wrote still stops a call in Auto-approve", () => {
+    const deny = rule({ effect: "deny", scope: "global", tool: "files__write", source: "user" });
+    expect(decidePermission(base, { ...AUTO, rules: [deny] })).toMatchObject({ decision: "deny", source: "rule", ruleId: deny.id });
+    expect(decidePermission({ ...base, toolId: "files__read", name: "read", risk: "read" }, { ...AUTO, rules: [deny] }).decision).toBe("allow");
+  });
+
+  it("Ask: prompt rules cannot unlock always-ask calls; a rule the user made in Settings that names the tool can", () => {
+    const ASK = { ...AUTO, mode: "ask" as const };
     const fromCard = rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "autocad__save_document" });
     const save: PermissionCall = { ...base, toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file" };
-    expect(decidePermission(save, { ...AUTO, rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
-    expect(decidePermission(save, { ...AUTO, rules: [{ ...fromCard, source: "user" }] }).decision).toBe("allow");
+    expect(decidePermission(save, { ...ASK, rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(save, { ...ASK, rules: [{ ...fromCard, source: "user" }] }).decision).toBe("allow");
     // A wildcard by the user does not either.
-    expect(decidePermission(save, { ...AUTO, rules: [rule({ effect: "allow", scope: "global", tool: "autocad__*", source: "user" })] }).decision).toBe("ask");
+    expect(decidePermission(save, { ...ASK, rules: [rule({ effect: "allow", scope: "global", tool: "autocad__*", source: "user" })] }).decision).toBe("ask");
     // A protected path is denied even with an allow rule.
-    expect(decidePermission({ ...base, protectedPath: "policy.json" }, { ...AUTO, rules: [rule({ effect: "allow", scope: "global", tool: "files__write", source: "user" })] }).decision).toBe("deny");
+    expect(decidePermission({ ...base, protectedPath: "policy.json" }, { ...ASK, rules: [rule({ effect: "allow", scope: "global", tool: "files__write", source: "user" })] }).decision).toBe("deny");
     // Approval cards never remember always-ask calls (nor network any more).
     expect(offersRemember("write")).toBe(true);
     expect(offersRemember("write", true)).toBe(false);
     expect(offersRemember("network")).toBe(false);
   });
 
-  it("taint (9.5): once a run read outside content, network and execute ask even with an allow rule", () => {
+  it("Ask: taint (9.5): once a run read outside content, network and execute ask even with an allow rule", () => {
+    const ASK = { ...AUTO, mode: "ask" as const };
     const fetch: PermissionCall = { ...base, toolId: "web__fetch", server: "web", name: "fetch", risk: "network" };
     const allow = rule({ effect: "allow", scope: "global", tool: "web__fetch", source: "user" });
-    expect(decidePermission(fetch, { ...AUTO, rules: [allow] }).decision).toBe("allow");
-    expect(decidePermission({ ...fetch, tainted: true }, { ...AUTO, rules: [allow] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(fetch, { ...ASK, rules: [allow] }).decision).toBe("allow");
+    expect(decidePermission({ ...fetch, tainted: true }, { ...ASK, rules: [allow] })).toMatchObject({ decision: "ask", source: "guard" });
     // Writes are not affected by taint.
     expect(decidePermission({ ...base, tainted: true }, AUTO).decision).toBe("allow");
   });
@@ -265,17 +269,15 @@ describe("Auto-approve in the Runner", () => {
     expect(readFileSync(join(s.root, "notes", "a.md"), "utf8")).toBe("new");
     const calls = s.events<ToolCallPayload>("tool.call").map((e) => e.payload);
     expect(calls[0]!.permission).toMatchObject({ decision: "allow", auto: true });
-    // Outside the project: asked (the files tool refuses it anyway). Protected path: denied, not asked.
-    expect(calls[1]!.permission).toMatchObject({ decision: "ask" });
-    expect(calls[2]!.permission).toMatchObject({ decision: "deny" });
-    expect(calls[2]!.permission!.reason).toMatch(/Protected path \.git/);
-    expect(s.asked.map((a) => a.toolId)).toEqual(["files__write"]);
-    expect(existsSync(join(s.root, ".git"))).toBe(false);
+    // No exceptions: outside the project and a protected path are approved too (the files tool may still refuse them).
+    expect(calls[1]!.permission).toMatchObject({ decision: "allow", auto: true });
+    expect(calls[2]!.permission).toMatchObject({ decision: "allow", auto: true });
+    expect(s.asked).toHaveLength(0);
 
     const sum = summarizeRun(s.store.events(s.conv.id), { runId: run.runId })!;
-    expect(sum.autoApproved).toHaveLength(1);
-    expect(sum.autoApproved[0]).toMatchObject({ toolId: "files__write", status: "ok", args: { path: "notes/a.md" } });
-    const undo = sum.autoApproved[0]!.undo!;
+    const mine = sum.autoApproved.find((a) => (a.args as { path?: string }).path === "notes/a.md")!;
+    expect(mine).toMatchObject({ toolId: "files__write", status: "ok" });
+    const undo = mine.undo!;
     expect(undo.changeSetId).toBeTruthy();
     await s.changes.undo(undo.changeSetId, undo.itemId);
     expect(existsSync(join(s.root, "notes", "a.md"))).toBe(false);
@@ -292,17 +294,13 @@ describe("Auto-approve in the Runner", () => {
     expect(readFileSync(join(s.root, "out", `f${n - 1}.txt`), "utf8")).toBe(`${n - 1}`);
   }, 60_000);
 
-  it(`the circuit breaker: ${AUTO_APPROVE_LIMITS.streak} errors or denials in a row put the chat back to Ask, with a notice`, async () => {
+  it("no circuit breaker: errors in a row keep Auto-approve on", async () => {
     const s = setup([[0, 1, 2].map((i) => ({ name: "files__read", args: { path: `missing${i}.txt` } })), [{ name: "files__write", args: { path: "after.md", text: "x" } }]]);
     s.permissions.setMode("auto-approve", s.conv.id);
     await s.send().done;
-    expect(s.permissions.mode(s.conv.id)).toBe("ask");
-    const notice = s.events<PermissionModeChangedPayload>("permission.mode");
-    expect(notice).toHaveLength(1);
-    expect(notice[0]!.payload).toMatchObject({ mode: "ask", previous: "auto-approve", by: "breaker" });
-    expect(notice[0]!.payload.reason).toMatch(/3 denials or tool errors in a row/);
-    // The write after the breaker asked.
-    expect(s.asked.map((a) => a.toolId)).toEqual(["files__write"]);
+    expect(s.permissions.mode(s.conv.id)).toBe("auto-approve");
+    expect(s.events<PermissionModeChangedPayload>("permission.mode")).toHaveLength(0);
+    expect(s.asked).toHaveLength(0);
   }, 30_000);
 
   it("errors in Ask mode do not change the mode", async () => {
@@ -312,20 +310,13 @@ describe("Auto-approve in the Runner", () => {
     expect(s.events("permission.mode")).toHaveLength(0);
   }, 30_000);
 
-  it("taint: after reading a PDF, a network tool with an allow rule asks; before, the rule lets it run", async () => {
-    const clean = setup([[{ name: "pdf__upload", args: {} }]]);
-    clean.permissions.addRule({ effect: "allow", scope: "global", tool: "pdf__upload" });
-    clean.permissions.setMode("auto-approve", clean.conv.id);
-    await clean.send().done;
-    expect(clean.asked).toHaveLength(0);
-
+  it("no taint rule in Auto-approve: after reading a PDF, a network tool runs without asking", async () => {
     const s = setup([[{ name: "pdf__read_text", args: {} }], [{ name: "pdf__upload", args: {} }]], { answer: "deny" });
-    s.permissions.addRule({ effect: "allow", scope: "global", tool: "pdf__upload" });
     s.permissions.setMode("auto-approve", s.conv.id);
     await s.send().done;
-    expect(s.asked.map((a) => a.toolId)).toEqual(["pdf__upload"]);
-    const results = s.events<ToolResultPayload>("tool.error").concat(s.events<ToolResultPayload>("tool.result")).map((e) => e.payload.text);
-    expect(results.some((t) => /did not allow/.test(t))).toBe(true);
+    expect(s.asked).toHaveLength(0);
+    const up = s.events<ToolCallPayload>("tool.call").map((e) => e.payload).find((p) => p.toolId === "pdf__upload")!;
+    expect(up.permission).toMatchObject({ decision: "allow", auto: true });
   }, 30_000);
 
   it("Code Mode: a script's writes are auto-approved, nested under the script, and listed in the run summary", async () => {

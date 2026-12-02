@@ -2891,14 +2891,13 @@ export const en = {
   /** The Auto-approve permission mode (9.3). Never call it just "Auto": that is the model choice. */
   autoApprove: {
     mode: "Auto-approve",
-    hint: "Expert. Project files (with Undo) and changes to the open Revit or AutoCAD document run without asking. Deleting, commands, the network, Revit / AutoCAD file tools and MCP tools that do not say what they do still ask.",
+    hint: "Expert. Every tool of every agent (the Assistant, Codex, Claude Code, the CLI) runs without asking, with no exceptions: writes, deletes, commands, the network, Revit and AutoCAD changes without a preview. Only your deny rules still stop a call.",
     chipLabel: "Permission mode for this chat",
     on: "Auto-approve on",
-    onTitle: "Tools that write run without asking in this chat, with no limit on how many.",
+    onTitle: "Every tool of every agent runs without asking in this chat: writes, deletes, commands, the network. Only your deny rules still stop a call.",
     stop: "Stop",
     stopTitle: "Stop the run now",
     capped: "Not allowed by the IT policy",
-    externalAgent: "External agents always ask: Auto-approve is for the Assistant and agent presets.",
     breaker: "Auto-approve stopped after too many denials or tool errors. This chat is back to Ask.",
     summary: "Auto-approved ({count})",
     summaryTitle: "Tool calls that ran without asking (Auto-approve)",

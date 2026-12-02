@@ -1614,7 +1614,7 @@ export function ChatView() {
                 </button>
               </Segmented>
               {!groupRun && (
-                <PermissionModeChip mode={chatMode} policy={perm?.policy ?? {}} external={!!agent && agent.kind !== "native"} running={!!thread.activeRun}
+                <PermissionModeChip mode={chatMode} policy={perm?.policy ?? {}} running={!!thread.activeRun}
                   onPick={pickMode} onStop={() => thread.activeRun && void core.call("run.cancel", { runId: thread.activeRun.runId })} />
               )}
               <span className="grow" />
