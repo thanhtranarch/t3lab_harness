@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 - **Compact now.** The Context Inspector has a "Compact now" button: the chat's model summarises the older turns at once and keeps the recent ones whole, and the panel says how many turns and tokens it saved.
 - **Export a chat as Markdown.** A button in the chat header saves the chat as a `.md` file: who said what, the tools each answer used, and the summaries of compacted turns.
 - **A draft per chat.** What you type stays with its chat: switching chats keeps each draft, and a new chat has its own.
