@@ -82,9 +82,12 @@ const listDir = (dir: string): string[] => {
  */
 export function pathIndex(env: NodeJS.ProcessEnv): Set<string> {
   const names = new Set<string>();
-  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) if (dir) for (const f of listDir(dir)) names.add(f.toLowerCase());
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) if (dir && !STAND_IN_DIRS.test(dir)) for (const f of listDir(dir)) names.add(f.toLowerCase());
   return names;
 }
+
+/** PATH folders whose programs only stand in for an app: VS Code's bin\copilot-shim has a `copilot` that says the Copilot CLI is not installed. */
+const STAND_IN_DIRS = /[\\/]copilot-shim[\\/]?$/i;
 
 /** A command on PATH, by name (Windows: with a PATHEXT extension; an extensionless shim does not count). */
 function onPath(command: string, names: Set<string>, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {

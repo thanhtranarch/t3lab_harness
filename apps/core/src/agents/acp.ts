@@ -166,8 +166,14 @@ export class AcpAgent implements AgentRuntime {
     return !this.notice || !!this.opts.state?.noticeAccepted(this.cfg.id);
   }
 
+  /** The agent's program, unless what PATH has under its name is only a stand-in (meta.standIns). */
+  private program(env: NodeJS.ProcessEnv, fresh = false): string | undefined {
+    const p = findProgram(this.cfg.command, env, process.platform, { fresh });
+    return p && this.opts.meta?.standIns?.test(p) ? undefined : p;
+  }
+
   get descriptor(): AgentDescriptor {
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = this.program({ ...process.env, ...this.cfg.env });
     const enabled = this.enabled;
     const detail = !enabled ? "turned off" : !program ? `${this.cfg.command} was not found` : !this.noticeAccepted ? "waiting for you to read its notice" : undefined;
     return {
@@ -200,7 +206,7 @@ export class AcpAgent implements AgentRuntime {
   /** Passive health (5.5): find the program and run only `--version`; never a session or a login. */
   async check(): Promise<AgentCheck> {
     const env = { ...process.env, ...this.cfg.env };
-    const program = findProgram(this.cfg.command, env, process.platform, { fresh: true });
+    const program = this.program(env, true);
     const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env, process.platform, { fresh: true })) || program;
     if (!cli) return { error: `${this.cfg.command} was not found` };
     const version = await new Promise<AgentCheck>((resolve) => {
@@ -229,7 +235,7 @@ export class AcpAgent implements AgentRuntime {
   async start(opts: AgentStartOptions): Promise<AgentSession> {
     if (!opts.cwd) throw new Error(`${this.cfg.name} works in the project folder: set one in the project settings first.`);
     if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
+    const program = this.program({ ...process.env, ...this.cfg.env }, true);
     if (!program) throw new Error(`${this.cfg.command} was not found`);
     const s = new AcpSession(this.cfg, program, opts.cwd, this.opts, opts.hubServer);
     await s.open();

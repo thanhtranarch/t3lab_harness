@@ -12,7 +12,9 @@ import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import { SkillProposalCard } from "./LearningParts";
 import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } from "@t3lab/protocol";
-import type { Pipeline } from "@t3lab/protocol";
+import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
+import { AgentPicker, AgentPickCard } from "./AgentPicker";
+import { parsePick, type PickAsk } from "./agentGroups";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
@@ -290,7 +292,13 @@ export function ChatView() {
   const [model, setModel] = useState<string>("");
   const [modelError, setModelError] = useState<string>();
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
+  /** Agents that can answer now (the chat's choices); allAgents also has the off and missing ones for the picker. */
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
+  const [allAgents, setAllAgents] = useState<AgentDescriptor[]>([]);
+  /** Apps that can use T3Lab (Connections → Use T3Lab in other apps), for the picker's last group. */
+  const [mcpApps, setMcpApps] = useState<McpClientInfo[]>([]);
+  /** A picker option that is not a ready agent: its action shows in the composer. */
+  const [pickAsk, setPickAsk] = useState<PickAsk>();
   const [agentId, setAgentId] = useState("native");
   /** When each chat's external agent was last warmed, so a pick or an open does not warm it again at once. */
   const warmedAt = useRef(new Map<string, number>());
@@ -875,8 +883,9 @@ export function ChatView() {
   };
 
   useEffect(() => {
-    // Only agents that can answer now; the rest are turned on in Connections.
-    core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id === "native" || x.status === "ready"))).catch(() => {});
+    // Every agent: the ready ones are the chat's choices, the rest show in the picker with what they need.
+    core.call("agents.list", {}).then((a) => (setAllAgents(a), setAgents(a.filter((x) => x.id === "native" || x.status === "ready")))).catch(() => {});
+    core.call("mcpClients.list", {}).then(setMcpApps).catch(() => {});
     // "Auto" is offered once the user has accepted a routing table (P1).
     core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);
@@ -1547,14 +1556,36 @@ export function ChatView() {
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
               placeholder={groupRun ? t("chat.groupSayPh") : t("chat.promptPh")} />
+            {pickAsk && (
+              <AgentPickCard ask={pickAsk} all={allAgents} apps={mcpApps} onClose={() => setPickAsk(undefined)}
+                onOpenConnections={(section) => { location.hash = section; app.setView("connections"); }}
+                onApp={(x) => setMcpApps((list) => list.map((y) => (y.id === x.id ? x : y)))}
+                onAgent={(x) => {
+                  setAllAgents((list) => list.map((y) => (y.id === x.id ? x : y)));
+                  if (x.status !== "ready") return setPickAsk({ kind: "on", id: x.id });
+                  setAgents((list) => [...list.filter((y) => y.id !== x.id), x]);
+                  setPickAsk(undefined);
+                  setAgentId(x.id);
+                  void warmAgent(x.id, current);
+                }} />
+            )}
             <div className="foot">
-              {(agents.length > 1 || routerOn) && (
-                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => { setAgentId(e.target.value); void warmAgent(e.target.value, current); }} title={auto ? t("route.autoNote") : agent?.description}>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}{agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}</option>
-                  ))}
-                  {routerOn && <option value={AUTO_AGENT_ID}>{t("route.auto")}</option>}
-                </select>
+              {(allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
+                <AgentPicker ref={agentPicker} value={agentId} all={allAgents} apps={mcpApps} title={auto ? t("route.autoNote") : agent?.description}
+                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})}
+                  label={(a) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`}
+                  onChange={(v) => {
+                    const p = parsePick(v);
+                    if ("agent" in p) {
+                      setPickAsk(undefined);
+                      setAgentId(p.agent);
+                      void warmAgent(p.agent, current);
+                    } else if ("ask" in p) setPickAsk(p.ask);
+                    else {
+                      location.hash = "apps";
+                      app.setView("connections");
+                    }
+                  }} />
               )}
               {usesModel && (
                 <>

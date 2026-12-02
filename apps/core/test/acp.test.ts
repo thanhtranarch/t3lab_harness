@@ -1,6 +1,6 @@
 import { DEFAULT_GUARDS, type GuardSettings } from "@t3lab/protocol";
 import type { AgentStatusPayload, BusEvent, MessageCreatedPayload, PermissionRequestedPayload, RunFailedPayload, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,6 +96,23 @@ describe("agents.json", () => {
     expect(new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "no-such-agent-xyz was not found" });
     expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off" });
     expect(new AcpAgent(cfg(), { clientVersion: "t" }).descriptor).toMatchObject({ kind: "acp", status: "ready", caps: { choosesModel: false } });
+  });
+
+  it("does not count VS Code's copilot stand-in as the Copilot CLI", async () => {
+    const { KNOWN_AGENTS } = await import("../src/agents/known.js");
+    const copilot = KNOWN_AGENTS.find((k) => k.config.id === "copilot")!;
+    const root = mkdtempSync(join(tmpdir(), "t3-shim-"));
+    const shim = join(root, "copilot-shim");
+    const real = join(root, "npm");
+    for (const dir of [shim, real]) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "copilot"), "");
+      writeFileSync(join(dir, "copilot.cmd"), "");
+    }
+    const at = (dir: string) => new AcpAgent({ ...copilot.config, enabled: true, env: { PATH: dir } }, { clientVersion: "t", meta: copilot.meta }).descriptor;
+    expect(at(shim).program).toBeUndefined();
+    expect(at(shim).detail).toBe("copilot was not found");
+    expect(at(real).program).toContain(join(real, "copilot"));
   });
 
   it("lists each PATH folder once and again in the background, so agents.list stays fast; a check or a start looks again", async () => {

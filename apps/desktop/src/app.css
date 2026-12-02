@@ -1648,3 +1648,18 @@ body:has(.remote-pair) { overflow: auto; }
 .skel-lead { width: min(560px, 75%); height: 14px; margin: var(--t3-sp-5) 0 var(--t3-sp-7); }
 .skel-rows { display: grid; gap: var(--t3-sp-3); }
 .skel-row { height: 32px; }
+
+/* Agents: grouped like the chat's picker (ready, installed but off, not installed). */
+.agent-group + .agent-group { margin-top: var(--t3-sp-5); }
+.conn-group { display: flex; align-items: center; margin: 0 0 var(--t3-sp-3); }
+.conn-row--focus { box-shadow: inset 2px 0 0 var(--t3-focus); }
+.agent-deleg { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; font-size: var(--t3-fs-sm); }
+.agent-install { margin: 0; font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+.agent-row .agent-notice { margin-top: var(--t3-sp-3); }
+
+/* The composer's answer to a picker option that is not a ready agent: turn on, install, connect. */
+.pick-card { display: grid; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border: 1px solid var(--t3-line); font-size: var(--t3-fs-sm); }
+.pick-card-text { margin: 0; }
+.pick-card-actions { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.pick-card--notice { padding: 0; border: 0; background: none; }
+.pick-card--notice .agent-notice { margin-top: 0; }
