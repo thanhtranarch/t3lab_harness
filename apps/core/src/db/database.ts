@@ -186,6 +186,22 @@ const MIGRATIONS: string[] = [
      error TEXT
    );
    CREATE INDEX a2a_audit_ts ON a2a_audit(ts);`,
+  // Pinned memories are always sent (7.3); the others by relevance within the memory budget.
+  `ALTER TABLE memory ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
+  // Skill proposals of agents and of the learning review: they wait for the user like memory proposals.
+  `CREATE TABLE skill_proposal (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     action TEXT NOT NULL,
+     slug TEXT NOT NULL,
+     body_json TEXT NOT NULL,
+     status TEXT NOT NULL,
+     run_id TEXT,
+     conversation_id TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX skill_proposal_status ON skill_proposal(status, created_at);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

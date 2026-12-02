@@ -83,7 +83,9 @@ import type { SecretSink } from "./aps/secretSink.js";
 import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
-import { POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
+import { SkillProposals } from "./skills/proposals.js";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
 
@@ -127,6 +129,10 @@ export interface Core {
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
+  /** Skill proposals of agents and the learning review (11). */
+  skillProposals: SkillProposals;
+  /** The post-run learning review (7.6), off by default. */
+  learning: LearningReview;
   close(): Promise<void>;
 }
 
@@ -479,8 +485,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     projectFolder: (id) => store.getProject(id)?.rootFolder || null,
   });
   // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
-  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined));
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined), frequentTools: (projectId) => store.frequentTools(projectId) });
+  // Skill proposals (11): agents propose a new skill or a patch (skills.propose, skill_propose in the Hub); the user applies it.
+  const skillProposals = new SkillProposals(db, skills, {
+    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+    userSkills: opts.skillsDir !== undefined ? opts.skillsDir !== null : !opts.db,
+    bus,
+  });
+  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined, { proposals: skillProposals, run: (runId) => runnerRef?.run(runId) }));
+  const context = new ContextEngine({
+    store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined),
+    frequentTools: (projectId) => store.frequentTools(projectId),
+    // Memory retrieval (7.3) with the project's own local embedding model, when it has one.
+    embed: (projectId, texts, kind, signal) => kb.embedLocal(projectId, texts, kind, signal),
+  });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
 
@@ -511,6 +528,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   team.start();
   const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant } });
   runnerRef = runner;
+  // Post-run learning review (7.6): off by default; settings in learning.json (memory only in tests).
+  const learning = new LearningReview({
+    store, bus, providers, memories, proposals: skillProposals, skills,
+    agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
+    settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
+  }).start();
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
@@ -556,7 +579,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
-    policy, network, team,
+    policy, network, team, skillProposals, learning,
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
   corePort = server.port;
@@ -664,8 +687,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
     team,
+    skillProposals,
+    learning,
     close: async () => {
       team.stop();
+      learning.close();
       policyWatcher?.close();
       if (discoveryFile) rmSync(discoveryFile, { force: true });
       apsAuth.close();

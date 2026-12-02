@@ -16,6 +16,10 @@ export interface SkillDraft {
   projectId: string;
   body: string;
   truncated: boolean;
+  /** "Save this run as a skill": a name and description from the run's request. */
+  name?: string;
+  description?: string;
+  fromRun?: boolean;
 }
 
 /** What the project dialog opens on: the open project's settings (optionally at the folder), or a new project. */

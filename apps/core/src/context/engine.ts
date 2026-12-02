@@ -15,7 +15,10 @@ import {
   attachmentLimits,
   loadedTools,
   planToolLoading,
+  cosine,
+  memoryChars,
   modelKeyOf,
+  selectMemories,
   pdfProviderLimits,
   toolsWindowWarning,
   withProviderDefaults,
@@ -25,6 +28,7 @@ import {
   type ContextCompactedPayload,
   type ContextSettings,
   type ContextSnapshot,
+  type MemorySelection,
   type MessageAttachment,
   type ModelInfo,
   type ProviderAdapter,
@@ -92,7 +96,24 @@ export interface ContextDeps {
   skillIndex?: (projectId: string | null) => string | undefined;
   /** The tools a project uses most, most used first (always loaded when tools load on demand). */
   frequentTools?: (projectId: string | null) => string[];
+  /**
+   * Vectors from the project's own local embedding model (a knowledge base's, on this PC or the
+   * LAN), for memory retrieval (7.3). Without it, or when it gives none: keyword overlap.
+   */
+  embed?: (projectId: string, texts: string[], kind: "query" | "passage", signal?: AbortSignal) => Promise<{ model: string; vectors: number[][] } | undefined>;
 }
+
+/** The text of the newest user message: what memories are ranked against (7.3). */
+export function lastUserText(turns: readonly Turn[]): string {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const m = turns[i]!.messages.find((x) => x.role === "user");
+    if (m) return m.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").slice(0, 4000);
+  }
+  return "";
+}
+
+/** Memory vectors kept per model, memory and version. */
+const MAX_MEMORY_VECTORS = 4000;
 
 /** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
 export interface WindowInfo {
@@ -136,8 +157,45 @@ export class ContextEngine {
   /** Model info per account and model, from listModels (null: the provider does not list it). */
   private readonly models = new Map<string, ModelInfo | null>();
   private readonly snapshots = new Map<string, ContextSnapshot>();
+  private readonly memVectors = new Map<string, number[]>();
 
   constructor(private readonly d: ContextDeps) {}
+
+  /** Pinned + top-k within the memory budget (7.3): keyword overlap, or the embedding scores when given. */
+  selectMemories(projectId: string | null, query: string, scores?: ReadonlyMap<string, number>): MemorySelection {
+    const set = this.d.settings();
+    return selectMemories(this.d.memories.active(projectId), query, { topK: set.memoryTopK, capChars: set.memoryCapChars, ...(scores ? { scores } : {}) });
+  }
+
+  /**
+   * Similarity of each unpinned memory to the newest message, from the project's local embedding
+   * model; undefined when everything fits anyway, there is no such model, or it fails.
+   */
+  private async memoryScores(s: ConvState, signal?: AbortSignal): Promise<Map<string, number> | undefined> {
+    if (!this.d.embed || !s.projectId) return undefined;
+    const set = this.d.settings();
+    const all = this.d.memories.active(s.projectId);
+    const rest = all.filter((m) => !m.pinned);
+    if (rest.length <= set.memoryTopK && memoryChars(all) <= set.memoryCapChars) return undefined;
+    const query = lastUserText(s.turns);
+    if (!query.trim()) return undefined;
+    try {
+      const q = await this.d.embed(s.projectId, [query], "query", signal);
+      const qv = q?.vectors[0];
+      if (!q || !qv?.length) return undefined;
+      const key = (m: { id: string; updatedAt: string }) => `${q.model}|${m.id}|${m.updatedAt}`;
+      const missing = rest.filter((m) => !this.memVectors.has(key(m)));
+      if (missing.length) {
+        const v = await this.d.embed(s.projectId, missing.map((m) => m.body), "passage", signal);
+        if (!v || v.model !== q.model) return undefined;
+        missing.forEach((m, i) => this.memVectors.set(key(m), v.vectors[i]!));
+        while (this.memVectors.size > MAX_MEMORY_VECTORS) this.memVectors.delete(this.memVectors.keys().next().value!);
+      }
+      return new Map(rest.map((m) => [m.id, cosine(qv, this.memVectors.get(key(m)) ?? [])]));
+    } catch {
+      return undefined;
+    }
+  }
 
   /** Caches a model list the UI just asked for, so the meter and the limits need no call of their own. */
   rememberModels(accountId: string, models: ModelInfo[]): void {
@@ -230,12 +288,14 @@ export class ContextEngine {
     return plan ? { tools: plan.offered, toolIndex: { text: plan.instructions, loaded: plan.loaded, indexed: plan.indexed } } : { tools: all };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; toolIndex?: ToolIndexInfo; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
+  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; toolIndex?: ToolIndexInfo; pending?: MessageAttachment[]; nativePdf?: boolean; memories?: MemorySelection }): Assembled {
+    const mem = o.memories ?? this.selectMemories(s.projectId, lastUserText(s.turns));
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
       ...(o.tools?.some((t) => t.name === "skills__use") && this.d.skillIndex?.(s.projectId) ? { skills: this.d.skillIndex(s.projectId)! } : {}),
-      memories: this.d.memories.active(s.projectId),
+      memories: mem.selected,
+      ...(mem.left ? { memoriesLeft: mem.left } : {}),
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,
       ...(o.tools ? { tools: o.tools } : {}),
@@ -270,8 +330,10 @@ export class ContextEngine {
   async prepare(input: PrepareInput): Promise<ChatMessage[]> {
     const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}), ...(input.toolIndex ? { toolIndex: input.toolIndex } : {}) };
     const w = await this.limitsOf(input.accountId, input.model, true);
-    const opts = { ...base, nativePdf: w.nativePdf };
     let s = this.load(input.conversationId, undefined);
+    // Memories: pinned + top-k for the newest message, by the project's local embeddings when it has some (7.3).
+    const scores = await this.memoryScores(s, input.signal);
+    const opts = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores) };
     let a = this.build(s, opts);
     const set = this.d.settings();
     // An assumed window never triggers a summary: the guess could be far too small.
@@ -338,7 +400,7 @@ export class ContextEngine {
    */
   handoff(conversationId: string, o: { fromLabel: string; toLabel: string; note?: string; changeSets: ChangeSet[] }): { text: string; tokens: number } {
     const s = this.load(conversationId, undefined);
-    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.d.memories.active(s.projectId) });
+    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.selectMemories(s.projectId, lastUserText(s.turns)).selected });
   }
 
   /** The snapshot of the last request sent in this chat. */

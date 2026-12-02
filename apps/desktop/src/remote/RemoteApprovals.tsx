@@ -73,9 +73,9 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
     core.call("question.respond", { questionId, answer: text }).then(() => props.onResolved(questionId), (e: Error) => setError(e.message));
   };
   const memory = {
-    accept: (id: string) => core.call("memory.update", { id, status: "active" }).then(() => props.onResolved(id)),
-    edit: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean) =>
-      core.call("memory.update", { id: e.payload.memory.id, body, kind, projectId: inProject ? (e.payload.memory.projectId ?? null) : null, status: "active" }).then(() => props.onResolved(e.payload.memory.id)),
+    accept: (id: string, acceptFlagged = false) => core.call("memory.update", { id, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => props.onResolved(id)),
+    edit: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean, acceptFlagged = false) =>
+      core.call("memory.update", { id: e.payload.memory.id, body, kind, projectId: inProject ? (e.payload.memory.projectId ?? null) : null, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => props.onResolved(e.payload.memory.id)),
     reject: (id: string) => core.call("memory.delete", { id }).then(() => props.onResolved(id)),
   };
   const review = batches?.filter((b) => b.state === "review") ?? [];
@@ -111,8 +111,8 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
   onDecide: (requestId: string, d: PermissionDecision) => void;
   onAnswer: (questionId: string, answer: string) => void;
   onConsent?: (consentId: string, d: ConsentDecision) => void;
-  onAccept?: (memoryId: string) => Promise<void>;
-  onEdit?: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean) => Promise<void>;
+  onAccept?: (memoryId: string, acceptFlagged?: boolean) => Promise<void>;
+  onEdit?: (e: BusEvent<MemoryProposedPayload>, body: string, kind: MemoryProposedPayload["memory"]["kind"], inProject: boolean, acceptFlagged?: boolean) => Promise<void>;
   onReject?: (memoryId: string) => Promise<void>;
   /** Open Revit change sets with rows to apply, from the newest chats. */
   revit?: ChangeSet[];
@@ -167,8 +167,8 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
               {chat(e.conversationId)}
               {canApprove ? (
                 <ProposalCard p={{ memory: e.payload.memory, agentLabel: e.payload.agentLabel, ...(e.payload.via ? { via: e.payload.via.label } : {}), status: "proposed" }}
-                  onAccept={() => (onAccept ?? done)(e.payload.memory.id)}
-                  onEdit={(body, kind, inProject) => (onEdit ? onEdit(e, body, kind, inProject) : done())}
+                  onAccept={(acceptFlagged) => (onAccept ? onAccept(e.payload.memory.id, acceptFlagged) : done())}
+                  onEdit={(body, kind, inProject, acceptFlagged) => (onEdit ? onEdit(e, body, kind, inProject, acceptFlagged) : done())}
                   onReject={() => (onReject ?? done)(e.payload.memory.id)} />
               ) : (
                 <section className="t3-card remember proposal" aria-label={t("hub.proposal")}>

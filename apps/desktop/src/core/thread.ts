@@ -6,6 +6,9 @@ import type {
   PermissionWhy,
   MemoryProposedPayload,
   MemoryRejectedPayload,
+  SkillProposal,
+  SkillProposedPayload,
+  SkillResolvedPayload,
   MemoryWritePayload,
   OrchestrationStatus,
   GroupEndReason,
@@ -177,6 +180,13 @@ export interface ThreadProposal {
   status: "proposed" | "accepted" | "rejected";
 }
 
+/** An agent's (or the learning review's) skill proposal and what the user did with it. */
+export interface ThreadSkillProposal {
+  proposal: SkillProposal;
+  via?: string;
+  status: SkillProposal["status"];
+}
+
 export interface ThreadMessage {
   id: string;
   role: "user" | "assistant";
@@ -215,6 +225,8 @@ export interface ThreadMessage {
   orchestrationId?: string;
   /** A card row: an agent's memory proposal (id in ThreadState.proposals). */
   proposalId?: string;
+  /** A card row: a skill proposal (id in ThreadState.skillProposals). */
+  skillProposalId?: string;
 }
 
 export interface ThreadState {
@@ -264,9 +276,11 @@ export interface ThreadState {
   proposals: Record<string, ThreadProposal>;
   /** The latest change of the chat's permission mode during a run (Auto-approve's circuit breaker). */
   modeChange?: PermissionModeChangedPayload & { seq?: number };
+  /** Skill proposals of agents and the learning review (11), by proposal id. */
+  skillProposals?: Record<string, ThreadSkillProposal>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {} };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {}, skillProposals: {} };
 
 /** A note or card row in the chat (not a message). */
 const row = (id: string, e: BusEvent, patch: Partial<ThreadMessage>): ThreadMessage => ({ id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, ...(e.runId ? { runId: e.runId } : {}), ...patch });
@@ -693,6 +707,18 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const id = (e.payload as MemoryRejectedPayload).memoryId;
       const cur = state.proposals[id];
       return cur ? { ...state, proposals: { ...state.proposals, [id]: { ...cur, status: "rejected" } } } : state;
+    }
+    case "skill.proposed": {
+      const p = e.payload as SkillProposedPayload;
+      const all = state.skillProposals ?? {};
+      if (all[p.proposal.id]) return state;
+      const sp: ThreadSkillProposal = { proposal: p.proposal, ...(p.via ? { via: p.via.label } : {}), status: "proposed" };
+      return { ...state, skillProposals: { ...all, [p.proposal.id]: sp }, messages: [...state.messages, row(`skp:${p.proposal.id}`, e, { skillProposalId: p.proposal.id })] };
+    }
+    case "skill.resolved": {
+      const p = e.payload as SkillResolvedPayload;
+      const cur = state.skillProposals?.[p.proposalId];
+      return cur ? { ...state, skillProposals: { ...state.skillProposals, [p.proposalId]: { ...cur, status: p.status } } } : state;
     }
     case "changeset.updated":
     case "changeset.applied":

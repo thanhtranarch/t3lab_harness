@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
@@ -55,6 +55,9 @@ import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
+import type { SkillProposals } from "../skills/proposals.js";
+import type { LearningReview } from "../improve/learning.js";
+import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
 import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
@@ -140,6 +143,10 @@ export interface ServerDeps {
   hostAddins?: HostAddinInstaller;
   /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
   skills?: SkillStore;
+  /** Agents' skill proposals (11). Listing, applying (skills.save) and rejecting are USER_ONLY. */
+  skillProposals?: SkillProposals;
+  /** The post-run learning review (7.6). Its settings are USER_ONLY. */
+  learning?: LearningReview;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -201,6 +208,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
+  // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
+  "skills.proposals", "skills.rejectProposal", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
   // Writes the t3lab server into other apps' MCP config files in the user's home folder.
   "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
@@ -535,6 +544,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      * memory changes only on proposals; a batch only from a saved or recent configuration, and its
      * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
      */
+    /** Project instructions go into every request of the project: the scanner (9.5) first; flagged text needs "Save anyway". */
+    const instructionsOk = (text: string | undefined, accept: boolean | undefined) => {
+      if (!text) return;
+      const flags = scanText(text).findings;
+      if (flags.length && !accept) throw new RpcFailure("bad_request", scanRefusal(flags, "the project instructions"));
+    };
     const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
       const scanRefusal = scanTablesDeviceCheck(method, q);
       if (scanRefusal) throw new RpcFailure("forbidden", scanRefusal);
@@ -699,7 +714,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
             if (method === "team.conflict") {
               const q = RequestSchemas["team.conflict"].parse(raw);
-              return d.team.resolveConflict(q.id, q.action);
+              return d.team.resolveConflict(q.id, q.action, q.acceptFlagged ?? false);
             }
             policy.require(policy.extensions());
             return await d.team.addExtension(RequestSchemas["team.addExtension"].parse(raw).id);
@@ -742,12 +757,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "project.list":
           return d.store.listProjects();
         case "project.create": {
-          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string };
+          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string; acceptFlagged?: boolean };
+          instructionsOk(q.instructions, q.acceptFlagged);
           return d.store.createProject(q.name, q.instructions ?? "", q.rootFolder ?? null);
         }
         case "project.update": {
-          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null };
-          const { id, ...patch } = q;
+          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null; acceptFlagged?: boolean };
+          const { id, acceptFlagged, ...patch } = q;
+          // Only new text is checked: instructions saved before stay as they are.
+          if (patch.instructions !== undefined && patch.instructions !== d.store.getProject(id)?.instructions) instructionsOk(patch.instructions, acceptFlagged);
           const updated = d.store.updateProject(id, patch);
           if (!updated) throw new RpcFailure("not_found", "Project not found");
           return updated;
@@ -1248,15 +1266,48 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "skills.save":
         case "skills.delete": {
           if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
-          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean };
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean };
           try {
             if (method === "skills.list") return d.skills.list(q.projectId);
-            if (method === "skills.save") return d.skills.save(q.skill!, q.createOnly);
+            if (method === "skills.save") {
+              // An agent's proposal or an imported skill: the scanner (9.5) first; flagged text needs "Accept anyway".
+              const proposal = q.proposalId ? d.skillProposals?.get(q.proposalId) : undefined;
+              if (q.proposalId && !proposal) throw new RpcFailure("not_found", "This skill proposal is gone.");
+              if (proposal && proposal.status !== "proposed") throw new RpcFailure("bad_request", `This skill proposal was ${proposal.status} already.`);
+              if (proposal || q.imported) {
+                const s = q.skill!;
+                const flags = scanText([s.name, s.description, ...(s.arguments ?? []).map((a) => `${a.name} ${a.description ?? ""}`), s.body].join("\n")).findings;
+                if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, proposal ? "the proposed skill" : "the imported skill"));
+              }
+              const saved = d.skills.save(q.skill!, q.createOnly);
+              if (proposal) d.skillProposals!.applied(proposal.id, saved.id);
+              return saved;
+            }
             return d.skills.delete(q.id!, q.projectId);
           } catch (err) {
             if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
+        }
+        case "skills.proposals":
+          return d.skillProposals?.pending(RequestSchemas["skills.proposals"].parse(raw).projectId) ?? [];
+        case "skills.rejectProposal": {
+          if (!d.skillProposals) throw new RpcFailure("internal", "Skill proposals are not available");
+          try {
+            return d.skillProposals.reject(RequestSchemas["skills.rejectProposal"].parse(raw).id);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "learning.settings":
+          if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
+          return { settings: d.learning.settings(), defaults: DEFAULT_LEARNING_SETTINGS };
+        case "learning.setSettings": {
+          if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
+          const q = RequestSchemas["learning.setSettings"].parse(raw);
+          if (q.settings.model && !d.providers.account(q.settings.model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.settings.model.accountId}`);
+          return d.learning.set(q.settings);
         }
         case "knowledge.list":
         case "knowledge.files":
@@ -1529,9 +1580,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return mem;
           }
           if (method === "memory.update") {
-            const { id, ...patch } = RequestSchemas["memory.update"].parse(raw);
+            const { id, acceptFlagged, ...patch } = RequestSchemas["memory.update"].parse(raw);
             projectOk(patch.projectId);
             const before = m.get(id);
+            // Accepting an agent's proposal: the scanner (9.5) on the text that becomes active.
+            if (before?.status === "proposed" && patch.status === "active") {
+              const flags = scanText(patch.body ?? before.body).findings;
+              if (flags.length && !acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, "the memory"));
+            }
             const mem = m.update(id, patch);
             if (!mem) throw new RpcFailure("not_found", "Memory not found");
             // An agent's proposal (Hub 2) the user accepted: the chat it came from shows it.
@@ -1546,6 +1602,32 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             d.bus.publish({ conversationId: gone.source.conversationId, type: "memory.rejected", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: gone.id }, payload: { memoryId: gone.id } });
           }
           return { ok: deleted };
+        }
+        case "memory.consolidate": {
+          const q = RequestSchemas["memory.consolidate"].parse(raw);
+          if (!d.memories) throw new RpcFailure("internal", "Memories are not available");
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          // The model: the one picked on the Memory screen, else the learning review's; without one, near-duplicates only.
+          const set = d.learning?.settings().model;
+          const model = q.accountId && q.model ? { accountId: q.accountId, model: q.model } : set ?? undefined;
+          if (model && !d.providers.account(model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${model.accountId}`);
+          return await consolidate({
+            projectId: q.projectId, memories: d.memories.list(q.projectId), capChars: d.contextSettings?.get().memoryCapChars ?? MEMORY_DEFAULTS.capChars,
+            ...(model ? { model, chat: (accountId, req) => d.providers.chat(accountId, req, "background") } : {}),
+          });
+        }
+        case "memory.applyConsolidation": {
+          const q = RequestSchemas["memory.applyConsolidation"].parse(raw);
+          const m = d.memories;
+          if (!m) throw new RpcFailure("internal", "Memories are not available");
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          const archive = q.archive.map((id) => m.get(id));
+          if (archive.some((x) => !x || x.projectId !== q.projectId || x.status !== "active")) throw new RpcFailure("bad_request", "Only active memories of this project can be merged. Ask for a new proposal.");
+          const flags = q.merged.flatMap((x) => scanText(x.body).findings);
+          if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, "the merged memories"));
+          for (const x of q.merged) m.create({ projectId: x.scope === "global" ? null : q.projectId, kind: x.kind, body: x.body, status: "active" });
+          for (const id of q.archive) m.update(id, { status: "archived" });
+          return { added: q.merged.length, archived: q.archive.length };
         }
         case "context.compact": {
           if (!d.context) throw new RpcFailure("internal", "Context is not available");
@@ -1664,6 +1746,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return d.autoModel.set(q.settings);
           }
           const q = RequestSchemas["autoModel.feedback"].parse(raw);
+          // A thumbs-down may start the learning review of that run (7.6; off by default, never for external agents).
+          void d.learning?.onVote(q.runId, q.vote);
           const ok = d.autoModel.feedback(q.runId, q.vote);
           if (!ok) throw new RpcFailure("not_found", "That answer is not known to Auto (only answers of the built-in Assistant and agent presets can be rated)");
           return { ok, vote: q.vote };
@@ -2103,7 +2187,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "batch.exclude":
       return { method, ...pick("id", "path", "excluded") };
     case "memory.update":
-      return { method, ...pick("id", "status"), edited: p.body !== undefined };
+      return { method, ...pick("id", "status", "acceptFlagged"), edited: p.body !== undefined };
     case "memory.delete":
       return { method, ...pick("id") };
     default:

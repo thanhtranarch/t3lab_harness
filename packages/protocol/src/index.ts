@@ -36,6 +36,8 @@ export * from "./checks.js";
 export * from "./issueReport.js";
 export * from "./ifcGuid.js";
 export * from "./skills.js";
+export * from "./scan.js";
+export * from "./learning.js";
 export * from "./limits.js";
 export * from "./scanTables.js";
 export * from "./pageReader.js";

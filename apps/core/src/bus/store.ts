@@ -1,4 +1,4 @@
-import type { BusEvent, Conversation, ConversationSearchHit, NewEvent, Project } from "@t3lab/protocol";
+import type { BusEvent, Conversation, ConversationSearchHit, HistoryHit, NewEvent, Project } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
@@ -98,6 +98,26 @@ export class Store {
          JOIN conversation c ON c.id = e.conversation_id
          WHERE chat_search MATCH ? AND c.project_id = ? AND json_type(e.payload_json, '$.messageId') = 'text'
          ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT 30`).all(match, projectId) as unknown as ConversationSearchHit[];
+  }
+
+  /**
+   * history_search for agents (5.4): messages of the project's chats (or of chats without a project
+   * when projectId is null) that match every word, best first, with a short snippet. The index holds
+   * user and assistant message text only: tool results and streaming deltas are never in it.
+   */
+  searchMessages(projectId: string | null, query: string, limit = 20, excludeConversationId?: string): HistoryHit[] {
+    const terms = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu);
+    if (!terms?.length) return [];
+    const match = terms.slice(0, 12).map((term) => `"${term}"`).join(" AND ");
+    return this.db.prepare(`SELECT c.id AS conversationId, c.title,
+           json_extract(e.payload_json, '$.messageId') AS messageId,
+           json_extract(e.payload_json, '$.role') AS role,
+           substr(snippet(chat_search, 0, '[', ']', '…', 24), 1, 500) AS snippet,
+           e.ts AS at
+         FROM chat_search JOIN event e ON e.rowid = chat_search.rowid
+         JOIN conversation c ON c.id = e.conversation_id
+         WHERE chat_search MATCH ? AND c.project_id IS ? AND c.id IS NOT ? AND json_type(e.payload_json, '$.messageId') = 'text'
+         ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT ?`).all(match, projectId, excludeConversationId ?? null, Math.max(1, Math.min(limit, 50))) as unknown as HistoryHit[];
   }
 
   /** The composer draft for `key` (P4); null when there is none. */

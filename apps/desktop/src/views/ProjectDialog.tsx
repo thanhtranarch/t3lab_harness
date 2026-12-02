@@ -1,4 +1,5 @@
 import type { CheckDef, Project } from "@t3lab/protocol";
+import { ScanFlags, flagsOf, isFlaggedError } from "./LearningParts";
 import { useEffect, useRef, useState } from "react";
 import { useAppState, type ProjectDialogRequest } from "../core/appState";
 import { useCore } from "../core/useCore";
@@ -68,7 +69,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
 
   if (!isNew && !project) return null;
 
-  const save = async () => {
+  const save = async (acceptFlagged = false) => {
     setError(undefined);
     setBusy(true);
     try {
@@ -77,13 +78,14 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
           name: form.name.trim(),
           ...(form.folder.trim() ? { rootFolder: form.folder.trim() } : {}),
           ...(form.instructions ? { instructions: form.instructions } : {}),
+          ...(acceptFlagged ? { acceptFlagged } : {}),
         });
         await refreshProjects();
         setProjectId(p.id);
         return onClose();
       }
       const patch = projectPatch(project, form);
-      if (patch) await core.call("project.update", { id: project.id, ...patch });
+      if (patch) await core.call("project.update", { id: project.id, ...patch, ...(acceptFlagged ? { acceptFlagged } : {}) });
       if (checks && !sameChecks(checks.saved, checks.draft)) await core.call("checks.set", { projectId: project.id, checks: checks.draft });
       await refreshProjects();
       onClose();
@@ -142,7 +144,12 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
           {project && checks && <ProjectChecksView checks={checks.draft} defaults={checks.defaults && sameChecks(checks.saved, checks.draft)} onChange={(draft) => setChecks({ ...checks, draft })} />}
           {project && checksError && <p className="hint err">{checksError}</p>}
         </div>
-        {error && <p className="hint err proj-dialog-error" role="alert">{error}</p>}
+        {isFlaggedError(error) ? (
+          <div className="proj-dialog-error">
+            <ScanFlags flags={flagsOf(form.instructions)} />
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void save(true)} disabled={busy}>{t("learn.saveAnyway")}</button>
+          </div>
+        ) : error && <p className="hint err proj-dialog-error" role="alert">{error}</p>}
         {confirmDelete && project ? (
           <div className="proj-dialog-foot proj-dialog-confirm" role="alertdialog" aria-label={t("project.deleteProject")}>
             <p>{t("project.deleteConfirm", { name: project.name })}</p>

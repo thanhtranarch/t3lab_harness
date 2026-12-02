@@ -1,4 +1,4 @@
-import type { ContextSettings, Memory, MemoryStatus, Project } from "@t3lab/protocol";
+import { memoryChars, type ContextSettings, type Memory, type MemoryConsolidation, type MemoryStatus, type Project } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { groupMemories } from "../core/context";
@@ -7,6 +7,7 @@ import { MEMORY_KIND_KEY, MemoryForm, type MemoryDraft } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Lead } from "./Sections";
+import { ScanFlags } from "./LearningParts";
 
 const SECTIONS: { status: MemoryStatus; title: MessageKey; empty?: MessageKey }[] = [
   { status: "proposed", title: "memory.waiting" },
@@ -39,6 +40,7 @@ function MemoryRow({ m, projects, currentProjectId, onChange, onOpenChat }: { m:
     <li className="mem-item">
       <div className="mem-head">
         <span className="t3-tag">{t(MEMORY_KIND_KEY[m.kind])}</span>
+        {m.pinned && <span className="t3-tag" title={t("learn.pinHint")}><i className="codicon codicon-pinned" aria-hidden="true" /> {t("learn.pinned")}</span>}
         <span className="t3-faint mem-scope">{project ? project.name : t("memory.allProjects")}</span>
         {m.source && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("memory.openSource")} onClick={() => onOpenChat(m.source!.conversationId)}>
@@ -46,13 +48,21 @@ function MemoryRow({ m, projects, currentProjectId, onChange, onOpenChat }: { m:
           </button>
         )}
         <span className="grow" />
-        {m.status === "proposed" && <button className="t3-btn t3-btn--sm" onClick={() => void run(core.call("memory.update", { id: m.id, status: "active" }))}>{t("hub.accept")}</button>}
+        {m.status === "proposed" && (m.flags?.length
+          ? <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void run(core.call("memory.update", { id: m.id, status: "active", acceptFlagged: true }))}>{t("learn.acceptAnyway")}</button>
+          : <button className="t3-btn t3-btn--sm" onClick={() => void run(core.call("memory.update", { id: m.id, status: "active" }))}>{t("hub.accept")}</button>)}
+        {m.status === "active" && (
+          <button className="t3-icon-btn" aria-pressed={!!m.pinned} title={`${m.pinned ? t("learn.unpin") : t("learn.pin")}: ${t("learn.pinHint")}`} onClick={() => void run(core.call("memory.update", { id: m.id, pinned: !m.pinned }))}>
+            <i className={`codicon codicon-${m.pinned ? "pinned" : "pin"}`} aria-hidden="true" />
+          </button>
+        )}
         <button className="t3-icon-btn" title={t("common.edit")} onClick={() => setEditing(true)}><i className="codicon codicon-edit" aria-hidden="true" /></button>
         {m.status === "active" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void run(core.call("memory.update", { id: m.id, status: "archived" }))}>{t("memory.archive")}</button>}
         {m.status === "archived" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void run(core.call("memory.update", { id: m.id, status: "active" }))}>{t("memory.restore")}</button>}
         <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void run(core.call("memory.delete", { id: m.id }))}>{m.status === "proposed" ? t("hub.reject") : t("common.delete")}</button>
       </div>
       <p className="mem-body">{m.body}</p>
+      {m.status === "proposed" && <ScanFlags flags={m.flags ?? []} />}
       {error && <p className="hint err" role="alert">{error}</p>}
     </li>
   );
@@ -107,6 +117,22 @@ function ContextSettingsForm() {
           <span className="t3-faint ctx-hint" title={t("memory.ctxWindowHint")}>{t("memory.ctxWindowHint")}</span>
         </label>
         <label className="ctx-row">
+          <span className="ctx-label">{t("learn.capChars")}</span>
+          <span className="guard-num">
+                <input className="t3-input t3-data" type="number" min={500} max={50000} step={500} aria-label={t("learn.capChars")} value={draft.memoryCapChars} onChange={(e) => set({ memoryCapChars: Math.min(50_000, Math.max(500, Math.round(Number(e.target.value)) || 3000)) })} />
+                <span className="t3-faint">{t("learn.charsUnit")}</span>
+                </span>
+          <span className="t3-faint ctx-hint" title={t("learn.capCharsHint")}>{t("learn.capCharsHint")}</span>
+        </label>
+        <label className="ctx-row">
+          <span className="ctx-label">{t("learn.topK")}</span>
+          <span className="guard-num">
+                <input className="t3-input t3-data" type="number" min={1} max={100} aria-label={t("learn.topK")} value={draft.memoryTopK} onChange={(e) => set({ memoryTopK: Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 10)) })} />
+                <span className="t3-faint">{t("learn.memUnit")}</span>
+                </span>
+          <span className="t3-faint ctx-hint" title={t("learn.topKHint")}>{t("learn.topKHint")}</span>
+        </label>
+        <label className="ctx-row">
           <span className="ctx-label">{t("memory.attShare")}</span>
           <span className="guard-num">
                 <input className="t3-input t3-data" type="number" min={10} max={90} step={5} aria-label={t("memory.attShare")} value={Math.round(draft.attachmentShare * 100)} onChange={(e) => set({ attachmentShare: Math.min(90, Math.max(10, Number(e.target.value) || 50)) / 100 })} />
@@ -121,6 +147,69 @@ function ContextSettingsForm() {
         {status && <span className={`hint${status.ok ? " t3-faint" : " err"}`} role="status">{status.text}</span>}
       </div>
     </>
+  );
+}
+
+/** Characters of active memories against the budget, and "Consolidate" when over it (7.3, 7.5). */
+function MemoryBudget({ projectId, active, onChange }: { projectId: string; active: Memory[]; onChange: () => void }) {
+  const t = useT();
+  const core = useCore();
+  const [cap, setCap] = useState<number>();
+  const [plan, setPlan] = useState<MemoryConsolidation>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => void core.call("context.settings", {}).then((r) => setCap(r.settings.memoryCapChars), () => setCap(undefined)), [core, active.length]);
+  if (cap === undefined) return null;
+  const used = memoryChars(active);
+  const over = used > cap;
+  const consolidate = () => {
+    setBusy(true);
+    setError(undefined);
+    core.call("memory.consolidate", { projectId }).then(setPlan, (e: Error) => setError(e.message)).finally(() => setBusy(false));
+  };
+  const flagged = (plan?.merged ?? []).some((m) => m.flags?.length);
+  const apply = () => {
+    if (!plan) return;
+    setBusy(true);
+    core.call("memory.applyConsolidation", { projectId, merged: plan.merged.map((m) => ({ kind: m.kind, body: m.body, scope: "project" as const })), archive: plan.archive, ...(flagged ? { acceptFlagged: true } : {}) })
+      .then(() => (setPlan(undefined), onChange()), (e: Error) => setError(e.message)).finally(() => setBusy(false));
+  };
+  const bodyOf = (id: string) => active.find((m) => m.id === id)?.body ?? id;
+  return (
+    <section className={`mem-budget${over ? " mem-budget--over" : ""}`} aria-label={t("learn.capChars")}>
+      <div className="mem-head">
+        <span className={over ? "hint warn" : "t3-faint"}>{t("learn.usage", { used: used.toLocaleString(), cap: cap.toLocaleString() })}</span>
+        <span className="grow" />
+        <button className="t3-btn t3-btn--sm" disabled={busy || active.length < 2} onClick={consolidate}>{t("learn.consolidate")}</button>
+      </div>
+      {over && <p className="t3-faint hint">{t("learn.overCap")}</p>}
+      {busy && !plan && <p className="t3-faint hint" role="status">{t("learn.consolidating")}</p>}
+      {plan && (
+        <div className="t3-card mem-plan">
+          <p className="t3-muted hint">{t("learn.consolidateLead")} {t("learn.chars", { before: plan.beforeChars.toLocaleString(), after: plan.afterChars.toLocaleString() })}</p>
+          {plan.merged.length > 0 && (
+            <>
+              <span className="t3-label">{t("learn.merged")}</span>
+              <ul className="mem-list">{plan.merged.map((m, i) => <li key={i} className="mem-item"><span className="t3-tag">{t(MEMORY_KIND_KEY[m.kind])}</span> <span className="mem-body">{m.body}</span>{m.flags?.length ? <ScanFlags flags={m.flags} /> : null}</li>)}</ul>
+            </>
+          )}
+          {plan.archive.length > 0 && (
+            <>
+              <span className="t3-label">{t("learn.toArchive")}</span>
+              <ul className="mem-list">{plan.archive.map((id) => <li key={id} className="mem-item t3-faint">{bodyOf(id)}</li>)}</ul>
+            </>
+          )}
+          {!plan.merged.length && !plan.archive.length ? <p className="t3-muted hint">{t("learn.nothingToMerge")}</p> : null}
+          <div className="perm-actions">
+            {(plan.merged.length > 0 || plan.archive.length > 0) && (
+              <button className={`t3-btn t3-btn--sm ${flagged ? "t3-btn--danger" : "t3-btn--primary"}`} disabled={busy} onClick={apply}>{flagged ? t("learn.applyAnyway") : t("common.apply")}</button>
+            )}
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setPlan(undefined)}>{t("common.cancel")}</button>
+          </div>
+        </div>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+    </section>
   );
 }
 
@@ -161,6 +250,7 @@ export function MemoryView() {
         <MemoryForm key={formKey} initial={{ body: "", kind: "fact", inProject: true }} projectName={project?.name ?? ""} submitLabel={t("memory.addMemory")} primary onSave={add} />
       </section>
       {error && <p className="hint err" role="alert">{error}</p>}
+      {projectId && <MemoryBudget projectId={projectId} active={groups.active} onChange={load} />}
       {SECTIONS.map((s) => {
         const list = groups[s.status];
         if (!list.length && !s.empty) return null;

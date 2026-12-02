@@ -108,6 +108,8 @@ export interface AssemblyInput {
   /** The skills the model may load with skills.use: one line each (Claude-style progressive disclosure). */
   skills?: string;
   memories: Memory[];
+  /** Active memories left out this time (over top-k or the memory budget, 7.3). */
+  memoriesLeft?: number;
   summary?: string;
   turns: Turn[];
   /** Tool definitions sent with the request; counted, not part of the messages. */
@@ -161,7 +163,7 @@ export function assemble(input: AssemblyInput): Assembled {
     const m = sys(memoriesText(input.memories));
     messages.push(m);
     blocks.push({
-      kind: "memories", label: "Memories", tokens: estimateMessage(m), count: input.memories.length,
+      kind: "memories", label: input.memoriesLeft ? `Memories (pinned and most relevant; ${input.memoriesLeft} not sent)` : "Memories", tokens: estimateMessage(m), count: input.memories.length,
       items: input.memories.map((x) => ({ id: x.id, text: x.body, tokens: estimateText(x.body) })),
     });
   }

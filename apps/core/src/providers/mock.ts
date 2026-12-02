@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, LEARNING_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /** Code Mode demo scripts of the offline mock ("list files", "write a note" in CLI mode). */
 const MOCK_LIST_SCRIPT = `const listing = await tools.files.list({ path: "." });
@@ -72,6 +72,8 @@ export class MockAdapter implements ProviderAdapter {
     const askParallel = /^ask\s+([a-z0-9_,\s-]+?)\s+in parallel judged by\s+([a-z0-9_-]+):\s*(.+)$/i.exec(typed);
     const handOff = /^hand off to\s+([a-z0-9_-]+)(?::\s*(.+))?$/i.exec(typed);
     const rememberThat = /^remember that\s+(.+)$/i.exec(typed);
+    // Skills (11): "propose skill <slug>: <steps>" calls skills.propose (create).
+    const proposeSkill = /^propose skill\s+([a-z0-9-]+):\s*(.+)$/i.exec(typed);
     const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
     // Group chat (v2): "group chat a, b moderated by c: <task>" (without "moderated by": round-robin).
     const groupChat = /^group chat\s+([a-z0-9_,\s-]+?)(?:\s+moderated by\s+([a-z0-9_-]+))?:\s*(.+)$/i.exec(typed);
@@ -81,7 +83,16 @@ export class MockAdapter implements ProviderAdapter {
       : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
       : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
       : searchMem && tool("hub__memory_search") ? { name: "hub__memory_search", args: { query: searchMem[1]!.trim() } }
+      : proposeSkill && tool("skills__propose") ? { name: "skills__propose", args: { action: "create", slug: proposeSkill[1]!.toLowerCase(), content: `---\nname: ${proposeSkill[1]!.toLowerCase()}\ndescription: Proposed by the offline mock\n---\n${proposeSkill[2]!.trim()}` } }
       : undefined;
+    // The learning review (7.6): the offline mock proposes the user's message as a memory, and a
+    // skill when the message asks for one ("… as a skill").
+    if (typed.includes(LEARNING_FORMAT)) {
+      const msg = /The user's message: (.*)/.exec(typed)?.[1]?.trim() ?? "";
+      const skill = /\bas a skill\b/i.test(msg) ? { action: "create", slug: "mock-learned-steps", content: "---\nname: Mock learned steps\ndescription: Steps the offline mock learned from a run\n---\n1. Read the open model first.\n2. Change it in place." } : null;
+      yield* this.say(JSON.stringify({ memory: msg ? { kind: "fact", body: `Learned: ${msg.slice(0, 200)}` } : null, skill, reason: "offline mock review" }), req);
+      return;
+    }
     // A parallel run's judge (Hub 2): the offline mock picks the longest answer.
     if (typed.includes(JUDGE_FORMAT)) {
       const answers = [...typed.matchAll(/\nAnswer ([A-D]) \(([^)]*)\):\n([\s\S]*?)(?=\nAnswer [A-D] \(|\nReply with one line)/g)].map((m) => ({ letter: m[1]!, label: m[2]!, text: m[3]!.trim() }));

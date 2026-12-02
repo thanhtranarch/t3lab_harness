@@ -9,6 +9,8 @@ import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type M
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
+import { SkillProposalCard } from "./LearningParts";
+import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } from "@t3lab/protocol";
 import type { Pipeline } from "@t3lab/protocol";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
@@ -309,6 +311,18 @@ export function ChatView() {
   const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
   /** The answer whose Details (agent, model, tokens, speed, plain run summary) are open. */
   const [infoFor, setInfoFor] = useState<string>();
+  /** The tool calls of a run, in order: "Save this run as a skill" keeps its Revit, AutoCAD and PDF steps. */
+  const runStepsOf = (runId: string): RunStep[] => thread.messages.filter((x) => x.runId === runId).flatMap((x) => x.toolCallIds ?? []).flatMap((id) => {
+    const tool = thread.tools[id];
+    return tool ? [{ toolId: tool.toolId, args: tool.args, isError: tool.status === "error" || tool.status === "denied" }] : [];
+  });
+  /** The user's message a run answered: the one of the run, else the last one before its answer. */
+  const requestOf = (runId: string, answerId: string): string => {
+    const own = thread.messages.find((x) => x.runId === runId && x.role === "user");
+    if (own) return own.text;
+    const at = thread.messages.findIndex((x) => x.id === answerId);
+    return [...thread.messages.slice(0, Math.max(0, at))].reverse().find((x) => x.role === "user")?.text ?? "";
+  };
   const vote = (runId: string, v: "up" | "down") => {
     const next = votes[runId] === v ? null : v;
     core.call("autoModel.feedback", { runId, vote: next }).then(() => setVotes((x) => {
@@ -1282,9 +1296,13 @@ export function ChatView() {
             ) : m.proposalId && thread.proposals[m.proposalId] ? (
               <div key={m.id} className="turn">
                 <ProposalCard p={thread.proposals[m.proposalId]!} {...(project ? { projectName: project.name } : {})}
-                  onAccept={() => core.call("memory.update", { id: m.proposalId!, status: "active" }).then(() => {})}
-                  onEdit={(body, kind, inProject) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? projectId || null : null, status: "active" }).then(() => {})}
+                  onAccept={(acceptFlagged) => core.call("memory.update", { id: m.proposalId!, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
+                  onEdit={(body, kind, inProject, acceptFlagged) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? projectId || null : null, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
                   onReject={() => core.call("memory.delete", { id: m.proposalId! }).then(() => {})} />
+              </div>
+            ) : m.skillProposalId && thread.skillProposals?.[m.skillProposalId] ? (
+              <div key={m.id} className="turn">
+                <SkillProposalCard p={thread.skillProposals[m.skillProposalId]!.proposal} status={thread.skillProposals[m.skillProposalId]!.status} {...(thread.skillProposals[m.skillProposalId]!.via ? { via: thread.skillProposals[m.skillProposalId]!.via! } : {})} />
               </div>
             ) : m.compaction ? (
             <div key={m.id} className="turn compact-note" role="note">
@@ -1364,6 +1382,13 @@ export function ChatView() {
                         app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
                         app.setView("skills");
                       }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
+                    )}
+                    {!replay && m.role === "assistant" && m.runId && cards.get(m.id)?.status === "finished" && runSkillSteps(runStepsOf(m.runId)).length >= SKILL_RUN_MIN_STEPS && (
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("learn.saveRunTitle")} onClick={() => {
+                        const d = skillDraftFromRun(requestOf(m.runId!, m.id), runStepsOf(m.runId!));
+                        app.setSkillDraft({ projectId, body: d.body, truncated: false, name: d.name, description: d.description, fromRun: true });
+                        app.setView("skills");
+                      }}><i className="codicon codicon-record" aria-hidden="true" /> {t("learn.saveRun")}</button>
                     )}
                     {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
                       <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
