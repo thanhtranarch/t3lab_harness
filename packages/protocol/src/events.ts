@@ -66,6 +66,9 @@ export const EVENT_TYPES = [
   "model.switched",
   "consent.requested",
   "consent.resolved",
+  "lease.wait",
+  "board.item",
+  "board.message",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -130,11 +133,15 @@ export interface MessageDeltaPayload {
  */
 export interface AgentStatusPayload {
   agentId: string;
-  state: "starting" | "ready" | "working";
+  state: "starting" | "ready" | "working" | "queued";
   /** working: the open action that has run longest. Without one, the agent sends nothing. */
   tool?: { callId: string; name: string };
   /** working: how long that action has run, or how long the agent has been quiet. */
   elapsedMs?: number;
+  /** queued: how many runs are ahead. */
+  ahead?: number;
+  /** queued: what holds the run back. */
+  reason?: "max_runs" | "agent_limit" | "account_limit" | "chat_busy";
 }
 
 export interface RunStartedPayload {

@@ -4,6 +4,10 @@
  * `{ one, other }` a plural picked by `count`. Terms kept in English are listed in GLOSSARY.md.
  */
 export const en = {
+  ops: {},
+  board: {},
+  mcpHealth: {},
+  background: {},
   common: {
     loading: "Loading…",
     save: "Save",

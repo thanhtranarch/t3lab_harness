@@ -38,8 +38,14 @@ const app = acp
   .onRequest(acp.methods.agent.session.new, ({ params }) => {
     if (process.env.FAKE_ACP_AUTH === "1") throw acp.RequestError.authRequired();
     const sessionId = `s${sessions.size + 1}`;
-    sessions.set(sessionId, { cwd: params.cwd, turns: 0, mcp: params.mcpServers.map((m) => m.name), servers: params.mcpServers });
+    sessions.set(sessionId, { cwd: params.cwd, turns: 0, mcp: params.mcpServers.map((m) => m.name), servers: params.mcpServers, mode: "agent" });
+    // FAKE_ACP_MODES=1 offers session modes like codex-acp does.
+    if (process.env.FAKE_ACP_MODES === "1") return { sessionId, modes: { currentModeId: "agent", availableModes: [{ id: "read-only", name: "Read only" }, { id: "agent", name: "Auto review" }, { id: "agent-full-access", name: "Full access" }] } };
     return { sessionId };
+  })
+  .onRequest(acp.methods.agent.session.setMode, ({ params }) => {
+    sessions.get(params.sessionId).mode = params.modeId;
+    return {};
   })
   .onNotification(acp.methods.agent.session.cancel, () => cancelled())
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
@@ -49,6 +55,10 @@ const app = acp
     const say = (t) => update(client, params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
 
     if (text.includes("crash")) process.exit(2);
+    if (text === "mode?") {
+      await say(`mode=${s.mode}`);
+      return { stopReason: "end_turn" };
+    }
     // Hub 2 test behaviours. FAKE_NAME tells two copies of this agent apart.
     const me = process.env.FAKE_NAME ?? "fake";
     if (text.startsWith("Handoff in T3Lab Harness")) {

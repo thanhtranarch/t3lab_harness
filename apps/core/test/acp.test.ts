@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AcpAgent, PATH_DIR_TTL_MS, findProgram, pathListingsSettled } from "../src/agents/acp.js";
+import { AcpAgent, PATH_DIR_TTL_MS, findProgram, fullAccessMode, pathListingsSettled } from "../src/agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "../src/agents/config.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { EventBus } from "../src/bus/bus.js";
@@ -47,7 +47,7 @@ function setup(agentCfg = cfg(), opts: { recordDir?: string; statusEveryMs?: num
     await r.done;
     return r;
   };
-  return { store, bus, runner, root, conv, send, setAnswer: (a: typeof answer) => (answer = a) };
+  return { store, bus, runner, root, conv, send, permissions, setAnswer: (a: typeof answer) => (answer = a) };
 }
 
 /** Resolves on the first bus event of this run that matches: waits on what the test needs, not on a clock. */
@@ -147,6 +147,26 @@ describe("agents.json", () => {
 });
 
 describe("generic ACP client", () => {
+  it("Auto-approve switches the agent to its full-access mode, and back when the chat leaves it", async () => {
+    const { store, conv, send, permissions } = setup(cfg({ env: { FAKE_ACP_MODES: "1" } }));
+    const said = async () => {
+      const r = await send("mode?");
+      return (last(ofRun(store.events(conv.id), r.runId), "message.created")!.payload as MessageCreatedPayload).text;
+    };
+    expect(await said()).toBe("mode=agent");
+    permissions.setMode("auto-approve", conv.id);
+    expect(await said()).toBe("mode=agent-full-access");
+    permissions.setMode("ask", conv.id);
+    expect(await said()).toBe("mode=agent");
+  }, 20_000);
+
+  it("finds the full-access mode by id or name", () => {
+    expect(fullAccessMode([{ id: "default" }, { id: "acceptEdits" }, { id: "plan" }, { id: "bypassPermissions" }])).toBe("bypassPermissions");
+    expect(fullAccessMode([{ id: "agent" }, { id: "agent-full-access" }])).toBe("agent-full-access");
+    expect(fullAccessMode([{ id: "x", name: "Full Access" }])).toBe("x");
+    expect(fullAccessMode([{ id: "ask" }, { id: "code" }])).toBeUndefined();
+  });
+
   it("turns a session into chat events: streaming text, thoughts, plan, tool rows; reads only in the project folder", async () => {
     const { store, conv, send } = setup();
     const r = await send("hello");

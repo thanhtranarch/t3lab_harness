@@ -29,6 +29,8 @@ export interface AgentStartOptions {
    * token of its own. External agents add it to session/new; the native agent ignores it.
    */
   hubServer?: StdioServerSpec;
+  /** Aborts a start that is still under way (initialize, session/new). */
+  signal?: AbortSignal;
 }
 
 /** A stdio MCP server in the shape ACP's session/new takes it. */
@@ -142,6 +144,12 @@ export interface AgentSession {
   close(): Promise<void>;
   /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
   alive?(): boolean;
+  /**
+   * Auto-approve (9.3) for an external agent: switch its own sandbox and approvals to full access
+   * (Codex "agent-full-access", Claude Code "bypassPermissions") when on, back to the mode it started
+   * in when off. Agents that offer no such mode are left as they are.
+   */
+  setFullAccess?(on: boolean): Promise<void>;
 }
 
 /**

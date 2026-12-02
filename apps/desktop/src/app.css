@@ -1521,6 +1521,10 @@ body:has(.remote-pair) { overflow: auto; }
 .steps-now { flex: 0 1 auto; color: var(--t3-text-2); }
 .steps-list { list-style: none; margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-3); display: grid; gap: 1px; }
 .steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
+/* Rows never grow past the card: a long target or error is cut with an ellipsis (grid items default to min-width: auto). */
+.steps-list { grid-template-columns: minmax(0, 1fr); }
+.steps-list > li, .step details, .step-group details { min-width: 0; }
+.step .tool-err { flex: 0 1 auto; }
 .step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
 .step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
 .step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }

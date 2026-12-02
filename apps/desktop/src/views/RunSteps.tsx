@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import type { ThreadTool } from "../core/thread";
-import { GROUP_LABEL, STEP_LABEL, clock, groupSteps, stepOf, stepSummary } from "../core/steps";
+import { GROUP_LABEL, STEP_LABEL, clock, failureSummary, groupSteps, prettyResult, stepOf, stepSummary } from "../core/steps";
 import { formatDuration } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { useT } from "../i18n";
 
 const dot = (t: ThreadTool) =>
   t.status === "error" || t.status === "denied" ? "t3-status--err" : t.status === "running" || t.status === "queued" ? "t3-status--run" : t.status === "asking" ? "t3-status--warn" : t.status === "stopped" ? "t3-status--ring" : "t3-status--ok";
-const firstLine = (s: string | undefined) => (s ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 
 /** One step: what it does in plain words and its target; the raw input and result in Details. */
 function StepLine({ tool }: { tool: ThreadTool }) {
   const t = useT();
   const s = stepOf(tool);
   const failed = tool.status === "error" || tool.status === "denied";
+  const why = failed ? failureSummary(tool.result) : "";
   return (
     <li className="step">
       <details>
@@ -21,7 +21,7 @@ function StepLine({ tool }: { tool: ThreadTool }) {
           <span className={`t3-status ${dot(tool)}`} aria-hidden="true" />
           <span className="step-label">{t(STEP_LABEL[s.kind])}</span>
           {s.target && <span className="t3-data t3-faint step-target">{s.target}</span>}
-          {failed && firstLine(tool.result) && <span className="tool-err">{firstLine(tool.result)}</span>}
+          {why && <span className="tool-err" title={why}>{why}</span>}
           <span className="grow" />
           {!!tool.durationMs && <span className="t3-faint t3-data step-time">{formatDuration(tool.durationMs)}</span>}
         </summary>
@@ -31,7 +31,7 @@ function StepLine({ tool }: { tool: ThreadTool }) {
           {tool.result !== undefined && (
             <>
               <div className="tool-result-head"><span className="t3-label">{failed ? t("chat.message") : t("chat.result")}</span><CopyButton text={tool.result} /></div>
-              <pre className="t3-data">{tool.result}</pre>
+              <pre className="t3-data">{prettyResult(tool.result)}</pre>
             </>
           )}
         </div>

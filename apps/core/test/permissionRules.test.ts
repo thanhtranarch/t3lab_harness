@@ -233,3 +233,14 @@ describe("the Runner uses the rules", () => {
     expect(permissions.decide({ toolId: "files__write", risk: "write", conversationId: conv.id }).decision).toBe("deny");
   });
 });
+
+describe("permission ask with a cancelled run (P1)", () => {
+  it("denies at once when the signal is already aborted, and leaves nothing pending", async () => {
+    const engine = new PermissionEngine({});
+    const ac = new AbortController();
+    ac.abort();
+    const { requestId, decision } = engine.ask("c1", "files__write", ac.signal);
+    expect(await Promise.race([decision, new Promise((r) => setTimeout(() => r("hung"), 200))])).toBe("deny");
+    expect(engine.respond(requestId, "allow_once")).toBe(false);
+  });
+});

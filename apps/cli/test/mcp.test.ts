@@ -1,6 +1,15 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import type { Rpc } from "../src/connect.js";
+import { CLI_DISCOVERY_FILE } from "@t3lab/protocol";
+import { startCore, type Core } from "../../core/src/app.js";
+import { loadConfig } from "../../core/src/config.js";
+import { ProviderRegistry } from "../../core/src/providers/registry.js";
+import { FilesServer } from "../../core/src/tools/files.js";
+import { ToolHost } from "../../core/src/tools/host.js";
+import { CoreNotSent, type Rpc } from "../src/connect.js";
 import { runMcp } from "../src/mcp.js";
 
 function harness(calls: { method: string; params: unknown }[]) {
@@ -68,5 +77,60 @@ describe("t3lab mcp", () => {
     h.send({ jsonrpc: "2.0", id: 3, method: "nope" });
     expect((await h.answer(3)).error?.code).toBe(-32601);
     await h.end();
+  });
+
+  it("sends a call again on a new connection when the first was closed before it was sent", async () => {
+    const good: Rpc = { call: (async () => [{ id: "files__read", server: "files", name: "read", description: "r", inputSchema: { type: "object" }, risk: "read" }]) as Rpc["call"], close: () => {} };
+    const dead: Rpc = { call: (async () => { throw new CoreNotSent("closed"); }) as Rpc["call"], close: () => {} };
+    const made: Rpc[] = [dead, good];
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const lines: string[] = [];
+    stdout.on("data", (c) => lines.push(...String(c).split(/\r?\n/).filter(Boolean)));
+    const done = runMcp({ env: {}, stdin, stdout, err: () => {}, rpc: async () => made.shift()!, retryMs: 10 });
+    stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}
+`);
+    for (let n = 0; n < 100 && !lines.length; n++) await new Promise((r) => setTimeout(r, 10));
+    expect(JSON.parse(lines[0]!).result.tools.map((t: { name: string }) => t.name)).toContain("files__read");
+    stdin.end();
+    await done;
+  });
+
+  it("finds the Core again, on its new port, after the Core restarted", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-mcp-cli-"));
+    const start = (token: string) =>
+      startCore({ ...loadConfig({}), port: 0, token: "t", cliToken: token, dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools: (() => { const h = new ToolHost(); h.add(new FilesServer()); return h; })() });
+    const announce = (c: Core, token: string) => writeFileSync(join(dir, CLI_DISCOVERY_FILE), JSON.stringify({ port: c.port, token }));
+    const core1 = await start("tok1");
+    announce(core1, "tok1");
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const lines: Record<string, unknown>[] = [];
+    let buf = "";
+    stdout.on("data", (c) => {
+      buf += String(c);
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        lines.push(JSON.parse(buf.slice(0, i)));
+        buf = buf.slice(i + 1);
+      }
+    });
+    // The app that started us set the old port and token in the environment.
+    const done = runMcp({ env: { T3_DATA_DIR: dir, T3_CORE_PORT: String(core1.port), T3_CORE_TOKEN: "tok1" }, stdin, stdout, err: () => {}, retryMs: 50 });
+    const ask = async (id: number) => {
+      stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" })}
+`);
+      for (let n = 0; n < 200 && !lines.some((l) => l.id === id); n++) await new Promise((r) => setTimeout(r, 25));
+      return lines.find((l) => l.id === id) as { result?: { tools: { name: string }[] }; error?: unknown };
+    };
+    expect((await ask(1)).result?.tools.length).toBeGreaterThan(3);
+    await core1.close();
+    const core2 = await start("tok2");
+    announce(core2, "tok2");
+    const second = await ask(2);
+    expect(second.result?.tools.length).toBeGreaterThan(3);
+    stdin.end();
+    await done;
+    await core2.close();
   });
 });

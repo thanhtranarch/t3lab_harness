@@ -14,6 +14,7 @@ import { Runner } from "./orchestrator/runner.js";
 import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
+import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { PdfServer } from "./tools/pdf.js";
@@ -579,7 +580,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
-    policy, network, team, skillProposals, learning,
+    policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
   corePort = server.port;
@@ -690,20 +691,45 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     skillProposals,
     learning,
     close: async () => {
-      team.stop();
-      learning.close();
-      policyWatcher?.close();
-      if (discoveryFile) rmSync(discoveryFile, { force: true });
-      apsAuth.close();
-      a2aHost.stopWhere(() => true);
-      await server.close();
-      await runner.closeSessions();
-      await hubListener?.close();
-      await tools.stopAll();
-      await knowledge.stop();
-      await kb.close();
-      network.close();
-      db.close();
+      // Every step runs even when one before it throws, so agent processes and tool servers always
+      // end. The whole shutdown is given 8 s; after that the Core stops waiting.
+      const steps: [string, () => unknown][] = [
+        ["team", () => team.stop()],
+        ["learning", () => learning.close()],
+        ["policy watcher", () => policyWatcher?.close()],
+        ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
+        ["aps", () => apsAuth.close()],
+        ["a2a", () => a2aHost.stopWhere(() => true)],
+        ["server", () => server.close()],
+        ["agent sessions", () => runner.closeSessions()],
+        ["hub", () => hubListener?.close()],
+        ["tools", () => tools.stopAll()],
+        ["knowledge worker", () => knowledge.stop()],
+        ["knowledge base", () => kb.close()],
+        ["network", () => network.close()],
+        ["database", () => db.close()],
+      ];
+      const run = async () => {
+        for (const [name, step] of steps) {
+          try {
+            await step();
+          } catch (err) {
+            console.error(`[core] shutdown: ${name} failed:`, err);
+          }
+        }
+      };
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        run(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            console.error("[core] shutdown took longer than 8 s; leaving it");
+            resolve();
+          }, 8000);
+          timer.unref();
+        }),
+      ]);
+      clearTimeout(timer);
     },
   };
 }

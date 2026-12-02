@@ -2,6 +2,10 @@
 import { startCore } from "./app.js";
 import { loadConfig } from "./config.js";
 
+// A stray error in one request, socket or timer must not end every run in flight: log it and go on.
+process.on("uncaughtException", (err) => console.error("[core] uncaught exception:", err));
+process.on("unhandledRejection", (reason) => console.error("[core] unhandled rejection:", reason));
+
 const cfg = loadConfig();
 const core = await startCore(cfg);
 

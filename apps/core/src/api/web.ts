@@ -3,6 +3,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { DRAWING_FILE_ROUTE, type DeviceRoute } from "@t3lab/protocol";
 
+/** The URL of a request, or undefined when its target is not one (for example "//"); callers answer 400. */
+export function safeUrl(req: IncomingMessage, base = "http://localhost"): URL | undefined {
+  try {
+    return new URL(req.url ?? "/", base);
+  } catch {
+    return undefined;
+  }
+}
+
 /** One HTTP listener of the Core: the loopback one, or the LAN one the user turned on. */
 export interface Listener {
   kind: "loopback" | "lan";

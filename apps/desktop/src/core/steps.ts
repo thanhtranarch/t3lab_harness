@@ -128,3 +128,52 @@ export function clock(ms: number): string {
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
+
+/** Text parts of an MCP-style result ({ content: [{ type: "text", text }] }), at any of the usual nestings. */
+function mcpText(v: unknown, depth = 0): string | undefined {
+  if (!v || typeof v !== "object" || depth > 3) return undefined;
+  const o = v as Record<string, unknown>;
+  if (Array.isArray(o.content)) {
+    const text = o.content.map((c) => (c && typeof c === "object" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).filter(Boolean).join(" ");
+    if (text) return text;
+  }
+  for (const k of ["error", "result"] as const) {
+    const inner = o[k];
+    if (typeof inner === "string" && inner.trim()) return inner;
+    const found = mcpText(inner, depth + 1);
+    if (found) return found;
+  }
+  for (const k of ["message", "detail", "stderr"] as const) if (typeof o[k] === "string" && (o[k] as string).trim()) return o[k] as string;
+  return undefined;
+}
+
+/**
+ * The few words that say why a step failed, for its one-line row: the error text out of a JSON or
+ * MCP result ("spawn EPERM", not the whole envelope with its metadata), first line only, cut to `max`.
+ * The full result stays in the step's details.
+ */
+export function failureSummary(result: string | undefined, max = 160): string {
+  const raw = (result ?? "").trim();
+  if (!raw) return "";
+  let text = raw;
+  if (raw.startsWith("{") || raw.startsWith("[")) {
+    try {
+      text = mcpText(JSON.parse(raw)) ?? raw;
+    } catch {
+      // Not JSON (or cut): use it as text.
+    }
+  }
+  const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** A result for the details panel: JSON pretty-printed, anything else as it is. */
+export function prettyResult(result: string): string {
+  const raw = result.trim();
+  if (!(raw.startsWith("{") || raw.startsWith("["))) return result;
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return result;
+  }
+}

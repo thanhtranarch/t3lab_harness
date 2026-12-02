@@ -39,6 +39,8 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -59,7 +61,7 @@ import type { SkillProposals } from "../skills/proposals.js";
 import type { LearningReview } from "../improve/learning.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
-import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
+import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
@@ -105,6 +107,10 @@ export interface ServerDeps {
   kb: KnowledgeService;
   /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
   scanTables?: ScanTables;
+  /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
+  ops?: OpsService;
+  /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
+  mcpHealth?: McpHealthService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -196,6 +202,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
+  "ops.setLimits", "ops.cancelAll", "mcp.restart",
   // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
   "project.delete",
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
@@ -276,9 +284,9 @@ function sameToken(a: string, b: string): boolean {
 }
 
 function tokenFrom(req: IncomingMessage): string {
-  const url = new URL(req.url ?? "/", "http://localhost");
+  const url = safeUrl(req);
   const auth = req.headers.authorization;
-  return url.searchParams.get("token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : "");
+  return url?.searchParams.get("token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : "");
 }
 
 export interface RunningServer {
@@ -373,7 +381,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       json(res, 421, { error: "This address is not allowed" });
       return;
     }
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = safeUrl(req)?.pathname;
+    if (path === undefined) return json(res, 400, { error: "Bad request" });
     if (path === "/health") {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
       return;
@@ -463,7 +472,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const caller = classify(req, l, remote?.tailscaleHost());
     if (!caller.ok) return refuse(socket, "421 Misdirected Request");
     if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const url = safeUrl(req);
+    if (!url) return refuse(socket, "400 Bad Request");
     const ticket = url.searchParams.get("ticket");
     let scope: Scope | undefined;
     let device: Device | undefined;
@@ -482,7 +492,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope, device));
   };
 
+  wss.on("error", (err) => console.error("[core] websocket server error:", err));
+
   wss.on("connection", (ws: WebSocket, scope: Scope, device?: Device) => {
+    // A socket error (a reset, a bad frame) closes that socket; it never reaches the process.
+    ws.on("error", (err) => {
+      console.error("[core] websocket error:", err.message);
+      ws.terminate();
+    });
     if (device) {
       let set = deviceSockets.get(device.id);
       if (!set) deviceSockets.set(device.id, (set = new Set()));
@@ -685,6 +702,22 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
+      if (isOpsRpc(method)) {
+        try {
+          return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isMcpHealthRpc(method)) {
+        try {
+          return await mcpHealthRpc({ ...(d.mcpHealth ? { mcpHealth: d.mcpHealth } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof McpHealthRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -1888,6 +1921,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           // Kept for this run of the Core; the desktop app also saves it in the keychain, so it is back after a restart.
           const { account, adapter } = keyProvider(q.kind, q.apiKey, "session");
           if (!policy.account(account)) throw new PolicyError();
+          // A typed key is learned at once, so it never lands in an event, an export or the replay.
+          d.a2aPublish?.masker?.add(q.apiKey);
           d.providers.remove(account.id);
           d.providers.add(account, adapter);
           return d.providers.account(account.id) ?? account;
@@ -2036,7 +2071,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     ws.on("message", async (data) => {
       let msg: { id?: unknown; method?: unknown; params?: unknown };
       try {
-        msg = JSON.parse(String(data));
+        const parsed: unknown = JSON.parse(String(data));
+        // null, a number, a string or an array is not a request.
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+        msg = parsed as typeof msg;
       } catch {
         return;
       }
@@ -2076,8 +2114,30 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
     });
   const make = (l: Listener) => {
-    const srv = createServer(onRequest(l));
-    srv.on("upgrade", onUpgrade(l));
+    const handleRequest = onRequest(l);
+    const handleUpgrade = onUpgrade(l);
+    // A throw in a listener would end the whole Core: answer 500, or drop the socket, and go on.
+    const srv = createServer((req, res) => {
+      try {
+        handleRequest(req, res);
+      } catch (err) {
+        console.error("[core] request failed:", err);
+        try {
+          if (!res.headersSent) json(res, 500, { error: "Internal error" });
+          else res.end();
+        } catch {
+          res.destroy();
+        }
+      }
+    });
+    srv.on("upgrade", (req, socket, head) => {
+      try {
+        handleUpgrade(req, socket, head);
+      } catch (err) {
+        console.error("[core] upgrade failed:", err);
+        socket.destroy();
+      }
+    });
     // Connections of a stopped listener are cut with it.
     const conns = new Set<Socket>();
     srv.on("connection", (c: Socket) => {
