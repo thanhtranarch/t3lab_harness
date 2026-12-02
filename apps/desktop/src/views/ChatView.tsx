@@ -1227,15 +1227,19 @@ export function ChatView() {
             </button>
           </span>
         </div>
+        {/* Chat, Live graph and Sequence live in the panel: closing it leaves only the chat. */}
+        <div className="side-tabs">
+          <ChatTabs tab={tab} onTab={setTab} replaying={false} />
+        </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
       <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
-        {/* Chat, Live graph and Sequence are always one click away, also before the first message. */}
+          {(!!replay || runsToReplay.length > 0 || (!!current && liveThread.messages.length > 0)) && (
           <div className="chat-head">
-            <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />
+            {replay && <span className="t3-tag replay-tag">{t("live.replay")}</span>}
             <span className="grow" />
             {!replay && runsToReplay.length > 0 && (
               <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
@@ -1249,6 +1253,7 @@ export function ChatView() {
               </button>
             )}
           </div>
+          )}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
         {tab !== "chat" && !current && (
