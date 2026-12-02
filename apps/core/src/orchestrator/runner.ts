@@ -277,7 +277,7 @@ export interface RunInfo {
 
 /** What Auto-approve counts in one run. */
 export interface AutoRunState {
-  /** Calls approved by the mode (the budget is AUTO_APPROVE_LIMITS.budget). */
+  /** Calls approved by the mode in this run (no cap). */
   approved: number;
   /** Denials and tool errors in a row, and in the whole run (the circuit breaker). */
   streak: number;
@@ -781,14 +781,14 @@ export class Runner {
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
         ...pcall, ...(asStaged ? { staged: true } : {}),
-        ...(run?.auto.tainted ? { tainted: true } : {}), ...(run && run.auto.approved >= AUTO_APPROVE_LIMITS.budget ? { overBudget: true } : {}),
+        ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     };
     const alwaysAsk = !!alwaysAsks(pcall);
     const verdict = decide(staged);
-    /** The verdict let the call run through Auto-approve: count it against the run's budget. */
+    /** The verdict let the call run through Auto-approve: count it for the run summary. */
     const useAuto = (v: PermissionVerdict | undefined): boolean => {
       if (!v?.auto || v.decision !== "allow") return false;
       if (run) run.auto.approved++;

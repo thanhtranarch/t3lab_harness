@@ -2894,7 +2894,7 @@ export const en = {
     hint: "Expert. Project files (with Undo) and changes to the open Revit or AutoCAD document run without asking. Deleting, commands, the network, Revit / AutoCAD file tools and MCP tools that do not say what they do still ask.",
     chipLabel: "Permission mode for this chat",
     on: "Auto-approve on",
-    onTitle: "Tools that write run without asking in this chat. Up to {budget} per run, then they ask again.",
+    onTitle: "Tools that write run without asking in this chat, with no limit on how many.",
     stop: "Stop",
     stopTitle: "Stop the run now",
     capped: "Not allowed by the IT policy",

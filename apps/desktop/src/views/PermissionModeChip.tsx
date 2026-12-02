@@ -1,4 +1,4 @@
-import { AUTO_APPROVE_LIMITS, capMode, PERMISSION_MODES, type PermissionMode, type PermissionPolicy } from "@t3lab/protocol";
+import { capMode, PERMISSION_MODES, type PermissionMode, type PermissionPolicy } from "@t3lab/protocol";
 import { useT } from "../i18n";
 import { modeHint, modeLabel } from "../i18n/labels";
 
@@ -37,7 +37,7 @@ export function PermissionModeChip({ mode, policy, external = false, running = f
         })}
       </select>
       {autoOn && (
-        <span className="t3-chip auto-approve-on" role="status" title={t("autoApprove.onTitle", { budget: AUTO_APPROVE_LIMITS.budget })}>
+        <span className="t3-chip auto-approve-on" role="status" title={t("autoApprove.onTitle")}>
           {t("autoApprove.on")}
           {running && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("autoApprove.stopTitle")} onClick={onStop}>{t("autoApprove.stop")}</button>}
         </span>

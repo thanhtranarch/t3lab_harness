@@ -40,7 +40,7 @@ export interface PermissionRule {
  * read-only: only reads run; every other call is denied.
  * auto-approve: "Auto-approve" (rules only, no classifier): reads, staged proposals, file writes
  * inside the project folder with an undo snapshot and changes to the open Revit / AutoCAD document
- * run without asking, up to AUTO_APPROVE_LIMITS.budget per run. Destructive, execute, network,
+ * run without asking, with no count limit. Destructive, execute, network,
  * file-level host tools, MCP tools without annotations and ACP other / move still ask. Only the
  * Assistant and agent presets use it: external agents, remote callers (A2A) and the CLI get Ask.
  * Never call it just "Auto": that word names the model choice (Auto model, Auto pool, the router).
@@ -55,7 +55,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document run without asking, up to 50 per run. Deleting, running commands, the network and file-level tools still ask.",
+  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document run without asking. Deleting, running commands, the network and file-level tools still ask.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -69,10 +69,9 @@ export function parsePermissionMode(v: unknown): PermissionMode | undefined {
 }
 
 /**
- * Limits of Auto-approve (9.3): at most `budget` calls approved by the mode in one run (past it,
- * they ask); `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
+ * Limits of Auto-approve (9.3): no cap on how many calls the mode approves; `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
  */
-export const AUTO_APPROVE_LIMITS = { budget: 50, streak: 3, total: 20 } as const;
+export const AUTO_APPROVE_LIMITS = { streak: 3, total: 20 } as const;
 
 /**
  * IT policy (v2, docs/it-deployment.md): `maxMode` caps the modes, and `autoApprove: "off"` caps
@@ -164,8 +163,6 @@ export interface PermissionCall {
   undoable?: boolean;
   /** The run has read outside content (PDF, web, an MCP result, Revit / AutoCAD text): network and execute ask even with a rule. */
   tainted?: boolean;
-  /** The run used its Auto-approve budget (AUTO_APPROVE_LIMITS.budget): the mode no longer approves. */
-  overBudget?: boolean;
 }
 
 export interface PermissionVerdict {
@@ -174,7 +171,7 @@ export interface PermissionVerdict {
   ruleId?: string;
   /** What decided it. guard: a guard turned a rule's allow into ask (destructive, always-ask, outside content). */
   source: "rule" | "mode" | "default" | "guard";
-  /** Allowed by Auto-approve (it counts against the run's budget and is listed in the run summary). */
+  /** Allowed by Auto-approve (it is listed in the run summary). */
   auto?: boolean;
 }
 
@@ -401,7 +398,6 @@ export function autoApproveWrite(call: PermissionCall): PermissionVerdict {
   const ask = (why: string): PermissionVerdict => ({ decision: "ask", source: "mode", reason: `Auto-approve does not cover this: ${why}.` });
   const always = alwaysAsks(call);
   if (always) return ask(always);
-  if (call.overBudget) return ask(`this run already used its ${AUTO_APPROVE_LIMITS.budget} auto-approvals`);
   if (call.hostScope === "document") return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: changes the open document, one Undo step in Revit or AutoCAD." };
   const fileWrite = call.undoable || call.acpKind === "edit" || call.acpKind === "fs_write";
   if (fileWrite && call.inProject) return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: writes inside the project folder; Undo is in the run summary and the change set." };

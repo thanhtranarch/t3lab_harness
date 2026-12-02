@@ -50,7 +50,6 @@ describe("Auto-approve: the decision table (9.3)", () => {
     ["external agent (Codex, Claude Code)", { agent: "external" }, "ask"],
     ["remote caller (A2A)", { agent: "remote" }, "ask"],
     ["the t3lab CLI", { agent: "cli" }, "ask"],
-    ["over the run's budget", { overBudget: true }, "ask"],
     ["self-approving Hub tool", { toolId: "hub__memory_save", server: "hub", name: "memory_save", selfApproval: true }, "allow"],
   ];
   for (const [name, patch, decision, auto] of rows) {
@@ -282,15 +281,14 @@ describe("Auto-approve in the Runner", () => {
     expect(existsSync(join(s.root, "notes", "a.md"))).toBe(false);
   }, 30_000);
 
-  it(`asks again after ${AUTO_APPROVE_LIMITS.budget} auto-approvals in one run`, async () => {
-    const n = AUTO_APPROVE_LIMITS.budget + 2;
+  it("has no cap on how many calls one run auto-approves", async () => {
+    const n = 60;
     const s = setup([Array.from({ length: n }, (_, i) => ({ name: "files__write", args: { path: `out/f${i}.txt`, text: `${i}` } }))]);
     s.permissions.setMode("auto-approve", s.conv.id);
     await s.send().done;
     const calls = s.events<ToolCallPayload>("tool.call").map((e) => e.payload.permission);
-    expect(calls.filter((p) => p?.auto)).toHaveLength(AUTO_APPROVE_LIMITS.budget);
-    expect(s.asked).toHaveLength(2);
-    expect(calls.at(-1)!.reason).toMatch(/already used its 50 auto-approvals/);
+    expect(calls.filter((p) => p?.auto)).toHaveLength(n);
+    expect(s.asked).toHaveLength(0);
     expect(readFileSync(join(s.root, "out", `f${n - 1}.txt`), "utf8")).toBe(`${n - 1}`);
   }, 60_000);
 
@@ -330,7 +328,7 @@ describe("Auto-approve in the Runner", () => {
     expect(results.some((t) => /did not allow/.test(t))).toBe(true);
   }, 30_000);
 
-  it("Code Mode: a script's writes are auto-approved, nested under the script, and count against the run's budget", async () => {
+  it("Code Mode: a script's writes are auto-approved, nested under the script, and listed in the run summary", async () => {
     const code = 'for (const n of [1, 2]) await tools.files.write({ path: `s${n}.txt`, text: "x" }); print("ok");';
     const s = setup([[{ name: CODE_RUN_TOOL, args: { code } }]], { codeMode: true });
     s.permissions.setMode("auto-approve", s.conv.id);

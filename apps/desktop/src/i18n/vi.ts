@@ -2894,7 +2894,7 @@ export const vi: Catalogue = {
     hint: "Cho chuyên gia. Tệp trong dự án (có Hoàn tác) và thay đổi trong tài liệu Revit hoặc AutoCAD đang mở chạy không cần hỏi. Xóa, lệnh, mạng, công cụ tệp của Revit / AutoCAD và công cụ MCP không cho biết mình làm gì vẫn hỏi.",
     chipLabel: "Chế độ quyền của chat này",
     on: "Đang tự duyệt",
-    onTitle: "Công cụ ghi chạy không cần hỏi trong chat này. Tối đa {budget} lần mỗi lượt chạy, sau đó lại hỏi.",
+    onTitle: "Công cụ ghi chạy không cần hỏi trong chat này, không giới hạn số lần.",
     stop: "Dừng",
     stopTitle: "Dừng lượt chạy ngay",
     capped: "Chính sách IT không cho phép",

@@ -3029,8 +3029,8 @@ write a tool or an agent names: `.git`, `.claude`, `.codex`, `.agents` (any fold
 (agents work in the open document instead; reading a DXF is fine). "Inside the project" means every
 target path resolves inside the project folder.
 
-Limits per run (`AUTO_APPROVE_LIMITS`): a **budget** of 50 auto-approvals (a Code Mode script's
-nested calls count too), then calls ask again; a **circuit breaker**: 3 denials or tool errors in a
+Limits per run (`AUTO_APPROVE_LIMITS`): no cap on how many calls the mode approves (the owner
+asked for none); a **circuit breaker**: 3 denials or tool errors in a
 row, or 20 in one run, put the chat back to Ask and publish `permission.mode` (`by: "breaker"`), shown
 under the composer. The **taint rule** (9.5): once a run read outside content (a PDF, a web page, an
 MCP result, Revit or AutoCAD text), `network` and `execute` calls ask even with an allow rule. While
