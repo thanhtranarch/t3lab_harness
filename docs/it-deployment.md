@@ -84,7 +84,10 @@ contains them. Each T3Lab Harness version pins one tested release of each in
 
 **Policy:** the existing `mcpCatalog` field also decides this. `"off"` turns the Install button off
 for both; a list allows only the ids it names: `t3lab-revit-mcp` (Revit), `t3lab-autocad` (AutoCAD).
-Check and Remove always work.
+Check and Remove always work. The catalogue also lists `t3lab-sketchup` (SketchUp) and
+`t3lab-archicad` (Archicad), marked "Not released yet": their repositories
+(`thanhtranarch/t3lab_mcp-sketchup`, `thanhtranarch/t3lab_mcp-archicad`) have no release, so there
+is nothing to install; name them in the list now if they should be allowed once they ship.
 
 **Network:** the add-ins answer only on `127.0.0.1` (Revit 48910–48918, AutoCAD 48900–48908). The
 proxy and TLS notes of section 7 apply to the download.
@@ -160,7 +163,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
-| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
+| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |

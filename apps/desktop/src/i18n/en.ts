@@ -2012,6 +2012,10 @@ export const en = {
     keys: "{n} trusted key(s)",
     noKey: "no catalogue key in this build yet",
     pinned: "with {n} hash-pinned packages",
+    planned: "Not released yet",
+    plannedWhat: "What is coming",
+    inHost: "Inside the program",
+    changesAsk: "Tools that change the open model wait for your approval; read tools run at once.",
   },
   pipe: {
     labelProvider: "{label}: provider",
