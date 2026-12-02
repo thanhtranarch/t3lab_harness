@@ -164,6 +164,15 @@ function RunProgress({ label, since }: { label: string; since?: number }) {
   );
 }
 
+/**
+ * The chat an external agent is warmed for: the one open now, or none. Warming never opens or
+ * switches a chat, so picking an agent can never take away the chat on screen.
+ */
+export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | undefined, conversationId: string | undefined): string | undefined {
+  if (!conversationId || !agent || agent.kind === "native" || agent.status !== "ready") return undefined;
+  return conversationId;
+}
+
 /** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
 export function errorLine(result: string | undefined): string {
   const line = (result ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
@@ -931,20 +940,14 @@ export function ChatView() {
    * An external agent takes seconds to start (its program, then an ACP session). Picking it, or
    * opening a chat while it is picked, starts that in the background so the first message does
    * not wait. Only on these user actions, never when the app starts; the Core closes an unused
-   * warm session after a few minutes.
+   * warm session after a few minutes. It never opens or switches a chat: with no chat open there
+   * is nothing to warm (the first message starts the agent). Creating one here replaced the chat
+   * on screen when it was opened while the create was still on its way.
    */
   async function warmAgent(id: string, conversationId: string | undefined) {
-    const a = agents.find((x) => x.id === id);
-    if (!a || a.kind === "native" || a.status !== "ready") return;
-    let conv = conversationId;
+    const conv = warmTarget(agents.find((x) => x.id === id), conversationId);
+    if (!conv) return;
     try {
-      if (!conv) {
-        const c = await core.call("conversation.create", projectId ? { projectId } : {});
-        setConvs((x) => [c, ...x]);
-        setCurrent(c.id);
-        await core.subscribe(c.id);
-        conv = c.id;
-      }
       const key = `${conv}|${id}`;
       if (Date.now() - (warmedAt.current.get(key) ?? 0) < 4 * 60_000) return;
       warmedAt.current.set(key, Date.now());
