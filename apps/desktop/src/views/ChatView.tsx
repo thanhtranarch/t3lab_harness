@@ -132,6 +132,12 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   );
 }
 
+/** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
+export function errorLine(result: string | undefined): string {
+  const line = (result ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+}
+
 function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
   if (tool.toolId === CODE_RUN_TOOL) return <ScriptRow tool={tool} tools={tools ?? {}} onOpenRef={onOpenRef} />;
@@ -143,9 +149,11 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
         <span className="t3-data tool-name">{toolLabel(tool)}</span>
-        <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>
+        {tool.status === "error" && errorLine(tool.result)
+          ? <span className="tool-err" title={tool.result}>{errorLine(tool.result)}</span>
+          : <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>}
         <span className="grow" />
-        <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+        <span className="t3-faint tool-state">{label}{tool.durationMs && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
         {tool.permission && (

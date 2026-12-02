@@ -184,6 +184,8 @@ interface OpenCall {
   eventId: string;
   title: string;
   kind: string;
+  /** When the agent reported the call, for its duration. */
+  startedAt: number;
   /** The tool timeout of this call (5.6). */
   timer?: NodeJS.Timeout;
 }
@@ -422,13 +424,13 @@ class AcpSession implements AgentSession {
       }
       case "tool_call": {
         const c = this.call(turn, u.toolCallId, u.title, u.kind ?? "other", u.rawInput);
-        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content, u.rawOutput), u.status === "failed");
+        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content, u.rawOutput, u.status === "failed" ? this.cfg.name : undefined), u.status === "failed");
         return;
       }
       case "tool_call_update": {
         const c = this.call(turn, u.toolCallId, u.title ?? "", u.kind ?? "other", u.rawInput);
         if (u.title) c.title = u.title;
-        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content ?? undefined, u.rawOutput), u.status === "failed");
+        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content ?? undefined, u.rawOutput, u.status === "failed" ? this.cfg.name : undefined), u.status === "failed");
         return;
       }
       case "plan":
@@ -450,7 +452,7 @@ class AcpSession implements AgentSession {
       to: { kind: "tool", id: `${this.cfg.id}:${kind}`, label: title || kind },
       payload: { callId, toolId: `${this.cfg.id}__${kind}`, server: this.cfg.id, name: title || kind, args: rawInput ?? {}, risk: acpKindRisk(kind) },
     });
-    const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind };
+    const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind, startedAt: Date.now() };
     turn.calls.set(toolCallId, c);
     this.armCall(turn, c);
     return c;
@@ -474,7 +476,7 @@ class AcpSession implements AgentSession {
       from: { kind: "tool", id: `${this.cfg.id}:${c.kind}`, label: c.title },
       to: this.me,
       causedBy: c.eventId,
-      payload: { callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, text: text.slice(0, 20_000), isError, durationMs: 0 },
+      payload: { callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, text: text.slice(0, 20_000), isError, durationMs: Math.max(0, Date.now() - c.startedAt) },
     });
     clearTimeout(c.timer);
     for (const [k, v] of turn.calls) if (v === c) turn.calls.delete(k);
@@ -567,7 +569,8 @@ class AcpSession implements AgentSession {
 }
 
 /** Text of a tool call's content for the result row. */
-function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown): string {
+/** The text of a tool result. `failedBy`: the call failed, so an empty result names who gave no reason. */
+export function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown, failedBy?: string): string {
   const parts: string[] = [];
   for (const c of content ?? []) {
     if (c.type === "content" && c.content.type === "text") parts.push(c.content.text);
@@ -575,7 +578,7 @@ function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown): str
     else if (c.type === "terminal") parts.push(`Terminal ${c.terminalId}`);
   }
   if (!parts.length && raw !== undefined) parts.push(typeof raw === "string" ? raw : JSON.stringify(raw));
-  return parts.join("\n") || "Done";
+  return parts.join("\n") || (failedBy ? `${failedBy} gave no reason for the failure.` : "Done");
 }
 
 function describeError(name: string, err: unknown): string {
