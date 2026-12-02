@@ -11,7 +11,7 @@ import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore"
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
-import { ProjectBar } from "./views/ProjectBar";
+import { ProjectCrumb } from "./views/ProjectBar";
 import { ProjectDialog } from "./views/ProjectDialog";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
@@ -166,9 +166,17 @@ export function App() {
     <div className="app">
       {/* Also the window's title bar on Windows: empty space drags the window, a double click maximises. */}
       <header className="titlebar" data-tauri-drag-region>
-        <div className="brand" data-tauri-drag-region>
-          <LogoMark />
-          <span className="brand-name" data-tauri-drag-region>T3Lab Harness</span>
+        <div className="titlebar-start" data-tauri-drag-region>
+          <div className="brand" data-tauri-drag-region>
+            <LogoMark />
+            <span className="brand-name" data-tauri-drag-region>T3Lab Harness</span>
+          </div>
+          {/* The current project as a breadcrumb: every view works on it. */}
+          {client && (
+            <AppStateContext.Provider value={appState}>
+              <ProjectCrumb />
+            </AppStateContext.Provider>
+          )}
         </div>
         <div className="titlebar-end" data-tauri-drag-region>
           <span className={`t3-status ${state === "open" ? "t3-status--ok" : state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
@@ -201,7 +209,6 @@ export function App() {
       <AppStateContext.Provider value={appState}>
         {client ? (
           <>
-            <ProjectBar />
             <Suspense fallback={<main className="main-span t3-tile empty" role="status">{t(view === "drawings" ? "app.loadingViewer" : "common.loading")}</main>}>
               <ActiveView />
             </Suspense>

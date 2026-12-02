@@ -7,7 +7,7 @@ body { overflow: hidden; }
   display: grid; height: 100vh; gap: var(--t3-gap-tile);
   --side-w: 248px;
   grid-template-columns: 52px var(--side-w) minmax(0, 1fr);
-  grid-template-rows: 44px auto minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr);
   padding: 0 var(--t3-gap-tile) var(--t3-gap-tile) 0;
 }
 .titlebar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; user-select: none; -webkit-user-select: none; }
@@ -26,20 +26,20 @@ body { overflow: hidden; }
 .mark { width: 26px; height: 26px; }
 .brand-name { font: 600 var(--t3-fs-md)/1 var(--t3-font-display); letter-spacing: var(--t3-track-display); }
 
-.rail { grid-row: 2 / -1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rail { grid-row: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .rail-btn { width: 40px; height: 40px; border-radius: 10px; border: 0; background: none; color: var(--t3-text-3); cursor: pointer; display: grid; place-items: center; }
 .rail-btn:hover { color: var(--t3-text); background: var(--t3-surface-1); }
 .rail-btn { position: relative; }
 .rail-btn[aria-current="true"] { color: var(--t3-text); background: var(--t3-surface-3); }
 .rail-icon { display: block; }
 
-.main-span { grid-row: 3; grid-column: 2 / -1; }
+.main-span { grid-row: 2; grid-column: 2 / -1; }
 .empty, .empty-view { display: grid; place-items: center; text-align: center; padding: var(--t3-sp-9); color: var(--t3-text-2); }
 .empty-view p { max-width: 60ch; margin: var(--t3-sp-4) auto 0; }
 .scroll-view { overflow: auto; padding: var(--t3-sp-8) var(--t3-sp-8) var(--t3-sp-10); }
 .scroll-view .lead { max-width: 75ch; margin: var(--t3-sp-3) 0 var(--t3-sp-7); }
 
-.side { grid-row: 3; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.side { grid-row: 2; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 /* Sidebar grid: boxes (pickers, search, chat rows) 8 px from the tile edge; text 21 px, where the
    text of an input starts (12 px padding + 1 px border). */
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 21px; }
@@ -56,7 +56,7 @@ body { overflow: hidden; }
 .item[aria-current="true"] { background: var(--t3-surface-3); }
 .item-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat { --chat-col: 860px; grid-row: 3; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+.chat { --chat-col: 860px; grid-row: 2; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
 .chat > .chat-top { grid-row: 1; }
 .chat > .msgs { grid-row: 2; }
 .chat > .composer { grid-row: 3; }
@@ -202,7 +202,7 @@ body { overflow: hidden; }
 .sheet-row .item-title { color: var(--t3-text-2); }
 
 /* Drawings view: the viewer fills the tile; tools float at the corners (DESIGN.md "Viewer") */
-.dwg-main { grid-row: 3; position: relative; overflow: hidden; display: grid; }
+.dwg-main { grid-row: 2; position: relative; overflow: hidden; display: grid; }
 .viewer { position: absolute; inset: 0; overflow: hidden; border-radius: var(--t3-r-lg); background: var(--t3-canvas); touch-action: none; outline: none; }
 .viewer:focus-visible { box-shadow: inset 0 0 0 2px var(--t3-focus); }
 .viewer--pan { cursor: grab; }
@@ -314,7 +314,7 @@ td > .t3-status { white-space: nowrap; }
 .rv-id { border: 0; background: none; padding: 0; color: var(--t3-text); cursor: pointer; text-decoration: underline dotted var(--t3-text-3); }
 .rv-id:hover { color: var(--t3-proposal); }
 /* Knowledge view (screen 9) */
-.kb-main { grid-row: 3; }
+.kb-main { grid-row: 2; }
 .kb-main > .empty-view { min-height: 60vh; }
 .kb-meta { margin: var(--t3-sp-3) 0 var(--t3-sp-6); max-width: 90ch; }
 .kb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); max-width: 120ch; }
@@ -597,8 +597,8 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* The desktop UI in a narrow window: the rail becomes a bottom bar. */
 @media (max-width: 640px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px auto minmax(0, 1fr) 52px; padding: 0; gap: 0; }
-  .rail { grid-row: 4; grid-column: 1; flex-direction: row; justify-content: space-around; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) 52px; padding: 0; gap: 0; }
+  .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); }
   .rail .grow { display: none; }
   .main-span, .chat, .side { grid-column: 1; }
   .msgs { padding: var(--t3-sp-6) var(--t3-sp-4) var(--t3-sp-4); }
@@ -608,7 +608,7 @@ body:has(.remote-pair) { overflow: auto; }
 }
 
 /* Batch runs over closed Revit files (6.7) */
-.batch-main { grid-row: 3; }
+.batch-main { grid-row: 2; }
 .batch-new, .batch-detail { max-width: 130ch; }
 .batch-step { display: flex; flex-direction: column; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
 .batch-row { display: flex; align-items: center; gap: var(--t3-sp-4); }
@@ -1376,6 +1376,53 @@ body:has(.remote-pair) { overflow: auto; }
 .run-line { display: grid; gap: var(--t3-sp-3); }
 .run-line-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
 .run-line .run-sum { margin-top: var(--t3-sp-2); }
+
+/* The chat list and the run views share one cell (row 2, column 1). Without an explicit column the
+   hidden pane was auto-placed in a new column, which narrowed the tile and moved the header, the
+   panes and the composer sideways on every switch. */
+.chat > .msgs, .chat > .msgs--views, .chat > .chat-top, .chat > .composer { grid-column: 1; }
+.chat:not(.chat--review) { grid-template-columns: minmax(0, 1fr); }
+
+/* Graph and sequence content sits in the same centred column as the chat, so switching tabs moves
+   nothing but the content. */
+.msgs--views > * { max-width: var(--chat-col); margin-inline: auto; }
+
+/* Improve: the profile and the search side by side on a wide window; cards fill their column. */
+.improve-cols { display: grid; gap: var(--t3-sp-6); align-items: start; margin-top: var(--t3-sp-6); }
+.improve-col { min-width: 0; }
+.improve-cols .improve-card { max-width: none; margin-bottom: 0; }
+.improve-cols .improve-card + .improve-card { margin-top: var(--t3-sp-6); }
+@media (min-width: 1280px) { .improve-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+
+/* The project breadcrumb in the title bar (views/ProjectBar.tsx): "T3Lab Harness › General ▾ · …\Riverside".
+   Controls do not carry data-tauri-drag-region, so clicks on them never drag the window. */
+.titlebar-start { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; height: 100%; flex: 1 1 auto; }
+.titlebar-start .brand { flex: none; }
+.crumb { display: flex; align-items: center; gap: var(--t3-sp-2); min-width: 0; height: 100%; font-size: var(--t3-fs-body); }
+.crumb-sep { color: var(--t3-text-3); padding: 0 var(--t3-sp-1); height: 100%; display: flex; align-items: center; }
+.crumb-menu { position: relative; display: flex; min-width: 0; }
+.crumb-btn, .crumb-folder, .crumb-link { height: 28px; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); font: inherit; cursor: pointer; display: flex; align-items: center; gap: var(--t3-sp-2); padding: 0 var(--t3-sp-3); min-width: 0; }
+.crumb-btn { font-weight: 500; }
+.crumb-btn .codicon { font-size: 14px; color: var(--t3-text-3); }
+.crumb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; }
+.crumb-folder { color: var(--t3-text-2); font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 28px; max-width: 40ch; }
+.crumb-link { color: var(--t3-text-2); font-size: var(--t3-fs-sm); text-decoration: underline; text-underline-offset: 2px; }
+.crumb-btn:hover, .crumb-btn[aria-expanded="true"], .crumb-folder:hover, .crumb-link:hover { background: var(--t3-surface-1); color: var(--t3-text); }
+.crumb-btn:focus-visible, .crumb-folder:focus-visible, .crumb-link:focus-visible, .crumb-item:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.crumb-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 260px; max-width: 420px; padding: var(--t3-sp-2); background: var(--t3-overlay); border-radius: var(--t3-r-md); box-shadow: var(--t3-shadow-pop); display: grid; }
+.crumb-list { display: grid; max-height: 50vh; overflow: auto; }
+.crumb-item { display: flex; align-items: center; gap: var(--t3-sp-3); height: 32px; padding: 0 var(--t3-sp-3); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-body); text-align: left; cursor: pointer; min-width: 0; }
+.crumb-item:hover, .crumb-item:focus-visible { background: var(--t3-surface-3); }
+.crumb-item:disabled { color: var(--t3-text-3); cursor: default; }
+.crumb-item .codicon { font-size: 14px; color: var(--t3-text-2); flex: none; }
+.crumb-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb-item-path { color: var(--t3-text-3); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18ch; }
+.crumb-pop-sep { height: 1px; margin: var(--t3-sp-2) 0; background: var(--t3-line); }
+.no-folder .t3-btn .codicon, .cmenu-action .t3-btn .codicon { font-size: 14px; margin-right: 4px; }
+@media (max-width: 860px) {
+  .crumb-dot, .crumb-folder, .crumb-link { display: none; }
+}
+
 /* The project bar (views/ProjectBar.tsx): the one project picker, under the title bar, over the views. */
 .projectbar { grid-row: 2; grid-column: 2 / -1; display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; height: 36px; padding: 0 var(--t3-sp-3) 0 var(--t3-sp-5); }
 .projectbar-icon { color: var(--t3-text-3); }
@@ -1383,8 +1430,7 @@ body:has(.remote-pair) { overflow: auto; }
 .projectbar-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); }
 .projectbar .t3-btn .codicon, .no-folder .t3-btn .codicon, .cmenu-action .t3-btn .codicon { font-size: 14px; margin-right: 4px; }
 @media (max-width: 640px) {
-  .projectbar { grid-column: 1; border-radius: 0; padding-left: var(--t3-sp-3); }
-  .projectbar-folder { display: none; }
+  .brand-name { display: none; }
 }
 /* Sidebars that hold one header and one list. */
 .side.side--list { grid-template-rows: auto minmax(0, 1fr); }

@@ -2908,6 +2908,7 @@ export const vi: Catalogue = {
     readNotice: "Đọc thông báo bên dưới",
     installSummary: "Tải {name} {version} và {n} gói đã ghim vào thư mục dữ liệu của ứng dụng.",
     usesInternet: "Máy chủ này dùng internet.",
+    saveProfileFirst: "Hãy lưu hồ sơ agent trước; việc tìm kiếm bắt đầu từ hồ sơ đó.",
     skillsLead: "Hướng dẫn dùng lại: gõ /tên trong khung soạn tin, hoặc cứ hỏi và trợ lý chọn đúng skill.",
   },
   greet: {
@@ -2952,6 +2953,9 @@ export const vi: Catalogue = {
     deleteName: "Xóa {name}",
     deleteConfirm: "Xóa {name}? Kho tri thức và bộ nhớ của dự án cũng bị xóa. Các chat vẫn còn, không thuộc dự án nào. File trong thư mục không bị động tới.",
     keep: "Giữ dự án",
+    projects: "Các dự án",
+    settingsMenu: "Cài đặt dự án…",
+    folderTitle: "Thư mục dự án: {path}. Bấm để đổi.",
     onlyProject: "Đây là dự án duy nhất. Hãy tạo dự án khác trước.",
   },
 };

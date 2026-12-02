@@ -2907,6 +2907,7 @@ export const en = {
     readNotice: "Read the notice below",
     installSummary: "Downloads {name} {version} and {n} pinned packages into the app's data folder.",
     usesInternet: "The server uses the internet.",
+    saveProfileFirst: "Save the agent profile first; the search starts from it.",
     skillsLead: "Reusable instructions: type /name in the composer, or just ask and the assistant picks the right skill.",
   },
   greet: {
@@ -2951,6 +2952,9 @@ export const en = {
     deleteName: "Delete {name}",
     deleteConfirm: "Delete {name}? Its knowledge bases and project memories are deleted too. Its chats stay, without a project. Files in the folder are not touched.",
     keep: "Keep project",
+    projects: "Projects",
+    settingsMenu: "Project settings…",
+    folderTitle: "Project folder: {path}. Click to change it.",
     onlyProject: "This is the only project. Make another one first.",
   },
 };

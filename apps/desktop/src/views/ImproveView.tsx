@@ -283,12 +283,16 @@ export function ImproveView() {
       </div>
       {error && <div className="run-error notice" role="alert">{error}</div>}
 
-      {tab === "tune" && <>
+      {tab === "tune" && <div className="improve-cols">
+      <div className="improve-col">
       {profile && accounts.length > 0 && (
         <ProfileCard accounts={accounts} version={current} history={profile.history} onSave={async (p) => { await core.call("improve.setProfile", { profile: p }); await loadProfile(); }} onUndo={async () => { await core.call("improve.undo", {}); await loadProfile(); }} />
       )}
+      </div>
 
-      <div className="improve-row improve-gap">
+      <section className="t3-card improve-card improve-col" aria-label={t("imp.findBetter")}>
+      <span className="t3-label">{t("imp.findBetter")}</span>
+      <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("imp.optimizer")}</span>
           <select className="t3-select" value={optimizer} onChange={(e) => setOptimizer(e.target.value)}>
             <option value="">{t("imp.builtinOpt")}</option>
@@ -315,7 +319,8 @@ export function ImproveView() {
           {t("imp.findBetter")}
         </button>
       </div>
-      <p className="t3-faint hint improve-gap">
+      {!current && <p className="t3-muted hint">{t("nav.saveProfileFirst")}</p>}
+      <p className="t3-faint hint">
         {t("imp.costHint", { n: cases.length, runs: count + 1 })}
       </p>
       {proposal && (
@@ -326,8 +331,8 @@ export function ImproveView() {
           onCancel={() => act(async () => { await core.call("improve.cancel", { id: proposal.id }); })}
         />
       )}
-
-      </>}
+      </section>
+      </div>}
 
       {tab === "evals" && <>
       <Lead text={t("imp.evalLead", { n: cases.length })} />
