@@ -1508,3 +1508,32 @@ body:has(.remote-pair) { overflow: auto; }
 .step-time { flex: 0 0 auto; }
 .step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
 .step-details pre { margin: 0; max-height: 240px; overflow: auto; }
+
+/* Add-ins: one row per host of a steady height; progress, results and warnings on its second line. */
+.addin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); }
+.addin-row { padding: var(--t3-sp-3) var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.addin-main { display: grid; grid-template-columns: minmax(8em, 1fr) minmax(9em, 1fr) minmax(12em, 2fr) auto; align-items: center; gap: var(--t3-sp-5); min-height: 32px; }
+.addin-name { font-weight: 550; }
+.addin-ver { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.addin-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.addin-buttons { display: flex; justify-content: flex-end; gap: var(--t3-sp-2); white-space: nowrap; }
+.addin-main-btn { min-width: 11em; justify-content: center; }
+.addin-check-btn { min-width: 6em; justify-content: center; }
+.addin-line { display: flex; align-items: center; gap: var(--t3-sp-4); min-height: 24px; font-size: var(--t3-fs-sm); }
+.addin-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text-2); }
+.addin-line--warn { color: var(--t3-warn); }
+.addin-line--err { color: var(--t3-error); }
+.addin-line--ok { color: var(--t3-text-2); }
+.addin-details { flex: 0 0 auto; }
+.addin-details[open] { flex-basis: 100%; }
+.addin-line:has(.addin-details[open]) { flex-wrap: wrap; }
+.addin-details-body { display: grid; gap: var(--t3-sp-2); padding-top: var(--t3-sp-2); }
+.addin-details-body pre { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Steady settings pages: a status that changes keeps one line, buttons keep their width. */
+.prov-status { width: 14em; max-width: 14em; }
+.prov-status .t3-status { display: flex; min-width: 0; }
+.prov-status .t3-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-row .t3-btn { min-width: 7.5em; justify-content: center; }
+.apps-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalog .row-actions .t3-btn { min-width: 6.5em; justify-content: center; }

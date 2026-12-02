@@ -317,9 +317,9 @@ export function ConnectionsView() {
                 <td>{a.label}</td>
                 <td><RunsOn a={a} /></td>
                 <td className="t3-muted">{signIn(a)}</td>
-                <td>
+                <td className="prov-status">
                   {h === undefined ? <span className="t3-status t3-status--ring">{t("conn.notChecked")}</span> : h === "checking" ? <span className="t3-status t3-status--run">{t("ocr.checking")}</span> : (
-                    <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
+                    <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`} title={h.detail}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
                   )}
                 </td>
                 <td>{queues[a.id] ? <QueueCell q={queues[a.id]!} label={a.label} onSet={(n) => setMax(a.id, n)} /> : <span className="t3-faint">{t("conn.noQueue")}</span>}</td>

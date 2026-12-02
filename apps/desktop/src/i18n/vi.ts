@@ -3027,4 +3027,11 @@ export const vi: Catalogue = {
     gDrawings: { other: "Đã đọc bản vẽ {count} lần" },
     gOther: { other: "Đã dùng {count} công cụ" },
   },
+  addin: {
+    installV: "Cài v{version}",
+    updateTo: "Cập nhật lên v{version}",
+    reinstall: "Cài lại",
+    answering: "{app} đang trả lời: add-in {version}.",
+    notRunning: "{app} chưa chạy. Mở {app} rồi bấm Kiểm tra.",
+  },
 };

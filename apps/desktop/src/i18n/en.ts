@@ -3026,4 +3026,11 @@ export const en = {
     gDrawings: { one: "Read the drawings {count} time", other: "Read the drawings {count} times" },
     gOther: { one: "Used {count} tool", other: "Used {count} tools" },
   },
+  addin: {
+    installV: "Install v{version}",
+    updateTo: "Update to v{version}",
+    reinstall: "Reinstall",
+    answering: "{app} answers: add-in {version}.",
+    notRunning: "{app} is not running. Open {app}, then Check.",
+  },
 };
