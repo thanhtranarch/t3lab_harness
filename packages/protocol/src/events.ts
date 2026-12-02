@@ -119,10 +119,18 @@ export interface MessageDeltaPayload {
   messageId: string;
   text: string;
 }
-/** An external agent's program and session are starting for this run (seconds), then ready. */
+/**
+ * What an external agent is doing when no text arrives (ephemeral). "starting" then "ready":
+ * its program and session start for this run (seconds). "working": sent again every few seconds
+ * while an action of the agent is still open, or while the agent has gone quiet.
+ */
 export interface AgentStatusPayload {
   agentId: string;
-  state: "starting" | "ready";
+  state: "starting" | "ready" | "working";
+  /** working: the open action that has run longest. Without one, the agent sends nothing. */
+  tool?: { callId: string; name: string };
+  /** working: how long that action has run, or how long the agent has been quiet. */
+  elapsedMs?: number;
 }
 
 export interface RunStartedPayload {
