@@ -384,7 +384,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const path = safeUrl(req)?.pathname;
     if (path === undefined) return json(res, 400, { error: "Bad request" });
     if (path === "/health") {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
+      // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
+      // "keep running while runs go" on window close.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
@@ -1233,7 +1236,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
-          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
+          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}), caller: scope });
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {

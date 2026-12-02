@@ -48,6 +48,14 @@ function get(port: number, path: string): Promise<number> {
 }
 
 describe("server hardening (P1)", () => {
+  it("/health?runs=1 says how many runs are going, for the Shell's keep-running-while-busy close", async () => {
+    const c = await boot();
+    const body = (await raw(c.port, "/health?runs=1")).body;
+    expect(JSON.parse(/\{.*\}/.exec(body)![0])).toMatchObject({ ok: true, activeRuns: 0 });
+    const plain = (await raw(c.port, "/health")).body;
+    expect(plain).not.toContain("activeRuns");
+  });
+
   it("answers 400 to a request target that is not a URL, and stays up", async () => {
     const c = await boot();
     for (const target of ["//", "//x:y"]) {
