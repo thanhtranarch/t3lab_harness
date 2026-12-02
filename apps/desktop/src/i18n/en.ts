@@ -2969,4 +2969,11 @@ export const en = {
     starting: "Starting {name}…",
     thinking: "Thinking…",
   },
+  folderAsk: {
+    aria: "A folder for this agent",
+    title: "{agent} works in a folder. Choose one for {project}.",
+    use: "Use this folder",
+    sendAfter: "Your message is sent as soon as the folder is set.",
+    needsFolder: "needs a folder",
+  },
 };

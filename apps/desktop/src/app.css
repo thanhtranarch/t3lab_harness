@@ -1465,3 +1465,8 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Before the first word of an answer: what is happening and for how long. */
 .run-progress { display: flex; align-items: center; gap: var(--t3-sp-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+
+/* "{agent} works in a folder": the folder card in the composer (views/FolderAsk.tsx). */
+.folder-ask { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5); margin: var(--t3-sp-3) var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); }
+.folder-ask-title { margin: 0; font-weight: 500; }
+.folder-ask .hint { margin: 0; }
