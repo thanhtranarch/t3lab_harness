@@ -1223,7 +1223,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const h = d.hostAddins;
           if (!h) throw new RpcFailure("internal", "The add-in installer is not available");
           try {
-            if (method === "hostAddins.status") return await h.status();
+            if (method === "hostAddins.status") return await h.status(RequestSchemas["hostAddins.status"].parse(raw ?? {}));
             if (method === "hostAddins.install") {
               const q = RequestSchemas["hostAddins.install"].parse(raw);
               return await h.install(q.id, { connectClients: q.connectClients ?? false });

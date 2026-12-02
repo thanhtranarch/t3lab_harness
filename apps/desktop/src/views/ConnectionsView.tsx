@@ -215,9 +215,11 @@ export function ConnectionsView() {
   const [adding, setAdding] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string>();
   const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
-  const [hosts, setHosts] = useState<HostAddinStatus[]>([]);
-  const [agents, setAgents] = useState<AgentDescriptor[]>([]);
-  const [apps_, setApps] = useState<McpClientInfo[]>([]);
+  // undefined until the Core answers: the section list shows "…", never a wrong 0.
+  const [hosts, setHosts] = useState<HostAddinStatus[]>();
+  const [agents, setAgents] = useState<AgentDescriptor[]>();
+  const [apps_, setApps] = useState<McpClientInfo[]>();
+  const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** Fallback lists (4.5); read from the Core's own file, no network. */
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
   const [editingFallback, setEditingFallback] = useState<string>();
@@ -262,18 +264,19 @@ export function ConnectionsView() {
 
   const loadTools = useCallback(() => {
     core.call("tools.servers", {}).then(setServers).catch(() => setServers([]));
-    core.call("tools.list", {}).then(setTools).catch(() => setTools([]));
+    core.call("tools.list", {}).then(setTools).catch(() => setTools([])).finally(() => setLoaded((l) => ({ ...l, tools: true })));
   }, [core]);
   // Again when the IT policy changes while the page is open: accounts, servers and the CLI state follow it.
   useEffect(() => {
-    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([]));
+    core.call("providers.list", {}).then(setAccounts).catch(() => setAccounts([])).finally(() => setLoaded((l) => ({ ...l, accounts: true })));
     loadTools();
     core.call("core.info", {}).then(setInfo).catch(() => {});
   }, [core, loadTools, policy]);
 
   // What the section list shows without opening a section; again when the user moves between sections.
   const loadSummary = useCallback(() => {
-    core.call("hostAddins.status", {}).then(setHosts).catch(() => {});
+    // Installed and pinned versions are enough here: no health calls to running windows.
+    core.call("hostAddins.status", { probe: false }).then(setHosts).catch(() => {});
     core.call("agents.list", {}).then(setAgents).catch(() => {});
     core.call("mcpClients.list", {}).then(setApps).catch(() => {});
   }, [core]);
@@ -476,21 +479,22 @@ export function ConnectionsView() {
     </>
   );
 
-  const installed = hosts.filter((h) => h.installed);
-  const readyAgents = agents.filter((a) => a.source !== "builtin" && a.status === "ready").length;
-  const connectedApps = apps_.filter((a) => a.connected).length;
+  const installed = (hosts ?? []).filter((h) => h.installed);
+  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready").length;
+  const connectedApps = apps_?.filter((a) => a.connected).length;
+  const wait = "…";
   const sections: Section[] = [
-    { id: "providers", label: t("conn.providers"), meta: t("nav.nAccounts", { count: accounts.length }), render: providers },
+    { id: "providers", label: t("conn.providers"), meta: loaded.accounts ? t("nav.nAccounts", { count: accounts.length }) : wait, render: providers },
     {
       id: "addins",
       label: t("nav.addins"),
-      meta: hosts.length ? (installed.length ? installed.map((h) => h.app).join(", ") : t("nav.notInstalled")) : undefined,
-      status: hosts.length ? (installed.some((h) => h.updateAvailable || h.versionNote) ? "warn" : installed.length ? "ok" : "ring") : undefined,
+      meta: !hosts ? wait : hosts.length ? (installed.length ? installed.map((h) => h.app).join(", ") : t("nav.notInstalled")) : undefined,
+      status: hosts?.length ? (installed.some((h) => h.updateAvailable || h.versionNote) ? "warn" : installed.length ? "ok" : "ring") : undefined,
       render: addins,
     },
-    { id: "agents", label: t("conn.agents"), meta: t("nav.nReady", { count: readyAgents }), status: readyAgents ? "ok" : "ring", render: agentsSection },
-    { id: "apps", label: t("apps.title"), meta: t("nav.nConnected", { count: connectedApps }), status: connectedApps ? "ok" : "ring", render: apps },
-    { id: "tools", label: t("run.tools"), meta: t("nav.nTools", { count: tools.length }), render: toolsSection },
+    { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
+    { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
+    { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
   ];
 
   return (

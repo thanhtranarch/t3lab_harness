@@ -117,6 +117,8 @@ export interface HostAddinStatus {
   installed: { version: string; folder: string } | null;
   /** Running Revit / AutoCAD windows with the add-in answering. */
   running: HostAddinInstance[];
+  /** False when the running windows were not checked (`probe: false`): `running` is empty, not "none". */
+  probed?: boolean;
   /** The pinned release is newer than the installed one. */
   updateAvailable: boolean;
   /** A running or installed add-in is outside the supported range: the message says what to do. */

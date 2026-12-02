@@ -320,7 +320,11 @@ export const RequestSchemas = {
   /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
   "mcpCatalog.reload": z.object({}),
   /** The Revit and AutoCAD add-ins (external repos): pinned release, installed version, running instances, job. Reads only. User only. */
-  "hostAddins.status": z.object({}),
+  /**
+   * The add-ins: pinned and installed versions (from disk, at once) and, unless `probe` is false,
+   * the Revit / AutoCAD windows answering now (a health call per port, up to 2 s each).
+   */
+  "hostAddins.status": z.object({ probe: z.boolean().optional() }).default({}),
   /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
   "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional() }),
   /** Runs the add-in's own check (installer -Check) and asks the running add-ins for `health`. User only. */

@@ -1,3 +1,4 @@
+import { MCP_CLIENTS } from "@t3lab/protocol";
 import type { HealthResult, McpClientId, McpClientInfo, ProviderAccount } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -21,7 +22,8 @@ export const localServers = (accounts: ProviderAccount[]) => accounts.filter((a)
 export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; accounts?: ProviderAccount[] }) {
   const t = useT();
   const core = useCore();
-  const [apps, setApps] = useState<McpClientInfo[]>([]);
+  /** undefined until the Core answers: the rows show at once, each "Checking…". */
+  const [apps, setApps] = useState<McpClientInfo[]>();
   const [busy, setBusy] = useState<McpClientId>();
   const [restart, setRestart] = useState<McpClientId>();
   const [error, setError] = useState<{ id: McpClientId; text: string }>();
@@ -48,7 +50,7 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
     setError(undefined);
     try {
       const next = await core.call(a.connected || a.leftover ? "mcpClients.disconnect" : "mcpClients.connect", { id: a.id });
-      setApps((list) => list.map((x) => (x.id === a.id ? next : x)));
+      setApps((list) => list?.map((x) => (x.id === a.id ? next : x)));
       setRestart(next.connected ? a.id : undefined);
       if (next.connected) onCliOn?.();
     } catch (e) {
@@ -61,8 +63,15 @@ export function OtherApps({ onCliOn, accounts = [] }: { onCliOn?: () => void; ac
   return (
     <>
       <Lead text={t("apps.lead")} />
-      <ul className="apps-list t3-card">
-        {sortApps(apps).map((a) => (
+      <ul className="apps-list t3-card" aria-busy={!apps}>
+        {!apps && MCP_CLIENTS.map((c) => (
+          <li key={c.id} className="apps-row">
+            <span className="apps-name">{c.name}</span>
+            <span className="apps-state"><span className="t3-faint">{t("apps.checking")}</span></span>
+            <button className="t3-btn t3-btn--sm" disabled>{t("apps.connect")}</button>
+          </li>
+        ))}
+        {apps && sortApps(apps).map((a) => (
           <li key={a.id} className="apps-row">
             <span className="apps-name">{a.name}</span>
             <span className="apps-state">

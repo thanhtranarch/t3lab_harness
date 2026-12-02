@@ -31,7 +31,12 @@ export function HostAddinsPanel() {
   const [confirmRemove, setConfirmRemove] = useState<HostAddinId>();
   const [error, setError] = useState<string>();
 
-  const refresh = useCallback(() => void core.call("hostAddins.status", {}).then(setHosts).catch((e: Error) => setError(e.message)), [core]);
+  // First what is on disk (at once), then the running Revit / AutoCAD windows (a health call each).
+  const refresh = useCallback(() => {
+    let probed = false;
+    void core.call("hostAddins.status", { probe: false }).then((h) => { if (!probed) setHosts(h); }).catch(() => {});
+    void core.call("hostAddins.status", {}).then((h) => { probed = true; setHosts(h); }).catch((e: Error) => setError(e.message));
+  }, [core]);
   useEffect(refresh, [refresh]);
   // While a job runs, its stage (download, check, install) is polled.
   useEffect(() => {
@@ -56,7 +61,7 @@ export function HostAddinsPanel() {
     }
   };
 
-  if (!hosts) return error ? <div className="run-error notice" role="alert">{error}</div> : null;
+  if (!hosts) return error ? <div className="run-error notice" role="alert">{error}</div> : <p className="t3-faint hint" role="status">{t("apps.checking")}</p>;
   if (hosts.length && hosts.every((h) => h.windowsOnly)) return <WindowsOnly />;
 
   return (
@@ -73,7 +78,9 @@ export function HostAddinsPanel() {
         <tbody>
           {hosts.map((h) => {
             const answering = h.running.filter((r) => r.supported).length;
-            const status = h.running.some((r) => !r.supported)
+            const status = h.probed === false
+              ? ["t3-status--ring", t("apps.checking")]
+              : h.running.some((r) => !r.supported)
               ? ["t3-status--warn", t("hosts.updateAddin")]
               : answering
                 ? ["t3-status--ok", t("hosts.answering", { app: h.app, count: answering })]

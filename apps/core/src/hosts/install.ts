@@ -139,15 +139,17 @@ export class HostAddinInstaller {
     return { version: m?.[1] ?? "unknown", folder: b };
   }
 
-  async status(): Promise<HostAddinStatus[]> {
-    return Promise.all(HOST_ADDIN_IDS.map((id) => this.statusOf(id)));
+  /** All add-ins. `probe: false` skips the health calls to running windows, so the answer is at once. */
+  async status(opts: { probe?: boolean } = {}): Promise<HostAddinStatus[]> {
+    return Promise.all(HOST_ADDIN_IDS.map((id) => this.statusOf(id, opts)));
   }
 
-  async statusOf(id: HostAddinId): Promise<HostAddinStatus> {
+  async statusOf(id: HostAddinId, opts: { probe?: boolean } = {}): Promise<HostAddinStatus> {
     const spec = HOST_ADDINS[id];
     const l = this.lockOf(id);
     const installed = this.installed(id);
-    const running = await this.o.scan(id).catch(() => [] as HostAddinInstance[]);
+    const probe = opts.probe !== false;
+    const running = probe ? await this.o.scan(id).catch(() => [] as HostAddinInstance[]) : [];
     const win = this.platform === "win32";
     const allowed = this.o.allowed(id);
     const notes: string[] = [];
@@ -163,6 +165,7 @@ export class HostAddinInstaller {
       pinned: { tag: l.tag, version: l.version, url: hostAddinUrl(l), sha256: l.sha256, repo: l.repo },
       installed,
       running,
+      ...(probe ? {} : { probed: false }),
       updateAvailable: !!installed && installed.version !== "unknown" && compareVersions(l.version, installed.version) > 0,
       ...(notes.length ? { versionNote: notes.join(" ") } : {}),
       allowed,

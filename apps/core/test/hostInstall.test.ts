@@ -181,6 +181,20 @@ describe("one-click install of the add-ins", () => {
     expect((await p1.installer.statusOf("revit")).versionNote).toMatch(/refuses this app.s requests.*Restart Revit/);
   });
 
+  it("answers at once without probing the running windows when asked (probe: false)", async () => {
+    const s = setup({ running: [{ port: 48910, version: "1.2.0", protocol: 1, supported: true }] });
+    let scans = 0;
+    (s.installer as unknown as { o: { scan: () => Promise<unknown[]> } }).o.scan = async () => (scans++, []);
+    mkdirSync(join(s.appData, "T3LabRevit"), { recursive: true });
+    writeFileSync(join(s.appData, "T3LabRevit", "version.txt"), "1.1.0");
+    const fast = await s.installer.statusOf("revit", { probe: false });
+    expect(scans).toBe(0);
+    expect(fast).toMatchObject({ probed: false, running: [], installed: { version: "1.1.0" }, updateAvailable: true });
+    const full = await s.installer.statusOf("revit");
+    expect(scans).toBe(1);
+    expect(full.probed).toBeUndefined();
+  });
+
   it("Revit check and uninstall run the installed install.ps1", async () => {
     const s = setup({ running: [{ port: 48911, version: "1.2.0", supported: true, activeDocument: "A.rvt" }] });
     await s.installer.install("revit");
