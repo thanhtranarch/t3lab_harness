@@ -175,7 +175,7 @@ describe("Builder script tools", () => {
     expect(loud).toMatchObject({ ok: false, error: "size" });
   });
 
-  it.skipIf(process.platform === "win32")("kills the script and the processes it started at the time limit", async () => {
+  it("kills the script and the processes it started at the time limit", async () => {
     const marker = join(mkdtempSync(join(tmpdir(), "t3-utool-kill-")), "child-ran");
     const code = `
       import { spawn } from "node:child_process";

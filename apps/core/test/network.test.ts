@@ -45,7 +45,8 @@ describe("network privacy", () => {
     writeFileSync(join(dataDir, "a2a-agents.json"), JSON.stringify({ version: 1, agents: [{ id: "a2a-remote-0001", name: "Remote", type: "a2a", cardUrl: "https://agent.t3lab-network-probe.invalid/.well-known/agent-card.json", endpoint: { url: "https://agent.t3lab-network-probe.invalid/rpc", protocolVersion: "1.0" }, auth: { kind: "none" }, card, enabled: true }], contexts: {} }));
     writeFileSync(join(dataDir, "agents-state.json"), JSON.stringify({ enabled: { "a2a-remote-0001": true }, noticeAccepted: { "a2a-remote-0001": "2026-11-30T00:00:00.000Z" }, delegatable: {} }));
     // Real defaults: Files tools, mcp.json from the data folder (none), providers from env (no keys).
-    core = await startCore(loadConfig({ T3_DATA_DIR: dataDir, T3_CORE_PORT: "0" }));
+    // An empty policy file in the data folder (the real %ProgramData% one must not matter) and no `reg query` of the real Internet settings.
+    core = await startCore(loadConfig({ T3_DATA_DIR: dataDir, T3_CORE_PORT: "0", T3_POLICY_FILE: join(dataDir, "no-policy.json") }), { network: { readWindowsProxy: async () => undefined } });
     const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?token=${core.token}`);
     const inbox: ServerMessage[] = [];
     ws.on("message", (d) => inbox.push(JSON.parse(String(d)) as ServerMessage));
