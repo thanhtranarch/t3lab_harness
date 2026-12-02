@@ -32,6 +32,8 @@ import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "..
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
 import { loadPanelOpen, loadPicks, savePanelOpen, savePicks } from "../core/chatPrefs";
+import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
+import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
@@ -321,7 +323,8 @@ export function ChatView() {
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   /** One message per chat that waits for the running answer; it is sent when the run ends. */
-  const [queued, setQueued] = useState<Record<string, Draft>>({});
+  /** Messages written during a run, per chat (core/chatQueue.ts); loaded from this PC when a chat opens. */
+  const [queues, setQueues] = useState<Record<string, ChatQueue>>({});
   const scroller = useRef<HTMLDivElement>(null);
   const modelPicker = useRef<HTMLSelectElement>(null);
   const agentPicker = useRef<HTMLSelectElement>(null);
@@ -827,19 +830,23 @@ export function ChatView() {
     core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);
 
-  const send = async (from?: Draft) => {
+  const send = async (from?: Draft, picks?: QueuedPicks): Promise<boolean | "folder"> => {
     setHistoryTarget(undefined);
+    // The picks of this message: the composer's, or those a queued message was written with.
+    const P: QueuedPicks = picks ?? { agentId, accountId, model, reasoning, autoModel, lean, grounded };
+    const pAgent = agents.find((a) => a.id === P.agentId);
+    const pUsesModel = P.agentId === AUTO_AGENT_ID || !pAgent || pAgent.caps.choosesModel;
     const src = from ?? draft;
     const text = src.text;
     const images = src.images;
     const atts = [...src.attachments];
-    if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
-    if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
+    if (atts.some((a) => !a.resolved && !a.error)) return (setComposerNote({ text: t("chat.stillReading") }), false);
+    if (atts.some((a) => a.error)) return (setComposerNote({ text: t("chat.removeNotAttached"), error: true }), false);
     // A group chat runs here: what the user writes goes to it (group.say), before its next turn.
     if (groupRun && current) {
       const said = text.trim();
-      if (!said) return;
-      if (images.length || atts.length) return setComposerNote({ text: t("chat.groupTextOnly"), error: true });
+      if (!said) return false;
+      if (images.length || atts.length) return (setComposerNote({ text: t("chat.groupTextOnly"), error: true }), false);
       setDraft(() => ({ text: "", images: [], attachments: [] }));
       setSendError(undefined);
       setComposerNote(undefined);
@@ -848,24 +855,26 @@ export function ChatView() {
       } catch (err) {
         setDraft((d) => ({ ...d, text: d.text || said }));
         setSendError(err instanceof Error ? err.message : String(err));
+        return false;
       }
-      return;
+      return true;
     }
     // An agent that works in a folder asks for one first, before the message is sent or queued;
     // a queued message that needs it goes back to the composer and waits for the folder too.
-    if (agentNeedsFolder(agent) && !project?.rootFolder) {
-      if (from) setDraft((d) => ({ text: [from.text, d.text].filter((x) => x.trim()).join("\n\n"), images: [...from.images, ...d.images], attachments: [...from.attachments, ...d.attachments] }));
-      return setFolderAsk(true);
+    if (agentNeedsFolder(pAgent) && !project?.rootFolder) {
+      setFolderAsk(true);
+      // A queued message waits in the list for the folder (the caller pauses it).
+      return from ? "folder" : false;
     }
-    // During a run the message waits: one per chat, sent when the run ends (or by Stop and send now).
+    // During a run the message waits in this chat's list, with the composer's picks, and goes
+    // out when the runs before it have ended.
     if (!from && thread.activeRun && current) {
-      if (!text.trim() && !images.length && !atts.length) return;
-      setQueued((q) => {
-        const had = q[current];
-        return { ...q, [current]: had ? { text: [had.text, text].filter((x) => x.trim()).join("\n\n"), images: [...had.images, ...images], attachments: [...had.attachments, ...atts] } : { text, images, attachments: atts } };
-      });
+      if (!text.trim() && !images.length && !atts.length) return false;
+      const next = enqueue(queueHere, { text, images, attachments: atts }, P);
+      if (!next) return (setComposerNote({ text: t("queue.full", { count: QUEUE_CAP }), error: true }), false);
+      setQueue(next);
       setDraft(() => ({ text: "", images: [], attachments: [] }));
-      return;
+      return true;
     }
     // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
     const slashed = slashSkill(text, skills);
@@ -873,12 +882,12 @@ export function ChatView() {
       if (from) setDraft(() => from);
       setText(slashed.rest);
       setSkillForm({ skill: slashed.skill, args: skillArgs(slashed.skill) });
-      return;
+      return false;
     }
     if (slashed && !atts.some((a) => a.key === `skill:${slashed.skill.id}`)) atts.push({ key: `skill:${slashed.skill.id}`, ref: skillRef(slashed.skill, slashed.skill.command && slashed.rest ? { [COMMAND_ARGUMENTS]: slashed.rest } : {}) });
     const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
     const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
-    if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
+    if (!body || (pUsesModel && !P.model && !P.autoModel) || (pAgent && pAgent.status !== "ready") || thread.activeRun) return false;
     // Cleared first: drafts are kept per chat, so the text must not stay behind as the new-chat draft.
     if (!from) setDraft(() => ({ text: "", images: [], attachments: [] }));
     const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : src.attachments }));
@@ -893,7 +902,7 @@ export function ChatView() {
       } catch (err) {
         giveBack();
         setSendError(err instanceof Error ? err.message : String(err));
-        return;
+        return false;
       }
     }
     setSendError(undefined);
@@ -902,39 +911,85 @@ export function ChatView() {
       await core.call("chat.send", {
         conversationId: conv,
         text: body,
-        ...(agentId !== "native" ? { agentId } : {}),
-        ...(autoModel ? { autoModel: true } : usesModel ? { accountId, model, ...(reasoning ? { reasoning } : {}) } : {}),
+        ...(P.agentId !== "native" ? { agentId: P.agentId } : {}),
+        ...(P.autoModel ? { autoModel: true } : pUsesModel && P.accountId && P.model ? { accountId: P.accountId, model: P.model, ...(P.reasoning ? { reasoning: P.reasoning as ReasoningLevel } : {}) } : {}),
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
-        ...(grounded ? { grounded: true } : {}),
-        ...(lean ? { lean: true } : {}),
+        ...(P.grounded ? { grounded: true } : {}),
+        ...(P.lean ? { lean: true } : {}),
       });
       if (!current) {
-        setGroundedPick((g) => ({ ...g, [conv!]: grounded }));
-        setLeanPick((g) => ({ ...g, [conv!]: lean }));
+        setGroundedPick((g) => ({ ...g, [conv!]: !!P.grounded }));
+        setLeanPick((g) => ({ ...g, [conv!]: !!P.lean }));
       }
+      return true;
     } catch (err) {
-      // Give the draft back so nothing the user wrote or marked is lost.
-      setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : atts }));
+      // Give the draft back so nothing the user wrote or marked is lost (a queued one stays in its list).
+      if (!from) setDraft((d) => ({ text: d.text || body, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : atts }));
       setSendError(err instanceof Error ? err.message : String(err));
+      return false;
     }
   };
 
-  const queuedHere = current ? queued[current] : undefined;
-  const sendQueued = useRef(send);
-  sendQueued.current = send;
+  /**
+   * The waiting list of the chat on screen. A run that ends sends the next item with its own
+   * picks; a failed run, or one the user stopped, pauses the list until Resume. "Send now" stops
+   * the run and sends the first item.
+   */
+  const queueHere = (current && queues[current]) || EMPTY_QUEUE;
+  const setQueue = useCallback((next: ChatQueue | ((q: ChatQueue) => ChatQueue)) => {
+    if (!current) return;
+    setQueues((all) => {
+      const q = typeof next === "function" ? next(all[current] ?? EMPTY_QUEUE) : next;
+      saveQueue(current, q);
+      return { ...all, [current]: q };
+    });
+  }, [current]);
+  // A chat's list comes back from this PC when the chat opens (a view switch keeps it in memory).
   useEffect(() => {
-    if (!current || !queuedHere || thread.activeRun || thread.lastError) return;
-    setQueued(({ [current]: _sent, ...rest }) => rest);
-    void sendQueued.current(queuedHere);
-  }, [current, queuedHere, thread.activeRun, thread.lastError]);
-  const editQueued = () => {
-    if (!current || !queuedHere) return;
-    setQueued(({ [current]: _q, ...rest }) => rest);
-    setDraft((d) => ({ text: [queuedHere.text, d.text].filter((x) => x.trim()).join("\n\n"), images: [...queuedHere.images, ...d.images], attachments: [...queuedHere.attachments, ...d.attachments] }));
-    prompt.current?.focus();
+    if (!current || queues[current]) return;
+    setQueues((all) => ({ ...all, [current]: loadQueue(current) }));
+  }, [current, queues]);
+  const sendNowRef = useRef(false);
+  const inFlight = useRef<string>();
+  const prevRun = useRef<string>();
+  const sendItem = useRef(send);
+  sendItem.current = send;
+  useEffect(() => {
+    const run = thread.activeRun?.runId;
+    const ended = prevRun.current && !run ? prevRun.current : undefined;
+    prevRun.current = run;
+    if (run) {
+      inFlight.current = undefined;
+      return;
+    }
+    // A run just ended: a failure or the user's Stop pauses the list (Send now does not).
+    if (ended) {
+      const end = [...convEvents].reverse().find((e) => e.runId === ended && (e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled"));
+      const how = sendNowRef.current ? "finished" : end?.type === "run.failed" ? "failed" : end?.type === "run.cancelled" ? "stopped" : "finished";
+      sendNowRef.current = false;
+      if (how !== "finished" && queueHere.items.length) return void setQueue((q) => afterRun(q, how));
+    }
+    const next = takeNext(queueHere);
+    if (!next || inFlight.current || !current) return;
+    inFlight.current = next.item.id;
+    setQueue(next.rest);
+    void sendItem.current(next.item.draft, next.item.picks).then((ok) => {
+      if (ok === true) return;
+      // Not sent: back at the top of the list, paused (a folder to set, or an error to read).
+      inFlight.current = undefined;
+      setQueue((q) => ({ ...q, items: [next.item, ...q.items], paused: ok === "folder" ? "folder" : "failed" }));
+    });
+  }, [thread.activeRun?.runId, queueHere, current, convEvents, setQueue]);
+  const sendNow = () => {
+    if (thread.activeRun) {
+      sendNowRef.current = true;
+      setQueue((q) => resume(q));
+      void core.call("run.cancel", { runId: thread.activeRun.runId });
+    } else setQueue((q) => resume(q));
   };
-  const removeQueued = () => current && setQueued(({ [current]: _q, ...rest }) => rest);
+  const editQueued = (id: string, text: string) => setQueue((q) => editItem(q, id, text));
+  const removeQueued = (id: string) => setQueue((q) => removeItem(q, id));
 
   /**
    * An external agent takes seconds to start (its program, then an ACP session). Picking it, or
@@ -961,6 +1016,7 @@ export function ChatView() {
   useEffect(() => {
     if (!folderAsk || !project?.rootFolder) return;
     setFolderAsk(false);
+    setQueue((q) => (q.paused === "folder" ? resume(q) : q));
     void send();
   }, [folderAsk, project?.rootFolder]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setFolderAsk(false), [agentId, projectId]);
@@ -1420,23 +1476,11 @@ export function ChatView() {
                 {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">{t("chat.noVision")}</p>}
               </div>
             )}
-            {queuedHere && (
-              <div className="queued-chip" role="status">
-                <i className="codicon codicon-clock" aria-hidden="true" />
-                <span className="t3-faint">{thread.lastError ? t("queue.held") : t("queue.sendsAfter")}</span>
-                <span className="queued-text" title={queuedHere.text}>{queuedHere.text || t("queue.attachmentsOnly", { count: queuedHere.images.length + queuedHere.attachments.length })}</span>
-                <span className="grow" />
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={editQueued}>{t("common.edit")}</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={removeQueued}>{t("common.remove")}</button>
-                {thread.activeRun ? (
-                  <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("queue.stopSend")}</button>
-                ) : thread.lastError ? (
-                  <button className="t3-btn t3-btn--sm" onClick={() => { const q = queuedHere; removeQueued(); void send(q); }}>{t("queue.sendNow")}</button>
-                ) : null}
-              </div>
+            {queueHere.items.length > 0 && (
+              <QueueStack queue={queueHere} running={!!thread.activeRun} agents={agents} current={{ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }}
+                onEdit={editQueued} onRemove={removeQueued} onMove={(id, d) => setQueue((q) => moveItem(q, id, d))} onMoveTo={(id, i) => setQueue((q) => moveTo(q, id, i))}
+                onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
-
-            {folderAsk && agent && <FolderAskCard agentName={agent.name} onCancel={() => setFolderAsk(false)} />}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
