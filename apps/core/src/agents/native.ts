@@ -16,6 +16,7 @@ import {
   type RunFailedPayload,
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
+  HOST_DRAWING_RULE,
   LEAN_INSTRUCTIONS,
   LEAN_READ_CHARS,
   LEAN_SAVERS,
@@ -141,6 +142,11 @@ export function limitToolResults(messages: ChatMessage[], max: number): ChatMess
   );
 }
 
+/** The Revit / AutoCAD drawing rule, when the run has tools of the add-ins (revit__*, autocad__*); "" otherwise. */
+export function hostDrawingRule(specs: { name: string }[]): string {
+  return specs.some((s) => /^(revit|autocad)__/.test(s.name)) ? HOST_DRAWING_RULE : "";
+}
+
 /** The harness instructions go first, before the project's. */
 export function withInstructions(messages: ChatMessage[], instructions: string): ChatMessage[] {
   if (!instructions.trim()) return messages;
@@ -201,6 +207,8 @@ export class NativeAgent implements AgentRuntime {
     const lean = !!input.lean;
     // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view, and not in CLI mode.
     const blocks = !lean && specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    // Revit / AutoCAD: draw in the open model or drawing, never through DXF/DWG/RVT files (owner rule).
+    const hostRule = hostDrawingRule(specs);
     // Code Mode (codeMode.ts): CLI mode runs the tools from scripts, unless the setting or the IT
     // policy says no, the question is grounded (it must read its passages), or the tools are too few to save anything.
     const scriptable: CodeTool[] = specs.filter((s) => !NOT_FROM_SCRIPTS.test(s.name)).map((s) => ({ spec: s, ...(ctx.toolRisk?.(s.name) ? { risk: ctx.toolRisk(s.name)! } : {}) }));
@@ -209,7 +217,7 @@ export class NativeAgent implements AgentRuntime {
     let codeOn = lean && !input.grounded && scriptable.length > 0 && this.codeMode() && estimateToolSpecs(scriptable.map((t) => t.spec)) > estimateToolSpecs([...CODE_SPECS]) + Math.ceil(codeText.length / 4);
     const direct = specs.filter((s) => NOT_FROM_SCRIPTS.test(s.name));
     const instructionsFor = (code: boolean) => {
-      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
     let instructions = instructionsFor(codeOn);

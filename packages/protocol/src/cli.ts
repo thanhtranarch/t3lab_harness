@@ -19,6 +19,15 @@ export function dataDirFor(env: Record<string, string | undefined>, platform: st
 export const CLI_DISCOVERY_FILE = "core.json";
 
 /**
+ * How every agent changes Revit and AutoCAD (owner rule, 2026-12-02): straight in the open model or
+ * drawing through the add-in tools. Writing DXF/DWG/RVT files to draw, or opening them in the host
+ * program for that, crashes Revit/AutoCAD and makes the drawing lag. Reading data from an existing
+ * file with the dxf / ifc / drawings tools is fine (they do not open it in the host program).
+ */
+export const HOST_DRAWING_RULE =
+  "Revit and AutoCAD: draw and change things directly in the model or drawing that is open, with the revit and autocad tools (for AutoCAD: add_entities, update_entities, create_layout, add_viewport, …). Never create DXF, DWG or RVT files to draw (no ezdxf or similar libraries), and never open such files in AutoCAD or Revit for that: it crashes the program and makes the drawing lag. If a tool you need is missing, say so and ask the user instead of working around it with files.";
+
+/**
  * The note an agent gets instead of every tool schema. Paste it into CLAUDE.md,
  * AGENTS.md or GEMINI.md. The agent asks for details only when it needs them.
  */
@@ -30,4 +39,5 @@ Use the \`t3lab\` command for project files, BIM and PDF tools. Do not guess too
   For long or nested input: \`t3lab call <tool> --input -\` and pipe JSON on stdin.
 - Add \`--json\` for JSON output. Output is cut at 4000 characters; continue with \`--offset N\` as the note says, or set \`--max-chars N\`.
 - Tools marked ASKS change data: the user approves each call in the T3Lab app. If denied, stop and ask the user.
-- Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.`;
+- Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 Core not reachable.
+- ${HOST_DRAWING_RULE}`;
