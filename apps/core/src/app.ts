@@ -85,7 +85,7 @@ import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 export interface Core {
   port: number;

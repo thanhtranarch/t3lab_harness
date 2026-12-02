@@ -103,7 +103,8 @@ export function appInstalled(id: McpClientId, o: Pick<McpClientsOptions, "home" 
   const at = (p: string) => {
     const [root, rest] = [p.slice(0, 2), p.slice(2)];
     const base = root === "L:" ? env.LOCALAPPDATA ?? join(home, "AppData", "Local") : root === "P:" ? env.ProgramFiles ?? "C:\\Program Files" : home;
-    return join(base, rest);
+    // Split on both separators: path.join on a non-Windows host keeps "\" inside a file name.
+    return join(base, ...rest.split(/[\\/]/));
   };
   if (i.files?.some((f) => existsSync(at(f)))) return true;
   if (platform === "win32") {

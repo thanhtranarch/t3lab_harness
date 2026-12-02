@@ -19,6 +19,10 @@ It extends sections 5.4, 6.7, 9.3, 11 (screens 14–15) and the v1/v2 roadmap in
 coding agents) and the vendor policy check of 2026-11-26. It also covers M3 Code, a local-model fork of T3 Code. It is the reason
 for the changes in 4.1, 4.3, 4.5, 4.6, 5.5, 5.6, 5.8, 9.6, 9.7, 11, 12.2 and 13.
 
+[review-openmausbot.md](review-openmausbot.md) — review of OpenMausBot (a multi-agent desktop app)
+of 2026-12-02: teams of agents with a lead, a live team map, an inbox, @agent and Auto inside a
+team, importing Claude Code subagents. Planned in 12.2 "Later — agent teams"; not started.
+
 Labels used in the text:
 
 - **[DECISION]** — a choice made in this document.
@@ -3608,6 +3612,20 @@ The **measured hardware guide** still needs measured CPU-only and GPU runs.
   the status table row "v2: IT deployment" (a real MSI install on a company PC is still open).
 - macOS/Linux builds (without Autodesk desktop bridges) (DONE for Linux x86_64 and macOS on Apple
   silicon, see the status table row "v2: macOS and Linux builds"; macOS not run yet).
+
+#### Later — agent teams (from the OpenMausBot review, 2026-12-02)
+
+Not started. Details, sources and what not to copy: [review-openmausbot.md](review-openmausbot.md).
+One small PR each, in this order; P3 and P5 need P2.
+
+| # | Step | Contents |
+|---|---|---|
+| P1 | **Import Claude Code subagents** | `.claude/agents/*.md` (project and home) → agent presets: name, description, instructions, read-only or all tools; the model is picked from the live list in the wizard. `agentPresets.importScan` / `agentPresets.import`, Builder → Agents → "Import from Claude Code" |
+| P2 | **Team map** | `teams.json` (`teams.list` / `save` / `remove`): teams of any `agents.list` agents with a lead. Builder tab "Team": cards with role, model, tool scope and knowledge bases, drag and keyboard moves, "+ Add" through the wizard. Template "BIM coordination" (Coordinator, Clash, Naming and standards, Schedule QA, Spec reader) |
+| P3 | **Live status on the map** | From `runs.active` plus waiting-for-approval and the last tool or Revit document: Idle / Running / Waiting for approval; a click opens the chat |
+| P4 | **Inbox** | `inbox.list` and `inbox.changed` over approvals, `ask_user` questions, proposed memories, finished batch runs and `agents.ask` requests; "Inbox (n)" at the top of the chat list |
+| P5 | **@agent and Auto inside a team** | `@` lists agents and teams; a chat can belong to a team; Auto uses the routing table, then an optional fast decision model (off by default, cloud asks first), then the lead. The lead delegates only to members and moderates the team's group chat |
+| P6 | **Settings in groups, with search** | `group` on settings sections and a search box; waits until Settings has more sections |
 
 ### 12.3 Team sync (v2, first version)
 
