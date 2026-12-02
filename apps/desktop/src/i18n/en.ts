@@ -2957,4 +2957,11 @@ export const en = {
     folderTitle: "Project folder: {path}. Click to change it.",
     onlyProject: "This is the only project. Make another one first.",
   },
+  folderAsk: {
+    aria: "A folder for this agent",
+    title: "{agent} works in a folder. Choose one for {project}.",
+    use: "Use this folder",
+    sendAfter: "Your message is sent as soon as the folder is set.",
+    needsFolder: "needs a folder",
+  },
 };

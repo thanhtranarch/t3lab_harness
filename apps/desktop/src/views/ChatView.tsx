@@ -15,6 +15,7 @@ import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
 import { NoFolderButton } from "./ProjectBar";
+import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
@@ -262,6 +263,8 @@ export function ChatView() {
     })).catch(() => {});
   };
   const [sendError, setSendError] = useState<string>();
+  /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. */
+  const [folderAsk, setFolderAsk] = useState(false);
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   const scroller = useRef<HTMLDivElement>(null);
@@ -700,6 +703,7 @@ export function ChatView() {
     const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
     const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
+    if (agentNeedsFolder(agent) && !project?.rootFolder) return setFolderAsk(true);
     // Cleared first: drafts are kept per chat, so the text must not stay behind as the new-chat draft.
     setDraft(() => ({ text: "", images: [], attachments: [] }));
     const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : draft.attachments }));
@@ -740,6 +744,14 @@ export function ChatView() {
       setSendError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // The folder is set (in the card or the project dialog): the waiting message goes out.
+  useEffect(() => {
+    if (!folderAsk || !project?.rootFolder) return;
+    setFolderAsk(false);
+    void send();
+  }, [folderAsk, project?.rootFolder]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setFolderAsk(false), [agentId, projectId]);
 
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
   const chatForRun = async () => {
@@ -1088,6 +1100,7 @@ export function ChatView() {
             <div className="run-error" role="alert">
               <b>{t("chat.runFailed")}</b> {thread.lastError.message}
               {thread.lastError.retryable && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
+              {isNoFolderError(thread.lastError.message) && !project?.rootFolder && <div className="perm-actions"><NoFolderButton /></div>}
             </div>
           )}
         </div>
@@ -1141,6 +1154,7 @@ export function ChatView() {
                 {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">{t("chat.noVision")}</p>}
               </div>
             )}
+            {folderAsk && agent && <FolderAskCard agentName={agent.name} onCancel={() => setFolderAsk(false)} />}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
@@ -1158,7 +1172,7 @@ export function ChatView() {
               {(agents.length > 1 || routerOn) && (
                 <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={auto ? t("route.autoNote") : agent?.description}>
                   {agents.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
+                    <option key={a.id} value={a.id}>{a.name}{agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}</option>
                   ))}
                   {routerOn && <option value={AUTO_AGENT_ID}>{t("route.auto")}</option>}
                 </select>

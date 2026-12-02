@@ -2958,4 +2958,11 @@ export const vi: Catalogue = {
     folderTitle: "Thư mục dự án: {path}. Bấm để đổi.",
     onlyProject: "Đây là dự án duy nhất. Hãy tạo dự án khác trước.",
   },
+  folderAsk: {
+    aria: "Thư mục cho agent này",
+    title: "{agent} làm việc trong một thư mục. Hãy chọn thư mục cho {project}.",
+    use: "Dùng thư mục này",
+    sendAfter: "Tin nhắn của bạn được gửi ngay khi đặt xong thư mục.",
+    needsFolder: "cần thư mục",
+  },
 };
