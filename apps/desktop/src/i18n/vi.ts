@@ -5,6 +5,10 @@ import type { Catalogue } from "./index";
  * Vietnamese has no plural forms, so a plural has only `other`. Terms follow GLOSSARY.md.
  */
 export const vi: Catalogue = {
+  ops: {},
+  board: {},
+  mcpHealth: {},
+  background: {},
   common: {
     loading: "Đang tải…",
     save: "Lưu",

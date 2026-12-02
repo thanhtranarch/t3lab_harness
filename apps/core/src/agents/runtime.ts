@@ -29,6 +29,8 @@ export interface AgentStartOptions {
    * token of its own. External agents add it to session/new; the native agent ignores it.
    */
   hubServer?: StdioServerSpec;
+  /** Aborts a start that is still under way (initialize, session/new). */
+  signal?: AbortSignal;
 }
 
 /** A stdio MCP server in the shape ACP's session/new takes it. */

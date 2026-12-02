@@ -39,6 +39,8 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -105,6 +107,10 @@ export interface ServerDeps {
   kb: KnowledgeService;
   /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
   scanTables?: ScanTables;
+  /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
+  ops?: OpsService;
+  /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
+  mcpHealth?: McpHealthService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -196,6 +202,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
+  "ops.setLimits", "ops.cancelAll", "mcp.restart",
   // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
   "project.delete",
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
@@ -685,6 +693,22 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
+      if (isOpsRpc(method)) {
+        try {
+          return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isMcpHealthRpc(method)) {
+        try {
+          return await mcpHealthRpc({ ...(d.mcpHealth ? { mcpHealth: d.mcpHealth } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof McpHealthRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
