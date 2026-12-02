@@ -156,6 +156,22 @@ export class Store {
     return rows.map(toEvent);
   }
 
+  /**
+   * The tools a project's chats called most in the last `days` (null: chats without a project), most
+   * used first. The harness's own tools are left out. Tools on demand load these first.
+   */
+  frequentTools(projectId: string | null, days = 30, limit = 10): string[] {
+    const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(e.payload_json, '$.toolId') AS tool, COUNT(*) AS n FROM event e JOIN conversation c ON c.id = e.conversation_id
+         WHERE e.type = 'tool.call' AND e.ts >= ? AND c.project_id IS ? AND tool IS NOT NULL AND substr(tool, 1, 9) <> 'harness__'
+         GROUP BY tool ORDER BY n DESC, tool LIMIT ?`,
+      )
+      .all(sinceIso, projectId, limit) as unknown as { tool: string; n: number }[];
+    return rows.map((r) => r.tool);
+  }
+
   /** Every event of one run, in any chat (a delegated run's approvals live in the parent chat), oldest first. */
   runEvents(runId: string): BusEvent[] {
     const rows = this.db.prepare("SELECT * FROM event WHERE run_id = ? ORDER BY ts, seq").all(runId) as unknown as EventRow[];

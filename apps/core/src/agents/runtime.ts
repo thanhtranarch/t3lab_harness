@@ -16,6 +16,8 @@ export interface ContextRequest {
   instructions?: string;
   toolResultChars?: number;
   tools?: ToolSpec[];
+  /** Tools on demand (toolLoading.ts): the index of every tool, sent with the loaded definitions. */
+  toolIndex?: { text: string; loaded: number; indexed: number };
 }
 
 export interface AgentStartOptions {

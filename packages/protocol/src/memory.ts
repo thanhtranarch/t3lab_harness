@@ -77,6 +77,9 @@ export interface ContextBlock {
   items?: { id: string; text: string; tokens: number }[];
   /** Attachments in the composer that are not sent yet (counted in the estimate of the next request). */
   pending?: boolean;
+  /** Tools on demand (toolLoading.ts): tools with their definition sent, and tools in the index. */
+  loaded?: number;
+  indexed?: number;
 }
 
 /**

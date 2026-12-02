@@ -750,6 +750,7 @@ export const en = {
     bMemories: "Memories",
     bSummary: "Summary of earlier messages",
     bTools: "Tool definitions",
+    toolsLoaded: "{loaded} loaded of {indexed}; the rest are in the tool index and load when the model asks for them",
     bHistory: "Conversation",
     bToolResults: "Tool results",
     bAttachments: "Attachments",

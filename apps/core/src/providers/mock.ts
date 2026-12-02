@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, CODE_RUN_TOOL, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /** Code Mode demo scripts of the offline mock ("list files", "write a note" in CLI mode). */
 const MOCK_LIST_SCRIPT = `const listing = await tools.files.list({ path: "." });
@@ -28,8 +28,11 @@ export class MockAdapter implements ProviderAdapter {
 
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
     const lastMsg = req.messages[req.messages.length - 1];
+    // Tools on demand: after harness__tools_load, go on with the user's request (the tool is offered now).
+    const loadIds = new Set(req.messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_call" && p.name === TOOLS_LOAD_TOOL ? [p.id] : []))));
+    const justLoaded = lastMsg?.role === "tool" && lastMsg.parts.every((p) => p.type !== "tool_result" || loadIds.has(p.callId));
     // After a tool ran, report what it returned.
-    if (lastMsg?.role === "tool") {
+    if (lastMsg?.role === "tool" && !justLoaded) {
       const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
       // Knowledge passages come numbered: answer from the first two and cite them, as a real model should.
       const passages = [...results.map((r) => r.content.map((c) => (c.type === "text" ? c.text : "")).join("")).join("\n\n").matchAll(/^\[(\d+)\] [^\n]*\n([\s\S]*?)(?=\n\n\[\d+\] |$(?![\s\S]))/gm)].slice(0, 2);
@@ -52,7 +55,10 @@ export class MockAdapter implements ProviderAdapter {
     // Attachment blocks are the user's files, not their words: leave them out of what the mock reads.
     const words = (p: ChatRequest["messages"][number]["parts"][number]) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? p.text : "");
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
-    const tool = (name: string) => req.tools?.find((t) => t.name === name);
+    const offered = (name: string) => req.tools?.some((t) => t.name === name) ?? false;
+    // With tools on demand, a tool of the index is loaded first (once: not again right after a load).
+    const canLoad = offered(TOOLS_LOAD_TOOL) && !justLoaded;
+    const tool = (name: string) => offered(name) || (canLoad && !name.startsWith("harness__"));
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
     // "set Comments of 1001, 1002 to Checked" calls the Revit add-in's set_parameter (it asks first).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
@@ -103,6 +109,15 @@ export class MockAdapter implements ProviderAdapter {
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
       : undefined);
+    if (plan && !offered(plan.name)) {
+      const id = `mock_load_${Date.now()}`;
+      yield { type: "start" };
+      yield { type: "text_delta", text: "Loading the tool first." };
+      yield { type: "tool_call_start", id, name: TOOLS_LOAD_TOOL };
+      yield { type: "tool_call_end", id, args: { names: [plan.name] } };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
     if (plan) {
       const id = `mock_call_${Date.now()}`;
       yield { type: "start" };
