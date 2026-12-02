@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the main window. The window buttons and dragging are for the app's own title bar (Windows has no system title bar).",
+  "description": "Permissions for the main window. The window buttons and dragging are for the app's own title bar (Windows has no system title bar); dialog:allow-open is the folder picker.",
   "windows": ["main"],
   "permissions": [
     "core:default",

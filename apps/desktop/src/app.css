@@ -1422,6 +1422,13 @@ body:has(.remote-pair) { overflow: auto; }
 @media (max-width: 860px) {
   .crumb-dot, .crumb-folder, .crumb-link { display: none; }
 }
+
+/* The project bar (views/ProjectBar.tsx): the one project picker, under the title bar, over the views. */
+.projectbar { grid-row: 2; grid-column: 2 / -1; display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; height: 36px; padding: 0 var(--t3-sp-3) 0 var(--t3-sp-5); }
+.projectbar-icon { color: var(--t3-text-3); }
+.projectbar-select { width: auto; min-width: 180px; max-width: 320px; height: 26px; }
+.projectbar-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); }
+.projectbar .t3-btn .codicon, .no-folder .t3-btn .codicon, .cmenu-action .t3-btn .codicon { font-size: 14px; margin-right: 4px; }
 @media (max-width: 640px) {
   .brand-name { display: none; }
 }
