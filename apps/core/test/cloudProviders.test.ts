@@ -110,7 +110,9 @@ describe("enterprise providers over loopback HTTP", () => {
       expect(req.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=testAccess\/\d+\/us-east-1\/bedrock\/aws4_request,/);
       expect(req.headers["x-amz-security-token"]).toBe("test-session");
       expect(req.url).toBe(`/model/${profile}/converse-stream`);
-      expect(JSON.parse(await body(req))).toMatchObject({ messages: [{ role: "user", content: [{ text: "Find a sheet" }] }], inferenceConfig: { maxTokens: 256 }, toolConfig: { tools: [{ toolSpec: { name: "find_sheet" } }] } });
+      // Prompt-cache points close the tools and the history.
+      const cachePoint = { cachePoint: { type: "default" } };
+      expect(JSON.parse(await body(req))).toMatchObject({ messages: [{ role: "user", content: [{ text: "Find a sheet" }, cachePoint] }], inferenceConfig: { maxTokens: 256 }, toolConfig: { tools: [{ toolSpec: { name: "find_sheet" } }, cachePoint] } });
       res.writeHead(200, { "content-type": "application/vnd.amazon.eventstream" });
       res.write(frame("messageStart", { role: "assistant" }));
       res.write(frame("contentBlockDelta", { contentBlockIndex: 0, delta: { text: "Looking" } }));

@@ -14,6 +14,7 @@ import {
   type ModelRequestPayload,
   type ModelResponsePayload,
   type RunFailedPayload,
+  type StreamEvent,
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
   HOST_DRAWING_RULE,
@@ -62,6 +63,7 @@ import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { chatWithFallback, type FallbackStore } from "../providers/fallback.js";
+import { isTransientError, retryAfterOf } from "../providers/errors.js";
 import type { FallbackTarget, ModelFallbackPayload } from "@t3lab/protocol";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
@@ -79,6 +81,36 @@ const sideOf = (c: PoolCandidate) => ({ accountId: c.accountId, model: c.model, 
 
 /** Characters of new text between two repeat checks (the check is cheap, but not free). */
 const REPEAT_CHECK_EVERY = 256;
+
+/** Waits before sending a step again after a transient provider failure (three tries). */
+export const RETRY_DELAYS_MS = [1_000, 4_000, 10_000] as const;
+/** Multiplies the waits; tests set 0 to skip them. */
+export const retryTiming = { scale: 1 };
+/** A Retry-After longer than this is not waited for: the step fails and the user decides. */
+const MAX_RETRY_WAIT_MS = 60_000;
+/** Stream events that are output: once one came, the step is not sent again. */
+const OUTPUT = new Set<StreamEvent["type"]>(["text_delta", "reasoning_delta", "reasoning_block", "tool_call_start", "tool_call_delta", "tool_call_end"]);
+
+/** The wait before try `attempt + 2`, at least what the provider asked for; undefined: do not try again. */
+export function retryDelay(attempt: number, retryAfter: number | undefined): number | undefined {
+  const base = RETRY_DELAYS_MS[attempt];
+  if (base === undefined) return undefined;
+  if (retryAfter === undefined) return base;
+  return retryAfter > MAX_RETRY_WAIT_MS ? undefined : Math.max(base, retryAfter);
+}
+
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 /**
  * The stream's events until the signal aborts. A stopped run leaves at once, even when
@@ -527,64 +559,86 @@ export class NativeAgent implements AgentRuntime {
       };
       const onFallback = (p: ModelFallbackPayload) => void ctx.emit<ModelFallbackPayload>({ type: "model.fallback", from: model, causedBy: ctx.startedId, payload: p });
       let streamError: unknown;
-      try {
-        const stream = this.fallback
-          ? chatWithFallback({
-              registry: this.providers, store: this.fallback, primary: use, req: request, hooks,
-              control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
-              onUse: (t) => (use = t),
-            })
-          : this.providers.chat(use.accountId, request, hooks(use));
-        for await (const ev of untilAborted(stream, ctx.signal)) {
-          idle?.kick();
-          if (ev.type === "text_delta") {
-            text += ev.text;
-            ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
-            if (lim.repeatOutput && text.length - checkedText >= REPEAT_CHECK_EVERY) {
-              checkedText = text.length;
-              const rep = repeatingTail(text);
-              if (rep) {
-                text = text.slice(0, rep.keep); // keep one copy, so Continue does not feed the loop
-                g.stop("repeat_output", "Stopped: the model kept repeating the same text.");
+      let failedEvent: StreamEvent | undefined;
+      // A transient provider failure (rate limit, 5xx, dropped stream) before this step said
+      // anything is sent again after a short wait; once output came, it fails as before. Auto
+      // does not wait: it moves the request to the next model at once (escalate below).
+      for (let attempt = 0; ; attempt++) {
+        let produced = false;
+        try {
+          const stream = this.fallback
+            ? chatWithFallback({
+                registry: this.providers, store: this.fallback, primary: use, req: { ...request, model: use.model }, hooks,
+                control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
+                onUse: (t) => (use = t),
+              })
+            : this.providers.chat(use.accountId, { ...request, model: use.model }, hooks(use));
+          for await (const ev of untilAborted(stream, ctx.signal)) {
+            idle?.kick();
+            if (OUTPUT.has(ev.type)) produced = true;
+            if (ev.type === "text_delta") {
+              text += ev.text;
+              ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
+              if (lim.repeatOutput && text.length - checkedText >= REPEAT_CHECK_EVERY) {
+                checkedText = text.length;
+                const rep = repeatingTail(text);
+                if (rep) {
+                  text = text.slice(0, rep.keep); // keep one copy, so Continue does not feed the loop
+                  g.stop("repeat_output", "Stopped: the model kept repeating the same text.");
+                }
               }
+            } else if (ev.type === "reasoning_delta") {
+              thought += ev.text;
+              ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
+              if (lim.repeatOutput && thought.length - checkedThought >= REPEAT_CHECK_EVERY) {
+                checkedThought = thought.length;
+                if (repeatingTail(thought)) g.stop("repeat_output", "Stopped: the model's reasoning kept repeating the same text.");
+              }
+              if (lim.noAnswerChars && !text && !names.size && thought.length > lim.noAnswerChars) {
+                g.stop("no_answer", `Stopped: the model reasoned for ${thought.length} characters without an answer or a tool call.`);
+              }
+            } else if (ev.type === "reasoning_block") {
+              reasoning.push({ text: ev.text, opaque: ev.opaque });
+            } else if (ev.type === "tool_call_start") {
+              names.set(ev.id, ev.name);
+            } else if (ev.type === "tool_call_end") {
+              calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
+            } else if (ev.type === "usage") {
+              usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
+              stepUsage = { in: stepUsage.in + ev.inputTokens, out: stepUsage.out + ev.outputTokens };
+              g.spend(ev.inputTokens + ev.outputTokens);
+              const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
+              if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
+            } else if (ev.type === "finish") {
+              finishReason = ev.reason;
+            } else if (ev.type === "error") {
+              failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+              failedEvent = ev;
             }
-          } else if (ev.type === "reasoning_delta") {
-            thought += ev.text;
-            ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
-            if (lim.repeatOutput && thought.length - checkedThought >= REPEAT_CHECK_EVERY) {
-              checkedThought = thought.length;
-              if (repeatingTail(thought)) g.stop("repeat_output", "Stopped: the model's reasoning kept repeating the same text.");
-            }
-            if (lim.noAnswerChars && !text && !names.size && thought.length > lim.noAnswerChars) {
-              g.stop("no_answer", `Stopped: the model reasoned for ${thought.length} characters without an answer or a tool call.`);
-            }
-          } else if (ev.type === "reasoning_block") {
-            reasoning.push({ text: ev.text, opaque: ev.opaque });
-          } else if (ev.type === "tool_call_start") {
-            names.set(ev.id, ev.name);
-          } else if (ev.type === "tool_call_end") {
-            calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
-          } else if (ev.type === "usage") {
-            usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-            stepUsage = { in: stepUsage.in + ev.inputTokens, out: stepUsage.out + ev.outputTokens };
-            g.spend(ev.inputTokens + ev.outputTokens);
-            const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
-            if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
-          } else if (ev.type === "finish") {
-            finishReason = ev.reason;
-          } else if (ev.type === "error") {
-            failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+            if (ctx.signal.aborted) break;
           }
-          if (ctx.signal.aborted) break;
+        } catch (err) {
+          // A stopped request may end with an abort error; anything else is a real failure.
+          if (ctx.signal.aborted) {
+            /* stopped */
+          } else if (auto) streamError = err;
+          else throw err;
+        } finally {
+          idle?.stop();
         }
-      } catch (err) {
-        // A stopped request may end with an abort error; anything else is a real failure.
-        if (ctx.signal.aborted) {
-          /* stopped */
-        } else if (auto) streamError = err;
-        else throw err;
-      } finally {
-        idle?.stop();
+        const wait = !auto && failed && failedEvent && !produced && !ctx.signal.aborted && isTransientError(failedEvent) ? retryDelay(attempt, retryAfterOf(failedEvent)) : undefined;
+        if (wait === undefined) break;
+        console.warn(`[native] ${use.accountId}:${use.model} failed before any output (${failed!.code}); trying again in ${Math.round(wait / 1000)} s (${attempt + 1}/${RETRY_DELAYS_MS.length})`);
+        // The wait does not count for the run's wall clock (like a queue wait).
+        g.waitStart();
+        try {
+          await sleepUnlessAborted(wait * retryTiming.scale, ctx.signal);
+        } finally {
+          g.waitEnd();
+        }
+        if (ctx.signal.aborted) break;
+        failed = undefined;
+        failedEvent = undefined;
       }
       auto?.usage(stepUsage.in, stepUsage.out);
 
@@ -671,7 +725,11 @@ export class NativeAgent implements AgentRuntime {
     if (!this.planner) return out;
     const ok = !out.failed && !ctx.signal.aborted && out.finishReason !== "cancelled";
     try {
-      if (auto) this.planner.record(auto.report(ctx.runId, ok));
+      if (auto) {
+        // A provider outage, rate limit or dropped stream says nothing about the model: Auto does not learn from it.
+        const report = auto.report(ctx.runId, ok);
+        this.planner.record({ ...report, escalatedFrom: report.escalatedFrom.filter((e) => e.reason !== "provider_error") });
+      }
       else if (use) this.planner.record({ runId: ctx.runId, auto: false, tag: classifyTask(text), accountId: use.accountId, model: use.model, escalatedFrom: [], ok, tokensIn: out.inputTokens ?? 0, tokensOut: out.outputTokens ?? 0, saved: { tools: 0, trim: 0, compact: 0 } });
     } catch (err) {
       console.error(`[auto] could not record run ${ctx.runId}: ${err instanceof Error ? err.message : String(err)}`);
