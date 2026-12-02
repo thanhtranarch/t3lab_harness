@@ -10,9 +10,8 @@
  * (USER_ONLY_METHODS); each app keeps its own sign-in and plan.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { MCP_CLIENTS, type McpClientId, type McpClientInfo } from "@t3lab/protocol";
-import { findProgram } from "../agents/acp.js";
 
 export const SERVER_NAME = "t3lab";
 
@@ -77,11 +76,30 @@ const listDir = (dir: string): string[] => {
   }
 };
 
-/** True when the app's program is on this PC (INSTALLS). */
-export function appInstalled(id: McpClientId, o: Pick<McpClientsOptions, "home" | "env" | "platform">): boolean {
+/**
+ * The file names in every PATH folder, one directory read per folder. Checking 14 apps with one
+ * stat per folder and PATHEXT extension took seconds on a PC with a long PATH.
+ */
+export function pathIndex(env: NodeJS.ProcessEnv): Set<string> {
+  const names = new Set<string>();
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) if (dir) for (const f of listDir(dir)) names.add(f.toLowerCase());
+  return names;
+}
+
+/** A command on PATH, by name (Windows: with a PATHEXT extension; an extensionless shim does not count). */
+function onPath(command: string, names: Set<string>, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  const exts = platform !== "win32" ? [""] : (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  return exts.some((e) => names.has(`${command}${e}`.toLowerCase()));
+}
+
+/** True when the app's program is on this PC (INSTALLS). `index`: a PATH index shared by several checks. */
+export function appInstalled(id: McpClientId, o: Pick<McpClientsOptions, "home" | "env" | "platform">, index?: Set<string>): boolean {
   const { home, env, platform } = o;
   const i = INSTALLS[id];
-  if (i.commands?.some((c) => findProgram(c, env, platform))) return true;
+  if (i.commands?.length) {
+    const names = index ?? pathIndex(env);
+    if (i.commands.some((c) => onPath(c, names, env, platform))) return true;
+  }
   const at = (p: string) => {
     const [root, rest] = [p.slice(0, 2), p.slice(2)];
     const base = root === "L:" ? env.LOCALAPPDATA ?? join(home, "AppData", "Local") : root === "P:" ? env.ProgramFiles ?? "C:\\Program Files" : home;
@@ -96,7 +114,7 @@ export function appInstalled(id: McpClientId, o: Pick<McpClientsOptions, "home" 
     }
   }
   if (platform === "darwin" && i.mac?.some((a) => existsSync(join("/Applications", a)) || existsSync(join(home, "Applications", a)))) return true;
-  if (i.vscodeExtension && appInstalled("vscode", o)) {
+  if (i.vscodeExtension && appInstalled("vscode", o, index)) {
     return listDir(join(home, ".vscode", "extensions")).some((d) => d.startsWith(i.vscodeExtension!));
   }
   return false;
@@ -215,15 +233,25 @@ export class McpClients {
     return { id, name: c.name, found, connected: found && entry, ...(entry && !found ? { leftover: true } : {}), configPath: t.file, ...(error ? { error } : {}) };
   }
 
-  private isInstalled(id: McpClientId): boolean {
-    return this.o.installed ? this.o.installed(id) : appInstalled(id, this.o);
+  /** Which apps are installed, kept for a minute: Connections asks again on every visit. */
+  private readonly installedCache = new Map<McpClientId, { at: number; value: boolean }>();
+  private isInstalled(id: McpClientId, fresh = false): boolean {
+    if (this.o.installed) return this.o.installed(id);
+    const hit = this.installedCache.get(id);
+    if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.value;
+    // One PATH index for the checks of one listing (a few seconds), not one per app.
+    if (!this.index || Date.now() - this.index.at > 5_000) this.index = { at: Date.now(), names: pathIndex(this.o.env) };
+    const value = appInstalled(id, this.o, this.index.names);
+    this.installedCache.set(id, { at: Date.now(), value });
+    return value;
   }
+  private index?: { at: number; names: Set<string> };
 
   connect(id: McpClientId): McpClientInfo {
     const c = MCP_CLIENTS.find((x) => x.id === id)!;
     const entry = this.o.entry(c.name);
     if (!entry) throw new McpClientError("This build has no t3lab command to connect apps to. Install T3Lab Harness, or set T3_CLI_DIR in development.");
-    if (!this.isInstalled(id)) throw new McpClientError(`${c.name} is not installed on this PC. Install it first, then press Connect.`);
+    if (!this.isInstalled(id, true)) throw new McpClientError(`${c.name} is not installed on this PC. Install it first, then press Connect.`);
     const t = targetFor(id, this.o);
     const text = readText(t.file);
     write(t.file, t.format === "json" ? setJson(text, t.file, t.shape(entry), t.key) : setToml(text, entry));

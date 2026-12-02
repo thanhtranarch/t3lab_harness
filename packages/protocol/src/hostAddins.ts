@@ -77,6 +77,26 @@ export function hostAddinSupported(l: HostAddinLock, version: string | undefined
   return compareVersions(version, l.minVersion) >= 0 && compareVersions(version, l.maxVersionExclusive) < 0;
 }
 
+/**
+ * The newest release of an add-in's repository on GitHub, next to the pinned one. Asked only when
+ * the user opens Revit and AutoCAD (or presses Refresh), kept for an hour.
+ */
+export interface HostAddinLatest {
+  id: HostAddinId;
+  /** checked: GitHub answered. off: the IT policy turns update checks off. error: no answer. */
+  state: "checked" | "off" | "error";
+  detail?: string;
+  tag?: string;
+  version?: string;
+  /** Newer than the pinned (tested) release. */
+  newer?: boolean;
+  /** Inside the lock's supported range (minVersion – <maxVersionExclusive). */
+  inRange?: boolean;
+  /** GitHub publishes the asset's SHA-256 (`digest`): without it, nothing is installed. */
+  digest?: boolean;
+  checkedAt?: string;
+}
+
 /** One running Revit or AutoCAD with the add-in, from its `health` answer. */
 export interface HostAddinInstance {
   port: number;
@@ -117,6 +137,8 @@ export interface HostAddinStatus {
   installed: { version: string; folder: string } | null;
   /** Running Revit / AutoCAD windows with the add-in answering. */
   running: HostAddinInstance[];
+  /** False when the running windows were not checked (`probe: false`): `running` is empty, not "none". */
+  probed?: boolean;
   /** The pinned release is newer than the installed one. */
   updateAvailable: boolean;
   /** A running or installed add-in is outside the supported range: the message says what to do. */
