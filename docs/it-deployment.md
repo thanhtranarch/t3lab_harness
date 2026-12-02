@@ -14,7 +14,7 @@ Items marked **[VERIFY]** could not be checked on a Windows PC yet.
 | Program folder | Tauri's per-user folder under `%LOCALAPPDATA%` (`T3Lab Harness`) **[VERIFY exact path]** | `C:\Program Files\T3Lab Harness\` (Tauri's WiX template: `ProgramFiles64Folder`, `InstallScope="perMachine"`) |
 | Revit / AutoCAD add-ins | Not in either installer: from their own repositories, on the user's click in the app (section 4) | Same |
 | Updates | In the app (Settings → About and updates) | **Off in the app.** IT deploys each new MSI (section 3) |
-| Where to get it | Download page | The `release-msi` artifact of the release workflow (`.github/workflows/release.yml`); not on the download page |
+| Where to get it | Download page | The `T3Lab-Harness-<version>-win-x64.msi` file of the GitHub Release made by `scripts/release-local.ps1` (docs/release.md, "Release from this PC") |
 
 Both ship the same files: the app, a pinned Node runtime, the Core, the `t3lab` CLI, `uv`, the
 knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not included. User data is always per user, in
@@ -41,7 +41,7 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
   someone used the per-user installer before: the MSI's own WiX template
   (`apps/desktop/src-tauri/wix/main.wxs`) does not reuse the per-user folder the way Tauri's
   default template does.
-- The release workflow installs the MSI with `/qn`, starts the installed Core, checks the
+- The (removed) release workflow used to install the MSI with `/qn`, starts the installed Core, checks the
   machine policy and uninstalls it again on `windows-latest`. Nobody has installed it on a real
   company PC yet **[VERIFY]**.
 - Do not install the per-user installer and the MSI on the same PC for the same user: they are

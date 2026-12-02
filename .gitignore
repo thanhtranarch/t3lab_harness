@@ -29,3 +29,6 @@ __pycache__/
 
 # Benchmark output (pnpm --filter @t3lab/core bench)
 bench-results/
+
+# Local release output (scripts/release-local.ps1)
+release-out/

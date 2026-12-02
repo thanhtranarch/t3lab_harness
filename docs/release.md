@@ -6,6 +6,40 @@ summary: README "Download and update".
 
 ## In short
 
+> **Current path (owner decision, 2026-12-02): no GitHub Actions.** All workflows (`.github/workflows/*`,
+> `.github/actions/windows-build`) were removed. Releases are built and signed on the release PC with
+> `scripts/release-local.ps1`, then published as a **GitHub Release** with the installers attached, next to
+> the pull request ("Release from this PC" below). The sections further down that describe
+> `release.yml`, CI jobs and the self-hosted runner are kept as background; the release scripts they call
+> (`release-manifest.mjs`, `offline-pack.mjs`, `addins-bump.mjs`, …) still run by hand.
+
+## Release from this PC
+
+Needs, once: the build prerequisites ("Build without GitHub Actions" below), the code-signing
+certificate in `Cert:\CurrentUser\My` (`scripts/new-signing-certificate.ps1`, "Free signing" below, or a
+bought one), and the GitHub CLI signed in: `gh auth login --hostname github.com --git-protocol https --web`.
+
+1. Commit the change, push the branch (`git push -u origin <branch>`) and open its pull request.
+2. Run, from the repo folder:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release-local.ps1 -CertificateThumbprint <thumbprint>
+   ```
+
+   It checks gh, a clean tree and that the commit is on GitHub, builds the signed NSIS installer and MSI
+   (`build-windows.ps1 -Msi`), copies them as `T3Lab-Harness-<version>-setup-win-x64.exe` and
+   `T3Lab-Harness-<version>-win-x64.msi` with `SHA256SUMS.txt` into `release-out\<tag>`, and creates the
+   GitHub Release `<tag>` on that commit, as a **pre-release** unless `-Stable`. The default tag is
+   `v<version>-local.<yyyyMMdd.HHmm>`; `-Tag` sets another, `-Replace` uploads over an existing release,
+   `-SkipBuild` reuses the last build. The notes are the CHANGELOG section of the version, else `[Unreleased]`.
+3. Link the release in the pull request.
+
+The repo is private: Release files download only for people signed in to GitHub with access to the
+repo. The in-app updater still reads `latest.json` from the web host (below); a local release does not
+change it.
+
+## Background: the earlier CI release path
+
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
 - A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the per-user installer, the
   portable zip and the offline pack,

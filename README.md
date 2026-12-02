@@ -5,7 +5,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 - [docs/architecture.md](docs/architecture.md): stack, processes, protocols, roadmap
 - [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
 - [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
-- [docs/release.md](docs/release.md): versions, the release workflow, hosting and updates; [CHANGELOG.md](CHANGELOG.md)
+- [docs/release.md](docs/release.md): versions, releases built on the release PC (`scripts/release-local.ps1`, no GitHub Actions), hosting and updates; [CHANGELOG.md](CHANGELOG.md)
 
 ## What works now (MVP)
 
@@ -418,7 +418,7 @@ Two loops, both measured and both under your control:
 - **You decide:** nothing changes until you press **Apply**. Every change is a profile version; **Undo** goes back. The chat then defaults to the profile's model, and the Assistant uses the new settings at once.
 - **Real use:** time (average and p95), tokens and failures per model, and time and errors per tool, from your own chats (nothing leaves the PC).
 
-**2. On the code (GitHub Actions, `.github/workflows/self-improve.yml`).** Every Monday, or on demand with an optional focus ("OCR speed", "UI bundle size"):
+**2. On the code (removed with the GitHub Actions workflows on 2026-12-02; the text below describes the old workflow).** Every Monday, or on demand with an optional focus ("OCR speed", "UI bundle size"):
 - **Measure:** tests, build, and `pnpm --filter @t3lab/core bench`: sheet index of a 60-sheet set, text search, Core start, harness time per eval case, UI main chunk, OCR of an A1 sheet. Each has a budget; the report is in the run summary.
 - **Propose:** only if the repo has an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) secret. Claude Code (the official action, pinned to a commit) makes **one** focused improvement with before/after numbers and opens a **draft PR**. It may not touch workflows, pins or eval answers, lower a budget or skip a test, and it never merges.
 - Note: a PR opened with the workflow's `GITHUB_TOKEN` does not start CI by itself (a GitHub rule). Push a commit to it or re-run CI, or give the action a GitHub App token if you want CI on these PRs automatically.
@@ -582,7 +582,7 @@ $env:T3_DEVTOOLS = "1"; Start-Process (Get-ChildItem *.exe -Exclude uninstall.ex
 
 ## Download and update
 
-Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
+Releases are built and signed on the release PC with `scripts/release-local.ps1` and attached to a GitHub Release (no GitHub Actions since 2026-12-02); the in-app updater reads T3Lab's own web host. The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
 
 - **Download:** the download page (`<host>/index.html`) lists the installer, the portable zip and the offline pack, each with its SHA-256. A release built without the code-signing secrets is unsigned, so **Windows SmartScreen warns on the first install** (More info → Run anyway, after checking the SHA-256); the page says which it is. Even a signed release can get a SmartScreen warning until it has built up reputation.
 - **Update the installed app:** Settings → About and updates → **Check for updates**. If a new version is there you see its notes and **Download and install**. The app checks the update's Ed25519 signature, makes sure no agent run is in progress (or asks you to wait or stop it), closes, installs for your Windows user and starts again. Nothing installs without your click.
