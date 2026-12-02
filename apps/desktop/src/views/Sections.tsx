@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ViewActiveContext, useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
 
 /**
@@ -83,10 +84,6 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
     const kept = remembered(id);
     return kept && sections.some((s) => s.id === kept) ? kept : sections[0]!.id;
   });
-  useEffect(() => {
-    // The hash only picks the first section; drop it so it does not stick to the next visit.
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-  }, []);
   const pick = (next: string) => {
     setCurrent(next);
     onPick?.(next);
@@ -97,6 +94,21 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
     }
   };
   const section = sections.find((s) => s.id === current) ?? sections[0]!;
+  // A section stays mounted (hidden) after its first visit, like the views: coming back is instant
+  // and keeps its state and scroll. Sections are never mounted before the user opens them.
+  const opened = useRef(new Set<string>()).current;
+  opened.add(section.id);
+  const viewActive = useViewActive();
+  // A link to a section (`#addins`) while this view was kept hidden: it opens that section when the
+  // view shows. The hash only picks the section; it is dropped so it does not stick to the next visit.
+  useEffect(() => {
+    if (!viewActive || !location.hash) return;
+    const hash = location.hash.slice(1);
+    const fromHash = aliases[hash] ?? hash;
+    if (fromHash !== current && sections.some((s) => s.id === fromHash)) pick(fromHash);
+    history.replaceState(null, "", location.pathname + location.search);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
+  }, [viewActive]);
   return (
     <main className="main-span sect" aria-label={title}>
       <aside className="t3-tile side sect-side">
@@ -116,10 +128,14 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
           ))}
         </nav>
       </aside>
-      <section className="t3-tile scroll-view sect-body" key={section.id} aria-label={section.label}>
-        <h1 className="t3-display">{section.label}</h1>
-        {section.render()}
-      </section>
+      {sections.filter((s) => opened.has(s.id)).map((s) => (
+        <section className="t3-tile scroll-view sect-body" key={s.id} aria-label={s.label} hidden={s.id !== section.id} style={s.id === section.id ? undefined : { display: "none" }}>
+          <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
+            <h1 className="t3-display">{s.label}</h1>
+            {s.render()}
+          </ViewActiveContext.Provider>
+        </section>
+      ))}
     </main>
   );
 }

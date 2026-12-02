@@ -1593,3 +1593,11 @@ body:has(.remote-pair) { overflow: auto; }
 .queue-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text); }
 .queue-edit { flex: 1 1 auto; height: 24px; }
 .queue-more { justify-self: start; }
+
+/* Placeholder of a view whose code is still loading, and rows holding the place of data on its way:
+   the final size, so nothing jumps; still, no shimmer (DESIGN.md Motion: no loops). */
+.skel { background: var(--t3-surface-2); border-radius: var(--t3-r-sm); }
+.skel-title { width: min(240px, 40%); height: calc(var(--t3-fs-xl) * var(--t3-lh-tight)); }
+.skel-lead { width: min(560px, 75%); height: 14px; margin: var(--t3-sp-5) 0 var(--t3-sp-7); }
+.skel-rows { display: grid; gap: var(--t3-sp-3); }
+.skel-row { height: 32px; }

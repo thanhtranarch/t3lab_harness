@@ -82,7 +82,10 @@ export class IfcScene {
 
     this.renderer.domElement.addEventListener("pointerdown", this.onDown);
     this.renderer.domElement.addEventListener("pointerup", this.onUp);
-    this.resize = new ResizeObserver(() => this.fitSize());
+    // A hidden view (kept mounted while another shows) has no size: keep the last one, no redraw.
+    this.resize = new ResizeObserver(() => {
+      if (this.host.clientWidth && this.host.clientHeight) this.fitSize();
+    });
     this.resize.observe(host);
     this.fitSize();
     this.home(false);

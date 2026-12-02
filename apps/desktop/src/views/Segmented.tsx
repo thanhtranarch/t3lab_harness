@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 /** Puts the highlight pill under the pressed button (CSS variables read by `.seg-pill::before`). */
 function place(el: HTMLElement | null) {
-  if (!el) return;
+  // A hidden view (kept mounted) has no size: keep the last place, so the pill does not slide when it shows.
+  if (!el || !el.offsetWidth) return;
   const on = el.querySelector<HTMLElement>(':scope > [aria-pressed="true"]');
   el.style.setProperty("--seg-x", `${on ? on.offsetLeft : 0}px`);
   el.style.setProperty("--seg-w", `${on ? on.offsetWidth : 0}px`);

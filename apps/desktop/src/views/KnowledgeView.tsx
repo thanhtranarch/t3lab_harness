@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { useAppState } from "../core/appState";
 import { formatDate, type MessageKey, useT } from "../i18n";
 import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
 import { VectorMapSection } from "./KnowledgeMap";
 import { TablesPanel } from "./KnowledgeTables";
@@ -403,22 +404,17 @@ export function KnowledgeView() {
   const t = useT();
   const core = useCore();
   const { projectId, project } = useAppState();
-  const [bases, setBases] = useState<KnowledgeBase[]>();
+  // The last known list at once (read at start), asked again in the background.
+  const kbList = useCoreData("knowledge.list", projectId ? { projectId } : undefined);
+  const bases = kbList.data;
+  const setBases = kbList.set;
   const [selected, setSelected] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [actionError, setError] = useState<string>();
+  const error = actionError ?? kbList.error;
   const [newName, setNewName] = useState<string>();
 
-  const load = useCallback(() => {
-    if (!projectId) return Promise.resolve();
-    return core.call("knowledge.list", { projectId }).then((b) => {
-      setBases(b);
-      setError(undefined);
-    }, (e: Error) => setError(e.message));
-  }, [core, projectId]);
-  useEffect(() => {
-    setBases(undefined);
-    void load();
-  }, [load]);
+  const refreshList = kbList.refresh;
+  const load = useCallback(() => refreshList().then((b) => { if (b) setError(undefined); }), [refreshList]);
 
   const kb = bases?.find((b) => b.id === selected) ?? bases?.[0];
   // Documents are read in the background: refresh while any is waiting or being read.
@@ -445,7 +441,7 @@ export function KnowledgeView() {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const replace = (next: KnowledgeBase) => setBases((cur) => cur?.map((b) => (b.id === next.id ? next : b)));
+  const replace = (next: KnowledgeBase) => setBases((cur) => (cur ?? []).map((b) => (b.id === next.id ? next : b)));
 
   return (
     <>

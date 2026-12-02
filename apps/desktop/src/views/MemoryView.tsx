@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { groupMemories } from "../core/context";
 import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
+import { SkeletonRows } from "./ViewSkeleton";
 import { MEMORY_KIND_KEY, MemoryForm, type MemoryDraft } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
@@ -219,15 +221,14 @@ export function MemoryView() {
   const core = useCore();
   const app = useAppState();
   const { projectId, projects, project } = app;
-  const [memories, setMemories] = useState<Memory[]>();
-  const [error, setError] = useState<string>();
+  // The last known list at once (read at start), asked again in the background.
+  const memList = useCoreData("memory.list", projectId ? { projectId } : undefined);
+  const memories = memList.data;
+  const error = memList.error;
   const [formKey, setFormKey] = useState(0);
 
-  const load = useCallback(() => {
-    if (!projectId) return;
-    core.call("memory.list", { projectId }).then((m) => (setMemories(m), setError(undefined)), (e: Error) => setError(e.message));
-  }, [core, projectId]);
-  useEffect(load, [load]);
+  const refreshList = memList.refresh;
+  const load = useCallback(() => void refreshList(), [refreshList]);
 
   const groups = groupMemories(memories ?? []);
   const add = async (d: MemoryDraft) => {
@@ -251,7 +252,7 @@ export function MemoryView() {
       </section>
       {error && <p className="hint err" role="alert">{error}</p>}
       {projectId && <MemoryBudget projectId={projectId} active={groups.active} onChange={load} />}
-      {SECTIONS.map((s) => {
+      {memList.loading ? <SkeletonRows rows={4} /> : SECTIONS.map((s) => {
         const list = groups[s.status];
         if (!list.length && !s.empty) return null;
         if (!list.length) return <p key={s.status} className="t3-muted hint mem-empty">{t(s.empty!)}</p>;

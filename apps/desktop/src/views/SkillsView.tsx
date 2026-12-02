@@ -2,6 +2,7 @@ import { MAX_SKILL_CHARS, renderSkill, type Skill, type SkillArgument, type Skil
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState, type SkillDraft } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
@@ -20,6 +21,7 @@ interface Draft {
   body: string;
 }
 
+const NO_SKILLS: Skill[] = [];
 const empty: Draft = { slug: "", source: "user", name: "", description: "", agent: "", arguments: [], body: "" };
 const slugOf = (name: string) => name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
 
@@ -38,7 +40,9 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   const t = useT();
   const core = useCore();
   const { setSkillDraft, project } = useAppState();
-  const [skills, setSkills] = useState<Skill[]>([]);
+  // The last known list at once (read at start), asked again in the background.
+  const skillList = useCoreData("skills.list", { ...(projectId ? { projectId } : {}) });
+  const skills = skillList.data ?? NO_SKILLS;
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState<Draft | undefined>(() => initial && { ...empty, body: initial.body, ...(initial.name ? { name: initial.name, slug: slugOf(initial.name) } : {}), ...(initial.description ? { description: initial.description } : {}) });
   // A copy of a Claude Code skill is an import: the safety scanner (9.5) checks it before it is saved.
@@ -51,8 +55,9 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   const savingRef = useRef(false);
   const [testArgs, setTestArgs] = useState<Record<string, string>>({});
 
-  const load = useCallback(() => void core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills).catch((e: Error) => setError(e.message)), [core, projectId]);
-  useEffect(load, [load]);
+  const refreshSkills = skillList.refresh;
+  const load = useCallback(() => void refreshSkills(), [refreshSkills]);
+  useEffect(() => { if (skillList.error) setError(skillList.error); }, [skillList.error]);
 
   const current = skills.find((s) => s.id === selected) ?? skills[0];
   const clearSource = () => {

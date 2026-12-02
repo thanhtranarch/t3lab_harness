@@ -14,8 +14,8 @@
  * - Every end path closes open work: finished, stopped, error or process exit.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -40,8 +40,58 @@ const HUB_WAITS = /agent_delegate|ask_user/;
 /** How often a turn says "still working" while an action is open or the agent is quiet. */
 const STATUS_EVERY_MS = 5_000;
 
-/** Finds a program the way a shell would, without running it (passive health check). */
-export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+/**
+ * How long a listing of a PATH folder is used before it is read again. agents.list asks for every
+ * agent's program (each known agent, several times when a view opens), and stat-ing every PATH
+ * folder for every PATHEXT extension took about 60 ms per missing program on Windows: 0.7 s and
+ * more per list, with the Core's event loop blocked. Each folder is now listed once; an older
+ * listing is still answered from while it is read again in the background, so a program installed
+ * meanwhile shows on the next look. A check or a start lists the folders again at once.
+ */
+export const PATH_DIR_TTL_MS = 5_000;
+/** Names (lower case on Windows); null when the folder does not exist; undefined when it could not be listed. */
+type Listing = Set<string> | null | undefined;
+const pathDirs = new Map<string, { at: number; names: Listing; refreshing?: Promise<void> }>();
+
+const listing = (names: string[], win: boolean): Listing => new Set(names.map((n) => (win ? n.toLowerCase() : n)));
+const failedListing = (err: unknown): Listing => {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
+};
+
+function pathDirNames(dir: string, win: boolean, fresh: boolean): Listing {
+  const key = `${win ? "w" : "p"}:${dir}`;
+  const hit = pathDirs.get(key);
+  if (!fresh && hit) {
+    if (Date.now() - hit.at >= PATH_DIR_TTL_MS && !hit.refreshing) {
+      hit.refreshing = readdir(dir).then((n) => listing(n, win), failedListing).then((names) => {
+        pathDirs.set(key, { at: Date.now(), names });
+      });
+    }
+    return hit.names;
+  }
+  let names: Listing;
+  try {
+    names = listing(readdirSync(dir), win);
+  } catch (err) {
+    names = failedListing(err);
+  }
+  if (pathDirs.size > 500) pathDirs.clear();
+  pathDirs.set(key, { at: Date.now(), names });
+  return names;
+}
+
+/** Resolves when the PATH listings being read again in the background are in (tests). */
+export async function pathListingsSettled(): Promise<void> {
+  await Promise.all([...pathDirs.values()].map((h) => h.refreshing));
+}
+
+/**
+ * Finds a program the way a shell would, without running it (passive health check): an absolute
+ * path, or the first match in PATH. PATH folders are listed once and read again in the background
+ * (PATH_DIR_TTL_MS); `fresh` lists them again at once.
+ */
+export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform, opts: { fresh?: boolean } = {}): string | undefined {
   const isFile = (p: string) => {
     try {
       return statSync(p).isFile();
@@ -54,10 +104,14 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv = process.en
   const pathext = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean).map((e) => e.toLowerCase());
   const exts = platform !== "win32" ? [""] : pathext.includes(extname(command).toLowerCase()) ? [""] : pathext;
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return exts.map((e) => command + e).find(isFile);
+  const win = platform === "win32";
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (!dir) continue;
-    const hit = exts.map((e) => join(dir, command + e)).find(isFile);
-    if (hit) return hit;
+    const names = pathDirNames(dir, win, !!opts.fresh);
+    if (names === null) continue;
+    // A folder that could not be listed is asked file by file, as before.
+    const hit = exts.map((e) => command + e).find((n) => (!names || names.has(win ? n.toLowerCase() : n)) && isFile(join(dir, n)));
+    if (hit) return join(dir, hit);
   }
   return undefined;
 }
@@ -146,8 +200,8 @@ export class AcpAgent implements AgentRuntime {
   /** Passive health (5.5): find the program and run only `--version`; never a session or a login. */
   async check(): Promise<AgentCheck> {
     const env = { ...process.env, ...this.cfg.env };
-    const program = findProgram(this.cfg.command, env);
-    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env)) || program;
+    const program = findProgram(this.cfg.command, env, process.platform, { fresh: true });
+    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env, process.platform, { fresh: true })) || program;
     if (!cli) return { error: `${this.cfg.command} was not found` };
     const version = await new Promise<AgentCheck>((resolve) => {
       const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(cli);
@@ -175,7 +229,7 @@ export class AcpAgent implements AgentRuntime {
   async start(opts: AgentStartOptions): Promise<AgentSession> {
     if (!opts.cwd) throw new Error(`${this.cfg.name} works in the project folder: set one in the project settings first.`);
     if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
     if (!program) throw new Error(`${this.cfg.command} was not found`);
     const s = new AcpSession(this.cfg, program, opts.cwd, this.opts, opts.hubServer);
     await s.open();
