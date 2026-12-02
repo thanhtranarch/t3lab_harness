@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { clock, commandStep, groupSteps, stepOf, stepSummary } from "./steps";
+import { clock, commandStep, failureSummary, groupSteps, prettyResult, stepOf, stepSummary } from "./steps";
 import type { ThreadTool } from "./thread";
 import { RunSteps } from "../views/RunSteps";
 
@@ -47,5 +47,29 @@ describe("Steps in plain words", () => {
     expect(html).not.toContain("python -m pip");
     const done = renderToStaticMarkup(<RunSteps tools={[tool({}), tool({ status: "error" })]} running={false} wallMs={185_000} />);
     expect(done).toContain("2 steps, 1 failed, 3:05");
+  });
+});
+
+describe("failed step rows: the reason in a few words", () => {
+  const codex = JSON.stringify({ result: { content: [{ type: "text", text: "spawn EPERM" }], structuredContent: null, _meta: { "codex/nodeReplExecutionDurationMs": 39, "codex/telemetry": { a: 1 } } } });
+  it("takes the text out of an MCP result envelope", () => {
+    expect(failureSummary(codex)).toBe("spawn EPERM");
+    expect(failureSummary(JSON.stringify({ content: [{ type: "text", text: "line one\nline two" }], isError: true }))).toBe("line one");
+    expect(failureSummary(JSON.stringify({ error: { message: "Not found" } }))).toBe("Not found");
+  });
+  it("keeps plain text, first line only, and cuts long text", () => {
+    expect(failureSummary("Not allowed: the user said no.\nDo not try again.")).toBe("Not allowed: the user said no.");
+    expect(failureSummary("{not json")).toBe("{not json");
+    expect(failureSummary("x".repeat(500)).length).toBe(160);
+    expect(failureSummary(undefined)).toBe("");
+  });
+  it("pretty-prints JSON in the details", () => {
+    expect(prettyResult(codex)).toContain('\n  "result": {');
+    expect(prettyResult("plain")).toBe("plain");
+  });
+  it("the row shows the short reason, never the whole envelope", () => {
+    const tool = { callId: "c1", toolId: "mcp__node_repl", name: "node_repl", status: "error", args: {}, result: codex } as unknown as ThreadTool;
+    const html = renderToStaticMarkup(<RunSteps tools={[tool]} running={false} />);
+    expect(html).not.toContain("codex/telemetry");
   });
 });
