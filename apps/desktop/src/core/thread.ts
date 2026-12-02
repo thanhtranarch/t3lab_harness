@@ -43,6 +43,7 @@ import type {
   RunFailedPayload,
   RunFinishedPayload,
   RunStartedPayload,
+  AgentStatusPayload,
   RunSummary,
   ToolCallPayload,
   ToolResultPayload,
@@ -223,6 +224,10 @@ export interface ThreadState {
     messageId?: string;
     /** Set while the run's model request waits in a local server's queue (4.5). */
     queued?: { server: string; ahead: number };
+    /** When the run started (ms), for the elapsed time while nothing has arrived yet. */
+    startedAt?: number;
+    /** An external agent's program and session are still starting. */
+    starting?: boolean;
   };
   /** The last model.response, until the assistant message it belongs to arrives. */
   pendingTiming?: ThreadMessage["timing"];
@@ -515,7 +520,12 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
       // An external agent has no model of ours: label the run with the agent's name.
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "", startedAt: Date.parse(e.ts) || Date.now() }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
+    }
+    case "agent.status": {
+      const p = e.payload as AgentStatusPayload;
+      if (!state.activeRun || (e.runId && e.runId !== state.activeRun.runId)) return state;
+      return { ...state, activeRun: { ...state.activeRun, starting: p.state === "starting" } };
     }
     case "run.finished":
     case "run.failed":

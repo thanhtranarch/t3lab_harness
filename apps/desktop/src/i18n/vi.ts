@@ -2958,4 +2958,16 @@ export const vi: Catalogue = {
     folderTitle: "Thư mục dự án: {path}. Bấm để đổi.",
     onlyProject: "Đây là dự án duy nhất. Hãy tạo dự án khác trước.",
   },
+  queue: {
+    sendsAfter: "Gửi sau câu trả lời này",
+    queueBtn: "Gửi sau",
+    held: "Chưa gửi: câu trả lời dừng vì lỗi",
+    stopSend: "Dừng và gửi ngay",
+    sendNow: "Gửi ngay",
+    attachmentsOnly: { other: "{count} tệp đính kèm" },
+  },
+  progress: {
+    starting: "Đang khởi động {name}…",
+    thinking: "Đang suy nghĩ…",
+  },
 };

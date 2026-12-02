@@ -277,12 +277,19 @@ interface ToolCtx {
  * run.started and how the run ended, keeps one agent session per conversation,
  * and runs every tool call through the Permission Engine, whichever agent asks.
  */
+/** How long a warm external-agent session waits for its first message before it closes. */
+export const WARM_IDLE_MS = 5 * 60_000;
+
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
   private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
   readonly agents: AgentRegistry;
   private readonly sessions = new Map<string, Promise<AgentSession>>();
+  /** Sessions still starting (the program and its ACP session), by `conversationId|agentId`. */
+  private readonly opening = new Set<string>();
+  /** Warm sessions no run has used yet: each closes when its timer ends. */
+  private readonly warmTimers = new Map<string, NodeJS.Timeout>();
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
@@ -448,23 +455,13 @@ export class Runner {
       let outcome: { finishReason: string; inputTokens?: number; outputTokens?: number; failed?: RunFailedPayload };
       try {
         const key = `${input.conversationId}|${agentId}`;
-        let session = this.sessions.get(key);
-        // An external agent whose process ended starts again with a new session.
-        if (session && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
-          this.sessions.delete(key);
-          this.hub?.revokeSession(input.conversationId, agentId);
-          session = undefined;
-        }
-        if (!session) {
-          const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(input.conversationId, agentId);
-          session = agent.start({ conversationId: input.conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
-          this.sessions.set(key, session);
-          session.catch(() => {
-            this.sessions.delete(key);
-            this.hub?.revokeSession(input.conversationId, agentId);
-          }); // a failed start is tried again next time
-        }
+        const { session } = await this.sessionFor(input.conversationId, agentId, agent, rootFolder);
+        this.clearWarm(key);
+        // An external agent takes seconds to start: say so, so the chat does not look stuck.
+        const starting = agent.descriptor.kind !== "native" && this.opening.has(key);
+        if (starting) this.bus.publish({ ...base, type: "agent.status", from: target, causedBy: started.id, payload: { agentId, state: "starting" } });
         const s = await session;
+        if (starting) this.bus.publish({ ...base, type: "agent.status", from: target, causedBy: started.id, payload: { agentId, state: "ready" } });
         this.hub?.bindRun(input.conversationId, agentId, runId);
         outcome = await s.prompt(
           { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
@@ -586,6 +583,64 @@ export class Runner {
       this.runAfter(runId);
     })();
     return { runId, messageId: userMessageId, done };
+  }
+
+  /** The agent's session in this chat; a new one when there is none or its process ended. */
+  private async sessionFor(conversationId: string, agentId: string, agent: NonNullable<ReturnType<Runner["agents"]["get"]>>, rootFolder: string | null): Promise<{ session: Promise<AgentSession> }> {
+    const key = `${conversationId}|${agentId}`;
+    let session = this.sessions.get(key);
+    // An external agent whose process ended starts again with a new session.
+    if (session && !this.opening.has(key) && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
+      this.sessions.delete(key);
+      this.hub?.revokeSession(conversationId, agentId);
+      session = undefined;
+    }
+    if (!session) {
+      const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
+      session = agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
+      this.sessions.set(key, session);
+      this.opening.add(key);
+      session.then(() => this.opening.delete(key), () => {
+        this.opening.delete(key);
+        this.sessions.delete(key);
+        this.hub?.revokeSession(conversationId, agentId);
+      }); // a failed start is tried again next time
+    }
+    return { session };
+  }
+
+  /**
+   * Starts an external agent's session for a chat ahead of the first message (picking the agent
+   * or opening its chat is the user's action). Unused, it closes after WARM_IDLE_MS.
+   */
+  async warm(conversationId: string, agentId: string): Promise<{ started: boolean }> {
+    const agent = this.agents.get(agentId);
+    if (!agent || agent.descriptor.kind === "native") return { started: false };
+    const d = this.agents.describe(agent.descriptor);
+    if (d.managed || d.status !== "ready") return { started: false };
+    const conv = this.store.getConversation(conversationId);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${conversationId}`);
+    const rootFolder = conv.projectId ? this.store.getProject(conv.projectId)?.rootFolder ?? null : null;
+    if (!rootFolder) return { started: false };
+    const key = `${conversationId}|${agentId}`;
+    const had = this.sessions.has(key);
+    // A chat that already has a run keeps its session as before; only an idle one is warmed.
+    if (had && !this.warmTimers.has(key)) return { started: false };
+    const { session } = await this.sessionFor(conversationId, agentId, agent, rootFolder);
+    session.catch(() => {});
+    clearTimeout(this.warmTimers.get(key));
+    const timer = setTimeout(() => {
+      this.warmTimers.delete(key);
+      void this.closeSession(conversationId, agentId);
+    }, WARM_IDLE_MS);
+    timer.unref?.();
+    this.warmTimers.set(key, timer);
+    return { started: !had };
+  }
+
+  private clearWarm(key: string): void {
+    clearTimeout(this.warmTimers.get(key));
+    this.warmTimers.delete(key);
   }
 
   /**

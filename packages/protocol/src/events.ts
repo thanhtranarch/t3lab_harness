@@ -67,7 +67,7 @@ export const EVENT_TYPES = [
 export type EventType = (typeof EVENT_TYPES)[number];
 
 /** Streaming events are sent to the UI but never stored. */
-export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta"]);
+export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta", "agent.status"]);
 
 export interface EventMeta {
   tokensIn?: number;
@@ -119,6 +119,12 @@ export interface MessageDeltaPayload {
   messageId: string;
   text: string;
 }
+/** An external agent's program and session are starting for this run (seconds), then ready. */
+export interface AgentStatusPayload {
+  agentId: string;
+  state: "starting" | "ready";
+}
+
 export interface RunStartedPayload {
   /** The agent that runs this request. Older events have none: the native agent. */
   agentId?: string;

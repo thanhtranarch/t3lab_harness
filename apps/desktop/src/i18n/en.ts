@@ -2957,4 +2957,16 @@ export const en = {
     folderTitle: "Project folder: {path}. Click to change it.",
     onlyProject: "This is the only project. Make another one first.",
   },
+  queue: {
+    sendsAfter: "Sends after this answer",
+    queueBtn: "Send after this",
+    held: "Not sent: the answer stopped with an error",
+    stopSend: "Stop and send now",
+    sendNow: "Send now",
+    attachmentsOnly: { one: "{count} attachment", other: "{count} attachments" },
+  },
+  progress: {
+    starting: "Starting {name}…",
+    thinking: "Thinking…",
+  },
 };

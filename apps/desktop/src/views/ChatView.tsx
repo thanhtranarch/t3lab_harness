@@ -2,7 +2,7 @@ import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { useAppState } from "../core/appState";
+import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
@@ -132,6 +132,26 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   );
 }
 
+/**
+ * Where the answer will appear, before its first word: "Starting Your Claude Code…" while an
+ * external agent's program and session start, then "Thinking…", with the time after 2 s.
+ */
+function RunProgress({ label, since }: { label: string; since?: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const secs = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
+  return (
+    <div className="turn run-progress" role="status" aria-live="polite">
+      <span className="t3-status t3-status--run" aria-hidden="true" />
+      <span>{label}</span>
+      {secs >= 2 && <span className="t3-faint t3-data">{secs} s</span>}
+    </div>
+  );
+}
+
 /** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
 export function errorLine(result: string | undefined): string {
   const line = (result ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
@@ -225,6 +245,7 @@ export function ChatView() {
     setReplay(null);
     setTab("chat");
     setCurrent(conversationId);
+    void warmAgent(agentId, conversationId);
   };
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
@@ -246,6 +267,8 @@ export function ChatView() {
   const [reasoning, setReasoning] = useState<ReasoningLevel | "">("");
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
   const [agentId, setAgentId] = useState("native");
+  /** When each chat's external agent was last warmed, so a pick or an open does not warm it again at once. */
+  const warmedAt = useRef(new Map<string, number>());
   const [routerOn, setRouterOn] = useState(false);
   const agent = agents.find((a) => a.id === agentId);
   /** "Auto" (P1): the router picks a model or agent per message; the chat's model is the fallback. */
@@ -272,6 +295,8 @@ export function ChatView() {
   const [sendError, setSendError] = useState<string>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
+  /** One message per chat that waits for the running answer; it is sent when the run ends. */
+  const [queued, setQueued] = useState<Record<string, Draft>>({});
   const scroller = useRef<HTMLDivElement>(null);
   const modelPicker = useRef<HTMLSelectElement>(null);
   const agentPicker = useRef<HTMLSelectElement>(null);
@@ -675,10 +700,12 @@ export function ChatView() {
     core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);
 
-  const send = async () => {
+  const send = async (from?: Draft) => {
     setHistoryTarget(undefined);
-    const images = draft.images;
-    const atts = [...draft.attachments];
+    const src = from ?? draft;
+    const text = src.text;
+    const images = src.images;
+    const atts = [...src.attachments];
     if (atts.some((a) => !a.resolved && !a.error)) return setComposerNote({ text: t("chat.stillReading") });
     if (atts.some((a) => a.error)) return setComposerNote({ text: t("chat.removeNotAttached"), error: true });
     // A group chat runs here: what the user writes goes to it (group.say), before its next turn.
@@ -697,9 +724,20 @@ export function ChatView() {
       }
       return;
     }
+    // During a run the message waits: one per chat, sent when the run ends (or by Stop and send now).
+    if (!from && thread.activeRun && current) {
+      if (!text.trim() && !images.length && !atts.length) return;
+      setQueued((q) => {
+        const had = q[current];
+        return { ...q, [current]: had ? { text: [had.text, text].filter((x) => x.trim()).join("\n\n"), images: [...had.images, ...images], attachments: [...had.attachments, ...atts] } : { text, images, attachments: atts } };
+      });
+      setDraft(() => ({ text: "", images: [], attachments: [] }));
+      return;
+    }
     // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
     const slashed = slashSkill(text, skills);
     if (slashed && slashed.skill.arguments.some((a) => a.required && !a.default)) {
+      if (from) setDraft(() => from);
       setText(slashed.rest);
       setSkillForm({ skill: slashed.skill, args: skillArgs(slashed.skill) });
       return;
@@ -709,8 +747,8 @@ export function ChatView() {
     const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
     // Cleared first: drafts are kept per chat, so the text must not stay behind as the new-chat draft.
-    setDraft(() => ({ text: "", images: [], attachments: [] }));
-    const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : draft.attachments }));
+    if (!from) setDraft(() => ({ text: "", images: [], attachments: [] }));
+    const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : src.attachments }));
     let conv = current;
     if (!conv) {
       try {
@@ -748,6 +786,49 @@ export function ChatView() {
       setSendError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  const queuedHere = current ? queued[current] : undefined;
+  const sendQueued = useRef(send);
+  sendQueued.current = send;
+  useEffect(() => {
+    if (!current || !queuedHere || thread.activeRun || thread.lastError) return;
+    setQueued(({ [current]: _sent, ...rest }) => rest);
+    void sendQueued.current(queuedHere);
+  }, [current, queuedHere, thread.activeRun, thread.lastError]);
+  const editQueued = () => {
+    if (!current || !queuedHere) return;
+    setQueued(({ [current]: _q, ...rest }) => rest);
+    setDraft((d) => ({ text: [queuedHere.text, d.text].filter((x) => x.trim()).join("\n\n"), images: [...queuedHere.images, ...d.images], attachments: [...queuedHere.attachments, ...d.attachments] }));
+    prompt.current?.focus();
+  };
+  const removeQueued = () => current && setQueued(({ [current]: _q, ...rest }) => rest);
+
+  /**
+   * An external agent takes seconds to start (its program, then an ACP session). Picking it, or
+   * opening a chat while it is picked, starts that in the background so the first message does
+   * not wait. Only on these user actions, never when the app starts; the Core closes an unused
+   * warm session after a few minutes.
+   */
+  async function warmAgent(id: string, conversationId: string | undefined) {
+    const a = agents.find((x) => x.id === id);
+    if (!a || a.kind === "native" || a.status !== "ready") return;
+    let conv = conversationId;
+    try {
+      if (!conv) {
+        const c = await core.call("conversation.create", projectId ? { projectId } : {});
+        setConvs((x) => [c, ...x]);
+        setCurrent(c.id);
+        await core.subscribe(c.id);
+        conv = c.id;
+      }
+      const key = `${conv}|${id}`;
+      if (Date.now() - (warmedAt.current.get(key) ?? 0) < 4 * 60_000) return;
+      warmedAt.current.set(key, Date.now());
+      await core.call("agents.warm", { conversationId: conv, agentId: id });
+    } catch {
+      // Warming is only a head start: the first message starts the agent anyway.
+    }
+  }
 
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
   const chatForRun = async () => {
@@ -1058,6 +1139,9 @@ export function ChatView() {
             )}
             </Fragment>
           ))}
+          {thread.activeRun && !thread.activeRun.queued && !thread.activeRun.messageId && !Object.values(thread.tools).some((x) => x.status === "running" || x.status === "asking") && (
+            <RunProgress label={thread.activeRun.starting ? t("progress.starting", { name: thread.activeRun.model || t("chat.thisAgent") }) : t("progress.thinking")} {...(thread.activeRun.startedAt ? { since: thread.activeRun.startedAt } : {})} />
+          )}
           {thread.activeRun?.queued && (
             <div className="queue-wait" role="status">
               <span className="t3-status t3-status--ring" aria-hidden="true" />
@@ -1149,6 +1233,21 @@ export function ChatView() {
                 {selectedModel && !selectedModel.caps.vision && <p className="t3-faint hint">{t("chat.noVision")}</p>}
               </div>
             )}
+            {queuedHere && (
+              <div className="queued-chip" role="status">
+                <i className="codicon codicon-clock" aria-hidden="true" />
+                <span className="t3-faint">{thread.lastError ? t("queue.held") : t("queue.sendsAfter")}</span>
+                <span className="queued-text" title={queuedHere.text}>{queuedHere.text || t("queue.attachmentsOnly", { count: queuedHere.images.length + queuedHere.attachments.length })}</span>
+                <span className="grow" />
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={editQueued}>{t("common.edit")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={removeQueued}>{t("common.remove")}</button>
+                {thread.activeRun ? (
+                  <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("queue.stopSend")}</button>
+                ) : thread.lastError ? (
+                  <button className="t3-btn t3-btn--sm" onClick={() => { const q = queuedHere; removeQueued(); void send(q); }}>{t("queue.sendNow")}</button>
+                ) : null}
+              </div>
+            )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
@@ -1164,7 +1263,7 @@ export function ChatView() {
               placeholder={groupRun ? t("chat.groupSayPh") : t("chat.promptPh")} />
             <div className="foot">
               {(agents.length > 1 || routerOn) && (
-                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => setAgentId(e.target.value)} title={auto ? t("route.autoNote") : agent?.description}>
+                <select ref={agentPicker} aria-label={t("common.agent")} value={agentId} onChange={(e) => { setAgentId(e.target.value); void warmAgent(e.target.value, current); }} title={auto ? t("route.autoNote") : agent?.description}>
                   {agents.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
@@ -1232,7 +1331,12 @@ export function ChatView() {
                 </button>
               )}
               {thread.activeRun ? (
-                <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
+                <>
+                  <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
+                  {!groupRun && (text.trim() || draft.images.length > 0 || draft.attachments.length > 0) && (
+                    <button className="t3-btn t3-btn--sm t3-btn--primary" title={t("queue.sendsAfter")} onClick={() => void send()}>{t("queue.queueBtn")}</button>
+                  )}
+                </>
               ) : (
                 <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
