@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Issue } from "@t3lab/protocol";
 import { ulid } from "ulid";
 
@@ -18,22 +18,13 @@ export class IssueStore {
 
   list(projectId: string): Issue[] {
     if (!this.dir) return [...(this.mem.get(projectId) ?? [])];
-    const f = this.file(projectId);
-    if (!existsSync(f)) return [];
-    try {
-      const j = JSON.parse(readFileSync(f, "utf8")) as { issues?: Issue[] };
-      return Array.isArray(j.issues) ? j.issues : [];
-    } catch {
-      return [];
-    }
+    const j = readJsonOr<{ issues?: Issue[] }>(this.file(projectId), {});
+    return Array.isArray(j.issues) ? j.issues : [];
   }
 
   private save(projectId: string, issues: Issue[]): void {
     if (!this.dir) return void this.mem.set(projectId, issues);
-    mkdirSync(this.dir, { recursive: true });
-    const f = this.file(projectId);
-    writeFileSync(`${f}.tmp`, JSON.stringify({ version: 1, issues }, null, 1));
-    renameSync(`${f}.tmp`, f);
+    writeJsonAtomic(this.file(projectId), { version: 1, issues });
   }
 
   /** Adds issues; the store gives each its id and creation time. */
