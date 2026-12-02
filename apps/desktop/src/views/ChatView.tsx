@@ -1228,17 +1228,12 @@ export function ChatView() {
     <>
       <PanelToggle open={showStartSidebar} onToggle={togglePanel} />
       <aside id="chat-sidebar" className={`side side--list t3-tile ${showStartSidebar ? "side--open" : "side--closed"}`} aria-label={t("chat.chats")} aria-hidden={!showStartSidebar} {...(showStartSidebar ? {} : { inert: "" })}>
+        {/* Chat, Live graph and Sequence sit in the panel's head row: closing it leaves only the chat. */}
         <div className="side-head">
-          <span className="t3-label">{t("chat.chats")}</span>
-          <span>
-            <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
-              <i className="codicon codicon-add" aria-hidden="true" />
-            </button>
-          </span>
-        </div>
-        {/* Chat, Live graph and Sequence live in the panel: closing it leaves only the chat. */}
-        <div className="side-tabs">
-          <ChatTabs tab={tab} onTab={setTab} replaying={false} />
+          <ChatTabs tab={tab} onTab={setTab} replaying={false} icons />
+          <button className="t3-icon-btn" title={t("chat.newChat")} aria-label={t("chat.newChat")} onClick={() => void newChat()}>
+            <i className="codicon codicon-add" aria-hidden="true" />
+          </button>
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>

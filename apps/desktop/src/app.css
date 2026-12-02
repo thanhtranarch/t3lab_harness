@@ -1604,10 +1604,9 @@ body:has(.remote-pair) { overflow: auto; }
 .panel-toggle--open { color: var(--t3-text); }
 .panel-toggle--open .panel-icon-left { fill: currentColor; }
 #chat-sidebar .side-head { padding-top: var(--t3-sp-3); padding-left: 46px; min-height: 42px; }
-#chat-sidebar { grid-template-rows: auto auto minmax(0, 1fr); }
-.side-tabs { padding: 0 8px var(--t3-sp-4); }
-.side-tabs .t3-seg { display: flex; width: 100%; }
-.side-tabs .t3-seg > button { flex: 1; min-width: 0; padding: 0 var(--t3-sp-3); }
+/* Chat / Live graph / Sequence as icons in the panel's head row, beside its toggle. */
+.chat-tabs--icons > button { width: 30px; padding: 0; display: inline-grid; place-items: center; }
+.chat-tabs--icons .codicon { font-size: 15px; }
 .chat.chat--wide .chat-head { padding-left: 46px; }
 @media (max-width: 860px) { .chat .chat-head { padding-left: 46px; } }
 @media (max-width: 640px) { .panel-toggle { grid-column: 1; } }

@@ -23,4 +23,14 @@ describe("chats panel toggle and chat tabs", () => {
     expect(html).toContain("Live graph");
     expect(html).toContain("Sequence");
   });
+
+  it("as icons in the panel's head row, each named in its tooltip and for screen readers", () => {
+    const html = renderToStaticMarkup(<ChatTabs tab="graph" onTab={() => {}} replaying={false} icons />);
+    expect(html.match(/<button/g)).toHaveLength(3);
+    expect(html).toContain('aria-label="Live graph" title="Live graph"');
+    expect(html).toContain('aria-label="Sequence" title="Sequence"');
+    expect(html).toMatch(/aria-pressed="true" aria-label="Live graph"/);
+    expect(html).toContain("codicon-type-hierarchy");
+    expect(html).not.toContain(">Live graph<");
+  });
 });
