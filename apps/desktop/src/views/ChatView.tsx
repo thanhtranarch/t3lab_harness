@@ -791,6 +791,12 @@ export function ChatView() {
       }
       return;
     }
+    // An agent that works in a folder asks for one first, before the message is sent or queued;
+    // a queued message that needs it goes back to the composer and waits for the folder too.
+    if (agentNeedsFolder(agent) && !project?.rootFolder) {
+      if (from) setDraft((d) => ({ text: [from.text, d.text].filter((x) => x.trim()).join("\n\n"), images: [...from.images, ...d.images], attachments: [...from.attachments, ...d.attachments] }));
+      return setFolderAsk(true);
+    }
     // During a run the message waits: one per chat, sent when the run ends (or by Stop and send now).
     if (!from && thread.activeRun && current) {
       if (!text.trim() && !images.length && !atts.length) return;
@@ -813,7 +819,6 @@ export function ChatView() {
     const said = slashed ? slashed.rest || t("chat.useSkill", { name: slashed.skill.name }) : text.trim();
     const body = said || (images.length ? t("chat.whatShown") : atts.length ? t("chat.readAttached") : "");
     if (!body || (usesModel && !model && !autoModel) || (agent && agent.status !== "ready") || thread.activeRun) return;
-    if (agentNeedsFolder(agent) && !project?.rootFolder) return setFolderAsk(true);
     // Cleared first: drafts are kept per chat, so the text must not stay behind as the new-chat draft.
     if (!from) setDraft(() => ({ text: "", images: [], attachments: [] }));
     const giveBack = () => setDraft((d) => ({ text: d.text || text, images: d.images.length ? d.images : images, attachments: d.attachments.length ? d.attachments : src.attachments }));
