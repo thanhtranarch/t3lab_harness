@@ -542,6 +542,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.hosts?.installer ?? {}),
     scan: (id) => hostClients[id].scan(),
     allowed: (id) => policy.catalogEntry(HOST_ADDINS[id].catalogId),
+    releaseCheckAllowed: () => policy.policy.updates !== "off",
   });
   // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));

@@ -84,7 +84,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
-  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostAddins.latest",
   // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",

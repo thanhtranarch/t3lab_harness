@@ -17,7 +17,7 @@ import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
-import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinStatus } from "./hostAddins.js";
+import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill } from "./skills.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
@@ -326,7 +326,10 @@ export const RequestSchemas = {
    */
   "hostAddins.status": z.object({ probe: z.boolean().optional() }).default({}),
   /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
-  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional() }),
+  /** `release: "latest"`: the newest release found by hostAddins.latest, checked against GitHub's SHA-256 digest. */
+  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional(), release: z.enum(["pinned", "latest"]).optional() }),
+  /** Asks GitHub for each add-in's newest release (api.github.com), at most once an hour unless `force`. Uses the network. User only. */
+  "hostAddins.latest": z.object({ force: z.boolean().optional() }).default({}),
   /** Runs the add-in's own check (installer -Check) and asks the running add-ins for `health`. User only. */
   "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Removes the add-in with its own uninstaller. User only. */
@@ -833,6 +836,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "mcpCatalog.reload": McpCatalogSources;
   "hostAddins.status": HostAddinStatus[];
   "hostAddins.install": HostAddinResult;
+  "hostAddins.latest": HostAddinLatest[];
   "hostAddins.check": HostAddinResult;
   "hostAddins.uninstall": HostAddinResult;
   "skills.list": Skill[];

@@ -3033,5 +3033,12 @@ export const vi: Catalogue = {
     reinstall: "Cài lại",
     answering: "{app} đang trả lời: add-in {version}.",
     notRunning: "{app} chưa chạy. Mở {app} rồi bấm Kiểm tra.",
+    newerUntested: "Có v{version}, chưa được kiểm thử với phiên bản Harness này",
+    newerNoDigest: "Có v{version}; GitHub không công bố mã kiểm tra nên không thể cài ở đây",
+    newerOutOfRange: "Có v{version}; cần T3Lab Harness mới hơn",
+    installAnyway: "Vẫn cài",
+    netRow: "Kiểm tra bản phát hành add-in",
+    netWhen: "Khi bạn mở Revit và AutoCAD trong Connections, hoặc bấm Làm mới (tối đa một lần mỗi giờ)",
+    netNote: "Đọc bản phát hành mới nhất của hai kho add-in; không gửi thông tin gì về bạn.",
   },
 };

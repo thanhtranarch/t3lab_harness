@@ -238,6 +238,12 @@ export function SettingsView() {
             <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => go("team")}>{t("settings.team")}</button></td>
           </tr>
           <tr>
+            <td>{t("addin.netRow")}</td>
+            <td className="t3-muted">api.github.com, github.com</td>
+            <td className="t3-muted">{t("addin.netWhen")}</td>
+            <td><span className="t3-faint">{t("addin.netNote")}</span></td>
+          </tr>
+          <tr>
             <td>{t("settings.external")}</td>
             <td className="t3-muted">{t("settings.externalTo")}</td>
             <td className="t3-muted">{t("settings.externalWhen")}</td>

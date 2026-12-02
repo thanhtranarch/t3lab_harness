@@ -1,4 +1,4 @@
-import type { HostAddinId, HostAddinResult, HostAddinStatus } from "@t3lab/protocol";
+import type { HostAddinId, HostAddinResult, HostAddinStatus, HostAddinLatest } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
@@ -31,6 +31,12 @@ export function HostAddinsPanel() {
   const [result, setResult] = useState<Partial<Record<HostAddinId, HostAddinResult & { action: Action }>>>({});
   const [confirmRemove, setConfirmRemove] = useState<HostAddinId>();
   const [error, setError] = useState<string>();
+  /** The newest release of each add-in on GitHub (asked when the page opens; kept an hour by the Core). */
+  const [latest, setLatest] = useState<Partial<Record<HostAddinId, HostAddinLatest>>>({});
+  const loadLatest = useCallback((force = false) => {
+    void core.call("hostAddins.latest", force ? { force: true } : {}).then((l) => setLatest(Object.fromEntries(l.map((x) => [x.id, x])))).catch(() => {});
+  }, [core]);
+  useEffect(() => loadLatest(), [loadLatest]);
 
   // First what is on disk (at once), then the running Revit / AutoCAD windows (a health call each).
   const refresh = useCallback(() => {
@@ -46,12 +52,12 @@ export function HostAddinsPanel() {
     return () => clearInterval(timer);
   }, [busy, refresh]);
 
-  const run = async (id: HostAddinId, action: Action) => {
+  const run = async (id: HostAddinId, action: Action, release?: "latest") => {
     setBusy({ id, action });
     setError(undefined);
     setConfirmRemove(undefined);
     try {
-      const r = action === "install" ? await core.call("hostAddins.install", { id }) : await core.call(action === "check" ? "hostAddins.check" : "hostAddins.uninstall", { id });
+      const r = action === "install" ? await core.call("hostAddins.install", { id, ...(release ? { release } : {}) }) : await core.call(action === "check" ? "hostAddins.check" : "hostAddins.uninstall", { id });
       setResult((x) => ({ ...x, [id]: { ...r, action } }));
       setHosts((h) => h?.map((s) => (s.id === id ? r.status : s)));
     } catch (e) {
@@ -68,12 +74,12 @@ export function HostAddinsPanel() {
   return (
     <div className="addin-panel">
       <ul className="addin-list" aria-label={t("nav.addins")}>
-        {hosts.map((h) => <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id}
-          onRun={(action) => void run(h.id, action)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
+        {hosts.map((h) => <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id} {...(latest[h.id] ? { latest: latest[h.id]! } : {})}
+          onRun={(action, release) => void run(h.id, action, release)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
       </ul>
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <div className="row-actions addin-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={refresh}>{t("hosts.refresh")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => (refresh(), loadLatest(true))}>{t("hosts.refresh")}</button>
       </div>
     </div>
   );
@@ -84,6 +90,14 @@ export function addinAction(h: Pick<HostAddinStatus, "installed" | "updateAvaila
   if (!h.installed) return { label: "addin.installV", vars: { version: h.pinned.version }, primary: true };
   if (h.updateAvailable) return { label: "addin.updateTo", vars: { version: h.pinned.version }, primary: true };
   return { label: "addin.reinstall", vars: {}, primary: false };
+}
+
+/** A newer release than the tested one: what to say, and whether it can be installed (digest, range). */
+export function latestNote(l: HostAddinLatest | undefined, t: (k: MessageKey, v?: Record<string, string | number>) => string): { text: string; canInstall: boolean } | undefined {
+  if (!l || l.state !== "checked" || !l.newer || !l.version) return undefined;
+  if (!l.inRange) return { text: t("addin.newerOutOfRange", { version: l.version }), canInstall: false };
+  if (!l.digest) return { text: t("addin.newerNoDigest", { version: l.version }), canInstall: false };
+  return { text: t("addin.newerUntested", { version: l.version }), canInstall: true };
 }
 
 /** What the row's second line says: the job, the last result, or a warning, in one line. */
@@ -105,9 +119,10 @@ export function addinLine(h: HostAddinStatus, r: (HostAddinResult & { action: Ac
  * line that holds progress, the last result or a warning. Nothing is inserted between rows, and
  * the main button keeps its width while its label changes.
  */
-export function AddinRow({ h, busy, result: r, confirmRemove, onRun, onConfirmRemove }: {
+export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onConfirmRemove }: {
   h: HostAddinStatus; busy: { id: HostAddinId; action: Action } | undefined; result: (HostAddinResult & { action: Action }) | undefined; confirmRemove: boolean;
-  onRun: (a: Action) => void; onConfirmRemove: (on: boolean) => void;
+  latest?: HostAddinLatest;
+  onRun: (a: Action, release?: "latest") => void; onConfirmRemove: (on: boolean) => void;
 }) {
   const t = useT();
   const answering = h.running.filter((x) => x.supported).length;
@@ -122,6 +137,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, onRun, onConfirmRe
   const job = mine ? h.job : undefined;
   const main = addinAction(h);
   const line = addinLine(h, r, job, t);
+  const newer = latestNote(latest, t);
   return (
     <li className="addin-row" data-host={h.id}>
       <div className="addin-main">
@@ -149,6 +165,12 @@ export function AddinRow({ h, busy, result: r, confirmRemove, onRun, onConfirmRe
       <div className="addin-line" role="status">
         {line && <span className={`addin-line-text addin-line--${line.tone}`} title={line.text}>{line.text}</span>}
         {r?.restartHost && <span className="addin-line-text addin-line--warn">{t("hosts.restartB", { app: h.app })}</span>}
+        {!line && !r?.restartHost && newer && (
+          <>
+            <span className="addin-line-text" title={newer.text}>{newer.text}</span>
+            {newer.canInstall && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!h.canInstall || !!busy} onClick={() => onRun("install", "latest")}>{t("addin.installAnyway")}</button>}
+          </>
+        )}
         <span className="grow" />
         <details className="row-details addin-details">
           <summary>{t("summary.details")}</summary>

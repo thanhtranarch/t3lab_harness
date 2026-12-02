@@ -1216,6 +1216,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "hostAddins.latest": {
+          if (!d.hostAddins) throw new RpcFailure("internal", "The add-in installer is not available");
+          return await d.hostAddins.latest(RequestSchemas["hostAddins.latest"].parse(raw ?? {}));
+        }
         case "hostAddins.status":
         case "hostAddins.install":
         case "hostAddins.check":
@@ -1226,7 +1230,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (method === "hostAddins.status") return await h.status(RequestSchemas["hostAddins.status"].parse(raw ?? {}));
             if (method === "hostAddins.install") {
               const q = RequestSchemas["hostAddins.install"].parse(raw);
-              return await h.install(q.id, { connectClients: q.connectClients ?? false });
+              return await h.install(q.id, { connectClients: q.connectClients ?? false, ...(q.release ? { release: q.release } : {}) });
             }
             const q = RequestSchemas["hostAddins.check"].parse(raw);
             return method === "hostAddins.check" ? await h.check(q.id) : await h.uninstall(q.id);

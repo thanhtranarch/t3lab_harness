@@ -77,6 +77,26 @@ export function hostAddinSupported(l: HostAddinLock, version: string | undefined
   return compareVersions(version, l.minVersion) >= 0 && compareVersions(version, l.maxVersionExclusive) < 0;
 }
 
+/**
+ * The newest release of an add-in's repository on GitHub, next to the pinned one. Asked only when
+ * the user opens Revit and AutoCAD (or presses Refresh), kept for an hour.
+ */
+export interface HostAddinLatest {
+  id: HostAddinId;
+  /** checked: GitHub answered. off: the IT policy turns update checks off. error: no answer. */
+  state: "checked" | "off" | "error";
+  detail?: string;
+  tag?: string;
+  version?: string;
+  /** Newer than the pinned (tested) release. */
+  newer?: boolean;
+  /** Inside the lock's supported range (minVersion – <maxVersionExclusive). */
+  inRange?: boolean;
+  /** GitHub publishes the asset's SHA-256 (`digest`): without it, nothing is installed. */
+  digest?: boolean;
+  checkedAt?: string;
+}
+
 /** One running Revit or AutoCAD with the add-in, from its `health` answer. */
 export interface HostAddinInstance {
   port: number;

@@ -3032,5 +3032,12 @@ export const en = {
     reinstall: "Reinstall",
     answering: "{app} answers: add-in {version}.",
     notRunning: "{app} is not running. Open {app}, then Check.",
+    newerUntested: "v{version} available, not tested with this Harness version",
+    newerNoDigest: "v{version} available; GitHub publishes no checksum for it, so it cannot be installed here",
+    newerOutOfRange: "v{version} available; it needs a newer T3Lab Harness",
+    installAnyway: "Install anyway",
+    netRow: "Add-in release check",
+    netWhen: "When you open Revit and AutoCAD in Connections, or press Refresh (at most once an hour)",
+    netNote: "Reads the newest release of the two add-in repositories; nothing about you is sent.",
   },
 };

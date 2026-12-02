@@ -195,6 +195,66 @@ describe("one-click install of the add-ins", () => {
     expect(full.probed).toBeUndefined();
   });
 
+  describe("the newest release on GitHub", () => {
+    const newerZip = writeZip(REVIT_FILES.map((f) => (f.name.endsWith("manifest.json") ? { ...f, data: JSON.stringify({ name: "T3LabRevitMCP", version: "1.3.0" }) } : f)));
+    /** GitHub: the releases API answers JSON, an asset URL answers the zip. */
+    const github = (release: unknown, zip: Buffer, seen: string[]) => (async (url: string | URL, init?: RequestInit) => {
+      seen.push(`${String(url)} ${JSON.stringify(init?.headers ?? {})}`);
+      if (String(url).startsWith("https://api.github.com/")) return new Response(JSON.stringify(release), { status: 200 });
+      const res = new Response(new Uint8Array(zip), { status: 200, headers: { "content-length": String(zip.length) } });
+      Object.defineProperty(res, "url", { value: "https://release-assets.githubusercontent.com/x" });
+      return res;
+    }) as unknown as typeof fetch;
+    const withFetch = (s: ReturnType<typeof setup>, f: typeof fetch, allowed = true) => {
+      const o = (s.installer as unknown as { o: { fetch?: typeof fetch; releaseCheckAllowed?: () => boolean } }).o;
+      o.fetch = f;
+      o.releaseCheckAllowed = () => allowed;
+    };
+
+    it("finds a newer release and installs it only against GitHub's SHA-256 digest", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: `sha256:${sha(newerZip)}` }] }, newerZip, seen));
+      const [revit] = await s.installer.latest();
+      expect(revit).toMatchObject({ id: "revit", state: "checked", tag: "v1.3.0", version: "1.3.0", newer: true, inRange: true, digest: true });
+      expect(seen[0]).toContain("api.github.com/repos/thanhtranarch/t3lab_mcp-revit/releases/latest");
+      expect(seen[0]).toContain("T3Lab-Harness");
+      // Kept for an hour: no second call.
+      await s.installer.latest();
+      expect(seen.filter((u) => u.includes("api.github.com/repos/thanhtranarch/t3lab_mcp-revit"))).toHaveLength(1);
+      const r = await s.installer.install("revit", { release: "latest" });
+      expect(r.ok).toBe(true);
+      expect(r.sha256).toBe(sha(newerZip));
+      expect(seen.some((u) => u.startsWith("https://github.com/thanhtranarch/t3lab_mcp-revit/releases/download/v1.3.0/T3LabRevitMCP.zip"))).toBe(true);
+    });
+
+    it("refuses a newer release whose digest is missing or does not match", async () => {
+      const s = setup();
+      withFetch(s, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: null }] }, newerZip, []));
+      expect((await s.installer.latest({ force: true }))[0]).toMatchObject({ newer: true, digest: false });
+      await expect(s.installer.install("revit", { release: "latest" })).rejects.toThrow(/no SHA-256/);
+      const t = setup();
+      withFetch(t, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: `sha256:${"0".repeat(64)}` }] }, newerZip, []));
+      await t.installer.latest();
+      await expect(t.installer.install("revit", { release: "latest" })).rejects.toThrow(/SHA-256/);
+    });
+
+    it("refuses a major version outside the supported range", async () => {
+      const s = setup();
+      withFetch(s, github({ tag_name: "v2.0.0", assets: [{ name: "T3LabRevitMCP.zip", size: 10, digest: `sha256:${"a".repeat(64)}` }] }, newerZip, []));
+      expect((await s.installer.latest())[0]).toMatchObject({ newer: true, inRange: false });
+      await expect(s.installer.install("revit", { release: "latest" })).rejects.toThrow(/outside the versions/);
+    });
+
+    it("asks nothing when the IT policy turns update checks off", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github({}, newerZip, seen), false);
+      expect((await s.installer.latest())[0]).toMatchObject({ state: "off" });
+      expect(seen).toEqual([]);
+    });
+  });
+
   it("Revit check and uninstall run the installed install.ps1", async () => {
     const s = setup({ running: [{ port: 48911, version: "1.2.0", supported: true, activeDocument: "A.rvt" }] });
     await s.installer.install("revit");
