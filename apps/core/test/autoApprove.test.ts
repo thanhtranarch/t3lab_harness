@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  AUTO_APPROVE_LIMITS, CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
+  CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
   type BusEvent, type ChatRequest, type PermissionCall, type PermissionModeChangedPayload, type PermissionRequestedPayload, type PermissionRule, type PermissionSettings,
   type ProviderAdapter, type StreamEvent, type ToolCallPayload, type ToolResultPayload,
 } from "@t3lab/protocol";
@@ -56,7 +56,7 @@ describe("Auto-approve: the decision table (9.3)", () => {
     });
   }
 
-  it("Ask and Read-only never auto-approve; protected paths are denied in every mode", () => {
+  it("Ask and Read-only never auto-approve; protected paths are denied in Ask and Read-only (Auto-approve runs them)", () => {
     for (const mode of ["ask", "read-only"] as const) {
       const v = decidePermission(base, { ...AUTO, mode });
       expect(v.auto).toBeUndefined();

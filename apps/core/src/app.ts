@@ -11,6 +11,9 @@ import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
 import { Runner } from "./orchestrator/runner.js";
+import { RunScheduler } from "./orchestrator/scheduler.js";
+import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
+import { OpsStore } from "./orchestrator/opsStore.js";
 import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
@@ -527,8 +530,31 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   teamRef.current = team;
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant } });
+  // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
+  // (chat-queue.json) the Core sends by itself, whether or not a UI is connected. Memory only in tests.
+  const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
+  if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
+  const scheduler = new RunScheduler(opsStore.getLimits());
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, scheduler });
   runnerRef = runner;
+  const chatQueue = new ChatQueue({
+    file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
+    busy: (c) => runner.busy(c),
+    exists: (c) => !!store.getConversation(c),
+    dispatch: queueDispatcher({
+      runner, store,
+      route: (text, grounded) => router.route(text, grounded),
+      resolveAttachments: async (_c, projectId, refs, pick) => {
+        const lim = pick.accountId && pick.model ? await context.attachmentLimits({ conversationId: _c, accountId: pick.accountId, model: pick.model }, true) : undefined;
+        return composer.resolveAll(projectId, refs, undefined, lim);
+      },
+    }),
+  });
+  if (chatQueue.loadError) console.error(`[core] ${chatQueue.loadError}`);
+  runner.onRunEnded((e) => {
+    if (!e.parentRunId) chatQueue.runEnded(e.conversationId, e.end);
+  });
+  const ops = { runner, scheduler, queue: chatQueue, store: opsStore };
   // Post-run learning review (7.6): off by default; settings in learning.json (memory only in tests).
   const learning = new LearningReview({
     store, bus, providers, memories, proposals: skillProposals, skills,
@@ -582,7 +608,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
-    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
+    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
+    ops });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

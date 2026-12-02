@@ -54,7 +54,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document Every tool of every agent runs without asking: writes, deletes, commands, the network. Only your deny rules still stop a call.",
+  "auto-approve": "Every tool of every agent runs without asking: writes, deletes, commands, the network. Only your deny rules still stop a call.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -66,11 +66,6 @@ export function parsePermissionMode(v: unknown): PermissionMode | undefined {
   const m = LEGACY_MODE_ALIASES[v] ?? v;
   return (PERMISSION_MODES as readonly string[]).includes(m) ? (m as PermissionMode) : undefined;
 }
-
-/**
- * Kept for the history only: Auto-approve has no cap and no circuit breaker any more. `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
- */
-export const AUTO_APPROVE_LIMITS = { streak: 3, total: 20 } as const;
 
 /**
  * IT policy (v2, docs/it-deployment.md): `maxMode` caps the modes, and `autoApprove: "off"` caps
@@ -100,11 +95,6 @@ export function capMode(mode: PermissionMode, policy?: PermissionPolicy): Permis
   return MODE_RANK[mode] > MODE_RANK[max] ? max : mode;
 }
 
-/** The stricter of two modes. */
-export function stricterMode(a: PermissionMode, b: PermissionMode): PermissionMode {
-  return MODE_RANK[a] <= MODE_RANK[b] ? a : b;
-}
-
 export interface PermissionSettings {
   /** Default mode for chats that have none of their own and whose project has no default. */
   mode: PermissionMode;
@@ -125,7 +115,8 @@ export function resolveMode(settings: Pick<PermissionSettings, "mode" | "chatMod
 /**
  * Who makes a call. assistant: the Assistant or an agent preset (the default). external: an
  * external agent (Codex, Claude Code, ACP, process or A2A agents we call). remote: a remote A2A
- * caller's run. cli: the `t3lab` CLI. Only `assistant` uses Auto-approve.
+ * caller's run (its publish mode applies, remoteCallVerdict). cli: the `t3lab` CLI. Auto-approve is
+ * the same for every kind of caller but `remote`.
  */
 export type PermissionAgent = "assistant" | "external" | "remote" | "cli";
 
@@ -399,23 +390,6 @@ export function autoApproveAll(call: PermissionCall, settings: PermissionSetting
 }
 
 /**
- * The narrower Auto-approve of before 2026-12, kept for reference and its tests: a `write` call (no rule decided it). Runs without asking: a change to the open
- * Revit / AutoCAD document (one Undo step), a file write inside the project folder that the Core
- * keeps an undo snapshot of, and an ACP edit or fs/write_text_file inside the project. Everything
- * else asks, and so does every call once the run used its budget.
- */
-export function autoApproveWrite(call: PermissionCall): PermissionVerdict {
-  const ask = (why: string): PermissionVerdict => ({ decision: "ask", source: "mode", reason: `Auto-approve does not cover this: ${why}.` });
-  const always = alwaysAsks(call);
-  if (always) return ask(always);
-  if (call.hostScope === "document") return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: changes the open document, one Undo step in Revit or AutoCAD." };
-  const fileWrite = call.undoable || call.acpKind === "edit" || call.acpKind === "fs_write";
-  if (fileWrite && call.inProject) return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: writes inside the project folder; Undo is in the run summary and the change set." };
-  if (fileWrite) return ask("the file is outside the project folder");
-  return ask("it writes without an undo snapshot (only project files and the open document are covered)");
-}
-
-/**
  * Approval-card choices that may be offered: "Allow for this chat" and "Always allow in this project"
  * only for writes that do not always ask (alwaysAsks); the others get Allow once / Deny only.
  */
@@ -460,12 +434,16 @@ const RiskSchema = z.enum(TOOL_RISKS as [ToolRisk, ...ToolRisk[]]);
 /** A mode id; the old "auto-writes" is read as "auto-approve" (permissions.json, policy.json, older UIs). */
 export const PermissionModeSchema = z.preprocess((v) => (typeof v === "string" ? (LEGACY_MODE_ALIASES[v] ?? v) : v), z.enum(["ask", "read-only", "auto-approve"]));
 
-/** A chat's mode changed: the user picked it, or Auto-approve stopped itself (the circuit breaker). Stored in the chat. */
+/** A chat's mode changed: the user picked it. Stored in the chat. */
 export interface PermissionModeChangedPayload {
   mode: PermissionMode;
   previous: PermissionMode;
+  /**
+   * Always "user" now. "breaker" is only in chats stored before 2026-12, when Auto-approve could
+   * turn itself off; it stays in the type so those events still read (the desktop's note for it is P11's).
+   */
   by: "user" | "breaker";
-  /** Why, in plain words ("3 denials or tool errors in a row"). */
+  /** Why, in plain words. */
   reason: string;
 }
 

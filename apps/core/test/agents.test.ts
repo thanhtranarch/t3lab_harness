@@ -88,7 +88,8 @@ describe("agent runtime seam", () => {
     // History holds the user message; a tool result no model asked for is left out (as for CLI calls).
     expect((ev[4]!.payload as MessageCreatedPayload).text).toBe("Found: spec.txt. Turn 1, 1 messages so far.");
     expect(ev[5]!.from.id).toBe("fake");
-    expect(agent.starts).toEqual([{ conversationId: c.id, cwd: project.rootFolder }]);
+    // The run's signal goes along, so Stop reaches an agent that hangs while it starts.
+    expect(agent.starts).toEqual([{ conversationId: c.id, cwd: project.rootFolder, signal: expect.any(AbortSignal) }]);
   });
 
   it("keeps one session per conversation and closes them all", async () => {
