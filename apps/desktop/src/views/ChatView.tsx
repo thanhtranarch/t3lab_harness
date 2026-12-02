@@ -31,6 +31,7 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
+import { loadPanelOpen, loadPicks, savePanelOpen, savePicks } from "../core/chatPrefs";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
@@ -232,7 +233,9 @@ export function ChatView() {
   const addChildEvents = useCallback((conversationId: string, evs: BusEvent[]) => setChildEvents((x) => ({ ...x, [conversationId]: evs })), []);
   const app = useAppState();
   const { projectId, project, conversationId: current, setConversationId: setCurrent, draft, setDraft } = app;
-  const [showStartSidebar, setShowStartSidebar] = useState(false);
+  const [showStartSidebar, setShowStartSidebar] = useState(loadPanelOpen);
+  /** Chat is kept mounted while another view shows (App.tsx): this says whether it is on screen. */
+  const visible = app.view === "chat";
   const startSidebarToggle = useRef<HTMLButtonElement>(null);
   const [convs, setConvs] = useState<Conversation[]>([]);
   const [historyTarget, setHistoryTarget] = useState<{ conversationId: string; messageId: string }>();
@@ -608,9 +611,50 @@ export function ChatView() {
 
   // The approvals dock skips requests of the chat on screen; this view shows those inline.
   useEffect(() => {
-    setOpenChat(current);
+    setOpenChat(visible ? current : undefined);
     return () => setOpenChat(undefined);
-  }, [current, setOpenChat]);
+  }, [current, visible, setOpenChat]);
+
+  // Each chat opens with its own picks (agent, provider, model, effort, Visual or CLI), also after a restart.
+  const restoring = useRef(false);
+  useEffect(() => {
+    if (!current) return;
+    const p = loadPicks(current);
+    if (!p) return;
+    restoring.current = true;
+    if (p.agentId) setAgentId(p.agentId);
+    if (p.accountId && p.model) preferred.current = { accountId: p.accountId, model: p.model };
+    if (p.accountId) setAccountId(p.accountId);
+    if (p.model) setModel((m) => (models.some((x) => x.id === p.model) ? p.model! : m));
+    if (p.reasoning !== undefined) setReasoning(p.reasoning as ReasoningLevel | "");
+    if (p.lean !== undefined) setLeanPick((g) => ({ ...g, [current]: p.lean! }));
+    queueMicrotask(() => (restoring.current = false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
+  useEffect(() => {
+    if (!current || restoring.current) return;
+    savePicks(current, { agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}), reasoning, ...(current in leanPick ? { lean: leanPick[current]! } : {}) });
+  }, [current, agentId, accountId, model, reasoning, leanPick]);
+
+  /** Opens or closes the chats panel: one setting, remembered, with a short slide (not on mount). */
+  const togglePanel = useCallback(() => {
+    const shell = document.querySelector(".app");
+    shell?.classList.add("panel-anim");
+    window.setTimeout(() => shell?.classList.remove("panel-anim"), 260);
+    setShowStartSidebar((open) => (savePanelOpen(!open), !open));
+  }, []);
+  // Ctrl+B (Cmd+B) opens and closes the chats panel while Chat is on screen.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        togglePanel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, togglePanel]);
 
   const refreshConvs = useCallback(
     () => (projectId ? core.call("conversation.list", { projectId }).then(setConvs).catch(() => {}) : Promise.resolve()),
@@ -1074,28 +1118,31 @@ export function ChatView() {
 
   return (
     <>
-      <aside id="chat-sidebar" className={`side side--list t3-tile${start ? showStartSidebar ? " side--start-open" : " side--start-closed" : ""}`} aria-label={t("chat.chats")}>
+      <aside id="chat-sidebar" className={`side side--list t3-tile ${showStartSidebar ? "side--open" : "side--closed"}`} aria-label={t("chat.chats")} aria-hidden={!showStartSidebar} {...(showStartSidebar ? {} : { inert: "" })}>
         <div className="side-head">
           <span className="t3-label">{t("chat.chats")}</span>
           <span>
             <button className="t3-icon-btn" title={t("chat.newChat")} onClick={() => void newChat()}>
               <i className="codicon codicon-add" aria-hidden="true" />
             </button>
-            {start && showStartSidebar && (
-              <button className="t3-icon-btn" aria-label={t("common.close")} onClick={() => { setShowStartSidebar(false); startSidebarToggle.current?.focus(); }}>
-                <i className="codicon codicon-close" aria-hidden="true" />
-              </button>
-            )}
+            <button className="t3-icon-btn" aria-label={t("panel.hide")} title={`${t("panel.hide")} (Ctrl+B)`} aria-controls="chat-sidebar" aria-expanded="true" onClick={() => { togglePanel(); startSidebarToggle.current?.focus(); }}>
+              <i className="codicon codicon-layout-sidebar-left-off" aria-hidden="true" />
+            </button>
           </span>
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
-      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
         {(hasRun || (!!current && liveThread.messages.length > 0)) && (
           <div className="chat-head">
+            {!showStartSidebar && (
+              <button type="button" className="t3-icon-btn panel-toggle" aria-controls="chat-sidebar" aria-expanded={false} aria-label={t("panel.show")} title={`${t("panel.show")} (Ctrl+B)`} onClick={togglePanel}>
+                <i className="codicon codicon-layout-sidebar-left" aria-hidden="true" />
+              </button>
+            )}
             {hasRun && <ChatTabs tab={tab} onTab={setTab} replaying={!!replay} />}
             <span className="grow" />
             {!replay && runsToReplay.length > 0 && (
@@ -1486,7 +1533,7 @@ export function ChatView() {
             <div className="chat-start-actions">
               <div className="chat-start-tools">
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" ref={startSidebarToggle} aria-controls="chat-sidebar"
-                  aria-label={t("chat.chats")} aria-expanded={showStartSidebar} onClick={() => setShowStartSidebar((show) => !show)}>
+                  aria-label={showStartSidebar ? t("panel.hide") : t("panel.show")} title="Ctrl+B" aria-expanded={showStartSidebar} onClick={togglePanel}>
                   <i className="codicon codicon-history" aria-hidden="true" />
                   {t("chat.chats")}
                 </button>

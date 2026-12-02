@@ -3047,4 +3047,8 @@ export const vi: Catalogue = {
     netWhen: "Khi bạn mở Revit và AutoCAD trong Connections, hoặc bấm Làm mới (tối đa một lần mỗi giờ)",
     netNote: "Đọc bản phát hành mới nhất của hai kho add-in; không gửi thông tin gì về bạn.",
   },
+  panel: {
+    show: "Hiện danh sách chat",
+    hide: "Ẩn danh sách chat",
+  },
 };

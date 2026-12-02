@@ -3046,4 +3046,8 @@ export const en = {
     netWhen: "When you open Revit and AutoCAD in Connections, or press Refresh (at most once an hour)",
     netNote: "Reads the newest release of the two add-in repositories; nothing about you is sent.",
   },
+  panel: {
+    show: "Show chats",
+    hide: "Hide chats",
+  },
 };

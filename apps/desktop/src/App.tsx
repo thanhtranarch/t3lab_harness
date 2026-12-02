@@ -163,7 +163,7 @@ export function App() {
   );
 
   return (
-    <div className="app">
+    <div className="app" data-view={view}>
       {/* Also the window's title bar on Windows: empty space drags the window, a double click maximises. */}
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-start" data-tauri-drag-region>
@@ -209,9 +209,16 @@ export function App() {
       <AppStateContext.Provider value={appState}>
         {client ? (
           <>
-            <Suspense fallback={<main className="main-span t3-tile empty" role="status">{t(view === "drawings" ? "app.loadingViewer" : "common.loading")}</main>}>
-              <ActiveView />
-            </Suspense>
+            {/* Chat stays mounted while another view shows: its chat, picks, draft, tab, scroll and
+                running answer are there on return. display: contents keeps its tiles in the grid. */}
+            <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
+              <ChatView />
+            </div>
+            {view !== "chat" && (
+              <Suspense fallback={<main className="main-span t3-tile empty" role="status">{t(view === "drawings" ? "app.loadingViewer" : "common.loading")}</main>}>
+                <ActiveView />
+              </Suspense>
+            )}
             <ApprovalsDock />
             {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>

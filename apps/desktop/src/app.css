@@ -1544,3 +1544,21 @@ body:has(.remote-pair) { overflow: auto; }
 .apps-row .t3-btn { min-width: 7.5em; justify-content: center; }
 .apps-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .catalog .row-actions .t3-btn { min-width: 6.5em; justify-content: center; }
+
+/* Chats panel: one setting for Chat, Live graph and Sequence. On a wide window its column closes
+   (the chat tile eases to the new width; only while toggling, never on a view switch); below
+   860 px it lies over the chat. No slide with reduced motion. */
+.side.side--list.side--closed { visibility: hidden; min-width: 0; overflow: hidden; padding: 0; }
+@media (min-width: 861px) {
+  .app[data-view="chat"]:has(#chat-sidebar.side--closed) { grid-template-columns: 52px 0px minmax(0, 1fr); }
+  .chat.chat--wide { margin-left: calc(-1 * var(--t3-gap-tile)); }
+  .app.panel-anim { transition: grid-template-columns 200ms var(--t3-ease); }
+  .app.panel-anim .chat { transition: margin-left 200ms var(--t3-ease); }
+}
+@media (max-width: 860px) {
+  .side.side--list.side--open { display: grid; grid-column: 2; grid-row: 2; z-index: 3; width: min(var(--side-w, 248px), 100%); background: var(--t3-surface-1); box-shadow: var(--t3-shadow-pop); }
+  .side.side--list.side--closed { display: none; }
+  .chat { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .app.panel-anim, .app.panel-anim .chat { transition: none; } }
+.panel-toggle { margin-right: var(--t3-sp-2); }
