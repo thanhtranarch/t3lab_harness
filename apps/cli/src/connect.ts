@@ -10,6 +10,9 @@ export interface Endpoint {
 
 export class CoreUnreachable extends Error {}
 
+/** The call was not sent: the connection to the Core was already closed. Safe to send again on a new connection. */
+export class CoreNotSent extends CoreUnreachable {}
+
 const HOW_TO =
   "Start the T3Lab app with Agent CLI access on (T3_CLI_ACCESS=1 for now), or set T3_CORE_PORT and T3_CORE_TOKEN. Agents started by the app get these automatically.";
 
@@ -67,6 +70,8 @@ export function connect(ep: Endpoint, timeoutMs = 5000): Promise<Rpc> {
       resolve({
         call: (method, params) =>
           new Promise((res, rej) => {
+            // A closed socket drops what is sent on it and nothing ever answers: say so at once.
+            if (ws.readyState !== WebSocket.OPEN) return rej(new CoreNotSent("The connection to the T3Lab Core is closed."));
             const id = next++;
             pending.set(id, { resolve: res as (v: unknown) => void, reject: rej });
             ws.send(JSON.stringify({ id, method, params }));
