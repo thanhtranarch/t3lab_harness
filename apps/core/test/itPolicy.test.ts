@@ -171,7 +171,7 @@ describe("maxMode", () => {
   it("caps the permission modes; a broken file is Read-only", async () => {
     const c = await boot({ maxMode: "ask" });
     const s = await ui(c);
-    await expect(s.call("permissions.setMode", { mode: "auto-writes" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(s.call("permissions.setMode", { mode: "auto-approve" })).rejects.toMatchObject({ code: "bad_request" });
     expect(((await s.call("permissions.get")) as { policy: { maxMode: string } }).policy.maxMode).toBe("ask");
     s.ws.close();
     expect(new PermissionEngine({ policy: new OrgPolicy({ ...LOCKED_POLICY }).permissionPolicy() }).mode()).toBe("read-only");

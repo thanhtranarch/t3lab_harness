@@ -1595,8 +1595,11 @@ Rules:
   `changeset.discarded`), so it is in the audit trail and in the run summary.
 - The permission prompt (9.3) and the change set work together: **Ask** decides whether a tool
   may *propose* or run; the change set decides when a proposal *reaches* the folder or the model.
-  In "Auto-approve writes in project" mode small Revit writes may skip the dry run;
-  `destructive` operations never skip it.
+  No mode skips the review: a Revit write tool with review before apply (the add-in's dry run)
+  always previews and stages, also in **Auto-approve** (9.3), where the staged proposal runs
+  without a prompt but still waits for Apply. With file staging on, file writes stage in every
+  mode; Auto-approve does not force staging and does not turn it off. `destructive` operations
+  always ask.
 - Be honest in the UI: for external agents that use their own file tools, the Harness gives
   review and undo **after** the write, not isolation.
 - **[ASSUMPTION — prove in the Revit spike]** A dry run with roll-back gives the same result
@@ -2929,22 +2932,70 @@ and the choices **Allow once / Allow for this conversation / Always allow in thi
 Deny**. Rules are stored in `PERMISSION_RULE` and listed in Settings. Every decision is an
 event (audit trail).
 
-Modes per conversation: **Ask** (default), **Read-only** (all writes denied), **Auto-approve
-writes in project** (expert; destructive and execute still ask).
+Modes per conversation, from strict to loose: **Read-only** (all writes denied), **Ask** (the
+default for new chats) and **Auto-approve** (expert; Vietnamese "Tự duyệt"; never called just
+"Auto", which is the model choice). The old id `auto-writes` ("Auto-approve writes in project") is
+read as `auto-approve` in `permissions.json` and `policy.json`, and `permissions.json` is written back
+with the new id. A chat's mode comes from the chat (the mode chip in the composer), else its
+project's default (Settings → Permissions), else the default.
+
+**Auto-approve (built).** Rules only, no classifier. It is for the Assistant and agent presets; it
+never applies to external agents (Codex, Claude Code and other ACP, process or A2A agents we call:
+they always get Ask in this release), remote A2A callers or the `t3lab` CLI, and a phone or another
+device cannot set it (`permissions.setMode` is a desktop RPC). In Auto-approve these run without
+asking:
+
+- `read` tools, staged proposals (Apply stays the user's), self-approving Hub tools;
+- file writes inside the project folder that the Core keeps an undo snapshot of (`files.write`:
+  `ToolDef.fileWrite.undo`; the write goes through the change set as a `written` item, with Undo
+  in the run summary and the change set panel); staging is not forced;
+- an external agent's ACP `edit` and `fs/write_text_file` inside the project and not protected
+  (for the Assistant only, so not in this release);
+- live host tools of class `write` on the open Revit or AutoCAD document (`hostScope: "document"`,
+  one Undo step in the host).
+
+These **always ask**, and a rule from an approval card cannot unlock them (only a rule the user adds
+in Settings that names the tool exactly, or for execute / network the class, can): `destructive`
+(delete elements, entities or layers, purge, delete files), `execute` (run_command,
+send_code_to_revit, script tools, an external agent's shell, package installs), `network` (fetch,
+upload, APS download, the cloud page reader), host tools that work on files (`hostScope: "file"`:
+open, new, save, close, rename, import_from_drawing, attach_xref and underlays, export_*, publish_*,
+load_family, manage_document, reload_addin, …), MCP tools without annotations, ACP kinds `other` and
+`move`, writes outside the project folder or without an undo snapshot (PDF export and combine),
+and everything that has its own card: handoffs, memory proposals, cloud fallback consent,
+credentials and settings. **Protected paths are denied** (not asked) in every mode, for every file
+write a tool or an agent names: `.git`, `.claude`, `.codex`, `.agents` (any folder level),
+`mcp.json`, `permissions.json`, `policy.json`, and writing `*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`
+(agents work in the open document instead; reading a DXF is fine). "Inside the project" means every
+target path resolves inside the project folder.
+
+Limits per run (`AUTO_APPROVE_LIMITS`): a **budget** of 50 auto-approvals (a Code Mode script's
+nested calls count too), then calls ask again; a **circuit breaker**: 3 denials or tool errors in a
+row, or 20 in one run, put the chat back to Ask and publish `permission.mode` (`by: "breaker"`), shown
+under the composer. The **taint rule** (9.5): once a run read outside content (a PDF, a web page, an
+MCP result, Revit or AutoCAD text), `network` and `execute` calls ask even with an allow rule. While
+Auto-approve is on, the composer shows an "Auto-approve on" chip with Stop (cancels the run). Every
+auto-approved call has `permission.auto: true` in `tool.call`; the run summary lists them in an
+"Auto-approved (N)" row (tool, arguments, reason, Undo for file writes). The IT policy can turn it
+off (`autoApprove: "off"` caps every chat at Ask; `maxMode` still caps too).
 
 **Built (v1).** The decision is a pure function, `decidePermission` in `packages/protocol`, so the
 Core decides with it and Settings shows the same reason for every tool:
 
 1. **Read-only** denies every call that is not `read` (Hub tools that ask the user themselves or only
-   propose are let through; their own calls are checked).
-2. **Stored rules** (`permissions.json` in the data folder): allow / ask / deny for a tool id or a glob
+   propose are let through; their own calls are checked). External agents, remote callers and the
+   CLI never get more than Ask.
+2. A write to a **protected path** is denied, in every mode.
+3. **Stored rules** (`permissions.json` in the data folder): allow / ask / deny for a tool id or a glob
    (`revit__*`, also `server.name`), or a risk class, scoped to everywhere, a project or a chat, with an
    optional argument pattern (a glob on a named argument; for a list every value must match). The
    narrowest scope with a matching rule wins (chat > project > global); within it deny > ask > allow.
    **Destructive guard:** an allow reaches a `destructive` tool only from a rule the user made in
    Settings that names the tool exactly or the class `destructive`; any other allow becomes ask.
-3. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
-4. The **mode's default**: read runs, write asks (runs in Auto-approve with a project folder),
+   The **always-ask guard** does the same for the other calls that always ask (above), and the
+   **taint guard** turns an allow for `network` / `execute` into ask once the run read outside content.
+4. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
+5. The **mode's default**: read runs, write asks (some writes run in Auto-approve, see above),
    destructive and execute ask every time, network asks.
 
 Risk classes: built-in, Revit and Hub tools declare theirs (Hub: `agent_delegate`, `pipeline_run`,
@@ -2952,9 +3003,12 @@ Risk classes: built-in, Revit and Hub tools declare theirs (Hub: `agent_delegate
 theirs from the MCP annotations (`readOnlyHint` → read, `destructiveHint` → destructive,
 `openWorldHint` → network, other annotated tools → write) and **`write` when a server gives no
 annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); ACP tool kinds map the
-same way. The approval card offers Allow once / Allow for this chat / Always allow in this project /
-Deny; the two "remember" answers store `prompt` rules and are not offered for destructive and execute
-tools; a phone's "in this project" counts as Allow once. Every tool call records the verdict and the
+same way. Revit and AutoCAD add-in tools named `delete_*` or `purge*` are `destructive`, and each host
+tool carries `hostScope` (`document` or `file`). The approval card offers Allow once / Allow for this
+chat / Always allow in this project / Deny; the two "remember" answers store `prompt` rules and are
+offered only for writes that do not always ask (not for destructive, execute, network or the other
+always-ask calls); a phone's "in this project" counts as Allow once. No button on the card takes the
+focus by itself, so Enter in the composer never approves a call. Every tool call records the verdict and the
 reason in `tool.call` (`permission`), and the approval event carries the reason. The **IT policy**
 (v2, built; docs/it-deployment.md) caps the modes with `maxMode`: the machine-wide
 `%ProgramData%\T3Lab\policy.json` (`T3_POLICY_FILE` for tests) wins over the older per-user
@@ -3073,8 +3127,10 @@ runner: only Node's heap cap applies, and the test result says "Sandbox: none".
   it.
 - The real defence is the permission system: a poisoned PDF cannot delete walls without the
   user clicking Allow.
-- High-risk mix (a run that has both read private data and a network tool) → the network
-  tool asks even if it was "always allowed".
+- High-risk mix (built as the **taint rule**, 9.3): once a run read outside content (a tool whose
+  results carry it: PDF and drawing sets, tables, knowledge, APS, clash, Revit and AutoCAD text,
+  any MCP or user tool, and every `network` tool), its `network` and `execute` calls ask even when
+  a rule allows them ("always allowed"), in every mode.
 - Memories need user approval (7.5).
 - For each provider the UI shows where data goes ("cloud – Anthropic", "local – Ollama"). A
   project can be set to **Local only**, which blocks cloud providers and cloud OCR/embeddings.
@@ -3178,7 +3234,7 @@ Code: `packages/protocol/src/a2aPublish.ts`, `apps/core/src/agents/a2aPublish.ts
 | Caller keys | Made in the app per caller (a person, a PC or a program): `t3a_` + 32 random bytes, **shown once**; SQLite (migration 12, `a2a_key`) keeps only its SHA-256, the first 10 characters to recognise it, the agents it may call (empty: all), its limits, created, last used and revoked. Sent as `Authorization: Bearer`. A missing, wrong or revoked key gets HTTP 401; a key for another agent 403. **Revoke** works at once and cancels the key's running tasks. The masker learns each key when it is made or used. |
 | Limits | Per key: calls per minute (default 20; HTTP 429 with `Retry-After`) and tasks running at the same time (default 2; then an `InternalError` "too many tasks at once"). One task at a time per context. |
 | Tasks | A task is one run of the agent through the Runner in a chat of its own, titled "A2A · <key name> · <agent name>"; the `contextId` maps to that chat, so a follow-up in the same context continues it. A context and its tasks belong to one key: another key gets `TaskNotFoundError`. Tasks are kept in memory for GetTask (an hour after they end, at most 500); after a restart an unknown `contextId` starts a new chat. The chat is visible in the app like any other, with its approvals. |
-| Permissions | The published agent's mode is **Read-only** (default) or **Ask**; never Auto-approve writes. At run time it is capped by the user's default mode and the IT policy's `maxMode` (`publishMode`). The Runner marks the chat as remote (`setRemoteChat`) and checks every tool call again (`remoteCallVerdict`): reads run as decided (a deny rule still stops them); Hub tools (delegation, pipelines, memories, ask_user, handoff) are denied; in Read-only every other call is denied; in Ask every other call **asks the user at the PC**, even when a stored rule, a change set or a mode would let it run without asking. The approval card names the caller and agent, offers only Allow once / Deny, and no rule is stored from its answer. A staged write (change sets on, the default) is then still only proposed: the file or the Revit model changes when the user presses Apply. While it waits, the task stays `WORKING` with the status message "Waiting for approval at the PC". |
+| Permissions | The published agent's mode is **Read-only** (default) or **Ask**; never Auto-approve. At run time it is capped by the user's default mode and the IT policy's `maxMode` (`publishMode`). The Runner marks the chat as remote (`setRemoteChat`) and checks every tool call again (`remoteCallVerdict`): reads run as decided (a deny rule still stops them); Hub tools (delegation, pipelines, memories, ask_user, handoff) are denied; in Read-only every other call is denied; in Ask every other call **asks the user at the PC**, even when a stored rule, a change set or a mode would let it run without asking. The approval card names the caller and agent, offers only Allow once / Deny, and no rule is stored from its answer. A staged write (change sets on, the default) is then still only proposed: the file or the Revit model changes when the user presses Apply. While it waits, the task stays `WORKING` with the status message "Waiting for approval at the PC". |
 | Audit | Every call is a row in `a2a_audit` (migration 12, last 5,000 kept): time, key id and name, agent, method, task, outcome (end state, `error`, or `http 401/403/404/405/429` for refusals), input and output tokens of the run, the caller's address, duration, the message length, and an error text through the masker. Never the message text. Connections → Publish agents shows the last 20. |
 | Company control | `a2aPublish: "off"` in the IT policy (docs/it-deployment.md) refuses the switch, serves no card and refuses every call with HTTP 403. `LOCKED_POLICY` has it off. `remoteClients` / `lanListener` off keep the LAN listener off, so published agents are then reachable from this PC only. |
 | RPCs | `a2aPublish.status`, `setEnabled`, `saveAgent`, `removeAgent`, `createKey`, `revokeKey`, `audit`: UI token only (`USER_ONLY_METHODS`) and in `DEVICE_NEVER_METHODS`. |

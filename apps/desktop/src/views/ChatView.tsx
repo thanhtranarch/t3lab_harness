@@ -1,6 +1,6 @@
 import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -18,6 +18,7 @@ import { NoFolderButton } from "./ProjectBar";
 import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { ContextPanel } from "./ContextPanel";
 import { MemoryForm, type MemoryDraft } from "./MemoryForm";
@@ -371,6 +372,36 @@ export function ChatView() {
   const [showHelp, setShowHelp] = useState(false);
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
+  /** Permission modes (9.3): the stored settings and the IT policy cap, for the composer's mode chip. */
+  const [perm, setPerm] = useState<{ settings: PermissionSettings; policy: PermissionPolicy }>();
+  /** The mode picked for a new chat, set on the chat when it is created. */
+  const [modePick, setModePick] = useState<PermissionMode>();
+  const loadPerm = useCallback(() => core.call("permissions.get", {}).then((s) => setPerm({ settings: s, policy: s.policy }), () => {}), [core]);
+  useEffect(() => {
+    setModePick(undefined);
+  }, [current]);
+  useEffect(() => {
+    void loadPerm();
+  }, [loadPerm, current, projectId, thread.modeChange?.seq]);
+  const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "ask";
+  const pickMode = (mode: PermissionMode) => {
+    if (!current) return setModePick(mode);
+    core.call("permissions.setMode", { mode, conversationId: current }).then((s) => setPerm({ settings: s, policy: s.policy }), (e: Error) => setComposerNote({ text: e.message, error: true }));
+  };
+  // Auto-approve stopped itself in this chat (the circuit breaker): say so under the composer. Only for
+  // a change that arrives while the chat is open, not for one in its stored history.
+  const modeSeen = useRef<{ chat?: string; seq?: number }>({});
+  useEffect(() => {
+    const seq = thread.modeChange?.seq;
+    if (modeSeen.current.chat !== current) {
+      modeSeen.current = { chat: current, ...(seq !== undefined ? { seq } : {}) };
+      return;
+    }
+    if (seq === undefined || seq === modeSeen.current.seq) return;
+    modeSeen.current.seq = seq;
+    // The breaker trips during a run: a change seen with no run going is from the stored history.
+    if (thread.modeChange?.by === "breaker" && thread.activeRun) setComposerNote({ text: t("autoApprove.breaker") });
+  }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   const menuItems: MenuItem[] = useMemo(
@@ -898,6 +929,8 @@ export function ChatView() {
         setConvs((x) => [c, ...x]);
         setCurrent(c.id);
         conv = c.id;
+        // The mode picked for the new chat in the composer.
+        if (modePick) await core.call("permissions.setMode", { mode: modePick, conversationId: c.id }).then((s) => setPerm({ settings: s, policy: s.policy }));
         await core.subscribe(c.id);
       } catch (err) {
         giveBack();
@@ -1372,7 +1405,8 @@ export function ChatView() {
                   onOpenSource={(src) => {
                     const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
                     if (c) (setReviewing(null), setInspecting(false), setSource(c));
-                  }} />
+                  }}
+                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })} />
               </div>
             )}
             </Fragment>
@@ -1557,6 +1591,10 @@ export function ChatView() {
                   <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
                 </button>
               </Segmented>
+              {!groupRun && (
+                <PermissionModeChip mode={chatMode} policy={perm?.policy ?? {}} external={!!agent && agent.kind !== "native"} running={!!thread.activeRun}
+                  onPick={pickMode} onStop={() => thread.activeRun && void core.call("run.cancel", { runId: thread.activeRun.runId })} />
+              )}
               <span className="grow" />
               {usesModel && meter && (
                 <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>

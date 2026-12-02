@@ -34,54 +34,102 @@ export interface PermissionRule {
 }
 
 /**
- * Modes per conversation (9.3), with a default for new chats.
+ * Modes per conversation (9.3): a chat's own mode, else its project's default, else the default
+ * for every chat (Ask unless the user changed it).
  * ask: reads run, everything else asks (the default).
  * read-only: only reads run; every other call is denied.
- * auto-writes: "Auto-approve writes in project" (expert): `write` tools run without asking when the
- * chat has a project folder; destructive, execute and network still ask.
+ * auto-approve: "Auto-approve" (rules only, no classifier): reads, staged proposals, file writes
+ * inside the project folder with an undo snapshot and changes to the open Revit / AutoCAD document
+ * run without asking, up to AUTO_APPROVE_LIMITS.budget per run. Destructive, execute, network,
+ * file-level host tools, MCP tools without annotations and ACP other / move still ask. Only the
+ * Assistant and agent presets use it: external agents, remote callers (A2A) and the CLI get Ask.
+ * Never call it just "Auto": that word names the model choice (Auto model, Auto pool, the router).
  */
-export type PermissionMode = "ask" | "read-only" | "auto-writes";
-export const PERMISSION_MODES: readonly PermissionMode[] = ["read-only", "ask", "auto-writes"];
+export type PermissionMode = "ask" | "read-only" | "auto-approve";
+export const PERMISSION_MODES: readonly PermissionMode[] = ["read-only", "ask", "auto-approve"];
 export const MODE_LABEL: Record<PermissionMode, string> = {
   ask: "Ask",
   "read-only": "Read-only",
-  "auto-writes": "Auto-approve writes in project",
+  "auto-approve": "Auto-approve",
 };
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-writes": "Expert. Writes inside the project run without asking; destructive, execute and network tools still ask.",
+  "auto-approve": "File writes inside the project (with undo) and changes to the open Revit or AutoCAD document run without asking, up to 50 per run. Deleting, running commands, the network and file-level tools still ask.",
 };
 
+/** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
+export const LEGACY_MODE_ALIASES: Readonly<Record<string, PermissionMode>> = { "auto-writes": "auto-approve" };
+
+/** A mode id from a file or a request, with the old aliases; undefined when it is not a mode. */
+export function parsePermissionMode(v: unknown): PermissionMode | undefined {
+  if (typeof v !== "string") return undefined;
+  const m = LEGACY_MODE_ALIASES[v] ?? v;
+  return (PERMISSION_MODES as readonly string[]).includes(m) ? (m as PermissionMode) : undefined;
+}
+
 /**
- * IT policy (v2, 12.2): a company file that can cap the modes. Only the hook exists now: the Core
- * reads `maxMode` from `policy.json` in the data folder if the file is there, and no mode can be
- * looser than it.
+ * Limits of Auto-approve (9.3): at most `budget` calls approved by the mode in one run (past it,
+ * they ask); `streak` denials or tool errors in a row, or `total` in a run, put the chat back to Ask.
+ */
+export const AUTO_APPROVE_LIMITS = { budget: 50, streak: 3, total: 20 } as const;
+
+/**
+ * IT policy (v2, docs/it-deployment.md): `maxMode` caps the modes, and `autoApprove: "off"` caps
+ * them at Ask (Auto-approve cannot be chosen). No mode is looser than the cap.
  */
 export interface PermissionPolicy {
   maxMode?: PermissionMode;
+  /** "off": Auto-approve is not allowed (the cap is Ask). */
+  autoApprove?: "on" | "off";
   /** Where it came from, for Settings. */
   source?: string;
 }
 
-/** Strictness order: read-only < ask < auto-writes. */
-const MODE_RANK: Record<PermissionMode, number> = { "read-only": 0, ask: 1, "auto-writes": 2 };
+/** Strictness order: read-only < ask < auto-approve. */
+const MODE_RANK: Record<PermissionMode, number> = { "read-only": 0, ask: 1, "auto-approve": 2 };
+
+/** The loosest mode the policy allows. */
+export function policyMaxMode(policy?: PermissionPolicy): PermissionMode {
+  let max: PermissionMode = policy?.maxMode ?? "auto-approve";
+  if (policy?.autoApprove === "off" && MODE_RANK[max] > MODE_RANK.ask) max = "ask";
+  return max;
+}
 
 /** The stricter of a mode and the policy's cap. */
 export function capMode(mode: PermissionMode, policy?: PermissionPolicy): PermissionMode {
-  const max = policy?.maxMode;
-  return max && MODE_RANK[mode] > MODE_RANK[max] ? max : mode;
+  const max = policyMaxMode(policy);
+  return MODE_RANK[mode] > MODE_RANK[max] ? max : mode;
+}
+
+/** The stricter of two modes. */
+export function stricterMode(a: PermissionMode, b: PermissionMode): PermissionMode {
+  return MODE_RANK[a] <= MODE_RANK[b] ? a : b;
 }
 
 export interface PermissionSettings {
-  /** Default mode for chats that have none of their own. */
+  /** Default mode for chats that have none of their own and whose project has no default. */
   mode: PermissionMode;
-  /** Mode chosen in a chat. */
+  /** Mode chosen in a chat (the composer's mode chip). */
   chatModes: Record<string, PermissionMode>;
+  /** A project's default for its chats (Settings → Permissions). */
+  projectModes: Record<string, PermissionMode>;
   rules: PermissionRule[];
 }
 
-export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: "ask", chatModes: {}, rules: [] };
+export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: "ask", chatModes: {}, projectModes: {}, rules: [] };
+
+/** A chat's mode before the policy cap: its own, else its project's default, else the default. */
+export function resolveMode(settings: Pick<PermissionSettings, "mode" | "chatModes"> & { projectModes?: Record<string, PermissionMode> }, conversationId?: string, projectId?: string | null): PermissionMode {
+  return (conversationId && settings.chatModes[conversationId]) || (projectId && settings.projectModes?.[projectId]) || settings.mode;
+}
+
+/**
+ * Who makes a call. assistant: the Assistant or an agent preset (the default). external: an
+ * external agent (Codex, Claude Code, ACP, process or A2A agents we call). remote: a remote A2A
+ * caller's run. cli: the `t3lab` CLI. Only `assistant` uses Auto-approve.
+ */
+export type PermissionAgent = "assistant" | "external" | "remote" | "cli";
 
 /** One call as the decision sees it. */
 export interface PermissionCall {
@@ -93,20 +141,78 @@ export interface PermissionCall {
   args?: unknown;
   conversationId?: string;
   projectId?: string | null;
-  /** The chat has a project folder (auto-writes needs one). */
+  /**
+   * Every file the call writes is inside the project folder (the Core resolves the target paths).
+   * Not "the chat has a folder": a write to a path outside it is not in the project.
+   */
   inProject?: boolean;
   /** Only proposes: the change waits in a change set (5.8). */
   staged?: boolean;
   /** Asks the user itself or only proposes (Hub tools). */
   selfApproval?: boolean;
+  /** Who calls. Missing: the Assistant (Settings explains the Assistant's view). */
+  agent?: PermissionAgent;
+  /** The call writes this protected path (.git, mcp.json, a .rvt …): denied in every mode. */
+  protectedPath?: string;
+  /** A Revit / AutoCAD add-in tool: changes the open document, or works on files (open, save, export …). */
+  hostScope?: "document" | "file";
+  /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
+  unannotated?: boolean;
+  /** An external agent's request: its ACP tool kind (edit, move, other …), or "fs_write" for fs/write_text_file. */
+  acpKind?: string;
+  /** The tool writes text files and the Core keeps an undo snapshot of each one (files.write). */
+  undoable?: boolean;
+  /** The run has read outside content (PDF, web, an MCP result, Revit / AutoCAD text): network and execute ask even with a rule. */
+  tainted?: boolean;
+  /** The run used its Auto-approve budget (AUTO_APPROVE_LIMITS.budget): the mode no longer approves. */
+  overBudget?: boolean;
 }
 
 export interface PermissionVerdict {
   decision: PermissionEffect;
   reason: string;
   ruleId?: string;
-  /** What decided it. guard: the destructive guard turned a rule's allow into ask. */
+  /** What decided it. guard: a guard turned a rule's allow into ask (destructive, always-ask, outside content). */
   source: "rule" | "mode" | "default" | "guard";
+  /** Allowed by Auto-approve (it counts against the run's budget and is listed in the run summary). */
+  auto?: boolean;
+}
+
+/** Folders and files no agent may write (denied, not asked): agent settings, the Harness's own files. */
+export const PROTECTED_DIRS: readonly string[] = [".git", ".claude", ".codex", ".agents"];
+export const PROTECTED_FILES: readonly string[] = ["mcp.json", "permissions.json", "policy.json"];
+/**
+ * Model files are never written by an agent: agents draw and edit in the open Revit / AutoCAD
+ * document, not through such files (reading a DXF for data stays allowed).
+ */
+export const MODEL_FILE_EXTENSIONS: readonly string[] = [".rvt", ".dwg", ".dxf", ".ifc", ".nwd"];
+
+/** Why writing this path is denied, or undefined when it may be written. Either slash; case does not matter. */
+export function protectedWritePath(path: string): string | undefined {
+  const parts = path.replace(/\\/g, "/").split("/").filter((p) => p && p !== ".");
+  const name = (parts.at(-1) ?? "").toLowerCase();
+  const dir = parts.slice(0, -1).find((p) => PROTECTED_DIRS.includes(p.toLowerCase())) ?? (PROTECTED_DIRS.includes(name) ? name : undefined);
+  if (dir) return `${dir} holds settings of git or of an agent; agents may not write there.`;
+  if (PROTECTED_FILES.includes(name)) return `${name} holds T3Lab or agent settings; only you change it, in the app.`;
+  const ext = MODEL_FILE_EXTENSIONS.find((x) => name.endsWith(x));
+  if (ext) return `${ext} files are not written by agents: they work in the open Revit or AutoCAD document instead.`;
+  return undefined;
+}
+
+/**
+ * Why a call always asks (and a rule from an approval card cannot let it run), or undefined:
+ * destructive, execute and network tools, host tools that work on files, MCP tools without
+ * annotations and ACP requests of kind other or move.
+ */
+export function alwaysAsks(call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): string | undefined {
+  if (call.risk === "destructive") return "it deletes or overwrites";
+  if (call.risk === "execute") return "it runs a command, a script or another agent";
+  if (call.risk === "network") return "it uses the network";
+  if (call.risk === "read") return undefined;
+  if (call.hostScope === "file") return "it works on files (open, save, export …), not only on the open document";
+  if (call.unannotated) return "its MCP server does not say what it does (no annotations)";
+  if (call.acpKind === "other" || call.acpKind === "move") return `the agent's ${call.acpKind === "move" ? "move" : "unclassified"} action could change anything`;
+  return undefined;
 }
 
 /** A glob as a RegExp: `**` any characters, `*` any except `/`, `?` one character, `{a,b}` either. Case and slash direction do not matter. */
@@ -144,7 +250,8 @@ export function globMatch(glob: string, value: string): boolean {
 
 const hasWildcard = (s: string) => /[*?]/.test(s);
 
-function argValues(args: unknown, path: string): string[] | undefined {
+/** The string values of a named argument (a dotted path): one string, or a list of strings or numbers. */
+export function argValues(args: unknown, path: string): string[] | undefined {
   let v: unknown = args;
   for (const k of path.split(".")) {
     if (!v || typeof v !== "object") return undefined;
@@ -186,6 +293,19 @@ export function ruleMayAllowDestructive(rule: PermissionRule): boolean {
   return !!rule.tool && !hasWildcard(rule.tool);
 }
 
+/**
+ * The always-ask guard (alwaysAsks): like the destructive guard, an allow reaches such a call only
+ * from a rule the user made in Settings that names the tool exactly, or (execute, network) its class.
+ * A rule from an approval card, a wildcard or a rule for the class `write` never lets it run.
+ */
+export function ruleMayAllow(rule: PermissionRule, call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): boolean {
+  if (call.risk === "destructive") return ruleMayAllowDestructive(rule);
+  if (!alwaysAsks(call)) return true;
+  if (rule.source !== "user") return false;
+  if (rule.tool && !hasWildcard(rule.tool)) return true;
+  return !rule.tool && rule.risk === call.risk && call.risk !== "write";
+}
+
 const SCOPE_ORDER: RuleScope[] = ["chat", "project", "global"];
 const EFFECT_ORDER: PermissionEffect[] = ["deny", "ask", "allow"];
 
@@ -201,20 +321,34 @@ export function describeRule(r: PermissionRule): string {
   return `${EFFECT_LABEL[r.effect]} ${what}${cls} ${where}${arg}`;
 }
 
+const AGENT_NAME: Record<PermissionAgent, string> = { assistant: "the Assistant", external: "external agents", remote: "remote callers (A2A)", cli: "the t3lab CLI" };
+
 /**
  * Decides one call. Order:
- * 1. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself).
- * 2. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
- *    deny > ask > allow. The destructive guard turns an allow into ask unless the rule may allow it.
- * 3. Staged and self-approving tools do not ask: they only propose, or ask the user themselves.
- * 4. The mode's default: read runs; write asks (runs in auto-writes with a project folder);
+ * 1. The chat's mode (its own, its project's default, the default) after the IT policy cap; external
+ *    agents, remote callers and the CLI never get more than Ask.
+ * 2. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself).
+ * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode.
+ * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
+ *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
+ *    need a rule made in Settings that names them; once a run read outside content, network and
+ *    execute ask even with a rule (9.5).
+ * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves.
+ * 6. The mode's default: read runs; write asks (Auto-approve runs some, see autoApproveWrite);
  *    destructive and execute ask every time; network asks.
  */
 export function decidePermission(call: PermissionCall, settings: PermissionSettings, policy?: PermissionPolicy): PermissionVerdict {
-  const mode = capMode((call.conversationId && settings.chatModes[call.conversationId]) || settings.mode, policy);
+  const chosen = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
+  const agent = call.agent ?? "assistant";
+  const mode = agent === "assistant" ? chosen : stricterMode(chosen, "ask");
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
     return { decision: "deny", source: "mode", reason: "Read-only mode: only tools that read run in this chat." };
   }
+  if (call.protectedPath && call.risk !== "read") {
+    const why = protectedWritePath(call.protectedPath) ?? "it is protected.";
+    return { decision: "deny", source: "guard", reason: `Protected path ${call.protectedPath}: ${why}` };
+  }
+  const always = alwaysAsks(call);
   const matching = settings.rules.filter((r) => ruleMatches(r, call));
   for (const scope of SCOPE_ORDER) {
     const inScope = matching.filter((r) => r.scope === scope);
@@ -222,11 +356,18 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     for (const effect of EFFECT_ORDER) {
       const rule = inScope.find((r) => r.effect === effect);
       if (!rule) continue;
+      // Staged tools only propose and Hub tools ask the user themselves: only a deny rule stops them
+      // (an ask rule does not make them ask; Apply or their own card is the approval).
+      if (effect !== "deny" && (call.staged || call.selfApproval)) break;
       if (effect === "allow" && call.risk === "destructive" && !ruleMayAllowDestructive(rule)) {
         return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: "${describeRule(rule)}" cannot approve a destructive tool. Only a rule you add in Settings that names this tool or the class destructive can.` };
       }
-      // Staged tools only propose: an ask rule does not make them ask (Apply is the approval).
-      if (effect !== "deny" && (call.staged || call.selfApproval)) break;
+      if (effect === "allow" && always && !ruleMayAllow(rule, call)) {
+        return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks every time (${always}): "${describeRule(rule)}" cannot approve it. Only a rule you add in Settings that names this tool can.` };
+      }
+      if (effect === "allow" && call.tainted && (call.risk === "network" || call.risk === "execute")) {
+        return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: this run has read outside content (a PDF, a web page, an MCP result or Revit / AutoCAD text), so ${call.risk === "network" ? "network" : "execute"} tools ask even with "${describeRule(rule)}".` };
+      }
       return { decision: effect, source: "rule", ruleId: rule.id, reason: `Rule: ${describeRule(rule)}.` };
     }
     break;
@@ -237,7 +378,9 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     case "read":
       return { decision: "allow", source: "default", reason: "Reads run without asking." };
     case "write":
-      if (mode === "auto-writes" && call.inProject) return { decision: "allow", source: "mode", reason: "Auto-approve writes in project: writes inside the project folder run without asking." };
+      if (mode === "auto-approve") return autoApproveWrite(call);
+      if (chosen === "auto-approve") return { decision: "ask", source: "mode", reason: `Auto-approve is not used for ${AGENT_NAME[agent]}: writes ask first.` };
+      if (always) return { decision: "ask", source: "default", reason: `Asks every time: ${always}.` };
       return { decision: "ask", source: "default", reason: "Writes ask first." };
     case "destructive":
       return { decision: "ask", source: "default", reason: "Destructive: asks every time, unless you add an explicit rule for it in Settings." };
@@ -248,9 +391,30 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
   }
 }
 
-/** Approval-card choices that may be offered for a risk class: "ask every time" classes get Allow once / Deny only. */
-export function offersRemember(risk: ToolRisk): boolean {
-  return risk === "write" || risk === "network";
+/**
+ * A `write` call in Auto-approve (no rule decided it). Runs without asking: a change to the open
+ * Revit / AutoCAD document (one Undo step), a file write inside the project folder that the Core
+ * keeps an undo snapshot of, and an ACP edit or fs/write_text_file inside the project. Everything
+ * else asks, and so does every call once the run used its budget.
+ */
+export function autoApproveWrite(call: PermissionCall): PermissionVerdict {
+  const ask = (why: string): PermissionVerdict => ({ decision: "ask", source: "mode", reason: `Auto-approve does not cover this: ${why}.` });
+  const always = alwaysAsks(call);
+  if (always) return ask(always);
+  if (call.overBudget) return ask(`this run already used its ${AUTO_APPROVE_LIMITS.budget} auto-approvals`);
+  if (call.hostScope === "document") return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: changes the open document, one Undo step in Revit or AutoCAD." };
+  const fileWrite = call.undoable || call.acpKind === "edit" || call.acpKind === "fs_write";
+  if (fileWrite && call.inProject) return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: writes inside the project folder; Undo is in the run summary and the change set." };
+  if (fileWrite) return ask("the file is outside the project folder");
+  return ask("it writes without an undo snapshot (only project files and the open document are covered)");
+}
+
+/**
+ * Approval-card choices that may be offered: "Allow for this chat" and "Always allow in this project"
+ * only for writes that do not always ask (alwaysAsks); the others get Allow once / Deny only.
+ */
+export function offersRemember(risk: ToolRisk, alwaysAsk?: boolean): boolean {
+  return risk === "write" && !alwaysAsk;
 }
 
 /**
@@ -287,7 +451,17 @@ export function acpKindRisk(kind: string): ToolRisk {
 }
 
 const RiskSchema = z.enum(TOOL_RISKS as [ToolRisk, ...ToolRisk[]]);
-export const PermissionModeSchema = z.enum(["ask", "read-only", "auto-writes"]);
+/** A mode id; the old "auto-writes" is read as "auto-approve" (permissions.json, policy.json, older UIs). */
+export const PermissionModeSchema = z.preprocess((v) => (typeof v === "string" ? (LEGACY_MODE_ALIASES[v] ?? v) : v), z.enum(["ask", "read-only", "auto-approve"]));
+
+/** A chat's mode changed: the user picked it, or Auto-approve stopped itself (the circuit breaker). Stored in the chat. */
+export interface PermissionModeChangedPayload {
+  mode: PermissionMode;
+  previous: PermissionMode;
+  by: "user" | "breaker";
+  /** Why, in plain words ("3 denials or tool errors in a row"). */
+  reason: string;
+}
 
 /** A rule as the UI sends it (no id, source or date: the Core sets them). */
 export const PermissionRuleInputSchema = z

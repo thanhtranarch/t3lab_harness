@@ -67,6 +67,8 @@ export class McpStdioServer implements ToolServer {
           mcpToolRisk(t.annotations, this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined)),
           this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined),
         ),
+        // No annotations and no class from the user: it always asks, also in Auto-approve (9.3).
+        ...(!t.annotations && !this.cfg.toolRisk?.[t.name] && !trusted.has(t.name) ? { unannotated: true } : {}),
       }));
       this.client = client;
       this.status = "ready";

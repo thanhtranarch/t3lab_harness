@@ -108,6 +108,8 @@ export class PdfServer implements ToolServer {
           additionalProperties: false,
         },
         risk: "write",
+        // A binary file without an undo snapshot: Auto-approve does not cover it (it asks).
+        fileWrite: { args: ["path"] },
       },
       {
         name: "combine",
@@ -130,6 +132,7 @@ export class PdfServer implements ToolServer {
           additionalProperties: false,
         },
         risk: "write",
+        fileWrite: { args: ["output"] },
       },
     ];
   }

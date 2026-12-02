@@ -134,6 +134,21 @@ export interface RunSummary {
   fallbacks: RunFallback[];
   /** Auto model: the pick for the message, then each switch to a stronger model, in order. */
   switches: RunModelSwitch[];
+  /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
+  autoApproved: RunAutoApproval[];
+}
+
+/** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
+export interface RunAutoApproval {
+  callId: string;
+  toolId: string;
+  server: string;
+  name: string;
+  args: unknown;
+  reason: string;
+  status: "ok" | "error" | "open";
+  /** A file write with an undo snapshot: the change set item to undo. */
+  undo?: { changeSetId: string; itemId: string };
 }
 
 /** One model.switched of the run. */
@@ -291,6 +306,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const groupMod = new Map<string, string>();
   const fallbacks: RunFallback[] = [];
   const switches: RunModelSwitch[] = [];
+  const autoApproved = new Map<string, RunAutoApproval>();
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -341,6 +357,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const span: TimelineSpan = { lane: "tool", label: key, startMs: start, endMs: start, status: "open" };
         timeline.push(span);
         calls.set(p.callId, { call: p, start, runFrom: start, span, done: false });
+        if (p.permission?.auto) autoApproved.set(p.callId, { callId: p.callId, toolId: p.toolId, server: p.server, name: p.name, args: p.args, reason: p.permission.reason, status: "open" });
         break;
       }
       case "permission.requested": {
@@ -377,6 +394,11 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         const c = calls.get(p.callId);
         if (!c || c.done) break;
         c.done = true;
+        const auto = autoApproved.get(p.callId);
+        if (auto) {
+          auto.status = p.isError ? "error" : "ok";
+          if (p.undo) auto.undo = p.undo;
+        }
         const at = rel(e.ts);
         c.span.endMs = at;
         const key = c.span.label;
@@ -756,6 +778,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     ...(handoff ? { handoff } : {}),
     fallbacks,
     switches,
+    autoApproved: [...autoApproved.values()],
   };
 }
 

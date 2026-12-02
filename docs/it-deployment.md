@@ -126,6 +126,7 @@ Connections update without a restart. What happens per field:
 | Field | Turned off (or narrowed) while running | Allowed again while running |
 |---|---|---|
 | `maxMode` | The new cap applies to the next tool call; a chat's own looser mode is capped | The cap goes away |
+| `autoApprove` | `"off"`: chats in Auto-approve ask from the next tool call | Chats set to Auto-approve use it again |
 | `remoteClients` | Open phone connections are cut, the Wi-Fi/LAN listener stops, tokens are refused | Pairing works again; the Wi-Fi/LAN listener comes back if the user had it on |
 | `lanListener` | The Wi-Fi/LAN listener stops | The listener comes back if the user had it on |
 | `externalAgents` | Sessions of agents no longer allowed end (a running turn is cancelled); they show as managed | They can be used again |
@@ -154,7 +155,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 |---|---|---|
 | `version` | `1` | Optional. |
 | `contact` | text, ≤ 500 characters | Shown to users next to every managed setting ("Questions: …"). |
-| `maxMode` | `"read-only"`, `"ask"`, `"auto-writes"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve writes*; `"read-only"` denies every tool that writes, runs or uses the network. |
+| `maxMode` | `"read-only"`, `"ask"`, `"auto-approve"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve*; `"read-only"` denies every tool that writes, runs or uses the network. The old value `"auto-writes"` is still read, as `"auto-approve"`. |
+| `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto-approve* (Vietnamese *Tự duyệt*); every chat is capped at Ask, also chats and projects that had it on, and the mode shows as managed. `maxMode` still applies. With Auto-approve, the Assistant runs project file writes it can undo and changes to the open Revit or AutoCAD document without asking; deleting, commands, the network, file-level Revit / AutoCAD tools, unannotated MCP tools, external agents and the CLI always ask, and protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
 | `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |

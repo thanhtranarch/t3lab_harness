@@ -28,8 +28,17 @@ import {
   type ToolInfo,
   type ToolSpec,
   type A2aPublishMode,
+  type PermissionAgent,
+  type PermissionCall,
+  type PermissionModeChangedPayload,
+  type PermissionVerdict,
+  AUTO_APPROVE_LIMITS,
+  alwaysAsks,
+  argValues,
+  protectedWritePath,
   remoteCallVerdict,
 } from "@t3lab/protocol";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
 import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
@@ -260,6 +269,44 @@ export interface RunInfo {
   allowTool?: (tool: ToolInfo) => boolean;
   /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
   knowledgeBases?: string[];
+  /** The Assistant or a preset (may use Auto-approve), or an external agent (always Ask in this release). */
+  agentKind: "assistant" | "external";
+  /** Auto-approve's limits for this run (9.3, 9.5). */
+  auto: AutoRunState;
+}
+
+/** What Auto-approve counts in one run. */
+export interface AutoRunState {
+  /** Calls approved by the mode (the budget is AUTO_APPROVE_LIMITS.budget). */
+  approved: number;
+  /** Denials and tool errors in a row, and in the whole run (the circuit breaker). */
+  streak: number;
+  failures: number;
+  /** The run has read outside content (PDF, web, MCP, Revit / AutoCAD text): network and execute ask even with a rule. */
+  tainted: boolean;
+}
+
+export const newAutoState = (): AutoRunState => ({ approved: 0, streak: 0, failures: 0, tainted: false });
+
+/**
+ * The files a call writes, resolved against the project folder: whether all of them are inside it,
+ * and the first protected one (protectedWritePath). Undefined when the call names no file.
+ */
+export function writeTargets(paths: readonly string[], rootFolder: string | null): { inProject: boolean; protectedPath?: string } | undefined {
+  if (!paths.length) return undefined;
+  let inProject = !!rootFolder;
+  let protectedPath: string | undefined;
+  for (const p of paths) {
+    let rel = p;
+    if (rootFolder) {
+      const base = resolve(rootFolder);
+      const r = relative(base, resolve(base, p));
+      if (r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r)) inProject = false;
+      else rel = r;
+    } else inProject = false;
+    if (!protectedPath && protectedWritePath(rel)) protectedPath = rel.split(sep).join("/");
+  }
+  return { inProject, ...(protectedPath ? { protectedPath } : {}) };
 }
 
 /** Where one tool call runs: its own run, and the chat that approves it. */
@@ -445,6 +492,9 @@ export class Runner {
       startedId: started.id,
       startedAt: new Date().toISOString(),
       ...runScope(agent.scope, input.readOnly),
+      // Auto-approve is for the Assistant and agent presets; external agents always go through Ask.
+      agentKind: d.kind === "native" ? "assistant" : "external",
+      auto: newAutoState(),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -559,6 +609,7 @@ export class Runner {
       ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
       writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
       startedId: started.id, startedAt: new Date().toISOString(),
+      agentKind: "assistant", auto: newAutoState(),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -688,10 +739,12 @@ export class Runner {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"]) => {
       const durationMs = Date.now() - t0;
       const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...nested } });
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...nested } });
+      // Denials and tool errors feed Auto-approve's circuit breaker.
+      this.trackOutcome(tc, isError);
       return { text, isError, durationMs, ...r };
     };
 
@@ -713,20 +766,40 @@ export class Runner {
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
-    const decide = (asStaged: boolean) => {
+    const run = tc.run;
+    // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
+    const agent: PermissionAgent = remote ? "remote" : !run ? "cli" : run.agentKind;
+    // The files it writes, resolved: "in the project" means every target is inside the project folder.
+    const targets = tool.fileWrite ? writeTargets(tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []), rootFolder) : undefined;
+    const pcall: PermissionCall = {
+      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
+      inProject: targets ? targets.inProject : !!rootFolder, agent,
+      ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
+      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}),
+      ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
+    };
+    const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
-        toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
-        ...(asStaged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+        ...pcall, ...(asStaged ? { staged: true } : {}),
+        ...(run?.auto.tainted ? { tainted: true } : {}), ...(run && run.auto.approved >= AUTO_APPROVE_LIMITS.budget ? { overBudget: true } : {}),
       });
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     };
+    const alwaysAsk = !!alwaysAsks(pcall);
     const verdict = decide(staged);
+    /** The verdict let the call run through Auto-approve: count it against the run's budget. */
+    const useAuto = (v: PermissionVerdict | undefined): boolean => {
+      if (!v?.auto || v.decision !== "allow") return false;
+      if (run) run.auto.approved++;
+      return true;
+    };
+    let auto = useAuto(verdict);
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
         callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
-        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}), ...(auto ? { auto: true } : {}) } } : {}),
         ...nested,
       },
     });
@@ -743,7 +816,7 @@ export class Runner {
       if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
       if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
-        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...nested }, callEv.id, projectId, parent);
+        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
       }
       return undefined;
@@ -781,22 +854,66 @@ export class Runner {
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
       const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
+      const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
+        ? {
+            undoWrite: async (path: string, text: string) => {
+              const item = await changes.writeWithUndo(writeTo, path, text, model, base.runId);
+              const set = changes.open(writeTo);
+              return { text: `Wrote ${text.length} characters to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
+            },
+          }
+        : {});
       const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
-      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview }), clock()]);
+      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
-        // direct write now, so it asks like any write, and then runs as one Undo step in Revit.
+        // direct write now, so it asks like any write (or runs through Auto-approve, counted), as one Undo step in Revit.
         clearTimeout(timer);
-        const why = await gate(decide(false), false);
+        const direct = decide(false);
+        auto = useAuto(direct);
+        const why = await gate(direct, false);
         out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
       }
-      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
+      // Outside content read by this call: from now on network and execute ask even with a rule (9.5).
+      if (run && (tool.externalContent || tool.risk === "network")) run.auto.tainted = true;
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
     }
+  }
+
+  /**
+   * Auto-approve's circuit breaker (9.3): AUTO_APPROVE_LIMITS.streak denials or tool errors in a
+   * row, or AUTO_APPROVE_LIMITS.total in one run, put the chat back to Ask, with a notice in the chat.
+   */
+  private trackOutcome(tc: ToolCtx, failed: boolean): void {
+    const run = tc.run;
+    if (!run) return;
+    const a = run.auto;
+    if (!failed) {
+      a.streak = 0;
+      return;
+    }
+    a.streak++;
+    a.failures++;
+    const conv = tc.home.conversationId;
+    if (!this.permissions || run.agentKind !== "assistant" || this.remoteChats.has(conv)) return;
+    const projectId = this.store.getConversation(conv)?.projectId ?? null;
+    if (this.permissions.mode(conv, projectId) !== "auto-approve") return;
+    const why = a.streak >= AUTO_APPROVE_LIMITS.streak ? `${a.streak} denials or tool errors in a row` : a.failures >= AUTO_APPROVE_LIMITS.total ? `${a.failures} denials or tool errors in this run` : undefined;
+    if (!why) return;
+    try {
+      this.permissions.setMode("ask", conv);
+    } catch {
+      return;
+    }
+    a.streak = 0;
+    const where = tc.home.runId !== tc.base.runId ? { conversationId: conv, runId: tc.base.runId } : tc.base;
+    this.bus.publish<PermissionModeChangedPayload>({ ...where, type: "permission.mode", from: SYSTEM, to: USER, payload: { mode: "ask", previous: "auto-approve", by: "breaker", reason: `Auto-approve stopped after ${why}. This chat is back to Ask.` } });
   }
 
   /** The tools a scoped run may offer to its model. */
@@ -836,7 +953,7 @@ export class Runner {
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
     // A remote caller's request is answered once: no rule is stored from it.
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}) });
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}), ...(req.alwaysAsk ? { alwaysAsk: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).
@@ -857,16 +974,26 @@ export class Runner {
    * user already allowed this kind of action for the chat. Without a Permission
    * Engine nobody can answer, so it is denied.
    */
-  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk }, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk; kind?: string; paths?: string[] }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
     // The agent's own tools have no read class here: it asks only for actions that change something.
     const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
-    const v = this.permissions.decide({ toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId, inProject: !!tc.rootFolder });
+    // The files it names (an edit's locations, fs/write_text_file's path): inside the project? protected?
+    const targets = writeTargets(req.paths ?? [], tc.rootFolder);
+    const remote = this.remoteChats.has(tc.home.conversationId);
+    const call: PermissionCall = {
+      toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId,
+      inProject: targets ? targets.inProject : false, agent: remote ? "remote" : (tc.run?.agentKind ?? "external"),
+      ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}), ...(req.kind ? { acpKind: req.kind } : {}),
+      ...(tc.run?.auto.tainted ? { tainted: true } : {}),
+    };
+    const v = this.permissions.decide(call);
     if (v.decision === "deny") return "deny";
-    if (v.decision === "allow") return "allow_conversation";
-    const { risk: _r, ...rest } = req;
-    return this.askUser(tc, { ...rest, risk, reason: v.reason }, causedBy, projectId);
+    if (v.decision === "allow" && !remote) return "allow_conversation";
+    const { risk: _r, kind: _k, paths: _p, ...rest } = req;
+    const always = alwaysAsks(call);
+    return this.askUser(tc, { ...rest, risk, reason: v.reason, ...(always ? { alwaysAsk: true } : {}) }, causedBy, projectId);
   }
 
   /**
