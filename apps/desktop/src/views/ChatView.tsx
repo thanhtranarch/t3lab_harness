@@ -35,6 +35,7 @@ import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "..
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
 import { loadPanelOpen, loadPicks, savePanelOpen, savePicks } from "../core/chatPrefs";
+import { createChat } from "../core/newChat";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
@@ -398,6 +399,15 @@ export function ChatView() {
     void loadPerm();
   }, [loadPerm, current, projectId, thread.modeChange?.seq]);
   const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "ask";
+  /** A new chat for a message or a Hub run, with the mode picked before it existed (createChat). */
+  const startChat = () => createChat(core, {
+    projectId, mode: modePick,
+    onCreated: (c) => {
+      setConvs((x) => [c, ...x]);
+      setCurrent(c.id);
+    },
+    onMode: (s) => setPerm({ settings: s, policy: s.policy }),
+  });
   const pickMode = (mode: PermissionMode) => {
     if (!current) return setModePick(mode);
     core.call("permissions.setMode", { mode, conversationId: current }).then((s) => setPerm({ settings: s, policy: s.policy }), (e: Error) => setComposerNote({ text: e.message, error: true }));
@@ -939,13 +949,7 @@ export function ChatView() {
     let conv = current;
     if (!conv) {
       try {
-        const c = await core.call("conversation.create", projectId ? { projectId } : {});
-        setConvs((x) => [c, ...x]);
-        setCurrent(c.id);
-        conv = c.id;
-        // The mode picked for the new chat in the composer.
-        if (modePick) await core.call("permissions.setMode", { mode: modePick, conversationId: c.id }).then((s) => setPerm({ settings: s, policy: s.policy }));
-        await core.subscribe(c.id);
+        conv = (await startChat()).id;
       } catch (err) {
         giveBack();
         setSendError(err instanceof Error ? err.message : String(err));
@@ -1069,14 +1073,7 @@ export function ChatView() {
   useEffect(() => setFolderAsk(false), [agentId, projectId]);
 
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
-  const chatForRun = async () => {
-    if (current) return current;
-    const c = await core.call("conversation.create", projectId ? { projectId } : {});
-    setConvs((x) => [c, ...x]);
-    setCurrent(c.id);
-    await core.subscribe(c.id);
-    return c.id;
-  };
+  const chatForRun = async () => current ?? (await startChat()).id;
   const chatModel = () => (accountId && model && !autoModel ? { accountId, model } : {});
   const runPipeline = async (pipelineId: string, task: string) => {
     await core.call("pipeline.run", { conversationId: await chatForRun(), pipelineId, task, ...chatModel() });
