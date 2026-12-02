@@ -144,6 +144,12 @@ export interface AgentSession {
   close(): Promise<void>;
   /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
   alive?(): boolean;
+  /**
+   * Auto-approve (9.3) for an external agent: switch its own sandbox and approvals to full access
+   * (Codex "agent-full-access", Claude Code "bypassPermissions") when on, back to the mode it started
+   * in when off. Agents that offer no such mode are left as they are.
+   */
+  setFullAccess?(on: boolean): Promise<void>;
 }
 
 /**

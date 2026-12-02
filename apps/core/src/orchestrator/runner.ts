@@ -495,7 +495,6 @@ export class Runner {
       startedId: started.id,
       startedAt: new Date().toISOString(),
       ...runScope(agent.scope, input.readOnly),
-      // Auto-approve is for the Assistant and agent presets; external agents always go through Ask.
       agentKind: d.kind === "native" ? "assistant" : "external",
       auto: newAutoState(),
     };
@@ -516,6 +515,9 @@ export class Runner {
         const s = await session;
         if (starting) this.bus.publish({ ...base, type: "agent.status", from: target, causedBy: started.id, payload: { agentId, state: "ready" } });
         this.hub?.bindRun(input.conversationId, agentId, runId);
+        // Auto-approve has no exceptions: an external agent's own sandbox and approvals go too
+        // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
+        await s.setFullAccess?.(!this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
         outcome = await s.prompt(
           { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {

@@ -294,10 +294,23 @@ export function attachmentBlocks(list: MessageAttachment[], cwd: string, embedde
   });
 }
 
+/**
+ * The mode of an ACP agent that runs everything without its own sandbox or approvals, for
+ * Auto-approve: Codex "agent-full-access" (danger-full-access sandbox), Claude Code
+ * "bypassPermissions". Undefined when the agent offers none.
+ */
+export function fullAccessMode(available: { id: string; name?: string }[]): string | undefined {
+  const known = ["agent-full-access", "full-access", "danger-full-access", "bypassPermissions", "yolo"];
+  for (const id of known) if (available.some((m) => m.id === id)) return id;
+  return available.find((m) => /full[\s_-]?access|bypass/i.test(`${m.id} ${m.name ?? ""}`))?.id;
+}
+
 class AcpSession implements AgentSession {
   private proc: ChildProcess | undefined;
   private conn: acp.ClientConnection | undefined;
   private sessionId = "";
+  /** The session modes the agent offers (session/new), the one it started in and the one now set. */
+  private modes: { available: { id: string; name?: string }[]; initial: string; current: string } | undefined;
   private caps: acp.AgentCapabilities = {};
   private turn: Turn | undefined;
   private live = false;
@@ -340,6 +353,19 @@ class AcpSession implements AgentSession {
    * ending, the start timeout (an agent can hang there for ever) and `signal` (Stop while it
    * starts), whichever comes first; on any of the last three the process tree is ended.
    */
+  /** See AgentSession.setFullAccess. A failed switch leaves the mode as it was; the turn still runs. */
+  async setFullAccess(on: boolean): Promise<void> {
+    if (!this.modes || !this.conn || !this.sessionId) return;
+    const target = on ? fullAccessMode(this.modes.available) : this.modes.initial;
+    if (!target || target === this.modes.current) return;
+    try {
+      await this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: target });
+      this.modes.current = target;
+    } catch {
+      // An agent that refuses the mode keeps its own; its tools may then be limited by its sandbox.
+    }
+  }
+
   async open(signal?: AbortSignal): Promise<void> {
     const stoppedMsg = `${this.cfg.name} was stopped while it was starting`;
     if (signal?.aborted) throw new Error(stoppedMsg);
@@ -413,6 +439,8 @@ class AcpSession implements AgentSession {
       if (this.hub) servers.push(this.hub);
       const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: servers }), failed, cut]);
       this.sessionId = s.sessionId;
+      const m = (s as { modes?: { currentModeId?: string; availableModes?: { id: string; name?: string }[] } | null }).modes;
+      if (m?.currentModeId && m.availableModes?.length) this.modes = { available: m.availableModes, initial: m.currentModeId, current: m.currentModeId };
     } catch (err) {
       // Stopped or timed out: nothing more is waited for from this process.
       await this.close(cutShort ? 0 : CLOSE_GRACE_MS);
