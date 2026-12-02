@@ -15,8 +15,14 @@ const CLOUD_NAMES = new Set(Object.values(CLOUD_PROVIDER_SECRETS).flatMap((group
 /** A cloud credential: an older name or a staged `T3_CLOUD_KEY_…` one. */
 export const isCloudSecretName = (name: string): boolean => CLOUD_NAMES.has(name) || name.startsWith(CLOUD_KEY_PREFIX);
 
+/**
+ * Names that match SECRET_ENV but hold no secret and are read from process.env after start: the
+ * Shell's cloud settings snapshot (CloudProviders.load). Children still do not get it (childEnv).
+ */
+const KEPT = new Set(["T3_CLOUD_SETTINGS"]);
+
 /** A variable that holds a key, a token or a password. */
-export const isSecretName = (name: string): boolean => SECRET_ENV.test(name) || isCloudSecretName(name);
+export const isSecretName = (name: string): boolean => !KEPT.has(name) && (SECRET_ENV.test(name) || isCloudSecretName(name));
 
 /** Secrets read at start, kept in memory. A forgotten one reads as unset from then on. */
 export interface SecretStore extends SecretSource {

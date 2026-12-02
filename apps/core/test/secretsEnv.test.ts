@@ -50,7 +50,8 @@ describe("takeSecrets", () => {
 
   it("knows secret names, including the cloud names that do not end in _KEY", () => {
     for (const name of Object.keys(SECRETS)) expect(isSecretName(name), name).toBe(true);
-    for (const name of ["PATH", "T3_DATA_DIR", "T3_SHELL_SECRETS", "T3_BEDROCK_REGION", "HTTPS_PROXY"]) expect(isSecretName(name), name).toBe(false);
+    // T3_CLOUD_SETTINGS is the Shell's settings snapshot (no keys): CloudProviders.load reads it from process.env.
+    for (const name of ["PATH", "T3_DATA_DIR", "T3_SHELL_SECRETS", "T3_BEDROCK_REGION", "HTTPS_PROXY", "T3_CLOUD_SETTINGS"]) expect(isSecretName(name), name).toBe(false);
   });
 
   it("the process store keeps what it took when called again", () => {
