@@ -30,6 +30,7 @@ import {
 } from "@t3lab/protocol";
 import { killTree } from "../agents/process.js";
 import { findBwrap, findSandboxExec, limitHit, planSandbox, stripLimitLine } from "./scriptSandbox.js";
+import { childEnv } from "../security/childEnv.js";
 
 /** Shown in the Builder: request and response bodies are cut to this. */
 const SHOW = 20_000;
@@ -293,7 +294,8 @@ const BASE_ENV = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "windir
 
 /** The clean environment of a script. `tmp`: the run's own temporary folder (TEMP, TMP, TMPDIR). */
 export function cleanEnv(tool: UserScriptTool, o: Pick<ScriptRunOptions, "secret" | "runtimesDir" | "env">, tmp?: string): Record<string, string> {
-  const from = o.env ?? process.env;
+  // The few base names, from the environment without secrets (security/childEnv.ts); the tool's own keys come below, by name.
+  const from = childEnv(o.env ?? process.env);
   const env: Record<string, string> = {};
   for (const k of BASE_ENV) if (from[k] !== undefined) env[k] = from[k]!;
   if (tmp) for (const k of ["TEMP", "TMP", "TMPDIR"]) env[k] = tmp;
