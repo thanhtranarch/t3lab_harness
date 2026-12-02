@@ -60,6 +60,15 @@ describe("CI workflow", () => {
     assert.equal(u.with.name, undefined); // ignored with archive: false
   });
 
+  it("uses no action version that still runs on Node.js 20 (GitHub removed Node 20 from its runners)", () => {
+    // The first majors on Node 24: checkout v5, setup-node v5, pnpm/action-setup v4.4.0, upload-artifact v6,
+    // download-artifact v7, setup-uv v7. setup-node v5 turned on pnpm caching from packageManager, so v6.
+    const old = /uses: (actions\/checkout@v[1-4]|actions\/setup-node@v[1-5]|pnpm\/action-setup@v[1-4]|actions\/upload-artifact@v[1-5]|actions\/download-artifact@v[1-6]|astral-sh\/setup-uv@v[1-6])\b/;
+    for (const p of [".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/release-unix.yml", ".github/workflows/addins-bump.yml", ".github/workflows/self-improve.yml", ".github/actions/windows-build/action.yml"]) {
+      assert.doesNotMatch(text(p), old, p);
+    }
+  });
+
   it("skips docs-only pull requests", () => {
     assert.deepEqual(ci.on.pull_request["paths-ignore"], ["docs/**", "**/*.md"]);
   });

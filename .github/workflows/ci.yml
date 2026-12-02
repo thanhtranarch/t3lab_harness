@@ -22,9 +22,9 @@ jobs:
     name: Core and UI (typecheck, test, build)
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -48,8 +48,8 @@ jobs:
     name: Knowledge worker (Python)
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.8"
       - name: Install the locked packages with both optional parts (as the app does when they are turned on, plus pytest and reportlab)
@@ -58,8 +58,8 @@ jobs:
       - name: Worker tests (OCR, embeddings, DXF, IFC, PDF tables, vector map, wheels for win_amd64 and manylinux x86_64)
         run: uv run --frozen --extra formats --extra umap pytest -q
         working-directory: apps/knowledge-py
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -77,7 +77,7 @@ jobs:
     name: Shell (Rust tests, Linux)
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Tauri system libraries
         run: |
           sudo apt-get update
@@ -98,7 +98,7 @@ jobs:
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Same steps as the release build (.github/actions/windows-build), without updater or Authenticode signing.
       - uses: ./.github/actions/windows-build
       # Only the installer, uploaded as the file itself: the run's artifact downloads as

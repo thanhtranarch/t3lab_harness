@@ -32,8 +32,8 @@ jobs:
       update_url: ${{ steps.v.outputs.update_url }}
       channel: ${{ steps.v.outputs.channel }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - id: v
@@ -72,7 +72,7 @@ jobs:
             git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > release-notes.md
           fi
           echo "Release notes:"; cat release-notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release-notes.md
@@ -86,7 +86,7 @@ jobs:
     outputs:
       signing: ${{ steps.build.outputs.signing-mode }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Release config (updater artifacts and the update address)
         shell: pwsh
         run: node scripts/release-check.mjs --tag "v${{ needs.check.outputs.version }}" --update-url "${{ needs.check.outputs.update_url }}" --write-config apps/desktop/src-tauri/tauri.release.conf.json
@@ -133,7 +133,7 @@ jobs:
           pnpm --filter @t3lab/desktop tauri signer sign "$((Resolve-Path $pack).Path)/SHA256SUMS.txt"
           if (-not (Test-Path "$pack/SHA256SUMS.txt.sig")) { throw "SHA256SUMS.txt was not signed" }
           Compress-Archive -Path $pack -DestinationPath "T3Lab-Harness-$env:VERSION-offline-win-x64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -143,7 +143,7 @@ jobs:
             T3Lab-Harness-*-offline-win-x64.zip
           if-no-files-found: error
       # The MSI is for IT only: a workflow artifact, not on the download page or in latest.json.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-msi
           path: ${{ steps.build.outputs.msi-path }}
@@ -175,11 +175,11 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.T3LAB_UPLOAD_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.T3LAB_UPLOAD_SECRET_ACCESS_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
       - name: Lay out the release (latest.json, index.html, <version>/…, SHA-256)
@@ -198,7 +198,7 @@ jobs:
             echo "::warning::This release is unsigned: SmartScreen will warn on the first install."
           fi
           cat "site/$VERSION/SHA256SUMS.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: t3lab-harness-${{ needs.check.outputs.version }}-site
           path: site
