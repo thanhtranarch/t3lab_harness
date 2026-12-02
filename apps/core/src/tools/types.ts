@@ -16,6 +16,14 @@ export interface ToolDef {
   selfApproval?: boolean;
   /** Network tool the CLI token may call after the user approves each call in the app (tables.verify). */
   cliAsk?: boolean;
+  /** Revit / AutoCAD add-in tools: changes the open document, or works on files (always asks). */
+  hostScope?: "document" | "file";
+  /** An MCP tool without annotations (it always asks). */
+  unannotated?: boolean;
+  /** The arguments that name files it writes (relative to the project folder); `undo`: it writes through CallContext.undoWrite when given. */
+  fileWrite?: { args: string[]; undo?: boolean };
+  /** Its results carry outside content (PDF, web, MCP, Revit / AutoCAD text). */
+  externalContent?: boolean;
 }
 
 export interface ToolOutput {
@@ -30,6 +38,8 @@ export interface ToolOutput {
    * dry_run_unsupported). Nothing ran: the runner asks the user and calls the tool directly.
    */
   previewUnavailable?: boolean;
+  /** The write went through CallContext.undoWrite: the change set item that undoes it. */
+  undo?: { changeSetId: string; itemId: string };
 }
 
 export interface CallContext {
@@ -49,6 +59,11 @@ export interface CallContext {
   knowledgeBases?: string[];
   /** The chat's Revit change sets: a Revit write tool with review before apply previews and stages through it instead of writing. */
   hostPreview?: HostPreviewStaging;
+  /**
+   * An auto-approved write (9.3): write the text through the chat's change set, which keeps the old
+   * text so the user can Undo it. Path relative to the project folder.
+   */
+  undoWrite?: (path: string, text: string) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
 }
 
 /** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */

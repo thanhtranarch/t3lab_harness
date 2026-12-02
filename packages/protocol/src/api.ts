@@ -197,8 +197,8 @@ export const RequestSchemas = {
   "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
-  /** The default mode, or a chat's mode (null clears the chat's own mode). */
-  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional() }),
+  /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
+  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }).refine((q) => !(q.conversationId && q.projectId), { message: "Give a chat or a project, not both" }),
   /** Every tool with its risk class and what would happen now, with the reason. */
   "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
   /** A project's checks (checks.json). Also for a device with the read scope. */

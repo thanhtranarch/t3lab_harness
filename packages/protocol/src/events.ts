@@ -30,6 +30,7 @@ export const EVENT_TYPES = [
   "tool.error",
   "permission.requested",
   "permission.resolved",
+  "permission.mode",
   "agent.handoff",
   "agent.status",
   "agent.delegated",

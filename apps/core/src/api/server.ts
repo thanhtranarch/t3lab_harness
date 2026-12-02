@@ -14,7 +14,7 @@ import type { Duplex } from "node:stream";
 import {
   DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
@@ -1126,8 +1126,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "permissions.deleteRule":
                 return { ok: pe.deleteRule((p as unknown as { id: string }).id) };
               case "permissions.setMode": {
-                const q = p as unknown as { mode: PermissionMode | null; conversationId?: string };
-                pe.setMode(q.mode, q.conversationId);
+                const q = RequestSchemas["permissions.setMode"].parse(raw);
+                pe.setMode(q.mode, q.conversationId, q.projectId);
                 return full();
               }
               default: {
@@ -1138,9 +1138,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const stageWrites = d.changes?.settings().stageWrites ?? false;
                 return d.tools.list().map((t) => {
                   const staged = !!t.staged && !!d.changes && stageWrites && inProject;
+                  // The Assistant's view; a file write is explained for a path inside the project folder.
                   return {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
-                    verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
+                    verdict: pe.decide({
+                      toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject,
+                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), agent: "assistant",
+                      ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.fileWrite?.undo && d.changes ? { undoable: true } : {}),
+                    }),
                   };
                 });
               }

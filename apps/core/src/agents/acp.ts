@@ -542,7 +542,8 @@ class AcpSession implements AgentSession {
     const c = this.call(turn, t.toolCallId, t.title ?? "", t.kind ?? "other", t.rawInput);
     // Time waiting for the user does not count for the action's timeout.
     clearTimeout(c.timer);
-    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {}, risk: acpKindRisk(c.kind) }, c.eventId);
+    const paths = (t.locations ?? []).map((l) => l.path).filter((p): p is string => typeof p === "string" && !!p);
+    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {}, risk: acpKindRisk(c.kind), kind: c.kind, ...(paths.length ? { paths } : {}) }, c.eventId);
     if (signal.aborted || turn.ctx.signal.aborted) return { outcome: { outcome: "cancelled" } };
     if (turn.calls.has(t.toolCallId)) this.armCall(turn, c);
     turn.idle?.kick();
@@ -587,7 +588,7 @@ class AcpSession implements AgentSession {
       payload: { callId: `acp_${ulid()}`, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length }, risk: "write" },
     });
     const callId = (ev.payload as ToolCallPayload).callId;
-    const decision = await turn.ctx.askPermission({ callId, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length } }, ev.id);
+    const decision = await turn.ctx.askPermission({ callId, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length }, kind: "fs_write", paths: [file] }, ev.id);
     const done = (text: string, isError: boolean) =>
       turn.ctx.emit<ToolResultPayload>({ type: isError ? "tool.error" : "tool.result", from: { kind: "tool", id: "files:write", label: "Write file" }, to: this.me, causedBy: ev.id, payload: { callId, toolId: `${this.cfg.id}__fs_write`, text, isError, durationMs: 0 } });
     if (decision === "deny" || signal.aborted) {

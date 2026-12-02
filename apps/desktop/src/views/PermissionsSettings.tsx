@@ -20,6 +20,8 @@ const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
 
 export interface PermissionsViewProps {
   mode: PermissionMode;
+  /** Each project's default mode for its chats (a chat's own mode still wins). */
+  projectModes?: Record<string, PermissionMode>;
   policy: PermissionPolicy;
   file?: string;
   rules: PermissionRule[];
@@ -30,6 +32,8 @@ export interface PermissionsViewProps {
   error?: string;
   onProject: (id: string) => void;
   onMode: (m: PermissionMode) => void;
+  /** A project's default mode; null: the default. */
+  onProjectMode?: (projectId: string, m: PermissionMode | null) => void;
   onSave: (rule: PermissionRuleInput, id?: string) => void;
   onDelete: (id: string) => void;
 }
@@ -161,6 +165,35 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
         })}
       </div>
       {p.policy.maxMode && <p className="t3-faint hint">{t("perm.atMost", { mode: modeLabel(p.policy.maxMode) })}</p>}
+      {p.policy.autoApprove === "off" && <p className="t3-faint hint">{t("autoApprove.policyOff")}</p>}
+
+      {p.onProjectMode && p.projects.length > 0 && (
+        <>
+          <h3 className="t3-label section">{t("autoApprove.projectDefault")}</h3>
+          <Lead text={t("autoApprove.projectDefaultLead")} />
+          <table className="t3-table" aria-label={t("autoApprove.projectDefault")}>
+            <tbody>
+              {p.projects.map((x) => {
+                const own = p.projectModes?.[x.id];
+                return (
+                  <tr key={x.id}>
+                    <td>{x.name}</td>
+                    <td>
+                      <select className="t3-select" aria-label={t("autoApprove.projectDefault") + ": " + x.name} value={own ?? ""} onChange={(e) => p.onProjectMode!(x.id, (e.target.value || null) as PermissionMode | null)}>
+                        <option value="">{t("autoApprove.useDefault", { mode: modeLabel(p.mode) })}</option>
+                        {PERMISSION_MODES.map((m) => {
+                          const capped = capMode(m, p.policy) !== m;
+                          return <option key={m} value={m} disabled={capped && own !== m}>{modeLabel(m)}{capped ? ` (${t("autoApprove.capped")})` : ""}</option>;
+                        })}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
 
       <h2 className="t3-title section">{t("perm.rules")}</h2>
       {p.rules.length ? (
@@ -240,7 +273,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
 export function PermissionsSettings() {
   const t = useT();
   const core = useCore();
-  const [data, setData] = useState<{ mode: PermissionMode; policy: PermissionPolicy; file?: string; rules: PermissionRule[] }>();
+  const [data, setData] = useState<{ mode: PermissionMode; projectModes: Record<string, PermissionMode>; policy: PermissionPolicy; file?: string; rules: PermissionRule[] }>();
   const [tools, setTools] = useState<ToolPermissionRow[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // Tools are explained in the current project (the project bar) unless another one is picked here.
@@ -250,7 +283,7 @@ export function PermissionsSettings() {
   const load = useCallback(async () => {
     try {
       const s = await core.call("permissions.get", {});
-      setData({ mode: s.mode, policy: s.policy, ...(s.file ? { file: s.file } : {}), rules: s.rules });
+      setData({ mode: s.mode, projectModes: s.projectModes ?? {}, policy: s.policy, ...(s.file ? { file: s.file } : {}), rules: s.rules });
       setTools(await core.call("permissions.explain", projectId ? { projectId } : {}));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -269,11 +302,14 @@ export function PermissionsSettings() {
   if (!data) return <p className="t3-faint hint">{error ?? t("common.loading")}</p>;
   return (
     <>
-    <PolicyNote state={policy} show={!!data.policy.maxMode}>{data.policy.maxMode ? t("policy.lineMaxMode", { mode: modeLabel(data.policy.maxMode) }) : null}</PolicyNote>
+    <PolicyNote state={policy} show={!!data.policy.maxMode || data.policy.autoApprove === "off"}>
+      {[data.policy.maxMode ? t("policy.lineMaxMode", { mode: modeLabel(data.policy.maxMode) }) : "", data.policy.autoApprove === "off" ? t("autoApprove.policyOff") : ""].filter(Boolean).join(". ") || null}
+    </PolicyNote>
     <PermissionsSettingsView
       {...data} tools={tools} projects={projects} projectId={projectId} {...(error ? { error } : {})}
       onProject={setProjectId}
       onMode={(mode) => act(() => core.call("permissions.setMode", { mode }))}
+      onProjectMode={(id, mode) => act(() => core.call("permissions.setMode", { mode, projectId: id }))}
       onSave={(rule, id) => act(() => (id ? core.call("permissions.updateRule", { id, rule }) : core.call("permissions.addRule", { rule })))}
       onDelete={(id) => act(() => core.call("permissions.deleteRule", { id }))}
     />

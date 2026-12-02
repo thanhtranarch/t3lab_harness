@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 18] = [
+pub const FIELDS: [&str; 19] = [
     "version",
     "contact",
     "maxMode",
+    "autoApprove",
     "remoteClients",
     "lanListener",
     "externalAgents",
@@ -65,8 +66,8 @@ pub fn valid(v: &Value) -> bool {
     obj.iter().all(|(k, v)| match k.as_str() {
         "version" => v.as_u64() == Some(1) && v.is_u64(),
         "contact" => v.as_str().is_some_and(|s| s.trim().chars().count() <= 500),
-        "maxMode" => matches!(v.as_str(), Some("ask" | "read-only" | "auto-writes")),
-        "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" => on_off(v),
+        "maxMode" => matches!(v.as_str(), Some("ask" | "read-only" | "auto-approve" | "auto-writes")),
+        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" => on_off(v),
         "externalAgents" | "mcpCatalog" | "cloudProviders" => allow_list(v),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),
         "proxy" => valid_proxy(v),

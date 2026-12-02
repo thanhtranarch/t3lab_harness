@@ -109,7 +109,7 @@ export interface TurnContext {
    * through the client). Asks the user through the Permission Engine; `causedBy` is
    * the tool.call event it belongs to.
    */
-  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk }, causedBy?: string): Promise<PermissionDecision>;
+  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk; /** The ACP tool kind, or "fs_write". */ kind?: string; /** Files the action names (absolute, or relative to the project folder). */ paths?: string[] }, causedBy?: string): Promise<PermissionDecision>;
   /**
    * A model request would fall back from a local server to a cloud account (4.5): asks the user
    * once per chat (or uses "always for this project"). Missing: nobody can answer, so it is refused.

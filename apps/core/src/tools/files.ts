@@ -65,6 +65,7 @@ export class FilesServer implements ToolServer {
         inputSchema: { type: "object", properties: { path: { type: "string" }, text: { type: "string" } }, required: ["path", "text"], additionalProperties: false },
         risk: "write",
         staged: true,
+        fileWrite: { args: ["path"], undo: true },
       },
     ];
   }
@@ -77,6 +78,11 @@ export class FilesServer implements ToolServer {
       try {
         const file = insideRoot(ctx.rootFolder, a.path);
         if (ctx.staging) return ok(await ctx.staging.stage(a.path, a.text));
+        // Auto-approved: through the change set, which keeps the old text for Undo.
+        if (ctx.undoWrite) {
+          const r = await ctx.undoWrite(a.path, a.text);
+          return { text: r.text, isError: false, undo: r.undo };
+        }
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, a.text, "utf8");
         return ok(`Wrote ${a.text.length} characters to ${a.path}`);

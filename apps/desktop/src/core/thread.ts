@@ -39,6 +39,7 @@ import type {
   ModelQueuedPayload,
   ModelResponsePayload,
   PermissionRequestedPayload,
+  PermissionModeChangedPayload,
   PermissionResolvedPayload,
   RunFailedPayload,
   RunFinishedPayload,
@@ -78,6 +79,8 @@ export interface ThreadTool {
   via?: string;
   /** A remote A2A caller started the run (9.8): only Allow once / Deny. */
   remote?: { caller: string; agent: string };
+  /** The call asks every time (9.3): the card offers only Allow once / Deny. */
+  alwaysAsk?: boolean;
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
   /** Code Mode: the harness__code_run call whose script made this call. */
@@ -259,6 +262,8 @@ export interface ThreadState {
   orchestrations: Record<string, ThreadOrchestration>;
   /** Memory proposals of agents (Hub 2), by memory id. */
   proposals: Record<string, ThreadProposal>;
+  /** The latest change of the chat's permission mode during a run (Auto-approve's circuit breaker). */
+  modeChange?: PermissionModeChangedPayload & { seq?: number };
 }
 
 export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {} };
@@ -480,9 +485,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as PermissionRequestedPayload;
       // A delegated agent's request: its tool row is in the child chat, the card is here.
       if (p.via && !state.tools[p.callId]) {
-        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}) } } };
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) });
+    }
+    case "permission.mode": {
+      const p = e.payload as PermissionModeChangedPayload;
+      return { ...state, modeChange: { ...p, seq: e.seq } };
     }
     case "agent.delegated": {
       const p = e.payload as AgentDelegatedPayload;

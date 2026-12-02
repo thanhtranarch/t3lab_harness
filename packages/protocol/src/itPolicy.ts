@@ -21,8 +21,10 @@ export const ItPolicySchema = z
     version: z.literal(1).optional(),
     /** Shown to users next to every managed setting, e.g. "IT helpdesk, ext. 1234". */
     contact: z.string().trim().max(500).optional(),
-    /** The loosest permission mode a chat may use (9.3): "read-only", "ask" or "auto-writes". */
+    /** The loosest permission mode a chat may use (9.3): "read-only", "ask" or "auto-approve" (the old "auto-writes" is read as "auto-approve"). */
     maxMode: PermissionModeSchema.optional(),
+    /** "off": Auto-approve cannot be used (the mode cap is Ask, whatever maxMode says). */
+    autoApprove: OnOffSchema.optional(),
     /** "off": no phone pairing, no device tokens, no LAN listener and no Tailscale route (9.7). */
     remoteClients: OnOffSchema.optional(),
     /** "off": the direct Wi-Fi / LAN listener stays off; Tailscale may still be used. */
@@ -65,6 +67,7 @@ export const IT_POLICY_FIELDS = Object.keys(ItPolicySchema.shape) as (keyof ItPo
 /** What a broken machine policy means: everything the policy can turn off is off. */
 export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   maxMode: "read-only",
+  autoApprove: "off",
   remoteClients: "off",
   lanListener: "off",
   externalAgents: "off",

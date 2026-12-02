@@ -252,7 +252,7 @@ describe("Builder tools store, tool server and permissions", () => {
     };
     expect(decide("user__echo")).toBe("ask");
     expect(decide("user__calc")).toBe("ask");
-    perms.setMode("auto-writes");
+    perms.setMode("auto-approve");
     expect(decide("user__calc")).toBe("ask");
     perms.addRule({ effect: "allow", scope: "global", tool: "user__calc" });
     expect(decide("user__calc")).toBe("allow");

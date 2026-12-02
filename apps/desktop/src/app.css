@@ -355,6 +355,14 @@ td > .t3-status { white-space: nowrap; }
 .run-kv dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); color: var(--t3-text); overflow-wrap: anywhere; }
 .run-kv-action { margin-left: auto; }
 .run-sources { margin: 0; }
+/* Auto-approved calls in the run summary (9.3) */
+.auto-approved { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); width: 100%; }
+.auto-approved li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-3); }
+.auto-approved li > .hint { flex-basis: 100%; margin: 0; }
+/* The permission mode in the composer (9.3): a select, and a chip while Auto-approve is on */
+.perm-mode-pick { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.auto-approve-on { --c: var(--t3-warn); }
+.auto-approve-on .t3-btn { height: 18px; padding: 0 6px; margin-right: calc(-1 * var(--t3-sp-3)); }
 .tl { display: grid; gap: var(--t3-sp-5); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
 .tl-chart { display: grid; gap: 6px; }
 .tl-lane { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: var(--t3-sp-4); }

@@ -5,7 +5,9 @@ import {
   decidePermission,
   DEFAULT_PERMISSION_SETTINGS,
   offersRemember,
-  PermissionModeSchema,
+  parsePermissionMode,
+  policyMaxMode,
+  resolveMode,
   PermissionRuleInputSchema,
   TOOL_RISKS,
   type PermissionCall,
@@ -28,6 +30,8 @@ interface Pending {
   risk: ToolRisk;
   /** Answered once only (a remote caller's request): no rule is stored from the answer. */
   once?: boolean;
+  /** The call asks every time (alwaysAsks): no rule is stored from the answer. */
+  alwaysAsk?: boolean;
   resolve: (d: PermissionDecision) => void;
 }
 
@@ -58,7 +62,10 @@ export class PermissionEngine {
     this.policy = o.policy ?? readPolicy(o.policyFile);
     if (o.file && existsSync(o.file)) {
       try {
-        this.data = parseSettings(JSON.parse(readFileSync(o.file, "utf8")));
+        const { settings, migrated } = parseSettings(JSON.parse(readFileSync(o.file, "utf8")));
+        this.data = settings;
+        // An old mode id ("auto-writes") is written back as "auto-approve".
+        if (migrated) this.save();
       } catch (err) {
         console.error(`[core] ${o.file} not loaded: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -82,9 +89,9 @@ export class PermissionEngine {
     return structuredClone(this.data.rules);
   }
 
-  /** The chat's mode after the policy cap. */
-  mode(conversationId?: string): PermissionMode {
-    return capMode((conversationId && this.data.chatModes[conversationId]) || this.data.mode, this.policy);
+  /** The chat's mode (its own, its project's default, the default) after the policy cap. */
+  mode(conversationId?: string, projectId?: string | null): PermissionMode {
+    return capMode(resolveMode(this.data, conversationId, projectId), this.policy);
   }
 
   decide(call: PermissionCall): PermissionVerdict {
@@ -123,12 +130,18 @@ export class PermissionEngine {
     return true;
   }
 
-  /** The default mode, or a chat's own mode (null clears it). A mode looser than the policy is refused. */
-  setMode(mode: PermissionMode | null, conversationId?: string): PermissionSettings {
-    if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(`The IT policy allows at most "${this.policy.maxMode}".`);
+  /**
+   * The default mode, a chat's own mode or a project's default (null clears a chat's or project's
+   * own mode). A mode looser than the policy is refused.
+   */
+  setMode(mode: PermissionMode | null, conversationId?: string, projectId?: string): PermissionSettings {
+    if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(`The IT policy allows at most "${policyMaxMode(this.policy)}".`);
     if (conversationId) {
       if (mode) this.data.chatModes[conversationId] = mode;
       else delete this.data.chatModes[conversationId];
+    } else if (projectId) {
+      if (mode) this.data.projectModes[projectId] = mode;
+      else delete this.data.projectModes[projectId];
     } else {
       if (!mode) throw new PermissionRuleError("The default mode cannot be empty.");
       this.data.mode = mode;
@@ -138,10 +151,10 @@ export class PermissionEngine {
   }
 
   /** Creates a request; the returned promise settles when the user answers or the run is cancelled. */
-  ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk; once?: boolean } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
+  ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk; once?: boolean; alwaysAsk?: boolean } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
     const requestId = `perm_${ulid()}`;
     const decision = new Promise<PermissionDecision>((resolve) => {
-      this.pending.set(requestId, { conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", ...(info.once ? { once: true } : {}), resolve });
+      this.pending.set(requestId, { conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", ...(info.once ? { once: true } : {}), ...(info.alwaysAsk ? { alwaysAsk: true } : {}), resolve });
       signal?.addEventListener("abort", () => this.respond(requestId, "deny"), { once: true });
     });
     return { requestId, decision };
@@ -149,7 +162,8 @@ export class PermissionEngine {
 
   /**
    * The user's answer. "Allow for this chat" and "Always allow in this project" store a rule for the
-   * tool, except for classes that ask every time (destructive, execute): those count as Allow once.
+   * tool, except for calls that ask every time (destructive, execute, network, file-level host tools,
+   * MCP tools without annotations, ACP other / move): those count as Allow once.
    * `from` "device": a phone cannot store a project rule (only the desktop edits rules); it counts as Allow once.
    */
   respond(requestId: string, decision: PermissionDecision, from: "ui" | "device" = "ui"): boolean {
@@ -157,7 +171,7 @@ export class PermissionEngine {
     if (!p) return false;
     this.pending.delete(requestId);
     let d = decision;
-    if ((d === "allow_conversation" || d === "allow_project") && (!offersRemember(p.risk) || p.once)) d = "allow_once";
+    if ((d === "allow_conversation" || d === "allow_project") && (!offersRemember(p.risk, p.alwaysAsk) || p.once)) d = "allow_once";
     if (d === "allow_project" && (from === "device" || !p.projectId)) d = "allow_once";
     if (d === "allow_conversation") this.addRule({ effect: "allow", scope: "chat", conversationId: p.conversationId, tool: p.toolId }, "prompt");
     if (d === "allow_project") this.addRule({ effect: "allow", scope: "project", projectId: p.projectId!, tool: p.toolId }, "prompt");
@@ -190,12 +204,29 @@ export class PermissionEngine {
   }
 }
 
-/** Reads permissions.json leniently: a broken rule is dropped, not fatal. */
-function parseSettings(raw: unknown): PermissionSettings {
-  const o = (raw ?? {}) as Partial<PermissionSettings>;
-  const mode = PermissionModeSchema.safeParse(o.mode);
-  const chatModes: Record<string, PermissionMode> = {};
-  for (const [k, v] of Object.entries(o.chatModes ?? {})) if (PermissionModeSchema.safeParse(v).success) chatModes[k] = v as PermissionMode;
+/**
+ * Reads permissions.json leniently: a broken rule or mode is dropped, not fatal. An old mode id
+ * ("auto-writes") is read as its new one; `migrated` says the file should be written again.
+ */
+export function parseSettings(raw: unknown): { settings: PermissionSettings; migrated: boolean } {
+  const o = (raw ?? {}) as Partial<Record<keyof PermissionSettings, unknown>>;
+  let migrated = false;
+  const one = (v: unknown): PermissionMode | undefined => {
+    const m = parsePermissionMode(v);
+    if (m && m !== v) migrated = true;
+    return m;
+  };
+  const modes = (rec: unknown): Record<string, PermissionMode> => {
+    const out: Record<string, PermissionMode> = {};
+    if (rec && typeof rec === "object") for (const [k, v] of Object.entries(rec)) {
+      const m = one(v);
+      if (m) out[k] = m;
+    }
+    return out;
+  };
+  const mode = one(o.mode);
+  const chatModes = modes(o.chatModes);
+  const projectModes = modes(o.projectModes);
   const rules: PermissionRule[] = [];
   for (const r of Array.isArray(o.rules) ? o.rules : []) {
     if (!r || typeof r !== "object" || typeof r.id !== "string") continue;
@@ -204,15 +235,15 @@ function parseSettings(raw: unknown): PermissionSettings {
     if (!r.tool && !r.risk) continue;
     rules.push({ ...r, source: r.source === "prompt" ? "prompt" : "user" });
   }
-  return { mode: mode.success ? mode.data : "ask", chatModes, rules };
+  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules }, migrated };
 }
 
 function readPolicy(file?: string): PermissionPolicy {
   if (!file || !existsSync(file)) return {};
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { maxMode?: unknown };
-    const m = PermissionModeSchema.safeParse(raw.maxMode);
-    return m.success ? { maxMode: m.data, source: file } : { source: file };
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { maxMode?: unknown; autoApprove?: unknown };
+    const m = parsePermissionMode(raw.maxMode);
+    return { ...(m ? { maxMode: m } : {}), ...(raw.autoApprove === "off" || raw.autoApprove === "on" ? { autoApprove: raw.autoApprove } : {}), source: file };
   } catch {
     // A broken policy file is the strictest policy: Read-only.
     return { maxMode: "read-only", source: file };
