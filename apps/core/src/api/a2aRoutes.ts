@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_MAX_REQUEST_BYTES, A2A_PROTOCOL_VERSION, POLICY_OFF_MESSAGE, isA2aTerminal, parsePublishPath, publishedAgentCard, type A2aCallerKey, type PublishedAgent } from "@t3lab/protocol";
 import { A2A_SEND_WAIT_MS, A2aRpcError, type A2aPublishStore, type A2aTaskHost, type HostedTask } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
-import { SECURITY_HEADERS, originAllowed, type Caller } from "./web.js";
+import { SECURITY_HEADERS, originAllowed, safeUrl, type Caller } from "./web.js";
 
 export interface A2aRouteDeps {
   publish: A2aPublishStore;
@@ -55,7 +55,8 @@ function readBody(req: IncomingMessage): Promise<string> {
 
 /** Handles the request when it is an A2A route; returns false otherwise. */
 export function handleA2aRoute(req: IncomingMessage, res: ServerResponse, caller: Extract<Caller, { ok: true }>, d: A2aRouteDeps): boolean {
-  const path = new URL(req.url ?? "/", "http://localhost").pathname;
+  const path = safeUrl(req)?.pathname;
+  if (path === undefined) return false;
   const route = parsePublishPath(path);
   if (!route) return false;
   const on = d.allowed() && d.publish.settings().enabled;

@@ -690,20 +690,45 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     skillProposals,
     learning,
     close: async () => {
-      team.stop();
-      learning.close();
-      policyWatcher?.close();
-      if (discoveryFile) rmSync(discoveryFile, { force: true });
-      apsAuth.close();
-      a2aHost.stopWhere(() => true);
-      await server.close();
-      await runner.closeSessions();
-      await hubListener?.close();
-      await tools.stopAll();
-      await knowledge.stop();
-      await kb.close();
-      network.close();
-      db.close();
+      // Every step runs even when one before it throws, so agent processes and tool servers always
+      // end. The whole shutdown is given 8 s; after that the Core stops waiting.
+      const steps: [string, () => unknown][] = [
+        ["team", () => team.stop()],
+        ["learning", () => learning.close()],
+        ["policy watcher", () => policyWatcher?.close()],
+        ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
+        ["aps", () => apsAuth.close()],
+        ["a2a", () => a2aHost.stopWhere(() => true)],
+        ["server", () => server.close()],
+        ["agent sessions", () => runner.closeSessions()],
+        ["hub", () => hubListener?.close()],
+        ["tools", () => tools.stopAll()],
+        ["knowledge worker", () => knowledge.stop()],
+        ["knowledge base", () => kb.close()],
+        ["network", () => network.close()],
+        ["database", () => db.close()],
+      ];
+      const run = async () => {
+        for (const [name, step] of steps) {
+          try {
+            await step();
+          } catch (err) {
+            console.error(`[core] shutdown: ${name} failed:`, err);
+          }
+        }
+      };
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        run(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            console.error("[core] shutdown took longer than 8 s; leaving it");
+            resolve();
+          }, 8000);
+          timer.unref();
+        }),
+      ]);
+      clearTimeout(timer);
     },
   };
 }

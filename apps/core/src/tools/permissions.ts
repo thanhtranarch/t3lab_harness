@@ -154,8 +154,17 @@ export class PermissionEngine {
   ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk; once?: boolean; alwaysAsk?: boolean } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
     const requestId = `perm_${ulid()}`;
     const decision = new Promise<PermissionDecision>((resolve) => {
-      this.pending.set(requestId, { conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", ...(info.once ? { once: true } : {}), ...(info.alwaysAsk ? { alwaysAsk: true } : {}), resolve });
-      signal?.addEventListener("abort", () => this.respond(requestId, "deny"), { once: true });
+      // A run that is already cancelled gets its answer now: an abort event never fires again.
+      if (signal?.aborted) return resolve("deny");
+      const onAbort = () => void this.respond(requestId, "deny");
+      this.pending.set(requestId, {
+        conversationId, toolId, projectId: info.projectId ?? null, risk: info.risk ?? "write", ...(info.once ? { once: true } : {}), ...(info.alwaysAsk ? { alwaysAsk: true } : {}),
+        resolve: (d) => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve(d);
+        },
+      });
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
     return { requestId, decision };
   }
