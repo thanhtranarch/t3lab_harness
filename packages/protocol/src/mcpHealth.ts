@@ -1,18 +1,17 @@
 /**
- * Health of the MCP servers the Core runs, and a restart. The methods are registered with
- * open schemas; the work package that implements them writes the real ones in this file.
+ * Health of the MCP servers the Core runs, and a restart.
  */
 import { z } from "zod";
-
-const Open = z.object({}).passthrough();
+import type { ToolServerInfo } from "./tools.js";
 
 export const McpHealthRequestSchemas = {
-  "mcp.health": Open,
-  /** UI only. */
-  "mcp.restart": Open,
+  /** Every `mcp-stdio` / `mcp-http` server with its health. */
+  "mcp.health": z.object({}).passthrough(),
+  /** UI only. Stops the server and starts it again, whatever state it is in. */
+  "mcp.restart": z.object({ id: z.string().min(1) }),
 };
 
 export interface McpHealthResults {
-  "mcp.health": unknown;
-  "mcp.restart": unknown;
+  "mcp.health": ToolServerInfo[];
+  "mcp.restart": ToolServerInfo;
 }

@@ -75,6 +75,16 @@ export interface ToolServerInfo {
   toolCount: number;
   /** Host add-ins connected to a built-in bridge server (Revit), with the add-in version from their hello. */
   hosts?: { app: string; version: string; addinVersion?: string }[];
+  /** MCP servers (supervised): how often the Core started it again after it stopped or hung. */
+  restarts?: number;
+  /** When the status last changed (ISO time). */
+  since?: string;
+  /** The last error that stopped the server, if any. */
+  lastError?: string;
+  /** Round trip of the last health ping, in milliseconds. */
+  pingMs?: number;
+  /** The last lines the server wrote to stderr (at most 20, each cut at 500 characters). */
+  stderrTail?: string[];
 }
 
 /** A run in progress (`runs.active`). */
