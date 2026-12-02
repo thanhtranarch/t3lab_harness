@@ -4,7 +4,7 @@
  * offer and send, tells it what happened, and switches when it says so.
  */
 import {
-  ASKS_FOR_JSON, CODE_RUN_TOOL, CODE_SEARCH_TOOL, JUDGE_FORMAT, WINDOW_SHARE, MORE_TOOLS_SPEC, MORE_TOOLS_TOOL, READ_RESULT_SPEC, READ_RESULT_TOOL, VALIDATION_ERROR,
+  ASKS_FOR_JSON, CODE_RUN_TOOL, CODE_SEARCH_TOOL, JUDGE_FORMAT, WINDOW_SHARE, MORE_TOOLS_SPEC, MORE_TOOLS_TOOL, READ_RESULT_SPEC, READ_RESULT_TOOL, TOOLS_LOAD_TOOL, VALIDATION_ERROR,
   compactMessages, estimateMessages, estimateToolSpecs, invalidStructuredOutput, invalidToolInput, narrowTools, nextStronger, trimToolResults,
   type ChatMessage, type ModelSwitchReason, type PoolCandidate, type ToolSpec,
 } from "@t3lab/protocol";
@@ -18,7 +18,7 @@ function stableJson(v: unknown): string {
 }
 
 /** Tools the native agent answers itself: Auto's and CLI mode's savers, and Code Mode's search and run. */
-export const isHarnessTool = (name: string): boolean => name === MORE_TOOLS_TOOL || name === READ_RESULT_TOOL || name === CODE_SEARCH_TOOL || name === CODE_RUN_TOOL;
+export const isHarnessTool = (name: string): boolean => name === MORE_TOOLS_TOOL || name === READ_RESULT_TOOL || name === CODE_SEARCH_TOOL || name === CODE_RUN_TOOL || name === TOOLS_LOAD_TOOL;
 
 
 export class AutoRun {

@@ -480,7 +480,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
   toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined));
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined) });
+  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined), frequentTools: (projectId) => store.frequentTools(projectId) });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
 

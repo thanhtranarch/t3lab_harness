@@ -13,6 +13,8 @@ import {
   UNKNOWN_WINDOW,
   adaptiveKeepTurns,
   attachmentLimits,
+  loadedTools,
+  planToolLoading,
   modelKeyOf,
   pdfProviderLimits,
   toolsWindowWarning,
@@ -33,7 +35,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { NativeSettings } from "../agents/native.js";
-import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
+import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, eventToMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type ToolIndexInfo, type Turn } from "./assembly.js";
 import { materialize } from "./native.js";
 import type { BlobStore } from "../composer/blobs.js";
 import type { ResolveLimits } from "../composer/attachments.js";
@@ -88,6 +90,8 @@ export interface ContextDeps {
   blobs?: BlobStore;
   /** The skills index of a project (one line per skill), offered with the skills.use tool. */
   skillIndex?: (projectId: string | null) => string | undefined;
+  /** The tools a project uses most, most used first (always loaded when tools load on demand). */
+  frequentTools?: (projectId: string | null) => string[];
 }
 
 /** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
@@ -113,6 +117,8 @@ export interface PrepareInput {
   instructions?: string;
   toolResultChars?: number;
   tools?: ToolSpec[];
+  /** Tools on demand: the index sent with the tools. */
+  toolIndex?: ToolIndexInfo;
   signal?: AbortSignal;
 }
 
@@ -122,6 +128,8 @@ interface ConvState {
   summary?: string;
   coversToSeq: number;
   turns: Turn[];
+  /** Tools the chat called or loaded, summarised turns too (tools on demand stay loaded). */
+  used: Set<string>;
 }
 
 export class ContextEngine {
@@ -187,7 +195,7 @@ export class ContextEngine {
     if (!l.window) return undefined;
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: l.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: l.nativePdf });
     const lim = attachmentLimits({ window: l.window, usedTokens: a.tokens, assumed: l.source === "assumed", share: l.attachmentShare, fileShare: l.attachmentShare / 2 });
     return { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, window: l.window, ...(l.pdf ? { nativePdf: l.pdf } : {}) };
   }
@@ -211,10 +219,18 @@ export class ContextEngine {
       summary = p.summary;
       coversToSeq = p.coversToSeq;
     }
-    return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq) };
+    const used = loadedTools(events.flatMap((e) => eventToMessage(e) ?? []));
+    return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq), used };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
+  /** The tools the native agent would send in this chat: every tool, or the loaded ones and the index (toolLoading.ts). */
+  private planTools(s: ConvState): { tools: ToolSpec[]; toolIndex?: ToolIndexInfo } {
+    const all = this.d.toolSpecs?.() ?? [];
+    const plan = planToolLoading(all, { used: s.used, frequent: this.d.frequentTools?.(s.projectId) ?? [] });
+    return plan ? { tools: plan.offered, toolIndex: { text: plan.instructions, loaded: plan.loaded, indexed: plan.indexed } } : { tools: all };
+  }
+
+  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; toolIndex?: ToolIndexInfo; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
@@ -223,6 +239,7 @@ export class ContextEngine {
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,
       ...(o.tools ? { tools: o.tools } : {}),
+      ...(o.toolIndex ? { toolIndex: o.toolIndex } : {}),
       ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
       ...(o.pending?.length ? { pending: o.pending } : {}),
       ...(o.nativePdf ? { nativePdf: true } : {}),
@@ -251,7 +268,7 @@ export class ContextEngine {
 
   /** The messages for the next model call; summarises older turns first when the estimate is over the threshold. */
   async prepare(input: PrepareInput): Promise<ChatMessage[]> {
-    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}) };
+    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}), ...(input.toolIndex ? { toolIndex: input.toolIndex } : {}) };
     const w = await this.limitsOf(input.accountId, input.model, true);
     const opts = { ...base, nativePdf: w.nativePdf };
     let s = this.load(input.conversationId, undefined);
@@ -287,8 +304,8 @@ export class ContextEngine {
   async compactNow(input: { conversationId: string; accountId: string; model: string; signal?: AbortSignal }): Promise<{ compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string }> {
     const w = await this.limitsOf(input.accountId, input.model, true);
     const n = this.d.native?.();
-    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: w.nativePdf };
     const s = this.load(input.conversationId, undefined);
+    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: w.nativePdf };
     const a = this.build(s, opts);
     // Asked for by the user: keep only the minimum of recent turns whole.
     const keep = this.d.settings().keepTurns;
@@ -310,7 +327,7 @@ export class ContextEngine {
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
     const w = await this.limitsOf(q.accountId, q.model, false);
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
     const pendingTokens = a.blocks.filter((b) => b.pending).reduce((x, b) => x + b.tokens, 0);
     return this.snapshot(a, w, s, a.tokens - pendingTokens);
   }

@@ -751,6 +751,7 @@ export const vi: Catalogue = {
     bMemories: "Ghi nhớ",
     bSummary: "Tóm tắt các tin nhắn trước",
     bTools: "Định nghĩa công cụ",
+    toolsLoaded: "đã nạp {loaded} trên {indexed}; các công cụ còn lại nằm trong danh mục công cụ và được nạp khi mô hình cần",
     bHistory: "Hội thoại",
     bToolResults: "Kết quả công cụ",
     bAttachments: "Đính kèm",

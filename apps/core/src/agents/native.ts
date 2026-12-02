@@ -51,6 +51,11 @@ import {
   type PoolCandidate,
   type ToolCallPayload,
   type ToolResultPayload,
+  TOOLS_LOAD_TOOL,
+  loadedTools,
+  planToolLoading,
+  resolveToolLoad,
+  type ToolLoadPlan,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
@@ -63,7 +68,7 @@ import type { AutoPlanner } from "./autoModel.js";
 import { AutoRun, estimateRequest, isHarnessTool } from "./cascade.js";
 import { runScript } from "../code/sandbox.js";
 
-const HARNESS_LABEL: Record<string, string> = { [MORE_TOOLS_TOOL]: "More tools", [READ_RESULT_TOOL]: "Read more of a result", [CODE_SEARCH_TOOL]: "Find tools", [CODE_RUN_TOOL]: "Run script" };
+const HARNESS_LABEL: Record<string, string> = { [MORE_TOOLS_TOOL]: "More tools", [READ_RESULT_TOOL]: "Read more of a result", [CODE_SEARCH_TOOL]: "Find tools", [CODE_RUN_TOOL]: "Run script", [TOOLS_LOAD_TOOL]: "Load tools" };
 const HARNESS_ACTOR = (name: string): Actor => ({ kind: "tool", id: name, label: HARNESS_LABEL[name] ?? name });
 /** Code Mode: tools a script may not call (the harness's own, and the Hub's, which stay direct tools). */
 const NOT_FROM_SCRIPTS = /^(harness|hub)__/;
@@ -122,6 +127,8 @@ export interface NativeAgentOptions {
   autoPool?: ModelPool;
   /** CLI mode may run tools from scripts (Code Mode): the user's setting and the IT policy. Missing: on. */
   codeMode?: () => boolean;
+  /** The tools the chat's project uses most, most used first: always loaded when tools load on demand. */
+  frequentTools?: (conversationId: string) => string[];
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -170,6 +177,7 @@ export class NativeAgent implements AgentRuntime {
   private readonly planner: AutoPlanner | undefined;
   private readonly ownPool: ModelPool | undefined;
   private readonly codeMode: () => boolean;
+  private readonly frequentTools: (conversationId: string) => string[];
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -184,6 +192,7 @@ export class NativeAgent implements AgentRuntime {
     this.planner = opts.planner;
     this.ownPool = opts.autoPool;
     this.codeMode = opts.codeMode ?? (() => true);
+    this.frequentTools = opts.frequentTools ?? (() => []);
   }
 
   async start(): Promise<AgentSession> {
@@ -221,17 +230,29 @@ export class NativeAgent implements AgentRuntime {
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
     let instructions = instructionsFor(codeOn);
+    // Tools on demand (toolLoading.ts): with many tools, only the core set and the tools this chat
+    // loaded are sent, with an index of the rest and harness__tools_load. Code Mode has its own index.
+    let frequent: string[] = [];
+    try {
+      frequent = this.frequentTools(ctx.conversationId);
+    } catch (err) {
+      console.error(`[tools] could not read the project's frequent tools: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const planTools = (): ToolLoadPlan | undefined => (codeOn ? undefined : planToolLoading(specs, { used: loadedTools(ctx.history()), frequent }));
+    let loadPlan = planTools();
+    const withIndex = (text: string | undefined) => [text ?? "", loadPlan?.instructions ?? ""].filter((x) => x.trim()).join("\n\n");
 
     // Auto model: pick the cheapest pool model good enough for this message.
     const pool = fixed ? undefined : (given.autoPool ?? this.ownPool);
     let auto: AutoRun | undefined;
     if (pool) {
       if (!this.planner) return { finishReason: "error", failed: { code: "bad_request", message: "Auto model is not available in this Core. Pick a model.", retryable: false } };
-      const raw = withInstructions(ctx.history(), instructions ?? "");
+      const raw = withInstructions(ctx.history(), withIndex(instructions));
+      const sent = loadPlan?.offered ?? specs;
       // What cannot be summarised away: the instructions, the tool definitions and the new message.
       const lastUser = raw.map((m) => m.role as string).lastIndexOf("user");
       const keep = [...raw.filter((m) => m.role === "system"), ...(lastUser >= 0 ? [raw[lastUser]!] : [])];
-      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, specs), mustKeepTokens: estimateRequest(keep, specs), ...(codeOn ? { code: true } : {}) });
+      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, sent), mustKeepTokens: estimateRequest(keep, sent), ...(codeOn ? { code: true } : {}) });
       if ("error" in plan) return { finishReason: "error", failed: { code: "bad_request", message: plan.error, retryable: false } };
       auto = new AutoRun(plan, { uiBlocks: !!blocks, text: input.text, costOn: (c, tin, tout) => (c.local ? 0 : c.price ? costOf(c.price, tin, tout) : undefined) });
       const c = auto.current;
@@ -250,15 +271,17 @@ export class NativeAgent implements AgentRuntime {
     /** After a fallback, the rest of the turn stays on the account that answered (4.5). */
     let use: FallbackTarget = { accountId, model: input.model };
     /** The tools offered this model turn (Auto narrows them). */
-    let offered = specs;
+    let offered = loadPlan?.offered ?? specs;
     const history = async () => {
       let h: ChatMessage[];
       if (ctx.context) {
-        h = await ctx.context({ accountId: use.accountId, model: use.model, tools: offered, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
+        const toolIndex = loadPlan ? { text: loadPlan.instructions, loaded: loadPlan.loaded, indexed: loadPlan.indexed } : undefined;
+        h = await ctx.context({ accountId: use.accountId, model: use.model, tools: offered, ...(instructions !== undefined ? { instructions } : {}), ...(toolIndex ? { toolIndex } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
       } else {
         h = ctx.history();
         if (set) h = limitToolResults(h, set.toolResultChars);
-        if (instructions) h = withInstructions(h, instructions);
+        const text = withIndex(instructions);
+        if (text) h = withInstructions(h, text);
       }
       return h;
     };
@@ -374,7 +397,13 @@ export class NativeAgent implements AgentRuntime {
         return;
       }
       let text: string;
-      if (call.name === CODE_SEARCH_TOOL) {
+      let isError = false;
+      if (call.name === TOOLS_LOAD_TOOL) {
+        // Loading only changes which definitions the next request sends; the tools' own checks stay.
+        const r = resolveToolLoad(specs, call.args);
+        text = r.text;
+        isError = !r.loaded.length;
+      } else if (call.name === CODE_SEARCH_TOOL) {
         const a = (call.args ?? {}) as { query?: unknown; server?: unknown; limit?: unknown };
         text = searchTools(scriptable, { ...(typeof a.query === "string" ? { query: a.query } : {}), ...(typeof a.server === "string" ? { server: a.server } : {}), ...(typeof a.limit === "number" ? { limit: a.limit } : {}) });
       } else if (call.name === MORE_TOOLS_TOOL) {
@@ -386,7 +415,7 @@ export class NativeAgent implements AgentRuntime {
         const max = auto ? auto.plan.settings.savers.trimToolResultChars || 6000 : LEAN_READ_CHARS;
         text = typeof a.callId === "string" ? readResultPart(ctx.history(), a.callId, typeof a.offset === "number" && a.offset >= 0 ? Math.floor(a.offset) : 0, max) : "Give the callId of the result to read.";
       }
-      ctx.emit<ToolResultPayload>({ type: "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError: false, durationMs: 0 } });
+      ctx.emit<ToolResultPayload>({ type: isError ? "tool.error" : "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError, durationMs: Date.now() - t0 } });
     };
 
     // Grounded: search the knowledge bases with the question before the first model turn. With
@@ -422,11 +451,15 @@ export class NativeAgent implements AgentRuntime {
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
+      // Tools on demand: what this chat has loaded so far (a harness__tools_load of the last turn included).
+      loadPlan = planTools();
+      if (loadPlan) offered = loadPlan.offered;
       let messages = await history();
       // Auto: cut long results and summarise old turns first, then offer the tools (the result reader only once something was cut).
       if (auto) {
         messages = auto.prepare(messages).messages;
-        offered = codeOn ? [...direct, ...CODE_SPECS, ...(auto.wasCut ? [READ_RESULT_SPEC] : [])] : auto.tools(specs);
+        const read = auto.wasCut ? [READ_RESULT_SPEC] : [];
+        offered = codeOn ? [...direct, ...CODE_SPECS, ...read] : loadPlan ? [...loadPlan.offered, ...read] : auto.tools(specs);
       } else if (lean) {
         // The same savers as Auto, tighter: cut long results (readable on demand), summarise old turns sooner.
         const trimmed = trimToolResults(messages, LEAN_SAVERS.trimToolResultChars);
@@ -434,7 +467,7 @@ export class NativeAgent implements AgentRuntime {
         const c = compactMessages(trimmed.messages, { maxTokens: LEAN_SAVERS.compactAtTokens, keepRecent: LEAN_SAVERS.keepRecent, target: Math.floor(LEAN_SAVERS.compactAtTokens * 0.6), dropBlocks: leanDrop });
         leanDrop = c.dropBlocks;
         messages = c.messages;
-        const base = codeOn ? [...direct, ...CODE_SPECS] : leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
+        const base = codeOn ? [...direct, ...CODE_SPECS] : loadPlan ? loadPlan.offered : leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
         offered = leanCut && specs.length ? [...base, READ_RESULT_SPEC] : base;
       }
       if (nudge) {
@@ -597,7 +630,7 @@ export class NativeAgent implements AgentRuntime {
       // While Auto can still move up, a repeated call moves the run to a stronger model instead of stopping it.
       const canMove = () => !!auto && auto.next() !== undefined;
       for (const call of calls) {
-        if ((auto || lean) && isHarnessTool(call.name)) {
+        if (isHarnessTool(call.name) && (auto || lean || call.name === TOOLS_LOAD_TOOL)) {
           // The same script again and again is a loop, as for any tool.
           const looped = call.name === CODE_RUN_TOOL && lim.toolLoop ? loops.before(call) : undefined;
           if (looped && !canMove()) {
@@ -613,7 +646,7 @@ export class NativeAgent implements AgentRuntime {
           break;
         }
         const r = await ctx.runTool(call, model);
-        auto?.afterCall(call, offered.find((s) => s.name === call.name), r);
+        auto?.afterCall(call, specs.find((s) => s.name === call.name), r);
         const again = lim.toolLoop ? loops.after(call, r.isError) : undefined;
         if (again && !canMove()) g.stop("tool_loop", again);
         if (ctx.signal.aborted) break;

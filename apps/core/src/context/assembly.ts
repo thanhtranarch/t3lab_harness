@@ -112,6 +112,8 @@ export interface AssemblyInput {
   turns: Turn[];
   /** Tool definitions sent with the request; counted, not part of the messages. */
   tools?: ToolSpec[];
+  /** Tools on demand (toolLoading.ts): the index instructions, and how many tools are loaded and indexed. Counted with the tools. */
+  toolIndex?: ToolIndexInfo;
   /** Tool results longer than this are cut (agent profile). */
   toolResultChars?: number;
   /** Attachments in the composer, not sent yet: counted in their own block, not in the messages. */
@@ -123,6 +125,13 @@ export interface AssemblyInput {
 /** PDF parts as their text layer, for a model that does not read PDFs. */
 export function documentsAsText(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((m) => (m.parts.some((p) => p.type === "document") ? { ...m, parts: m.parts.map((p) => (p.type === "document" ? { type: "text" as const, text: p.fallbackText } : p)) } : m));
+}
+
+/** The tool index of a request whose tools load on demand. */
+export interface ToolIndexInfo {
+  text: string;
+  loaded: number;
+  indexed: number;
 }
 
 export interface Assembled {
@@ -145,6 +154,9 @@ export function assemble(input: AssemblyInput): Assembled {
   fixed("harness", "Harness instructions", input.harness);
   fixed("project", "Project instructions", input.project);
   fixed("skills", "Skills", input.skills);
+  // The tool index: stable for a chat (every tool of the run), so it stays in the cached prefix.
+  const index = input.toolIndex?.text.trim() ? sys(input.toolIndex.text) : undefined;
+  if (index) messages.push(index);
   if (input.memories.length) {
     const m = sys(memoriesText(input.memories));
     messages.push(m);
@@ -162,7 +174,13 @@ export function assemble(input: AssemblyInput): Assembled {
   const results = history.filter((m) => m.role === "tool");
   messages.push(...history);
   const tools = input.tools ?? [];
-  if (tools.length) blocks.push({ kind: "tools", label: "Tool definitions", tokens: estimateTools(tools), count: tools.length });
+  if (tools.length || index) {
+    const ti = input.toolIndex;
+    blocks.push({
+      kind: "tools", label: "Tool definitions", tokens: estimateTools(tools) + (index ? estimateMessage(index) : 0), count: tools.length,
+      ...(ti ? { loaded: ti.loaded, indexed: ti.indexed } : {}),
+    });
+  }
   // Attachments are part of their user message; the inspector shows them as their own block.
   const sent = input.turns.flatMap((t) => t.attachments ?? []);
   const one = (a: MessageAttachment) => (a.native && input.nativePdf ? a.native.tokens : estimateText(attachmentModelText(a)));
