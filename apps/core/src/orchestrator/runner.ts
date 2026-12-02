@@ -1192,11 +1192,21 @@ export class Runner {
     const delegated = tc.home.runId !== tc.base.runId;
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;
+    const card = { kind: "cloud_fallback" as const, from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) };
+    // An Auto-approve chat (the owner's decision, plan E.1): the mode grants it for this chat, and the
+    // trace says so. IT policy already left cloud accounts out when cloud fallback is off. A remote
+    // A2A caller's chat and a CLI call that may not use the chat's mode still ask at the PC.
+    if (!this.remoteChats.has(home) && !tc.askCap && this.permissions?.mode(home, projectId) === "auto-approve") {
+      const consentId = `consent_${ulid()}`;
+      const asked = this.bus.publish<ConsentRequestedPayload>({ ...where, type: "consent.requested", from: SYSTEM, to: USER, payload: { consentId, ...card } });
+      this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: SYSTEM, causedBy: asked.id, payload: { consentId, decision: "allow_chat", byMode: "auto-approve" } });
+      let granted = this.chatConsents.get(home);
+      if (!granted) this.chatConsents.set(home, (granted = new Set()));
+      granted.add(consentKey);
+      return "chat";
+    }
     const { consentId, decision } = fb.consents.ask(tc.signal);
-    const asked = this.bus.publish<ConsentRequestedPayload>({
-      ...where, type: "consent.requested", from: SYSTEM, to: USER,
-      payload: { consentId, kind: "cloud_fallback", from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) },
-    });
+    const asked = this.bus.publish<ConsentRequestedPayload>({ ...where, type: "consent.requested", from: SYSTEM, to: USER, payload: { consentId, ...card } });
     this.openConsents.set(consentId, asked);
     const resume = this.waitForUser(tc.run);
     let d: Awaited<typeof decision>;
