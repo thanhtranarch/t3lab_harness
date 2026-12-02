@@ -12,6 +12,7 @@ import { setPriority } from "node:os";
 import { createInterface } from "node:readline";
 import type { KnowledgeProgress, OcrStatus, WorkerExtra, WorkerExtraId } from "@t3lab/protocol";
 import { withNetworkEnv } from "../net/proxy.js";
+import { childEnv } from "../security/childEnv.js";
 
 export interface KnowledgeWorkerOptions {
   /** The worker project: pyproject.toml, uv.lock and src/. */
@@ -154,8 +155,9 @@ export class KnowledgeWorker {
     this.installing = (async () => {
       mkdirSync(this.opts.runtimesDir, { recursive: true });
       await this.stop();
+      // No keys of the app or the user: uv and the worker get the environment without secrets.
       const env = {
-        ...process.env,
+        ...childEnv(process.env),
         UV_PROJECT_ENVIRONMENT: this.venv,
         UV_PYTHON_INSTALL_DIR: join(this.opts.runtimesDir, "python"),
         UV_CACHE_DIR: join(this.opts.runtimesDir, "uv-cache"),
@@ -213,7 +215,7 @@ export class KnowledgeWorker {
       return Promise.reject(new Error(s.state === "not-installed" ? "The knowledge worker (OCR, the built-in embedding model, CAD/IFC formats) is not installed. Ask the user to install it in Connections, Knowledge worker." : s.detail ?? "OCR is not available"));
     }
     const cmd = this.opts.command ?? { program: this.python, args: ["-m", "t3lab_knowledge"] };
-    const spawnOpts: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: withNetworkEnv({ ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" }) };
+    const spawnOpts: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: withNetworkEnv(childEnv(process.env, { PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" })) };
     const p = spawn(cmd.program, cmd.args, spawnOpts);
     this.proc = p;
     this.stderrTail = [];

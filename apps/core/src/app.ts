@@ -1,10 +1,11 @@
-import { CloudProviders, takeCloudSecrets } from "./providers/cloudProviders.js";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { CloudProviders } from "./providers/cloudProviders.js";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
+import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
@@ -14,7 +15,7 @@ import { Runner } from "./orchestrator/runner.js";
 import { RunScheduler } from "./orchestrator/scheduler.js";
 import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
 import { OpsStore } from "./orchestrator/opsStore.js";
-import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
+import { ProviderRegistry, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
@@ -78,7 +79,7 @@ import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
-import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
+import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
 import { PolicyWatcher } from "./policy/watch.js";
@@ -195,6 +196,10 @@ export function toAcpMcp(servers: McpServerConfig[]) {
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
 export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promise<Core> {
+  // Every key the Shell passed (provider, server, A2A and tool keys, cloud credentials, the APS
+  // token, the proxy password) leaves process.env before anything can start a child process;
+  // the Core reads them from memory (security/secrets.ts). Children get only what they are given.
+  const taken = processSecrets();
   // The IT policy first: it decides what the rest may start (docs/it-deployment.md).
   const policyFiles = opts.policy || opts.db || cfg.dataDir === ":memory:" ? undefined : { machine: cfg.policyFile ?? null, user: userPolicyPath(cfg.dataDir) };
   const policy = new OrgPolicy(opts.policy ?? (policyFiles ? loadItPolicy(policyFiles) : undefined));
@@ -211,7 +216,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const network = new NetworkService({
     file: opts.network?.file !== undefined ? opts.network.file : memoryOnlyNet ? null : networkFile(cfg.dataDir),
     bundleFile: memoryOnlyNet ? null : join(cfg.dataDir, "network", "ca-bundle.pem"),
-    secrets: opts.network?.secrets ?? (memoryOnlyNet ? memorySink() : shellSecretSink()),
+    secrets: opts.network?.secrets ?? (memoryOnlyNet ? memorySink() : shellSecretSink(process.env, undefined, taken)),
     masker,
     policy: () => policy.proxy(),
     systemEnv: cfg.systemProxy ?? {},
@@ -222,15 +227,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   network.load();
   if (network.loadError) console.error(`[core] ${network.loadError}`);
   await network.apply();
-  const secrets = masker.wrap(opts.secrets ?? envSecrets());
-  // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
-  // They can be forgotten when the user clears or replaces a key (agents.setA2aKey).
-  const a2aSource = opts.secrets ?? takeA2aSecrets();
+  const secrets = masker.wrap(opts.secrets ?? taken);
+  // A2A keys can be forgotten when the user clears or replaces a key (agents.setA2aKey).
+  const a2aSource = opts.secrets ?? taken;
   const a2aSecrets = forgettable({ get: masker.wrap(a2aSource).get, forget: (n) => (a2aSource as { forget?: (n: string) => void }).forget?.(n) });
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));
-  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
+  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
   // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
@@ -308,7 +312,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const memoryOnly = !!opts.db || cfg.dataDir === ":memory:";
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
-    secrets: opts.aps?.secrets ?? shellSecretSink(),
+    secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     ...(opts.aps?.fetch ? { fetch: opts.aps.fetch } : {}),
@@ -414,6 +418,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
   }
   let corePort = 0; // known once the server listens
+  // What an agent gets on purpose (the `extra` of security/childEnv.ts). The rest of its environment is
+  // process.env, which holds no keys after start (processSecrets above), so no provider key reaches it.
   const agentEnv = (): Record<string, string> =>
     // Agents reach the harness tools through the t3lab CLI with the CLI token: it can call tools, never approve them.
     // cliAccess "off" (IT policy): agents get neither the token nor the CLI.
@@ -622,8 +628,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     if (cliOn && !opts.db && !discoveryFile) {
       mkdirSync(cfg.dataDir, { recursive: true });
       discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
-      writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
-      chmodSync(discoveryFile, 0o600);
+      // Written whole or not at all: a CLI reading it at the same moment never sees half a file.
+      const tmp = `${discoveryFile}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
+      chmodSync(tmp, 0o600);
+      renameSync(tmp, discoveryFile);
     } else if (!cliOn && discoveryFile) {
       rmSync(discoveryFile, { force: true });
       discoveryFile = undefined;

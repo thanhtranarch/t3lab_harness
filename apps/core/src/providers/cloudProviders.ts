@@ -1,24 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { CLOUD_KEY_PREFIX, CLOUD_PROVIDER_KINDS, CLOUD_PROVIDER_SECRETS as KEYS, CloudCredentialRefSchema, CloudCredentialSlotSchema, CloudProviderSettingsSchema, cloudCredentialName, type CloudProviderConnection, type CloudProviderKind, type CloudProviderSettings, type ProviderAdapter } from "@t3lab/protocol";
+import { CLOUD_PROVIDER_KINDS, CLOUD_PROVIDER_SECRETS as KEYS, CloudCredentialRefSchema, CloudCredentialSlotSchema, CloudProviderSettingsSchema, cloudCredentialName, type CloudProviderConnection, type CloudProviderKind, type CloudProviderSettings, type ProviderAdapter } from "@t3lab/protocol";
 import { AzureAdapter } from "./azure.js";
 import { BedrockAdapter } from "./bedrock.js";
 import type { ProviderRegistry, SecretSource } from "./registry.js";
 import { VertexAdapter, vertexOrigin } from "./vertex.js";
+import { isCloudSecretName, takeSecrets } from "../security/secrets.js";
 
 const LABELS = { bedrock: "Amazon Bedrock", vertex: "Google Vertex AI", azure: "Azure OpenAI" };
-const legacyKeys = new Set(Object.values(KEYS).flatMap((group) =>
-  Object.values(group).flatMap((names: readonly string[]) => names.flatMap((key) => [key, `${key}_ALT`]))));
 
-/** Keep provider secrets in the Core and out of the environment inherited by tools and agents. */
-export function takeCloudSecrets(): SecretSource {
-  const values = new Map<string, string>();
-  for (const [name, value] of Object.entries(process.env)) {
-    if (!legacyKeys.has(name) && !name.startsWith(CLOUD_KEY_PREFIX)) continue;
-    if (value) values.set(name, value);
-    delete process.env[name];
-  }
-  return { get: (name) => values.get(name) };
+/** Keep provider secrets in the Core and out of the environment inherited by tools and agents. The Core takes every secret at start (processSecrets); this is the cloud part alone. */
+export function takeCloudSecrets(env: NodeJS.ProcessEnv = process.env): SecretSource {
+  return takeSecrets(env, isCloudSecretName);
 }
 
 function devSettings(env: NodeJS.ProcessEnv): unknown[] {

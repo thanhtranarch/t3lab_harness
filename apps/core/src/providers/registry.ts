@@ -23,6 +23,7 @@ export interface SecretSource {
   get(name: string): string | undefined;
 }
 
+/** Reads an environment as it is (tests, tools). The Core reads the secrets it took out of process.env at start (security/secrets.ts). */
 export const envSecrets = (env: NodeJS.ProcessEnv = process.env): SecretSource => ({ get: (n) => env[n] || undefined });
 
 interface Entry {

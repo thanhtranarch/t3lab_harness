@@ -16,6 +16,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { childEnv } from "../security/childEnv.js";
 import type { UserToolNetwork, UserToolSandboxGuard, UserToolSandboxReport } from "@t3lab/protocol";
 
 export interface SandboxInput {
@@ -173,7 +174,7 @@ export function findBwrap(env: NodeJS.ProcessEnv = process.env): string | undefi
   for (const dir of (env.PATH ?? "").split(":")) {
     const p = `${dir}/bwrap`;
     if (!dir || !existsSync(p)) continue;
-    const r = spawnSync(p, ["--die-with-parent", "--unshare-all", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "true"], { stdio: "ignore", timeout: 5000 });
+    const r = spawnSync(p, ["--die-with-parent", "--unshare-all", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "true"], { stdio: "ignore", timeout: 5000, env: childEnv(env) });
     if (r.status === 0) bwrapProbe = p;
     break;
   }
