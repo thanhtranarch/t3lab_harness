@@ -1192,7 +1192,7 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Connections → Extensions */
 .ext { display: grid; gap: var(--t3-sp-4); justify-items: start; }
-.ext > .t3-table { width: 100%; }
+.ext > .t3-table, .ext > .conn-list { width: 100%; margin: 0; }
 .ext-card { width: 100%; display: grid; gap: var(--t3-sp-4); }
 .ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--t3-sp-4); }
@@ -1607,3 +1607,19 @@ body:has(.remote-pair) { overflow: auto; }
 .queue-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text); }
 .queue-edit { flex: 1 1 auto; height: 24px; }
 .queue-more { justify-self: start; }
+
+/* MCP servers: Installed / Browse, one row per server with a switch, details a click away. */
+.mcp-bar { display: flex; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
+.seg-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+.mcp-empty { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; padding: var(--t3-sp-5); margin-bottom: var(--t3-sp-4); border: 1px dashed var(--t3-line); border-radius: var(--t3-r-sm); }
+.mcp-empty p { margin: 0; }
+.conn-more-btn { gap: var(--t3-sp-2); }
+.conn-detail { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) 0 var(--t3-sp-2); }
+.conn-detail p { margin: 0; }
+.conn-detail-field { display: grid; gap: var(--t3-sp-2); max-width: 40ch; }
+.conn-detail-actions { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.tool-perms { display: grid; gap: var(--t3-sp-2); }
+.tool-perms ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px var(--t3-sp-6); }
+.tool-perms li { display: flex; justify-content: space-between; gap: var(--t3-sp-4); min-width: 0; font-size: var(--t3-fs-sm); padding: 2px 0; }
+.tool-perms li .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-perms-ask { color: var(--t3-text-2); white-space: nowrap; }

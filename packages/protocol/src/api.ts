@@ -597,6 +597,8 @@ export const RequestSchemas = {
   "extensions.save": z.object({ extension: ExtensionInputSchema }),
   "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
   "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
+  /** Turns a server on (started now) or off (stopped, kept in the list). */
+  "extensions.setEnabled": z.object({ id: z.string().min(1).max(40), enabled: z.boolean() }),
   /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
   "team.get": z.object({}),
   /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
@@ -962,6 +964,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "extensions.save": Extension;
   "extensions.remove": { ok: true };
   "extensions.restart": Extension;
+  "extensions.setEnabled": Extension;
   "team.get": TeamState;
   "team.set": TeamState;
   "team.sync": TeamState;

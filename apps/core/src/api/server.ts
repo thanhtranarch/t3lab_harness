@@ -220,7 +220,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Auto model: the Assistant's pool, savers, stats and answer votes.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
-  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled",
   // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
   "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test",
   // Model prices change what runs may cost and what the router picks.
@@ -1718,14 +1718,21 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "extensions.test":
         case "extensions.save":
         case "extensions.remove":
-        case "extensions.restart": {
+        case "extensions.restart":
+        case "extensions.setEnabled": {
           if (!d.extensions) throw new RpcFailure("internal", "Extensions are not available");
           if (method === "extensions.test" || method === "extensions.save" || method === "extensions.restart") policy.require(policy.extensions());
+          // Turning a server on starts a program: the IT policy decides. Turning it off is always allowed.
+          if (method === "extensions.setEnabled" && RequestSchemas["extensions.setEnabled"].parse(raw).enabled) policy.require(policy.extensions());
           try {
             if (method === "extensions.list") return d.extensions.list();
             if (method === "extensions.test") return await d.extensions.test(RequestSchemas["extensions.test"].parse(raw).extension);
             if (method === "extensions.save") return await d.extensions.save(RequestSchemas["extensions.save"].parse(raw).extension);
             if (method === "extensions.restart") return await d.extensions.restart(RequestSchemas["extensions.restart"].parse(raw).id);
+            if (method === "extensions.setEnabled") {
+              const q = RequestSchemas["extensions.setEnabled"].parse(raw);
+              return await d.extensions.setEnabled(q.id, q.enabled);
+            }
             await d.extensions.remove(RequestSchemas["extensions.remove"].parse(raw).id);
             return { ok: true };
           } catch (err) {

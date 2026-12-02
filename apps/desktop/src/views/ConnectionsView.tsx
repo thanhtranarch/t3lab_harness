@@ -11,8 +11,7 @@ import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
-import { McpCatalogPanel } from "./McpCatalogPanel";
-import { ExtensionsPanel } from "./ExtensionsPanel";
+import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
@@ -432,14 +431,11 @@ export function ConnectionsView() {
   const mcpSection = () => (
     <>
       <Lead text={t("nav.mcpLead")} more={t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })} />
-      <PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
-        {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
-      </PolicyNote>
-      <McpCatalogPanel onChange={loadTools} />
-      <h2 className="t3-title section" id="extensions">{t("conn.yourMcp")}</h2>
-      <Lead text={t("conn.yourMcpLead")} />
-      <PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>
-      <ExtensionsPanel onChange={loadTools} locked={pol?.extensions === "off"} />
+      <McpServersPanel tools={tools} onChange={loadTools} extensionsLocked={pol?.extensions === "off"}
+        catalogNote={<PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
+          {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
+        </PolicyNote>}
+        ownNote={<PolicyNote state={policy} show={pol?.extensions === "off"}>{t("policy.extensionsOff")}</PolicyNote>} />
     </>
   );
 

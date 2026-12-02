@@ -1,7 +1,8 @@
-import { EXTENSION_HOSTS, EXTENSION_TEMPLATES, splitCommandLine, toExtensionId, type Extension, type ExtensionHost, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
+import { EXTENSION_HOSTS, EXTENSION_TEMPLATES, splitCommandLine, toExtensionId, type Extension, type ExtensionHost, type ExtensionInput, type ExtensionTestResult, type ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { ToolPerms } from "./McpCatalogPanel";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
@@ -61,8 +62,13 @@ function envOf(text: string): Record<string, string> {
  * mcp.json. Paste the config from the server's README (Claude Desktop, Cursor or VS Code) or a
  * command, test it, tick the tools that may run without asking, and add it. It starts at once.
  */
-/** `locked`: the IT policy turned extensions off; servers can be removed, not added or restarted. */
-export function ExtensionsPanel({ onChange, locked = false }: { onChange: () => void; locked?: boolean }) {
+/**
+ * `locked`: the IT policy turned extensions off; servers can be turned off and removed, not added,
+ * turned on or restarted. `addSignal`: a change opens the add form (a button elsewhere on the page).
+ * Each server is one row with an on/off switch; Details shows its command, its tools (runs at once
+ * or asks first) and Restart, Edit and Remove.
+ */
+export function ExtensionsPanel({ onChange, locked = false, tools = [], addSignal = 0, noAddButton = false }: { onChange: () => void; locked?: boolean; tools?: ToolInfo[]; addSignal?: number; noAddButton?: boolean }) {
   const t = useT();
   const core = useCore();
   const [items, setItems] = useState<Extension[]>([]);
@@ -76,9 +82,13 @@ export function ExtensionsPanel({ onChange, locked = false }: { onChange: () => 
   const [read, setRead] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const [details, setDetails] = useState<string>();
 
   const refresh = useCallback(() => void core.call("extensions.list", {}).then(setItems).catch(() => {}), [core]);
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    if (addSignal && !locked) setOpen(true);
+  }, [addSignal, locked]);
 
   const useUrl = !!form.url.trim();
   const input = (): ExtensionInput => ({
@@ -156,27 +166,44 @@ export function ExtensionsPanel({ onChange, locked = false }: { onChange: () => 
           {items.map((x) => {
             const cmd = x.url ?? [x.command, ...x.args].join(" ");
             return (
-              <li key={x.id} className="conn-row">
+              <li key={x.id} className="conn-row" data-ext={x.id}>
                 <span className="conn-name">
                   <span title={x.label}>{x.label}</span>
-                  <span className="conn-name-sub">{t(HOST_LABEL[x.host])}</span>
+                  <span className="conn-name-sub">{t("mcp.byYou")}</span>
                 </span>
                 <span className="conn-state">
-                  <span className={`t3-status ${STATUS[x.status][0]}`} title={x.detail}>{x.detail ?? t(STATUS[x.status][1])}</span>
-                  <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>
+                  <span className={`t3-status ${x.disabled ? "t3-status--ring" : STATUS[x.status][0]}`} title={x.detail}>{x.disabled ? t("mcp.off") : x.detail ?? t(STATUS[x.status][1])}</span>
+                  {!x.disabled && <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>}
                 </span>
                 <span className="conn-actions">
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
-                  <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); refresh(); onChange(); })}>{t("common.remove")}</button>
+                  <button type="button" className="t3-switch" role="switch" aria-checked={!x.disabled} aria-label={t("mcp.switchFor", { name: x.label })}
+                    disabled={!!busy || (locked && !!x.disabled)}
+                    onClick={() => void act(`toggle:${x.id}`, async () => { await core.call("extensions.setEnabled", { id: x.id, enabled: !!x.disabled }); refresh(); onChange(); })} />
+                  <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost conn-more-btn" aria-expanded={details === x.id} onClick={() => setDetails((d) => (d === x.id ? undefined : x.id))}>
+                    {t("summary.details")}<i className={`codicon codicon-chevron-${details === x.id ? "up" : "down"}`} aria-hidden="true" />
+                  </button>
                 </span>
                 <div className="conn-sub"><span className="conn-line t3-data" title={cmd}>{cmd}</span></div>
+                {details === x.id && (
+                  <div className="conn-more conn-detail">
+                    <span className="catalog-badges">
+                      <span className="t3-faint">{t(HOST_LABEL[x.host])}</span>
+                      <span className="t3-chip">{x.url ? "HTTP" : "stdio"}</span>
+                    </span>
+                    {x.disabled ? <p className="t3-faint hint">{t("mcp.noTools")}</p> : <ToolPerms tools={tools.filter((tool) => tool.server === x.id)} />}
+                    <div className="conn-detail-actions">
+                      {!x.disabled && <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>}
+                      <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
+                      <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); setDetails(undefined); refresh(); onChange(); })}>{t("common.remove")}</button>
+                    </div>
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      {!open && !locked && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
+      {!open && !locked && !noAddButton && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
 
       {open && (
         <section className="t3-card ext-card">

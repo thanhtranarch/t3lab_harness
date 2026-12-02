@@ -63,6 +63,32 @@ describe("Extensions", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).extensions).toEqual([]);
   }, 30_000);
 
+  it("turns a server off (stopped, kept, offered to nobody, still off after an edit or a restart of the Core) and on again", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-ext-"));
+    const file = join(dir, "extensions.json");
+    const tools = new ToolHost();
+    const ext = new ExtensionStore({ tools, file, reservedIds: () => [] });
+    await ext.save(input());
+    const off = await ext.setEnabled("my-revit", false);
+    expect(off).toMatchObject({ id: "my-revit", disabled: true, status: "stopped", toolCount: 0 });
+    expect(tools.serverInfo()).toEqual([]);
+    expect(ext.agentServers()).toEqual([]);
+    expect(JSON.parse(readFileSync(file, "utf8")).extensions[0]).toMatchObject({ id: "my-revit", disabled: true });
+    expect((await ext.save(input({ label: "Renamed" })))).toMatchObject({ label: "Renamed", disabled: true, status: "stopped" });
+
+    const tools2 = new ToolHost();
+    const ext2 = new ExtensionStore({ tools: tools2, file, reservedIds: () => [] });
+    ext2.load();
+    expect(tools2.serverInfo()).toEqual([]);
+
+    const on = await ext.setEnabled("my-revit", true);
+    expect(on).toMatchObject({ status: "ready", toolCount: 2 });
+    expect(on.disabled).toBeUndefined();
+    expect(ext.agentServers()).toHaveLength(1);
+    await ext.remove("my-revit");
+    await expect(ext.setEnabled("my-revit", true)).rejects.toThrow(/No extension/);
+  }, 30_000);
+
   it("refuses ids that mcp.json or the catalogue use, and unknown ids", async () => {
     const ext = new ExtensionStore({ tools: new ToolHost(), file: null, reservedIds: () => ["t3lab-revit-mcp"] });
     await expect(ext.save(input({ id: "t3lab-revit-mcp" }))).rejects.toThrow(/already used/);
