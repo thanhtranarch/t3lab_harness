@@ -18,6 +18,7 @@
 import { z } from "zod";
 import { ChecksSchema } from "./checks.js";
 import { EXTENSION_ID } from "./extensions.js";
+import type { ScanFinding } from "./scan.js";
 import { PriceTableSchema } from "./pricing.js";
 import { MAX_SKILL_CHARS, SkillArgumentSchema } from "./skills.js";
 
@@ -201,6 +202,12 @@ export interface TeamConflict {
   winnerAt?: string;
   /** The file on this PC that holds the copy. */
   file?: string;
+  /**
+   * Held: the team's version was not applied because the scanner (9.5) found something in it. It is
+   * used only when the user accepts it anyway (team.conflict "use" with acceptFlagged), in any role.
+   */
+  held?: boolean;
+  flags?: ScanFinding[];
 }
 
 /** A file in the team folder that was not used, and why. */

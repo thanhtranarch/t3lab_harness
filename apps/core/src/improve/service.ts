@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import { DrawingIndex } from "../drawings/index.js";
@@ -220,7 +220,9 @@ export class ImproveService {
   /** Real use, from the event store: time and tokens per model, time and errors per tool. */
   stats(days: number): PerfStats {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error", "model.response"], since);
+    const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error", "model.response", "learning.reviewed"], since);
+    // The learning review's own calls (7.6): not runs, so counted apart.
+    const learning = { reviews: 0, tokensIn: 0, tokensOut: 0, memories: 0, skills: 0 };
     const started = new Map<string, { key: string; ts: number }>();
     const models = new Map<string, { ms: number[]; tin: number; tout: number; errors: number }>();
     const tools = new Map<string, { ms: number[]; errors: number }>();
@@ -244,6 +246,13 @@ export class ImproveService {
           r.tin += f.inputTokens ?? 0;
           r.tout += f.outputTokens ?? 0;
         }
+      } else if (e.type === "learning.reviewed") {
+        const p = e.payload as LearningReviewedPayload;
+        learning.reviews++;
+        learning.tokensIn += p.inputTokens;
+        learning.tokensOut += p.outputTokens;
+        if (p.memoryId) learning.memories++;
+        if (p.skillProposalId) learning.skills++;
       } else if (e.type === "model.response") {
         const p = e.payload as ModelResponsePayload;
         const r = row(requests, p.model, () => ({ queued: [], ttft: [], tps: [] }));
@@ -265,6 +274,7 @@ export class ImproveService {
     return {
       since,
       runs,
+      ...(learning.reviews ? { learning } : {}),
       models: [...models]
         .map(([k, v]) => {
           const r = toRow(k, v.ms, v.errors, v.tin, v.tout);

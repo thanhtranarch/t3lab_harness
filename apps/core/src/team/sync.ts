@@ -36,6 +36,10 @@ import {
   type ItPolicy,
   type TeamAuthor,
   type TeamConflict,
+  CREDENTIAL_PATTERNS,
+  scanLine,
+  scanRefusal,
+  scanValues,
   type TeamEnvelope,
   type TeamExtensionData,
   type TeamItemInfo,
@@ -106,18 +110,6 @@ interface ConflictFile extends TeamConflict {
   data: unknown;
 }
 
-/** Values that look like keys, even when the Core has never read them. */
-const KEY_PATTERNS: [RegExp, string][] = [
-  [/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/, "an API key (sk-…)"],
-  [/\bAKIA[0-9A-Z]{16}\b/, "an AWS access key"],
-  [/\bAIza[0-9A-Za-z_-]{35}\b/, "a Google API key"],
-  [/\bgh[pousr]_[A-Za-z0-9]{30,}/, "a GitHub token"],
-  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, "a Slack token"],
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key"],
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/i, "a Bearer token"],
-  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, "a signed token (JWT)"],
-  [/\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*\S{6,}/i, "a password or key"],
-];
 
 function strings(v: unknown, out: string[] = []): string[] {
   if (typeof v === "string") out.push(v);
@@ -134,7 +126,7 @@ export function whyNotShareable(data: unknown, opts: { isSecret?: (s: string) =>
   const paths = (opts.localPaths ?? []).filter((p) => p.length >= 4).map((p) => p.replace(/[\\/]+$/, "").toLowerCase());
   for (const s of strings(data)) {
     if (opts.isSecret?.(s)) return "it holds a key or password this app uses";
-    for (const [re, what] of KEY_PATTERNS) if (re.test(s)) return `it looks like it holds ${what}`;
+    for (const [re, what] of CREDENTIAL_PATTERNS) if (re.test(s)) return `it looks like it holds ${what}`;
     const low = s.toLowerCase();
     const both = [low, low.replace(/\//g, "\\"), low.replace(/\\/g, "/")];
     for (const p of paths) if (both.some((x) => x.includes(p) || x.includes(p.replace(/\\/g, "/")))) return `it holds a folder of this PC (${p})`;
@@ -357,14 +349,23 @@ export class TeamSync {
     writeFileSync(join(this.o.conflictsDir, `${id}.json`), JSON.stringify(full, null, 1));
   }
 
-  resolveConflict(id: string, action: "use" | "dismiss"): TeamState {
+  resolveConflict(id: string, action: "use" | "dismiss", acceptFlagged = false): TeamState {
     const c = this.conflicts().find((x) => x.id === id);
     if (!c) throw new TeamError("not_found", "This conflict copy is gone.");
     if (action === "use") {
-      if (this.role() !== "publish") throw new TeamError("bad_request", "In Follow the team's version always wins. Ask a lead to publish this version.");
+      // A team version the scanner held (9.5) needs the user's "Accept anyway", and is then used in any role.
+      if (c.held && !acceptFlagged) throw new TeamError("bad_request", scanRefusal(c.flags ?? [], "this team item"));
+      if (!c.held && this.role() !== "publish") throw new TeamError("bad_request", "In Follow the team's version always wins. Ask a lead to publish this version.");
       const a = this.adapter(c.kind);
       if (!a || a.offerOnly) throw new TeamError("bad_request", "This copy cannot be used here.");
       a.apply(c.key, c.data, c.label);
+      // The team's version, now used here: not a change of this PC's own.
+      const st = this.s.items[`${c.kind}/${c.key}`];
+      if (c.held && st && st.hash === teamHash(c.data)) {
+        const now = a.list().get(c.key);
+        st.localHash = now ? teamHash(now.data) : undefined;
+        this.save();
+      }
     }
     if (this.o.conflictsDir) rmSync(join(this.o.conflictsDir, `${id}.json`), { force: true });
     else this.mem.delete(id);
@@ -566,8 +567,18 @@ export class TeamSync {
       st = undefined;
     }
     const record = (e: TeamEnvelope, localHash: string | undefined) => void (this.s.items[id] = { version: e.version, hash: e.hash, ...(localHash !== undefined ? { localHash } : {}) });
+    // The scanner (9.5) on what arrives: a flagged version is held as a copy, not applied, until the user accepts it.
+    const flagged = (e: TeamEnvelope) => (e.deleted || a.offerOnly ? undefined : scanValues(e.data).findings);
     const take = (e: TeamEnvelope) => {
       if (a.offerOnly) return record(e, st?.localHash ?? lh);
+      const flags = flagged(e);
+      if (flags?.length) {
+        this.keepCopy({ kind: a.kind, key, label: e.label, copyOf: "theirs", copyBy: e.by, copyAt: e.at, winnerBy: this.me, winnerAt: this.now().toISOString(), data: e.data, held: true, flags });
+        r.problems.push({ file: rel, message: `Held, not used: ${scanLine(flags)}. Check it in Settings → Team and accept it anyway if it is fine.` });
+        r.conflicts++;
+        // Recorded as seen, so it is not held again at every sync; this PC keeps its own version.
+        return record(e, st?.localHash ?? lh);
+      }
       if (e.deleted) {
         if (l) a.remove(key);
         record(e, undefined);
@@ -581,7 +592,7 @@ export class TeamSync {
     const lastSyncMs = this.s.lastSync ? Date.parse(this.s.lastSync.at) : 0;
     const localTime = () => l?.changedAt ?? lastSyncMs;
     const copyMine = (e: TeamEnvelope) => {
-      if (!l || a.offerOnly) return;
+      if (!l || a.offerOnly || flagged(e)?.length) return;
       this.keepCopy({ kind: a.kind, key, label: l.label, copyOf: "mine", copyBy: this.me, ...(l.changedAt ? { copyAt: new Date(l.changedAt).toISOString() } : {}), winnerBy: e.by, winnerAt: e.at, data: l.data });
       r.conflicts++;
     };

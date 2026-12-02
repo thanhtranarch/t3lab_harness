@@ -18,10 +18,11 @@ import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
 import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
-import { SkillInputSchema, type Skill } from "./skills.js";
+import { SkillInputSchema, type Skill, type SkillProposal } from "./skills.js";
+import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
-import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
+import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
@@ -153,8 +154,9 @@ export const RequestSchemas = {
   "conversation.list": z.object({ projectId: z.string().optional() }),
   "conversation.search": z.object({ projectId: z.string().min(1).max(100), query: z.string().trim().min(1).max(200) }),
   "project.list": z.object({}),
-  "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional() }),
-  "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional() }),
+  /** Instructions with scanner findings (9.5) are refused unless `acceptFlagged` (the user's "Save anyway"). */
+  "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional(), acceptFlagged: z.boolean().optional() }),
+  "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional(), acceptFlagged: z.boolean().optional() }),
   /** Deletes a project with its knowledge bases and project memories; its chats stay, without a project. The last project cannot be deleted. Files on disk are not touched. */
   "project.delete": z.object({ id: z.string().min(1).max(100) }),
   "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
@@ -336,10 +338,21 @@ export const RequestSchemas = {
   "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
-  /** Creates or replaces a user or project skill file. User only. */
-  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional() }),
+  /**
+   * Creates or replaces a user or project skill file. User only. With `proposalId` it applies an
+   * agent's proposal (the skill may be edited first) and records it as applied in its chat; a
+   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`.
+   */
+  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional() }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
+  /** Skill proposals of agents that wait for the user (this project's and those without a project), oldest first. User only. */
+  "skills.proposals": z.object({ projectId: z.string().optional() }),
+  /** Rejects an agent's skill proposal: nothing is written. User only. */
+  "skills.rejectProposal": z.object({ id: z.string().min(1).max(100) }),
+  /** The post-run learning review (7.6): off by default. User only. */
+  "learning.settings": z.object({}),
+  "learning.setSettings": z.object({ settings: LearningSettingsSchema }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** PDF files in the project folder (all subfolders). */
@@ -516,15 +529,33 @@ export const RequestSchemas = {
     status: z.enum(MEMORY_STATUSES).default("active"),
     source: z.object({ conversationId: z.string(), messageId: z.string() }).optional(),
   }),
-  /** Edits, accepts (status active) or archives a memory. UI; a device with approve may only accept a proposal. */
+  /**
+   * Edits, accepts (status active), pins or archives a memory. UI; a device with approve may only
+   * accept a proposal. Accepting a proposal with scanner findings (9.5) needs `acceptFlagged`.
+   */
   "memory.update": z.object({
     id: z.string(),
     projectId: z.string().nullable().optional(),
     kind: z.enum(MEMORY_KINDS).optional(),
     body: z.string().trim().min(1).max(MAX_MEMORY_CHARS).optional(),
     status: z.enum(MEMORY_STATUSES).optional(),
+    pinned: z.boolean().optional(),
+    acceptFlagged: z.boolean().optional(),
   }),
   "memory.delete": z.object({ id: z.string() }),
+  /**
+   * "Consolidate": a proposal that merges the project's active memories into fewer, shorter ones
+   * (a model from the live list when given or set for the learning review, else near-duplicates
+   * folded without a model). Nothing is written. UI only.
+   */
+  "memory.consolidate": z.object({ projectId: z.string().min(1).max(100), accountId: z.string().max(200).optional(), model: z.string().max(300).optional() }),
+  /** Applies a consolidation the user reviewed: adds the merged memories, archives the ones they replace. UI only. */
+  "memory.applyConsolidation": z.object({
+    projectId: z.string().min(1).max(100),
+    merged: z.array(z.object({ kind: z.enum(MEMORY_KINDS), body: z.string().trim().min(1).max(MAX_MEMORY_CHARS), scope: z.enum(["project", "global"]).default("project") })).max(100),
+    archive: z.array(z.string().min(1).max(100)).max(500),
+    acceptFlagged: z.boolean().optional(),
+  }),
   /**
    * What the next request of the native agent would hold, per block (Context Inspector,
    * context meter). Pure estimate: no provider call. UI only.
@@ -573,7 +604,7 @@ export const RequestSchemas = {
   /** Pulls (and, for a publisher, pushes) now. UI token only. */
   "team.sync": z.object({}),
   /** A conflict copy: "use" writes it on this PC (a publisher then shares it), "dismiss" deletes the copy. */
-  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]) }),
+  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]), acceptFlagged: z.boolean().optional() }),
   /** Adds an extension the team offers, after the user clicked Add. Secrets (env values, headers) are left empty. */
   "team.addExtension": z.object({ id: z.string().min(1).max(40) }),
   /** Agent router (P1): the routing table and the latest comparison. UI token only. */
@@ -909,6 +940,12 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "memory.create": Memory;
   "memory.update": Memory;
   "memory.delete": { ok: boolean };
+  "memory.consolidate": MemoryConsolidation;
+  "memory.applyConsolidation": { added: number; archived: number };
+  "skills.proposals": SkillProposal[];
+  "skills.rejectProposal": SkillProposal;
+  "learning.settings": { settings: LearningSettings; defaults: LearningSettings };
+  "learning.setSettings": LearningSettings;
   "context.inspect": ContextSnapshot;
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };

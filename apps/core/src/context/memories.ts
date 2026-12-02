@@ -2,25 +2,31 @@
  * Memories (7.1, 7.5): short facts the user wrote or confirmed. Only active ones
  * are sent to the model. Nothing here writes a memory on its own.
  */
-import type { Memory, MemoryKind, MemoryStatus } from "@t3lab/protocol";
+import { scanText, type Memory, type MemoryKind, type MemoryStatus } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
 interface MemoryRow {
   id: string; project_id: string | null; kind: string; body: string; status: string;
-  source_conversation_id: string | null; source_message_id: string | null; created_at: string; updated_at: string;
+  source_conversation_id: string | null; source_message_id: string | null; created_at: string; updated_at: string; pinned?: number;
 }
 
-const toMemory = (r: MemoryRow): Memory => ({
+/** Findings of the scanner (9.5) are worked out on read: the body is what is checked, whoever wrote it. */
+const toMemory = (r: MemoryRow): Memory => {
+  const flags = scanText(r.body).findings;
+  return {
   id: r.id,
   projectId: r.project_id,
   kind: r.kind as MemoryKind,
   body: r.body,
   status: r.status as MemoryStatus,
   ...(r.source_conversation_id && r.source_message_id ? { source: { conversationId: r.source_conversation_id, messageId: r.source_message_id } } : {}),
+  ...(r.pinned ? { pinned: true } : {}),
+  ...(flags.length ? { flags } : {}),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
-});
+  };
+};
 
 export interface NewMemory {
   projectId: string | null;
@@ -65,7 +71,7 @@ export class MemoryStore {
     return this.list(projectId, "active");
   }
 
-  update(id: string, patch: { projectId?: string | null; kind?: MemoryKind; body?: string; status?: MemoryStatus }): Memory | undefined {
+  update(id: string, patch: { projectId?: string | null; kind?: MemoryKind; body?: string; status?: MemoryStatus; pinned?: boolean }): Memory | undefined {
     const cur = this.get(id);
     if (!cur) return undefined;
     const next = {
@@ -73,8 +79,9 @@ export class MemoryStore {
       kind: patch.kind ?? cur.kind,
       body: patch.body?.trim() ?? cur.body,
       status: patch.status ?? cur.status,
+      pinned: patch.pinned ?? !!cur.pinned,
     };
-    this.db.prepare("UPDATE memory SET project_id = ?, kind = ?, body = ?, status = ?, updated_at = ? WHERE id = ?").run(next.projectId, next.kind, next.body, next.status, this.now().toISOString(), id);
+    this.db.prepare("UPDATE memory SET project_id = ?, kind = ?, body = ?, status = ?, pinned = ?, updated_at = ? WHERE id = ?").run(next.projectId, next.kind, next.body, next.status, next.pinned ? 1 : 0, this.now().toISOString(), id);
     return this.get(id);
   }
 

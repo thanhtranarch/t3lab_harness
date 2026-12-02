@@ -1033,6 +1033,23 @@ export class KnowledgeService {
     return { documentId: d.id, path: d.path, tables: t?.tables ?? [], scanned: t?.scanned ?? [] };
   }
 
+  /**
+   * Vectors for memory retrieval (7.3) from the embedding model a knowledge base of the project
+   * already uses, only when that model runs on this PC or the LAN: memories never go to a cloud
+   * embedding endpoint for this. Undefined when the project has no such model.
+   */
+  async embedLocal(projectId: string, texts: string[], kind: "query" | "passage", signal?: AbortSignal): Promise<{ model: string; vectors: number[][] } | undefined> {
+    const rows = this.db.prepare("SELECT * FROM kb WHERE project_id = ? AND embedding_json IS NOT NULL ORDER BY created_at").all(projectId) as unknown as KbRow[];
+    for (const r of rows) {
+      const emb = embeddingOf(r);
+      if (!emb || (emb.where !== "this-pc" && emb.where !== "lan")) continue;
+      if (emb.accountId === LOCAL_EMBEDDING_ACCOUNT ? !this.local : !this.providers?.get(emb.accountId)?.embed) continue;
+      const vectors = await this.embedTexts(emb, texts, kind, signal);
+      return vectors.length === texts.length ? { model: `${emb.accountId}|${emb.model}`, vectors } : undefined;
+    }
+    return undefined;
+  }
+
   /** The query vector of a base's model (the probe): goes where the model is, like a search. */
   async embedQuery(kbId: string, text: string, signal?: AbortSignal): Promise<number[]> {
     const emb = embeddingOf(this.kbRow(kbId));
