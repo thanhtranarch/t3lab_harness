@@ -2,9 +2,9 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { McpCatalogItem, McpCatalogSources } from "@t3lab/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
@@ -23,8 +23,25 @@ function tmp(prefix = "t3-pkg-") {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+const WIN = process.platform === "win32";
+const preload = fileURLToPath(new URL("./fixtures/fake-uv-preload.mjs", import.meta.url));
+// On Windows the fake uv is the node binary with fixtures/fake-uv-preload.mjs preloaded: a sh stub cannot be
+// spawned there. The server the fake installs is a sh script too, so the steps that start it are skipped on Windows.
+let savedNodeOptions: string | undefined;
+beforeAll(() => {
+  if (!WIN) return;
+  savedNodeOptions = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = `--import ${pathToFileURL(preload).href}`;
+});
+afterAll(() => {
+  if (!WIN) return;
+  if (savedNodeOptions === undefined) delete process.env.NODE_OPTIONS;
+  else process.env.NODE_OPTIONS = savedNodeOptions;
+});
+
 /** A uv executable that runs the fake. */
 function fakeUv(dir: string): string {
+  if (WIN) return process.execPath;
   const exe = join(dir, "uv");
   writeFileSync(exe, `#!/bin/sh\nexec "${process.execPath}" "${fakeUvScript}" "$@"\n`);
   chmodSync(exe, 0o755);
@@ -104,7 +121,8 @@ describe("MCP catalogue package entries (6.2)", () => {
       showCommand(uv, ["venv", join(dir, "rt", "mcp", "demo-py", "1.2.3", "venv"), "--python", "3.12", "--managed-python"]),
       showCommand(uv, ["pip", "install", "--require-hashes", "-r", join(dir, "rt", "mcp", "demo-py", "1.2.3", "requirements.txt"), "--python", join(dir, "rt", "mcp", "demo-py", "1.2.3", "venv")]),
     ]);
-    expect(c.installCommands("demo-js")).toEqual([`/opt/node/node ${fakeNpm} ci --ignore-scripts --no-audit --no-fund --omit=dev --prefix ${join(dir, "rt", "mcp", "demo-js", "2.0.0")}`]);
+    // Built with showCommand: the repo path may have spaces, and then the shown command quotes it.
+    expect(c.installCommands("demo-js")).toEqual([showCommand("/opt/node/node", [fakeNpm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--omit=dev", "--prefix", join(dir, "rt", "mcp", "demo-js", "2.0.0")])]);
     const items = c.list();
     expect(items.find((i) => i.id === "demo-py")).toMatchObject({ runtime: "uvx", state: "not-installed", installed: false, projectScoped: true, installCommands: py, package: { name: "demo-server", version: "1.2.3", wheelSha256: WHEEL, lockedPackages: 2 } });
     expect(items.find((i) => i.id === "demo-js")).toMatchObject({ runtime: "npx", network: "internet", package: { integrity: expect.stringMatching(/^sha512-/), lockedPackages: 1 } });
@@ -140,6 +158,8 @@ describe("MCP catalogue package entries (6.2)", () => {
     expect(calls[0]!.cache).toBe(join(dir, "rt", "uv-cache"));
     expect(calls[0]!.python).toBe(join(dir, "rt", "python"));
     expect(readFileSync(join(dir, "rt", "mcp", "demo-py", "1.2.3", "requirements.txt"), "utf8")).toContain(`--hash=sha256:${WHEEL}`);
+    // The installed server is a #!/bin/sh script (fixtures/fake-uv.mjs): it cannot be started on Windows.
+    if (WIN) return;
     await expect(c.connect("demo-py")).rejects.toThrow(/Choose a project/);
     const on = await c.connect("demo-py", { projectId: "p1" });
     expect(on).toMatchObject({ state: "connected", projectId: "p1", cwd: project });
@@ -269,6 +289,8 @@ describe("catalogue install RPCs", () => {
       const before = (await ui.call<McpCatalogItem[]>("mcpCatalog.list")).find((i) => i.id === G)!;
       expect(before).toMatchObject({ state: "not-installed", runtime: "uvx", license: "MIT", installCommands: [expect.stringContaining(" venv "), expect.stringContaining("--require-hashes")] });
       expect(await ui.call("mcpCatalog.install", { id: G })).toMatchObject({ installed: true });
+      // The installed server is a #!/bin/sh script (fixtures/fake-uv.mjs): it cannot be started on Windows.
+      if (WIN) return;
       await expect(ui.call("mcpCatalog.connect", { id: G, projectId: "nope" })).rejects.toThrow(/not_found/);
       expect(await ui.call("mcpCatalog.connect", { id: G, projectId: p.id })).toMatchObject({ state: "connected", cwd: project, projectId: p.id });
       expect(await ui.call<McpCatalogSources>("mcpCatalog.sources")).toMatchObject({ files: [{ name: "built-in", state: "loaded" }] });

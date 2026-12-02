@@ -15,7 +15,11 @@ export interface PolicyWatcherOptions {
   pollMs?: number;
   /** Use fs.watch (default true; tests turn it off to check the poll alone). */
   fsWatch?: boolean;
+  /** Wait this long before reading again after a file was unreadable. Default 200 ms. */
+  retryMs?: number;
 }
+
+const MAX_UNREADABLE_RETRIES = 5;
 
 /** What a file looks like now: missing, or its size, time and a hash of its text. */
 function fingerprint(file: string | null | undefined): string {
@@ -47,6 +51,7 @@ export class PolicyWatcher {
   private poll: NodeJS.Timeout | undefined;
   private last: string;
   private closed = false;
+  private retries = 0;
   private running: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: PolicyWatcherOptions) {
@@ -88,25 +93,45 @@ export class PolicyWatcher {
     return this;
   }
 
-  private schedule(): void {
+  private schedule(delay?: number): void {
     if (this.closed) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.check();
-    }, this.o.debounceMs ?? 500);
+    }, delay ?? this.o.debounceMs ?? 500);
     this.timer.unref();
   }
 
   /** Reads the files now when they differ from the last read. Resolves when the change is applied. */
   check(force = false): Promise<void> {
-    this.running = this.running.then(async () => {
-      if (this.closed) return;
-      const now = this.snapshot();
-      if (!force && now === this.last) return;
-      this.last = now;
-      await this.o.onChange(loadItPolicy(this.o.files));
-    });
+    // A failed run must not break the chain: later changes still have to be applied.
+    this.running = this.running
+      .then(async () => {
+        if (this.closed) return;
+        const now = this.snapshot();
+        if (!force && now === this.last) return;
+        // A file that could not be read (held by an editor or a scanner for a moment): try again
+        // soon instead of applying a half state, and do not remember this snapshot.
+        if (now.includes("unreadable:") && this.retries < MAX_UNREADABLE_RETRIES) {
+          this.retries++;
+          this.schedule(this.o.retryMs ?? 200);
+          return;
+        }
+        this.retries = 0;
+        const before = this.last;
+        this.last = now;
+        try {
+          await this.o.onChange(loadItPolicy(this.o.files));
+        } catch (err) {
+          // The next poll or change applies it again.
+          this.last = before;
+          console.error("[core] policy reload failed:", err instanceof Error ? err.message : err);
+        }
+      })
+      .catch((err) => {
+        console.error("[core] policy reload failed:", err instanceof Error ? err.message : err);
+      });
     return this.running;
   }
 

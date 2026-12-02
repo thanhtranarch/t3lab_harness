@@ -5,9 +5,13 @@
 .DESCRIPTION
   The release path since 2026-12-02: no GitHub Actions. This script
     1. checks gh (signed in), git (clean tree, the commit is on GitHub) and the signing certificate;
-    2. runs scripts/build-windows.ps1 -Msi -CertificateThumbprint ... (signed NSIS installer and MSI);
-    3. copies them under release names into release-out\<tag>\ with SHA256SUMS.txt;
-    4. creates the GitHub Release <tag> on that commit (pre-release unless -Stable) and uploads the files,
+    2. runs scripts/preflight.mjs (git state, typecheck, every test suite, cargo test, release-check) and stops
+       when anything is red; -SkipChecks skips it and says so in BUILD-INFO.txt;
+    3. runs scripts/build-windows.ps1 -Msi -CertificateThumbprint ... (signed NSIS installer and MSI; with the
+       local updater key also the installer's .sig for in-app updates);
+    4. copies them under release names into release-out\<tag>\ with SHA256SUMS.txt, BUILD-INFO.txt (commit,
+       version, time, checks) and, when the installer has a .sig, latest.json for the updater;
+    5. creates the GitHub Release <tag> on that commit (pre-release unless -Stable) and uploads the files,
        or replaces them when the release already exists (-Replace).
   The notes are the CHANGELOG.md section of the version, else "[Unreleased]", else a short default.
   Docs: docs/release.md "Release from this PC".
@@ -25,7 +29,14 @@
   Publish as a normal release instead of a pre-release.
 
 .PARAMETER SkipBuild
-  Use the installers of the last build in the cargo target folder instead of building again.
+  Use the installers of the last build in the cargo target folder instead of building again. Accepted only when
+  release-out\last-build.json says that build was made from the commit that is checked out now (same sha, same version).
+
+.PARAMETER SkipChecks
+  Do not run scripts/preflight.mjs. Prints a warning and writes "Checks: SKIPPED" into BUILD-INFO.txt.
+
+.PARAMETER SkipRust
+  Run preflight without cargo test.
 
 .PARAMETER Replace
   Upload over the files of an existing release with the same tag.
@@ -39,6 +50,8 @@ param(
   [string]$Tag = "",
   [switch]$Stable,
   [switch]$SkipBuild,
+  [switch]$SkipChecks,
+  [switch]$SkipRust,
   [switch]$Replace
 )
 
@@ -91,10 +104,33 @@ if ($exists -and -not $Replace) { Stop-With "Release $Tag already exists. Pass -
 Write-Host "  ok    $branch @ $($sha.Substring(0,7)), version $version, tag $Tag$(if ($Stable) { '' } else { ' (pre-release)' })" -ForegroundColor Green
 
 # ---------------------------------------------------------------------------------------------------
+$checks = "passed (scripts/preflight.mjs$(if ($SkipRust) { ', without cargo test' }))"
+if ($SkipChecks) {
+  $checks = "SKIPPED (-SkipChecks): typecheck, tests and release-check were not run for this build"
+  Write-Host ""
+  Write-Host "  WARNING  -SkipChecks: the tests were not run. This is recorded in BUILD-INFO.txt." -ForegroundColor Yellow
+} else {
+  Write-Step "Preflight (git state, typecheck, tests, cargo test, release-check)"
+  $pf = @((Join-Path $PSScriptRoot "preflight.mjs"))
+  if ($SkipRust) { $pf += "--skip-rust" }
+  & node @pf
+  if ($LASTEXITCODE -ne 0) { Stop-With "Preflight failed; nothing was built or published. Fix the red step above, or use -SkipChecks if you really mean to build anyway." }
+}
+
+$releaseOut = Join-Path $Repo "release-out"
+$buildRecord = Join-Path $releaseOut "last-build.json"
 if (-not $SkipBuild) {
   Write-Step "Build the signed installers (scripts/build-windows.ps1 -Msi)"
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-windows.ps1") -Msi -CertificateThumbprint $CertificateThumbprint
   if ($LASTEXITCODE -ne 0) { Stop-With "The build failed; nothing was published." }
+  New-Item -ItemType Directory -Force $releaseOut | Out-Null
+  [System.IO.File]::WriteAllText($buildRecord, (@{ sha = $sha; version = $version; builtAt = (Get-Date).ToString("o") } | ConvertTo-Json))
+} else {
+  # The installers on disk must come from this commit, or the release would not match what it says it is.
+  if (-not (Test-Path $buildRecord)) { Stop-With "-SkipBuild: there is no record of a build ($buildRecord). Build first (without -SkipBuild)." }
+  $rec = Get-Content $buildRecord -Raw | ConvertFrom-Json
+  if ($rec.sha -ne $sha -or $rec.version -ne $version) { Stop-With "-SkipBuild: the installers were built from $($rec.sha) (version $($rec.version)), but HEAD is $sha (version $version). Build again without -SkipBuild." }
+  Write-Host "  ok    the installers on disk were built from this commit ($($sha.Substring(0,7)))" -ForegroundColor Green
 }
 
 Write-Step "Collect the files"
@@ -113,10 +149,41 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $names = @{ $setup.FullName = "T3Lab-Harness-$version-setup-win-x64.exe"; $msi.FullName = "T3Lab-Harness-$version-win-x64.msi" }
 $files = @()
 foreach ($k in $names.Keys) { $dest = Join-Path $out $names[$k]; Copy-Item $k $dest; $files += $dest }
+# The in-app updater: the installer's .sig (made when the local updater key exists) and latest.json.
+$sigFile = "$($setup.FullName).sig"
+$updaterOn = Test-Path $sigFile
+if ($updaterOn) {
+  $setupName = $names[$setup.FullName]
+  $repoSlug = Invoke-Tool "gh repo view" "gh" @("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+  $sigCopy = Join-Path $out "$setupName.sig"
+  Copy-Item $sigFile $sigCopy
+  $files += $sigCopy
+  $latest = [ordered]@{
+    version  = $version
+    notes    = "Local build of T3Lab Harness $version from $($sha.Substring(0,7))."
+    pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    platforms = @{ "windows-x86_64" = @{ signature = (Get-Content $sigFile -Raw).Trim(); url = "https://github.com/$repoSlug/releases/download/$Tag/$setupName" } }
+    installer = @{ url = "https://github.com/$repoSlug/releases/download/$Tag/$setupName"; sha256 = (Get-FileHash (Join-Path $out $setupName) -Algorithm SHA256).Hash.ToLowerInvariant() }
+  }
+  $latestFile = Join-Path $out "latest.json"
+  [System.IO.File]::WriteAllText($latestFile, (($latest | ConvertTo-Json -Depth 6) + "`n"))
+  $files += $latestFile
+}
 $sums = foreach ($f in $files) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $f -Leaf) }
 $sumsFile = Join-Path $out "SHA256SUMS.txt"
 [System.IO.File]::WriteAllText($sumsFile, (($sums -join "`n") + "`n"))
 $files += $sumsFile
+$info = @(
+  "T3Lab Harness $version ($Tag)",
+  "Commit:   $sha ($branch)",
+  "Built:    $((Get-Date).ToString('o')) on $env:COMPUTERNAME",
+  "Checks:   $checks",
+  "Updater:  $(if ($updaterOn) { 'signed with the local updater key, latest.json attached' } else { 'off (no updater key on the build PC)' })",
+  "Signing:  Authenticode $CertificateThumbprint"
+)
+$infoFile = Join-Path $out "BUILD-INFO.txt"
+[System.IO.File]::WriteAllText($infoFile, (($info -join "`n") + "`n"))
+$files += $infoFile
 foreach ($f in $files) { Write-Host "  $(Split-Path $f -Leaf)  $([math]::Round((Get-Item $f).Length / 1MB, 1)) MB" }
 
 # Notes: the version's CHANGELOG section, else [Unreleased], else a default line.

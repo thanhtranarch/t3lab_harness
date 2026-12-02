@@ -111,6 +111,10 @@ describe("MCP catalogue detection (passive)", () => {
   });
 });
 
+// Skipped on Windows: the fake python is a #!/bin/sh stub that records its arguments (-I <bridge>) and starts the demo server.
+// Windows cannot spawn a shell script, Node refuses .cmd files without a shell, and `node -I` is not a node option,
+// so no executable stand-in exists without compiling one. The code under test is platform independent (it runs with
+// platform "win32" on any OS), so these tests run on Linux and macOS.
 describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   function readyPc() {
     const pc = fakePc();
@@ -214,6 +218,10 @@ describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   }, 20_000);
 });
 
+// Skipped on Windows: the fake python is a #!/bin/sh stub that records its arguments (-I <bridge>) and starts the demo server.
+// Windows cannot spawn a shell script, Node refuses .cmd files without a shell, and `node -I` is not a node option,
+// so no executable stand-in exists without compiling one. The code under test is platform independent (it runs with
+// platform "win32" on any OS), so these tests run on Linux and macOS.
 describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
   let core: Core | undefined;
   afterEach(async () => {

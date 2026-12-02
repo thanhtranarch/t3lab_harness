@@ -133,6 +133,7 @@ const store = (bw: string | null) => new UserToolStore({ file: null, secrets: en
 // Each mode the Linux Core can be in: with bubblewrap (when it works here) and without.
 const modes: [string, string | null][] = [["limits only", null], ...(bwrap ? [["bubblewrap", bwrap] as [string, string]] : [])];
 
+// The Linux suites test the Linux sandbox itself (setrlimit through sh, bubblewrap); Windows has its own tests in sandbox.rs.
 describe.skipIf(!linux)("Script sandbox on Linux: runaway Node scripts", () => {
   for (const [mode, bw] of modes) {
     it(`${mode}: a Node script that fills memory outside the JS heap (Buffers) is stopped at its memory limit`, async () => {

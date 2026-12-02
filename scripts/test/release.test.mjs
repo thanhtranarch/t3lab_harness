@@ -69,7 +69,7 @@ describe("versions", () => {
     assert.equal(lockAfter.length, lockBefore.length);
     assert.equal(lockAfter.filter((l, i) => l !== lockBefore[i]).length, 1);
     const cargo = readFileSync(join(dir, "apps/desktop/src-tauri/Cargo.toml"), "utf8");
-    assert.match(cargo, /\nversion = "1\.2\.3-rc\.1"\n/);
+    assert.match(cargo, /\r?\nversion = "1\.2\.3-rc\.1"\r?\n/);
     assert.match(cargo, /tauri = \{ version = "2"/, "dependency versions are not touched");
     assert.equal(writeVersions(dir, "1.2.3-rc.1").length, 0);
     assert.throws(() => writeVersions(dir, "v2"), /not a version/);
