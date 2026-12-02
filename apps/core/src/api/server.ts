@@ -41,6 +41,8 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
+import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
+import type { AgentInstallService } from "../agents/install.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -111,6 +113,8 @@ export interface ServerDeps {
   ops?: OpsService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
+  /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
+  agentInstall?: AgentInstallService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -201,6 +205,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  * deviceChecks below); never the CLI token.
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
+  // Installing an agent's CLI runs npm / uv on this PC.
+  "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
@@ -718,6 +724,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await mcpHealthRpc({ ...(d.mcpHealth ? { mcpHealth: d.mcpHealth } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof McpHealthRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isAgentInstallRpc(method)) {
+        try {
+          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof AgentInstallRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }

@@ -1658,6 +1658,21 @@ body:has(.remote-pair) { overflow: auto; }
 .conn-row--focus { box-shadow: inset 2px 0 0 var(--t3-focus); }
 .agent-deleg { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; font-size: var(--t3-fs-sm); }
 .agent-install { margin: 0; font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+/* Install dialog (agents.install): the agents with their commands, a live log, the sign-in to copy. */
+.inst-dialog { width: min(720px, calc(100vw - 32px)); }
+.inst-lead { margin: 0; font-size: var(--t3-fs-sm); }
+.inst-list { display: grid; gap: var(--t3-sp-3); margin: 0; padding: 0; list-style: none; }
+.inst-item { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); background: var(--t3-surface-2); font-size: var(--t3-fs-sm); }
+.inst-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); }
+.inst-steps { display: grid; gap: var(--t3-sp-1); margin: 0; padding: 0; list-style: none; }
+.inst-cmd { overflow-wrap: anywhere; }
+.inst-manual { display: grid; gap: var(--t3-sp-2); padding-top: var(--t3-sp-2); border-top: 1px solid var(--t3-line); }
+.inst-manual-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-3); }
+.inst-copy { display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+.inst-log-box { display: grid; gap: var(--t3-sp-2); }
+.inst-log { margin: 0; max-height: 180px; overflow: auto; padding: var(--t3-sp-3); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border: 1px solid var(--t3-line); font-size: var(--t3-fs-micro); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-group-head { display: flex; align-items: center; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-3); }
+.agent-group-head .conn-group { flex: 1 1 auto; margin: 0; }
 .agent-row .agent-notice { margin-top: var(--t3-sp-3); }
 
 /* The composer's answer to a picker option that is not a ready agent: turn on, install, connect. */

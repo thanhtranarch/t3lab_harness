@@ -15,6 +15,8 @@ import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } f
 import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
 import { AgentPicker, AgentPickCard } from "./AgentPicker";
 import { parsePick, type PickAsk } from "./agentGroups";
+import { AgentInstallDialog } from "./AgentInstallDialog";
+import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "./ChangeSetPanel";
@@ -299,6 +301,8 @@ export function ChatView() {
   const [mcpApps, setMcpApps] = useState<McpClientInfo[]>([]);
   /** A picker option that is not a ready agent: its action shows in the composer. */
   const [pickAsk, setPickAsk] = useState<PickAsk>();
+  /** A not-installed agent picked in the composer: the Install dialog is open for it. */
+  const [installFor, setInstallFor] = useState<AgentDescriptor>();
   const [agentId, setAgentId] = useState("native");
   /** When each chat's external agent was last warmed, so a pick or an open does not warm it again at once. */
   const warmedAt = useRef(new Map<string, number>());
@@ -1551,6 +1555,14 @@ export function ChatView() {
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
               placeholder={groupRun ? t("chat.groupSayPh") : t("chat.promptPh")} />
+            {installFor && (
+              <AgentInstallDialog agents={[installFor]} onClose={() => setInstallFor(undefined)}
+                onInstalled={(x) => {
+                  setAllAgents((list) => list.map((y) => (y.id === x.id ? x : y)));
+                  // Installed: it still needs turning on (and its notice read) before the chat can use it.
+                  if (x.program) setPickAsk({ kind: "on", id: x.id });
+                }} />
+            )}
             {pickAsk && (
               <AgentPickCard ask={pickAsk} all={allAgents} apps={mcpApps} onClose={() => setPickAsk(undefined)}
                 onOpenConnections={(section) => { location.hash = section; app.setView("connections"); }}
@@ -1575,7 +1587,13 @@ export function ChatView() {
                       setPickAsk(undefined);
                       setAgentId(p.agent);
                       void warmAgent(p.agent, current);
-                    } else if ("ask" in p) setPickAsk(p.ask);
+                    } else if ("ask" in p) {
+                      const missing = p.ask.kind === "install" ? allAgents.find((x) => x.id === p.ask.id) : undefined;
+                      if (missing && canInstall(missing)) {
+                        setPickAsk(undefined);
+                        setInstallFor(missing);
+                      } else setPickAsk(p.ask);
+                    }
                     else {
                       location.hash = "apps";
                       app.setView("connections");
