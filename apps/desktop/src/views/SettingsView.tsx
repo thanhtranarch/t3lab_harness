@@ -1,8 +1,8 @@
-import type { AgentDescriptor, ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo, UserTool } from "@t3lab/protocol";
+import type { ProviderAccount } from "@t3lab/protocol";
 import { isLocalWhere } from "@t3lab/protocol";
 import { whereLabel } from "../i18n/labels";
-import { useEffect, useState } from "react";
-import { useCore } from "../core/useCore";
+import { useEffect, useMemo, useState } from "react";
+import { useCoreData } from "../core/coreData";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -26,6 +26,8 @@ import { formatDateTime, formatTime, useT } from "../i18n";
  * (docs/architecture.md 9.6), to where and when. The rule: nothing leaves without a user action.
  * No telemetry.
  */
+/** An empty list, the same one each time (no new array per render). */
+const NONE: never[] = [];
 const formatDateTimeShort = (iso: string) => formatDateTime(iso);
 const hostOf = (url: string) => {
   try {
@@ -37,27 +39,20 @@ const hostOf = (url: string) => {
 
 export function SettingsView() {
   const t = useT();
-  const core = useCore();
-  const [info, setInfo] = useState<Results["core.info"]>();
-  const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [servers, setServers] = useState<ToolServerInfo[]>([]);
-  const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
-  const [aps, setAps] = useState<ApsStatus>();
-  const [remotes, setRemotes] = useState<AgentDescriptor[]>([]);
-  const [userTools, setUserTools] = useState<UserTool[]>([]);
+  // Local reads, kept between visits and read at start: the last answers show at once and are
+  // asked again in the background each time the view opens.
+  const info = useCoreData("core.info", {}).data;
+  const accounts = useCoreData("providers.list", {}).data ?? NONE;
+  const servers = useCoreData("tools.servers", {}).data ?? NONE;
+  const kbNet = useCoreData("knowledge.network", {}).data;
+  const aps = useCoreData("aps.status", {}).data;
+  const agents = useCoreData("agents.list", {}).data;
+  const remotes = useMemo(() => agents?.filter((a) => a.remote) ?? [], [agents]);
+  const userTools = useCoreData("userTools.list", {}).data?.tools ?? NONE;
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
 
-  useEffect(() => {
-    core.call("core.info", {}).then(setInfo).catch(() => {});
-    core.call("providers.list", {}).then(setAccounts).catch(() => {});
-    core.call("tools.servers", {}).then(setServers).catch(() => {});
-    core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
-    core.call("aps.status", {}).then(setAps).catch(() => {});
-    core.call("agents.list", {}).then((xs) => setRemotes(xs.filter((a) => a.remote))).catch(() => {});
-    core.call("userTools.list", {}).then((r) => setUserTools(r.tools)).catch(() => {});
-  }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
   const cloud = accounts.filter(isCloud);

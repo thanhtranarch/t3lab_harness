@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
-import { AcpAgent, findProgram } from "../src/agents/acp.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AcpAgent, PATH_DIR_TTL_MS, findProgram, pathListingsSettled } from "../src/agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "../src/agents/config.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { EventBus } from "../src/bus/bus.js";
@@ -96,6 +96,36 @@ describe("agents.json", () => {
     expect(new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "no-such-agent-xyz was not found" });
     expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off" });
     expect(new AcpAgent(cfg(), { clientVersion: "t" }).descriptor).toMatchObject({ kind: "acp", status: "ready", caps: { choosesModel: false } });
+  });
+
+  it("lists each PATH folder once and again in the background, so agents.list stays fast; a check or a start looks again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const bin = mkdtempSync(join(tmpdir(), "t3-bin-"));
+      // Many empty or missing folders, as on a real Windows PATH.
+      const dirs = Array.from({ length: 40 }, (_, i) => (i % 2 ? mkdtempSync(join(tmpdir(), "t3-path-")) : join(tmpdir(), `t3-missing-${i}-${Date.now()}`)));
+      const env = { PATH: [...dirs, bin].join(process.platform === "win32" ? ";" : ":"), PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.PY" };
+      expect(findProgram("late-agent", env, "win32")).toBeUndefined();
+      writeFileSync(join(bin, "late-agent.cmd"), "@echo off");
+      // The listing is reused: the new program shows after the TTL, or at once when asked fresh.
+      expect(findProgram("late-agent", env, "win32")).toBeUndefined();
+      expect(findProgram("late-agent", env, "win32", { fresh: true })).toBe(join(bin, "late-agent.cmd"));
+      // Windows file names are matched without case.
+      if (process.platform === "win32") expect(findProgram("LATE-AGENT", env, "win32")).toBe(join(bin, "LATE-AGENT.cmd"));
+      writeFileSync(join(bin, "later-agent.cmd"), "@echo off");
+      expect(findProgram("later-agent", env, "win32")).toBeUndefined();
+      // After the TTL the old listing still answers once while the folders are read again.
+      vi.setSystemTime(Date.now() + PATH_DIR_TTL_MS + 1);
+      expect(findProgram("later-agent", env, "win32")).toBeUndefined();
+      await pathListingsSettled();
+      expect(findProgram("later-agent", env, "win32")).toBe(join(bin, "later-agent.cmd"));
+      // A hundred look-ups of missing programs no longer stat every folder for every extension.
+      const t0 = performance.now();
+      for (let i = 0; i < 100; i++) expect(findProgram(`no-such-${i}`, env, "win32")).toBeUndefined();
+      expect(performance.now() - t0).toBeLessThan(250);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

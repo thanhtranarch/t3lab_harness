@@ -108,7 +108,7 @@ export class ProcessJsonAgent implements AgentRuntime {
 
   /** Passive: finds the program; never runs it. */
   async check(): Promise<AgentCheck> {
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
     return program ? { program } : { error: `${this.cfg.command} was not found` };
   }
 
@@ -122,7 +122,7 @@ export class ProcessJsonAgent implements AgentRuntime {
 
   private async turn(cwd: string, input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
     const me: Actor = { kind: "agent", id: this.cfg.id, label: this.cfg.name };
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
     if (!program) return { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.command} was not found`, retryable: false } };
     const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(program);
     // cmd.exe would read the message as part of a command line: send it on stdin instead.

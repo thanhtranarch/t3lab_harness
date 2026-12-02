@@ -36,8 +36,8 @@ describe("What the chat remembers", () => {
 
   it("Chat stays mounted while another view shows, so its state is there on return", () => {
     const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
-    // Rendered always (hidden with display: none), not swapped out like the other views.
+    // Rendered always (hidden with display: none); the other views likewise once visited (KeptViews).
     expect(app).toMatch(/<div className="view-keep" style=\{\{ display: view === "chat" \? "contents" : "none" \}\}>\s*<ChatView \/>/);
-    expect(app).toContain('{view !== "chat" && (');
+    expect(app).toContain("<KeptViews current={view} visited={visited} views={OTHER_VIEWS}");
   });
 });

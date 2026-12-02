@@ -18,6 +18,7 @@ import { OcrEngine } from "./OcrEngine";
 import { HostAddinsPanel } from "./HostAddinsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
+import { useViewActive, useViewShown } from "../core/viewActive";
 import type { MessageKey } from "../i18n";
 import { whereLabel } from "../i18n/labels";
 import { inShell, keychain, serverKeyHint } from "../core/secrets";
@@ -230,8 +231,10 @@ export function ConnectionsView() {
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
   useEffect(loadFallback, [loadFallback]);
   // The queues change while chats run; a local call, so polling while the page is open is cheap.
-  // It skips hidden windows, and re-renders only when a queue changed.
+  // It skips hidden windows and a hidden view, and re-renders only when a queue changed.
+  const active = useViewActive();
   useEffect(() => {
+    if (!active) return;
     let last = "";
     const load = () => {
       if (document.hidden) return;
@@ -245,7 +248,7 @@ export function ConnectionsView() {
     load();
     const t = setInterval(load, 1500);
     return () => clearInterval(t);
-  }, [core]);
+  }, [core, active]);
   const setMax = (accountId: string, maxConcurrent: number) =>
     void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
   const remove = async (id: string) => {
@@ -281,6 +284,7 @@ export function ConnectionsView() {
     core.call("mcpClients.list", {}).then(setApps).catch(() => {});
   }, [core]);
   useEffect(loadSummary, [loadSummary, policy]);
+  useViewShown(loadSummary);
 
   const check = async (id: string) => {
     setHealth((h) => ({ ...h, [id]: "checking" }));

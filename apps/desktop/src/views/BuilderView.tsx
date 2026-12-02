@@ -1,29 +1,23 @@
 import { useEffect, useState } from "react";
-import type { AgentDescriptor } from "@t3lab/protocol";
-import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import { useT } from "../i18n";
 import { AgentPresetsPanel } from "./AgentPresetsPanel";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { UserToolsPanel } from "./UserToolsPanel";
+import { SkeletonRows } from "./ViewSkeleton";
 
 type Tab = "agents" | "tools" | "pipelines";
 
 /** Builder (11 screen 15): the agent wizard, tools the user makes (HTTP and script) and the pipeline editor. */
 export function BuilderView() {
-  const core = useCore();
   const t = useT();
   const [tab, setTab] = useState<Tab>("agents");
-  const [agents, setAgents] = useState<AgentDescriptor[]>();
-  const [error, setError] = useState<string>();
+  // The last known list at once (read at start), asked again in the background.
+  const { data: agents, error, refresh } = useCoreData("agents.list", {});
+  // Agents made in the Agents tab are steps the pipeline editor can pick.
   useEffect(() => {
-    let mounted = true;
-    void core.call("agents.list", {}).then(
-      (list) => { if (mounted) setAgents(list); },
-      (e: Error) => { if (mounted) setError(e.message); },
-    );
-    return () => { mounted = false; };
-    // Agents made in the Agents tab are steps the pipeline editor can pick.
-  }, [core, tab]);
+    if (tab === "pipelines") void refresh();
+  }, [tab, refresh]);
 
   return (
     <main className="main-span t3-tile scroll-view">
@@ -38,7 +32,7 @@ export function BuilderView() {
       {tab === "pipelines" && (
         <>
           {error && <p className="run-error notice" role="alert">{error}</p>}
-          {agents ? <PipelinesPanel agents={agents} /> : !error && <p role="status">{t("common.loading")}</p>}
+          {agents ? <PipelinesPanel agents={agents} /> : !error && <SkeletonRows rows={4} />}
         </>
       )}
     </main>
