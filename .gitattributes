@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+apps/desktop/src-tauri/testdata/** -text
+apps/core/test/fixtures/reg/** -text
+*.png binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.woff2 binary
+*.pdf binary
+*.zip binary

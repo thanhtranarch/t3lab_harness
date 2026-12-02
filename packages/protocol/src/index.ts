@@ -40,6 +40,8 @@ export * from "./scan.js";
 export * from "./learning.js";
 export * from "./limits.js";
 export * from "./scanTables.js";
+export * from "./ops.js";
+export * from "./mcpHealth.js";
 export * from "./pageReader.js";
 export * from "./ui.js";
 export * from "./cloudProviders.js";

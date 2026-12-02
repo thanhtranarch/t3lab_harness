@@ -44,6 +44,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "checks.get", "report.export",
     // Tables on scanned pages: read the drafts and reviewed tables, export one as CSV.
     "tables.scan.list", "tables.scan.export",
+    // Who is doing what.
+    "ops.status",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -72,6 +74,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "composer.suggest", "composer.resolve",
     // Citations: the search, the cited passages and the cited sheet.
     "knowledge.search", "knowledge.chunks", "drawings.open",
+    // The chat message queue.
+    "chatQueue.list", "chatQueue.add", "chatQueue.remove", "chatQueue.move", "chatQueue.resume",
   ],
 };
 
@@ -87,6 +91,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostAddins.latest",
   // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
+  // Run limits and MCP server health: at the PC only.
+  "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
   "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "project.create", "project.update",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
