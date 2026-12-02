@@ -2977,4 +2977,14 @@ export const vi: Catalogue = {
     sendAfter: "Tin nhắn của bạn được gửi ngay khi đặt xong thư mục.",
     needsFolder: "cần thư mục",
   },
+  clip: {
+    failed: "Chưa sao chép được",
+    copyTable: "Sao chép bảng",
+    pastedName: "Văn bản dán {n}, {lines} dòng",
+    asText: "Đưa lại thành văn bản",
+    dropHere: "Thả tệp vào để đính kèm",
+    dropLimits: "Ảnh, PDF và tệp văn bản; tối đa {images} ảnh mỗi tin nhắn",
+    tooManyImages: "{name}: mỗi tin nhắn nhận tối đa {max} ảnh.",
+    someRefused: { other: "{count} tệp chưa được đính kèm. {list}" },
+  },
 };

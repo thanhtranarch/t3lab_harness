@@ -1,7 +1,7 @@
 import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
@@ -31,6 +31,9 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
+import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
+import { AnswerTable, CodeBlock } from "./AnswerBlocks";
+import { CopyButton } from "./CopyButton";
 import { Segmented } from "./Segmented";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
@@ -186,7 +189,7 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
         <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
         {tool.result !== undefined && (
           <>
-            <div className="t3-label">{tool.status === "done" ? t("chat.result") : t("chat.message")}</div>
+            <div className="tool-result-head"><span className="t3-label">{tool.status === "done" ? t("chat.result") : t("chat.message")}</span><CopyButton text={tool.result} /></div>
             <pre className="t3-data">{tool.result}</pre>
           </>
         )}
@@ -412,12 +415,13 @@ export function ChatView() {
   /** Files picked with /attach or dropped on the composer: images, PDFs (their text) and text files. */
   const addFiles = async (files: File[]) => {
     setComposerNote(undefined);
-    for (const f of files) {
-      const refused = uploadRefusal(f.name, f.type, f.size);
-      if (refused) {
-        setComposerNote({ text: refused, error: true });
-        continue;
-      }
+    const plan = planFiles(files, draft.images.length, MAX_IMAGES, {
+      refusal: uploadRefusal,
+      isImage: (name, type) => uploadKind(name, type) === "image",
+      tooMany: (name) => t("clip.tooManyImages", { name, max: MAX_IMAGES }),
+    });
+    if (plan.refused.length) setComposerNote({ text: plan.refused.length === 1 ? plan.refused[0]! : t("clip.someRefused", { count: plan.refused.length, list: plan.refused.join(" ") }), error: true });
+    for (const f of plan.accept.map((i) => files[i]!)) {
       const kind = uploadKind(f.name, f.type)!;
       try {
         if (kind === "image") {
@@ -438,11 +442,71 @@ export function ChatView() {
     }
   };
 
-  const onDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.files.length) return;
+  const dragDepth = useRef(0);
+  const hasFiles = (e: DragEvent<HTMLElement>) => e.dataTransfer.types.includes("Files");
+  const dropHandlers = {
+    onDragEnter: (e: DragEvent<HTMLElement>) => {
+      if (!hasFiles(e) || !live) return;
+      dragDepth.current++;
+      setDragging(true);
+    },
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!hasFiles(e) || !live) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>) => {
+      if (!hasFiles(e)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDragging(false);
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => {
+      dragDepth.current = 0;
+      setDragging(false);
+      if (!e.dataTransfer.files.length || !live) return;
+      e.preventDefault();
+      void addFiles([...e.dataTransfer.files]);
+    },
+  };
+
+  /** Text pasted as a chip (long text): its key, so the chip can be turned back into text. */
+  const [pastedKeys, setPastedKeys] = useState<Set<string>>(() => new Set());
+  const pasteCount = useRef(0);
+  /**
+   * Paste into the composer: images (screenshots) and files copied in Explorer become
+   * attachments, a spreadsheet or web table becomes a Markdown table, very long text becomes a
+   * text chip; short text pastes as it is.
+   */
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const cd = e.clipboardData;
+    const files = [...cd.files];
+    const action = classifyPaste({ files: files.length, text: cd.getData("text/plain"), html: cd.getData("text/html") });
+    if (action.kind === "plain") return;
     e.preventDefault();
-    setDragging(false);
-    void addFiles([...e.dataTransfer.files]);
+    if (action.kind === "files") return void addFiles(files);
+    if (action.kind === "table") {
+      const el = e.currentTarget;
+      const at = el.selectionStart;
+      const before = text.slice(0, at);
+      const insert = `${before && !before.endsWith("\n") ? "\n\n" : ""}${action.markdown}\n`;
+      setText(before + insert + text.slice(el.selectionEnd));
+      return focusAt(at + insert.length);
+    }
+    const ref = { kind: "text" as const, name: t("clip.pastedName", { n: ++pasteCount.current, lines: action.lines }), origin: "upload" as const, text: action.text, size: new Blob([action.text]).size };
+    setPastedKeys((s) => new Set(s).add(refKey(ref)));
+    addAttachment(ref);
+  };
+  /** A pasted-text chip back into the composer as text, at the caret. */
+  const inlinePasted = (key: string) => {
+    const a = draft.attachments.find((x) => x.key === key);
+    if (!a || a.ref.kind !== "text") return;
+    const body = a.ref.text;
+    setDraft((d) => ({ ...d, text: d.text.slice(0, caret) + body + d.text.slice(caret), attachments: d.attachments.filter((x) => x.key !== key) }));
+    setPastedKeys((s) => {
+      const n = new Set(s);
+      n.delete(key);
+      return n;
+    });
   };
 
   const focusAt = (pos: number) =>
@@ -980,7 +1044,8 @@ export function ChatView() {
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
-      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}`} aria-label={t("app.railChat")}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? showStartSidebar ? " chat--start" : " chat--start chat--start-wide" : ""}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
+        {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
         {(hasRun || (!!current && liveThread.messages.length > 0)) && (
           <div className="chat-head">
@@ -1073,7 +1138,9 @@ export function ChatView() {
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
-                    : <AnswerText key={i} text={part.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />)
+                    : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} />
+                      : b.kind === "table" ? <AnswerTable key={`${i}.${j}`} rows={b.rows} />
+                      : <AnswerText key={`${i}.${j}`} text={b.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />))
                 ) : (
                   m.text
                 )}
@@ -1095,6 +1162,7 @@ export function ChatView() {
                         <i className="codicon codicon-info" aria-hidden="true" /> {t("summary.details")}
                       </button>
                     )}
+                    {m.text.trim() && !m.streaming && <CopyButton text={m.text} />}
                     {m.text && current && !m.id.startsWith("call:") && (
                       <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
                         <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
@@ -1181,7 +1249,7 @@ export function ChatView() {
           )}
           {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
-              <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message}</p>
+              <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message} <CopyButton text={stopped.message} className="err-copy" /></p>
               <div className="perm-actions">
                 <button className="t3-btn t3-btn--sm" onClick={() => void continueRun()}>{t("chat.continue")}</button>
                 <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={chooseModel}>{t("chat.chooseModel")}</button>
@@ -1192,6 +1260,7 @@ export function ChatView() {
             <div className="run-error" role="alert">
               <b>{t("chat.runFailed")}</b> {thread.lastError.message}
               {thread.lastError.retryable && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
+              <CopyButton text={thread.lastError.message} className="err-copy" />
               {isNoFolderError(thread.lastError.message) && !project?.rootFolder && <div className="perm-actions"><NoFolderButton /></div>}
             </div>
           )}
@@ -1217,7 +1286,7 @@ export function ChatView() {
               onCancel={() => setSkillForm(undefined)}
               onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(caret); }} />
           )}
-          <div className={`box${dragging ? " box--drop" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+          <div className={`box${dragging ? " box--drop" : ""}`}>
             {menu.open && trigger && (
               <ComposerMenu id="composer-menu" items={menuItems} index={menu.index} onPick={pick} onHover={(i) => menuDo({ type: "hover", index: i })} />
             )}
@@ -1231,7 +1300,7 @@ export function ChatView() {
                 {!project?.rootFolder && <span className="cmenu-action" onMouseDown={(e) => e.preventDefault()}><NoFolderButton className="t3-btn t3-btn--sm t3-btn--ghost" /></span>}
               </div>
             )}
-            <DraftChips items={draft.attachments} onRemove={removeAttachment} />
+            <DraftChips items={draft.attachments} onRemove={removeAttachment} pasted={pastedKeys} onInline={inlinePasted} />
             {draft.images.length > 0 && (
               <div className="att-row att-row--draft">
                 {draft.images.map((img, i) => (
@@ -1272,6 +1341,7 @@ export function ChatView() {
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined); }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={onKey}
+              onPaste={onPaste}
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}

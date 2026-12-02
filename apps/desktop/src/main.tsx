@@ -23,6 +23,13 @@ const clientApp = demo
     ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
     : import("./App").then(({ App }) => ({ default: App }));
 void clientApp.catch(() => {}); // React reports the import error once the language has loaded.
+// Files dropped outside a drop target (the chat) must not open in the window: the desktop window
+// leaves drag and drop to the page (tauri.conf.json dragDropEnabled: false).
+for (const type of ["dragover", "drop"] as const) {
+  window.addEventListener(type, (e) => {
+    if (!e.defaultPrevented && e.dataTransfer?.types.includes("Files")) e.preventDefault();
+  });
+}
 const ClientApp = lazy(() => clientApp);
 if (web) {
   watchInstallPrompt();

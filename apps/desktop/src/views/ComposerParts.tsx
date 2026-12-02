@@ -8,7 +8,7 @@ const iconOf = (a: Pick<MessageAttachment, "kind" | "format" | "origin"> | undef
   !a ? "file" : a.kind === "knowledge" ? "book" : a.origin === "search" ? "search" : a.origin === "skill" ? "wand" : a.format === "pdf" ? "file-pdf" : "file";
 
 /** Chips of the draft: name, size and estimated tokens, or why the Core refused it. */
-export function DraftChips({ items, onRemove }: { items: DraftAttachment[]; onRemove: (key: string) => void }) {
+export function DraftChips({ items, onRemove, pasted, onInline }: { items: DraftAttachment[]; onRemove: (key: string) => void; pasted?: ReadonlySet<string>; onInline?: (key: string) => void }) {
   const t = useT();
   if (!items.length) return null;
   const notes = items.flatMap((a) => [...(a.resolved?.note ? [`${a.resolved.name}: ${a.resolved.note}`] : []), ...[limitNote(a.resolved, fmtTokens)].filter((x): x is string => !!x)]);
@@ -18,10 +18,15 @@ export function DraftChips({ items, onRemove }: { items: DraftAttachment[]; onRe
         {items.map((a) => {
           const name = a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : a.ref.kind === "text" ? a.ref.name : a.ref.kind === "skill" ? a.ref.id.split(":").pop() : t("composer.knowledgeDoc"));
           return (
-            <li key={a.key} className={`t3-chip att-chip${a.error ? " att-chip--err" : ""}`} title={a.error ?? a.resolved?.path ?? name}>
+            <li key={a.key} className={`t3-chip att-chip${a.error ? " att-chip--err" : ""}`} title={a.error ?? (pasted?.has(a.key) && a.ref.kind === "text" ? a.ref.text.slice(0, 600) : a.resolved?.path ?? name)}>
               <i className={`codicon codicon-${iconOf(a.resolved)}`} aria-hidden="true" />
               <span className="att-chip-name">{name}</span>
               <span className="t3-data t3-faint">{a.error ? t("chat.notAttached") : chipMeta(a.resolved, fmtTokens)}</span>
+              {pasted?.has(a.key) && onInline && (
+                <button className="att-chip-x" title={t("clip.asText")} aria-label={t("clip.asText")} onClick={() => onInline(a.key)}>
+                  <i className="codicon codicon-whole-word" aria-hidden="true" />
+                </button>
+              )}
               <button className="att-chip-x" title={t("composer.removeName", { name: name ?? "" })} aria-label={t("composer.removeName", { name: name ?? "" })} onClick={() => onRemove(a.key)}>
                 <i className="codicon codicon-close" aria-hidden="true" />
               </button>

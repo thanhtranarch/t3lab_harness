@@ -2976,4 +2976,14 @@ export const en = {
     sendAfter: "Your message is sent as soon as the folder is set.",
     needsFolder: "needs a folder",
   },
+  clip: {
+    failed: "Not copied",
+    copyTable: "Copy table",
+    pastedName: "Pasted text {n}, {lines} lines",
+    asText: "Put back as text",
+    dropHere: "Drop files to attach",
+    dropLimits: "Images, PDF and text files; up to {images} images per message",
+    tooManyImages: "{name}: a message takes up to {max} images.",
+    someRefused: { one: "{count} file not attached. {list}", other: "{count} files not attached. {list}" },
+  },
 };

@@ -1470,3 +1470,18 @@ body:has(.remote-pair) { overflow: auto; }
 .folder-ask { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5); margin: var(--t3-sp-3) var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); }
 .folder-ask-title { margin: 0; font-weight: 500; }
 .folder-ask .hint { margin: 0; }
+
+/* Copy and paste in the chat (core/clipboard.ts). */
+.copy-btn { gap: 4px; }
+.copy-btn .codicon { font-size: 13px; }
+.code-block { margin: var(--t3-sp-3) 0; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); white-space: normal; }
+.code-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--t3-line); }
+.code-block pre { margin: 0; padding: var(--t3-sp-4) var(--t3-sp-5); overflow: auto; white-space: pre; }
+.md-table { margin: var(--t3-sp-3) 0; display: grid; justify-items: start; gap: 2px; white-space: normal; }
+.md-table-scroll { max-width: 100%; overflow: auto; }
+.tool-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); }
+.err-copy { margin-left: var(--t3-sp-2); vertical-align: middle; }
+/* Drag files anywhere over the chat. */
+.chat { position: relative; }
+.drop-overlay { position: absolute; inset: var(--t3-sp-3); z-index: 20; display: grid; place-content: center; justify-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-lg); border: 2px dashed var(--t3-focus); background: color-mix(in srgb, var(--t3-surface-1) 88%, transparent); color: var(--t3-text); pointer-events: none; font-size: var(--t3-fs-md); }
+.drop-overlay .codicon { font-size: 28px; color: var(--t3-focus); }
