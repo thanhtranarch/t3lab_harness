@@ -1,5 +1,5 @@
 // A small ACP agent for tests, written with the official SDK. What it does depends on
-// the prompt text: "hello", "write", "escape", "wait", "silent", "slowtool", "quota", "crash", "image".
+// the prompt text: "hello", "write", "escape", "wait", "silent", "slowtool", "longtool", "quota", "crash", "image".
 // FAKE_ACP_AUTH=1 makes session/new ask for a login; FAKE_ACP_VERSION sets the protocol version.
 import { Readable, Writable } from "node:stream";
 import { join } from "node:path";
@@ -158,6 +158,22 @@ const app = acp
       return { stopReason: "end_turn" };
     }
     if (text.includes("quota")) throw new acp.RequestError(-32603, "You have hit your usage limit. Try again at 5pm.");
+    const long = /longtool (\d+)( quiet)?/.exec(text);
+    if (long) {
+      // An action that runs for a while with no update at all (an install, a scan of a folder), then
+      // ends. "quiet": after it the agent sends nothing more until it is cancelled.
+      const stop = untilCancelled();
+      await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "l1", title: "pip install ezdxf", kind: "execute", status: "in_progress", rawInput: { command: "pip install ezdxf" } });
+      const ended = await Promise.race([stop.then(() => "cancelled"), new Promise((r) => setTimeout(() => r("done"), Number(long[1])))]);
+      if (ended === "cancelled") return { stopReason: "cancelled" };
+      await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "l1", status: "completed", content: [{ type: "content", content: { type: "text", text: "Successfully installed ezdxf" } }] });
+      if (long[2]) {
+        await stop;
+        return { stopReason: "cancelled" };
+      }
+      await say("Installed.");
+      return { stopReason: "end_turn" };
+    }
     if (text.includes("silent")) {
       // Sends nothing at all until it is cancelled (an agent that hangs).
       await untilCancelled();

@@ -67,7 +67,7 @@ export const EVENT_TYPES = [
 export type EventType = (typeof EVENT_TYPES)[number];
 
 /** Streaming events are sent to the UI but never stored. */
-export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta"]);
+export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta", "agent.status"]);
 
 export interface EventMeta {
   tokensIn?: number;
@@ -119,6 +119,20 @@ export interface MessageDeltaPayload {
   messageId: string;
   text: string;
 }
+/**
+ * What an external agent is doing when no text arrives (ephemeral). "starting" then "ready":
+ * its program and session start for this run (seconds). "working": sent again every few seconds
+ * while an action of the agent is still open, or while the agent has gone quiet.
+ */
+export interface AgentStatusPayload {
+  agentId: string;
+  state: "starting" | "ready" | "working";
+  /** working: the open action that has run longest. Without one, the agent sends nothing. */
+  tool?: { callId: string; name: string };
+  /** working: how long that action has run, or how long the agent has been quiet. */
+  elapsedMs?: number;
+}
+
 export interface RunStartedPayload {
   /** The agent that runs this request. Older events have none: the native agent. */
   agentId?: string;

@@ -1086,6 +1086,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "agents.warm": {
+          const q = p as unknown as { conversationId: string; agentId: string };
+          if (!d.runner.agents.get(q.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${q.agentId}`);
+          policy.require(policy.agent(q.agentId));
+          try {
+            return await d.runner.warm(q.conversationId, q.agentId);
+          } catch (err) {
+            throw new RpcFailure("not_found", err instanceof Error ? err.message : String(err));
+          }
+        }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
         case "runs.active":

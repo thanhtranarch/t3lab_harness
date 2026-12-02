@@ -1461,3 +1461,57 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-dialog-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .proj-dialog-confirm { flex-wrap: wrap; }
 .proj-dialog-confirm .grow { flex: 0; }
+
+/* A failed tool says why in its row; the full text is in the row's details. */
+.tool-err { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-error); font-size: var(--t3-fs-sm); }
+
+/* A message typed during a run waits above the composer and goes out when the run ends. */
+.queued-chip { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: flex; align-items: center; gap: var(--t3-sp-3); padding: 4px 6px 4px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
+.queued-chip .codicon { font-size: 14px; color: var(--t3-text-3); }
+.queued-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text); }
+
+/* Before the first word of an answer: what is happening and for how long. */
+.run-progress { display: flex; align-items: center; gap: var(--t3-sp-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+
+/* "{agent} works in a folder": the folder card in the composer (views/FolderAsk.tsx). */
+.folder-ask { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5); margin: var(--t3-sp-3) var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); }
+.folder-ask-title { margin: 0; font-weight: 500; }
+.folder-ask .hint { margin: 0; }
+
+/* Copy and paste in the chat (core/clipboard.ts). */
+.copy-btn { gap: 4px; }
+.copy-btn .codicon { font-size: 13px; }
+.code-block { margin: var(--t3-sp-3) 0; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); white-space: normal; }
+.code-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--t3-line); }
+.code-block pre { margin: 0; padding: var(--t3-sp-4) var(--t3-sp-5); overflow: auto; white-space: pre; }
+.md-table { margin: var(--t3-sp-3) 0; display: grid; justify-items: start; gap: 2px; white-space: normal; }
+.md-table-scroll { max-width: 100%; overflow: auto; }
+.tool-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); }
+.err-copy { margin-left: var(--t3-sp-2); vertical-align: middle; }
+/* Drag files anywhere over the chat. */
+.chat { position: relative; }
+.drop-overlay { position: absolute; inset: var(--t3-sp-3); z-index: 20; display: grid; place-content: center; justify-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-lg); border: 2px dashed var(--t3-focus); background: color-mix(in srgb, var(--t3-surface-1) 88%, transparent); color: var(--t3-text); pointer-events: none; font-size: var(--t3-fs-md); }
+.drop-overlay .codicon { font-size: 28px; color: var(--t3-focus); }
+
+/* A run's steps as one line (views/RunSteps.tsx); nothing in the chat is wider than the pane. */
+.chat > .msgs { overflow-x: hidden; }
+.turn { min-width: 0; }
+.tool-body pre, .step-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-row > summary > *, .steps-head > *, .step summary > * { min-width: 0; }
+.tool-args, .step-target, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps { max-width: var(--chat-col); margin: var(--t3-sp-2) auto var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.steps-head { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-4); border: 0; background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; border-radius: var(--t3-r-md); }
+.steps-head:hover { background: var(--t3-surface-3); }
+.steps-head:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.steps-title { flex: 0 0 auto; }
+.steps-now { flex: 0 1 auto; color: var(--t3-text-2); }
+.steps-list { list-style: none; margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-3); display: grid; gap: 1px; }
+.steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
+.step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
+.step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
+.step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }
+.step-label { flex: 0 0 auto; }
+.step-target { flex: 0 1 auto; }
+.step-time { flex: 0 0 auto; }
+.step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
+.step-details pre { margin: 0; max-height: 240px; overflow: auto; }

@@ -213,6 +213,12 @@ export const RequestSchemas = {
   "agents.setEnabled": z.object({ id: z.string(), enabled: z.boolean(), acceptNotice: z.boolean().optional() }),
   /** Passive health: finds the program and runs only `--version`. */
   "agents.check": z.object({ id: z.string() }),
+  /**
+   * Starts an external agent's program and session for a chat in the background, so the first
+   * message does not wait for it. Only on a user action (picking the agent, opening its chat);
+   * an unused warm session closes after a few minutes. UI only.
+   */
+  "agents.warm": z.object({ conversationId: z.string(), agentId: z.string() }),
   /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
@@ -796,6 +802,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;
   "agents.check": AgentCheck;
+  "agents.warm": { started: boolean };
   "agents.setDelegatable": AgentDescriptor;
   "question.respond": { ok: boolean };
   "pipeline.list": Pipeline[];

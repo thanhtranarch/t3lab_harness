@@ -1441,6 +1441,22 @@ and never retries by itself. For external agents (5.5) only the idle, wall-clock
 guards apply, because we do not see their model calls. A guard can be turned off per account
 for unusual servers.
 
+External agents over ACP have their own two limits, because their work looks different from a
+model stream. An agent's model can think, or write a long script, for minutes without one
+`session/update`, and one of its actions (an install, a scan of a folder) can run far longer
+than one of our tools:
+
+- **Silent** (`agentIdleMs`, 10 minutes): nothing arrives from the agent while none of its tool
+  calls is open and nothing waits for the user → `stream_idle`. The clock starts again when the
+  last open tool call ends, and every message from the agent resets it.
+- **One action** (`agentToolTimeoutMs`, 30 minutes): one tool call of the agent (from its
+  `tool_call` until `completed` / `failed`) → `tool_timeout`. Time the user takes to answer its
+  `session/request_permission` is not counted.
+
+While an action is open, or the agent is quiet, the ACP client sends an ephemeral
+`agent.status` (`state: "working"`, the open action and the elapsed time) every few seconds,
+and the chat shows "Still running: <action> · 2:30".
+
 Delegate, pipeline and parallel runs never include an agent with a Google consumer login
 (4.3 rule 9).
 

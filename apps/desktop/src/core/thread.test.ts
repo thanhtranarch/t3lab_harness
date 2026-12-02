@@ -41,7 +41,7 @@ describe("reduceThread", () => {
     s = reduceThread(s, ev("reasoning.delta", { messageId: "a1", text: "think" }));
     s = reduceThread(s, ev("message.delta", { messageId: "a1", text: "Hel" }));
     s = reduceThread(s, ev("message.delta", { messageId: "a1", text: "lo" }));
-    expect(s.activeRun).toEqual({ runId: "r1", model: "m", messageId: "a1" });
+    expect(s.activeRun).toEqual({ runId: "r1", model: "m", messageId: "a1", startedAt: expect.any(Number) });
     expect(s.messages[1]).toMatchObject({ text: "Hello", reasoning: "think", streaming: true });
     s = reduceThread(s, ev("message.created", { messageId: "a1", role: "assistant", text: "Hello", model: "m" }, { meta: { tokensOut: 3 } }));
     s = reduceThread(s, ev("run.finished", { finishReason: "stop", inputTokens: 2, outputTokens: 3 }));
