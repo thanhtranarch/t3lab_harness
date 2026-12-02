@@ -81,7 +81,8 @@ describe("AnthropicAdapter", () => {
       { type: "tool_call_delta", id: "tu_1", argsJsonDelta: '{"level":' },
       { type: "tool_call_delta", id: "tu_1", argsJsonDelta: '"L3"}' },
       { type: "tool_call_end", id: "tu_1", args: { level: "L3" } },
-      { type: "usage", inputTokens: 10, outputTokens: 7, cachedTokens: 4 },
+      // inputTokens is the whole prompt (uncached + cache reads), as for the other providers.
+      { type: "usage", inputTokens: 14, outputTokens: 7, cachedTokens: 4 },
       { type: "finish", reason: "tool_calls" },
     ]);
   });

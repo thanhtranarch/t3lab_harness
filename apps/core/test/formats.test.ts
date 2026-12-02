@@ -136,7 +136,7 @@ describe("chunks with citations", () => {
     expect(a).toMatchObject({ status: "error", error: expect.stringMatching(/CAD\/IFC formats.*Connections, Knowledge worker/) });
     expect(b).toMatchObject({ status: "indexed" });
     expect(b!.tables).toBeUndefined();
-    await expect(kb.addSources(base.id, ["C.dwg"])).rejects.toThrow(/DWG is not supported.*DXF/);
+    await expect(kb.addSources(base.id, ["C.dwg"])).rejects.toThrow(/DWG is not supported.*open it in AutoCAD/);
   });
 
   it("a PDF read before the formats were installed gets its tables on re-index", async () => {
@@ -182,7 +182,7 @@ describe("read tools", () => {
     expect(find.text).toContain("Model | A-ANNO | MTEXT | 500, 5500 | NOTE 4: ALL FIRE DOORS TO BE SELF CLOSING");
     const layer = await call("dxf__inspect", { path: "A-101.dxf", layer: "a-door" });
     expect(layer.text).toContain("3 matches");
-    expect((await call("dxf__inspect", { path: "old.dwg" })).text).toMatch(/DWG is not supported.*export.*DXF.*AutoCAD plug-in/i);
+    expect((await call("dxf__inspect", { path: "old.dwg" })).text).toMatch(/DWG is not supported.*open it in AutoCAD.*AutoCAD tools/i);
     expect((await call("dxf__inspect", { path: "../x.dxf" })).isError).toBe(true);
   });
 

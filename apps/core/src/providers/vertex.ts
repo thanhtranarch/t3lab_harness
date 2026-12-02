@@ -31,6 +31,9 @@ export class VertexAdapter implements ProviderAdapter {
   private readonly endpoint: string;
   private readonly catalog: string;
   private readonly token: ReturnType<typeof accessToken>;
+  /** Output limits the API named per model, and models that refused cache breakpoints (learned at run time). */
+  private readonly outputLimits = new Map<string, number>();
+  private readonly noCache = new Set<string>();
 
   constructor(private readonly options: Options) {
     const { location, tokenEndpoint = "https://oauth2.googleapis.com/token" } = options;
@@ -99,7 +102,8 @@ export class VertexAdapter implements ProviderAdapter {
           });
         },
       });
-      yield* new AnthropicAdapter({ client, refusalFallback: "off", messagesOnly: true }).chat(req);
+      // The catalog lists no output limits: a provider default, lowered per model by what the API says (kept across requests).
+      yield* new AnthropicAdapter({ client, refusalFallback: "off", messagesOnly: true, outputLimits: this.outputLimits, noCache: this.noCache }).chat(req);
     } catch (err) {
       yield cloudError(err, req.signal);
     }

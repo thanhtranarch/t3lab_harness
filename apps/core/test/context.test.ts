@@ -107,7 +107,7 @@ describe("context assembly", () => {
     expect(estimateMessage({ role: "user", parts: [{ type: "text", text: "x".repeat(40) }, { type: "image", mediaType: "image/png", data: "AA" }] })).toBe(1010);
   });
 
-  it("orders harness, project, memories, summary, then the chat, and counts each block", () => {
+  it("orders harness, project and memories as system text, then the summary as a note at the head of the chat, and counts each block", () => {
     const now = new Date().toISOString();
     const a = assemble({
       harness: "Harness rules.",
@@ -121,7 +121,7 @@ describe("context assembly", () => {
       ["system", "Harness rules."],
       ["system", "Units are mm."],
       ["system", "Memories the user saved. Use them when they apply:"],
-      ["system", "Summary of earlier messages in this chat (they were summarised to fit the model's context):"],
+      ["user", "Context note from T3Lab Harness (not written by the user). Summary of earlier messages in this chat (they were summarised to fit the model's context):"],
       ["user", "Next?"],
       ["assistant", "Doors."],
     ]);
@@ -181,8 +181,12 @@ describe("context engine in a run", () => {
     const last = r.requests.at(-1)!.messages;
     expect(textOf(last[0]!)).toBe("Units are mm.");
     expect(textOf(last[1]!)).toContain("Levels follow L01.");
-    expect(textOf(last[2]!)).toContain("Summary of earlier messages");
-    const chat = last.filter((m) => m.role !== "system").map(textOf);
+    // The summary is a user-role note at the head of the chat (never system text), so the
+    // system prefix stays byte-identical across compactions.
+    expect(last[2]!.role).toBe("user");
+    expect(textOf(last[2]!)).toMatch(/^Context note from T3Lab Harness \(not written by the user\)\. Summary of earlier messages/);
+    expect(last.filter((m) => m.role === "system").map(textOf).join("\n")).not.toContain("Summary of earlier");
+    const chat = last.filter((m) => m.role !== "system" && !textOf(m).startsWith("Context note")).map(textOf);
     expect(chat.at(-1)).toContain("Question 4");
     expect(chat.join("\n")).toContain("Question 3");
     expect(chat.join("\n")).not.toContain("Question 1");

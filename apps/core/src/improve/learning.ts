@@ -43,9 +43,13 @@ import type { z } from "zod";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import { HISTORY_EVENT_TYPES, transcript, turnsFromEvents } from "../context/assembly.js";
+import { untilAborted } from "../agents/native.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { SkillProposals } from "../skills/proposals.js";
 import type { SkillStore } from "../skills/skills.js";
+
+/** A background review gets this long, then gives the account's slot back. */
+export const LEARNING_TIMEOUT_MS = 120_000;
 
 const ME: Actor = { kind: "system", id: "learning", label: LEARNING_LABEL };
 
@@ -231,13 +235,15 @@ export class LearningReview {
       trigger, summary: summarizeRun(events, { runId }), transcript: transcript(turns, LEARNING_TRANSCRIPT_CHARS), userText,
       skills: this.d.skills.list(projectId ?? undefined).map((s) => `${s.slug}: ${(s.description || s.name).replace(/\s+/g, " ").slice(0, 120)}`),
     });
-    const req: ChatRequest = { model: pick.model, messages: [{ role: "system", parts: [{ type: "text", text: LEARNING_INSTRUCTION }] }, { role: "user", parts: [{ type: "text", text: prompt }] }] };
+    // A review must not hold the account's slot (the only one of a local server) for ever.
+    const signal = AbortSignal.timeout(LEARNING_TIMEOUT_MS);
+    const req: ChatRequest = { model: pick.model, messages: [{ role: "system", parts: [{ type: "text", text: LEARNING_INSTRUCTION }] }, { role: "user", parts: [{ type: "text", text: prompt }] }], signal };
     let text = "";
     let inputTokens = 0;
     let outputTokens = 0;
     let failed: string | undefined;
     try {
-      for await (const ev of this.d.providers.chat(pick.accountId, req, "background")) {
+      for await (const ev of untilAborted(this.d.providers.chat(pick.accountId, req, "background"), signal)) {
         if (ev.type === "text_delta") text += ev.text;
         else if (ev.type === "usage") {
           inputTokens += ev.inputTokens;
@@ -247,6 +253,7 @@ export class LearningReview {
     } catch (err) {
       failed = err instanceof Error ? err.message : String(err);
     }
+    if (signal.aborted && !failed) failed = `no answer within ${LEARNING_TIMEOUT_MS / 1000} s`;
     const answer = failed ? {} : parseLearningAnswer(text);
     const notes: string[] = failed ? [`the model failed: ${failed.slice(0, 200)}`] : [];
     let memoryId: string | undefined;

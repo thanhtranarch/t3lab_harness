@@ -1,5 +1,5 @@
 import { NO_CAPS, withProviderDefaults, type ChatMessage, type ChatRequest, type HealthResult, type InputModality, type ModelInfo, type ProviderAdapter, type ProviderKind, type StreamEvent } from "@t3lab/protocol";
-import { errorEvent, isAbort } from "./errors.js";
+import { errorEvent, isAbort, retryAfterMs, withRetryAfter } from "./errors.js";
 import { parseSse } from "./sse.js";
 import { parseRerankResponse } from "../knowledge/rerank.js";
 
@@ -275,16 +275,21 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
     if (!res.ok || !res.body) {
       const text = await res.text().catch(() => "");
-      yield errorEvent(`http_${res.status}`, text.slice(0, 500) || res.statusText, res.status === 429 || res.status >= 500);
+      const retryable = res.status === 429 || res.status >= 500;
+      yield withRetryAfter(errorEvent(`http_${res.status}`, text.slice(0, 500) || res.statusText, retryable), retryable ? retryAfterMs(res.headers) : undefined);
       return;
     }
 
     yield { type: "start" };
     const calls = new Map<number, { id: string; name: string; args: string }>();
     let finish: StreamEvent | undefined;
+    let done = false;
     try {
       for await (const data of parseSse(res.body, req.signal)) {
-        if (data === "[DONE]") break;
+        if (data === "[DONE]") {
+          done = true;
+          break;
+        }
         const chunk = JSON.parse(data) as {
           choices?: { delta?: { content?: string | null; reasoning_content?: string | null; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
           usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
@@ -329,6 +334,13 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (this.kind === "azure" && !finish) {
       if (req.signal?.aborted) yield { type: "finish", reason: "error" };
       else yield errorEvent("incomplete_stream", "The Azure stream ended before the model finished.", true);
+      return;
+    }
+    // Neither a finish_reason nor [DONE]: the connection dropped and the answer is not whole.
+    // (Some local servers send [DONE] without a finish_reason; that is a finished answer.)
+    if (!finish && !done) {
+      if (req.signal?.aborted) yield { type: "finish", reason: "error" };
+      else yield errorEvent("stream_truncated", "The stream ended before the model finished.", true);
       return;
     }
     for (const call of calls.values()) {

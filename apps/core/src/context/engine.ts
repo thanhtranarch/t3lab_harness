@@ -23,6 +23,7 @@ import {
   toolsWindowWarning,
   withProviderDefaults,
   type Actor,
+  type BusEvent,
   type ChangeSet,
   type ChatMessage,
   type ContextCompactedPayload,
@@ -143,6 +144,40 @@ export interface PrepareInput {
   signal?: AbortSignal;
 }
 
+interface BuildOptions {
+  instructions?: string;
+  toolResultChars?: number;
+  tools?: ToolSpec[];
+  toolIndex?: ToolIndexInfo;
+  pending?: MessageAttachment[];
+  nativePdf?: boolean;
+  memories?: MemorySelection;
+  /** Tool results older than the last steps cut to this many characters (to fit the window). */
+  oldToolResultChars?: number;
+  /** The skills index to use (a run's cached one); else the project's, read now. */
+  skillIndex?: (projectId: string | null) => string | undefined;
+}
+
+/**
+ * What one run keeps between its model steps, so a step does not read the whole chat from
+ * SQLite again, scan the skill folders again or embed the same question again.
+ */
+interface RunCache {
+  conversationId: string;
+  /** Highest seq read so far. */
+  seq: number;
+  /** History events and context.compacted events, oldest first. */
+  events: BusEvent[];
+  skills: Map<string, string | undefined>;
+  query?: { key: string; model: string; vector: number[] };
+}
+
+/** Runs whose cache is kept (the newest ones). */
+const MAX_RUN_CACHES = 16;
+
+/** Characters an old tool result is cut to when a request would not fit, largest first (each the same every step, for the prompt cache). */
+export const FIT_CUT_LADDER = [8_000, 2_000, 500] as const;
+
 interface ConvState {
   project?: string;
   projectId: string | null;
@@ -158,6 +193,7 @@ export class ContextEngine {
   private readonly models = new Map<string, ModelInfo | null>();
   private readonly snapshots = new Map<string, ContextSnapshot>();
   private readonly memVectors = new Map<string, number[]>();
+  private readonly runs = new Map<string, RunCache>();
 
   constructor(private readonly d: ContextDeps) {}
 
@@ -171,7 +207,7 @@ export class ContextEngine {
    * Similarity of each unpinned memory to the newest message, from the project's local embedding
    * model; undefined when everything fits anyway, there is no such model, or it fails.
    */
-  private async memoryScores(s: ConvState, signal?: AbortSignal): Promise<Map<string, number> | undefined> {
+  private async memoryScores(s: ConvState, signal?: AbortSignal, cache?: RunCache): Promise<Map<string, number> | undefined> {
     if (!this.d.embed || !s.projectId) return undefined;
     const set = this.d.settings();
     const all = this.d.memories.active(s.projectId);
@@ -180,9 +216,13 @@ export class ContextEngine {
     const query = lastUserText(s.turns);
     if (!query.trim()) return undefined;
     try {
-      const q = await this.d.embed(s.projectId, [query], "query", signal);
+      // The question is the same for every step of a run: embedded once.
+      const qkey = `${s.projectId}|${query}`;
+      let q: { model: string; vectors: number[][] } | undefined = cache?.query?.key === qkey ? { model: cache.query.model, vectors: [cache.query.vector] } : undefined;
+      q ??= await this.d.embed(s.projectId, [query], "query", signal);
       const qv = q?.vectors[0];
       if (!q || !qv?.length) return undefined;
+      if (cache) cache.query = { key: qkey, model: q.model, vector: qv };
       const key = (m: { id: string; updatedAt: string }) => `${q.model}|${m.id}|${m.updatedAt}`;
       const missing = rest.filter((m) => !this.memVectors.has(key(m)));
       if (missing.length) {
@@ -264,13 +304,36 @@ export class ContextEngine {
     return adaptiveKeepTurns(turns.map((t) => t.messages.reduce((n, m) => n + estimateMessage(m), 0)), window, { share: set.keepShare, min: set.keepTurns });
   }
 
-  private load(conversationId: string | undefined, projectId: string | undefined): ConvState {
+  /** The run's cache, made on its first step; the oldest run's goes when there are too many. */
+  private runCache(runId: string, conversationId: string): RunCache {
+    let c = this.runs.get(runId);
+    if (!c || c.conversationId !== conversationId) {
+      c = { conversationId, seq: 0, events: [], skills: new Map() };
+      this.runs.set(runId, c);
+      while (this.runs.size > MAX_RUN_CACHES) this.runs.delete(this.runs.keys().next().value!);
+    }
+    return c;
+  }
+
+  /** The chat's history events: all of them, or (in a run) only the ones after what the run read already. Events are never changed or deleted. */
+  private historyEvents(conversationId: string, cache?: RunCache): BusEvent[] {
+    const types = [...HISTORY_EVENT_TYPES, "context.compacted"];
+    if (!cache) return this.d.store.events(conversationId, 0, types);
+    const top = this.d.store.lastSeq(conversationId);
+    if (top > cache.seq) {
+      cache.events.push(...this.d.store.events(conversationId, cache.seq, types).filter((e) => e.seq <= top));
+      cache.seq = top;
+    }
+    return cache.events;
+  }
+
+  private load(conversationId: string | undefined, projectId: string | undefined, cache?: RunCache): ConvState {
     const conv = conversationId ? this.d.store.getConversation(conversationId) : undefined;
     const pid = conv ? conv.projectId : (projectId ?? null);
     const project = pid ? this.d.store.getProject(pid) : undefined;
     let summary: string | undefined;
     let coversToSeq = 0;
-    const events = conv ? this.d.store.events(conv.id, 0, [...HISTORY_EVENT_TYPES, "context.compacted"]) : [];
+    const events = conv ? this.historyEvents(conv.id, cache) : [];
     for (const e of events) {
       if (e.type !== "context.compacted") continue;
       const p = e.payload as ContextCompactedPayload;
@@ -288,19 +351,25 @@ export class ContextEngine {
     return plan ? { tools: plan.offered, toolIndex: { text: plan.instructions, loaded: plan.loaded, indexed: plan.indexed } } : { tools: all };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; toolIndex?: ToolIndexInfo; pending?: MessageAttachment[]; nativePdf?: boolean; memories?: MemorySelection }): Assembled {
+  private build(s: ConvState, o: BuildOptions): Assembled {
     const mem = o.memories ?? this.selectMemories(s.projectId, lastUserText(s.turns));
+    // When every memory fits, the set is the same for every message: all of it stays in the
+    // stable prefix. Otherwise only the pinned ones do; the ones ranked for this message go with it.
+    const split = mem.method !== "all" && mem.selected.length > mem.pinned;
+    const skills = o.tools?.some((t) => t.name === "skills__use") ? (o.skillIndex ?? this.d.skillIndex)?.(s.projectId) : undefined;
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
-      ...(o.tools?.some((t) => t.name === "skills__use") && this.d.skillIndex?.(s.projectId) ? { skills: this.d.skillIndex(s.projectId)! } : {}),
-      memories: mem.selected,
+      ...(skills ? { skills } : {}),
+      memories: split ? mem.selected.slice(0, mem.pinned) : mem.selected,
+      ...(split ? { rankedMemories: mem.selected.slice(mem.pinned) } : {}),
       ...(mem.left ? { memoriesLeft: mem.left } : {}),
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,
       ...(o.tools ? { tools: o.tools } : {}),
       ...(o.toolIndex ? { toolIndex: o.toolIndex } : {}),
       ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
+      ...(o.oldToolResultChars ? { oldToolResultChars: o.oldToolResultChars } : {}),
       ...(o.pending?.length ? { pending: o.pending } : {}),
       ...(o.nativePdf ? { nativePdf: true } : {}),
     });
@@ -328,12 +397,19 @@ export class ContextEngine {
 
   /** The messages for the next model call; summarises older turns first when the estimate is over the threshold. */
   async prepare(input: PrepareInput): Promise<ChatMessage[]> {
-    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}), ...(input.toolIndex ? { toolIndex: input.toolIndex } : {}) };
+    const cache = this.runCache(input.runId, input.conversationId);
+    // The skills index is read once per run (a folder scan), not at every step.
+    const skillIndex = (pid: string | null) => {
+      const k = pid ?? "";
+      if (!cache.skills.has(k)) cache.skills.set(k, this.d.skillIndex?.(pid));
+      return cache.skills.get(k);
+    };
+    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}), ...(input.toolIndex ? { toolIndex: input.toolIndex } : {}), skillIndex };
     const w = await this.limitsOf(input.accountId, input.model, true);
-    let s = this.load(input.conversationId, undefined);
+    let s = this.load(input.conversationId, undefined, cache);
     // Memories: pinned + top-k for the newest message, by the project's local embeddings when it has some (7.3).
-    const scores = await this.memoryScores(s, input.signal);
-    const opts = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores) };
+    const scores = await this.memoryScores(s, input.signal, cache);
+    const opts: BuildOptions = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores) };
     let a = this.build(s, opts);
     const set = this.d.settings();
     // An assumed window never triggers a summary: the guess could be far too small.
@@ -352,6 +428,16 @@ export class ContextEngine {
         });
         s = next;
         a = after;
+      }
+    }
+    // One long tool loop is one turn, and summaries cut only between turns: when the request is
+    // still over the threshold, cut the older tool results (the last steps stay whole).
+    if (w.window && w.source !== "assumed" && a.tokens > w.window * set.compactAt) {
+      for (const chars of FIT_CUT_LADDER) {
+        const cut = this.build(s, { ...opts, oldToolResultChars: chars });
+        if (cut.tokens >= a.tokens) continue;
+        a = cut;
+        if (a.tokens <= w.window * set.compactAt) break;
       }
     }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
