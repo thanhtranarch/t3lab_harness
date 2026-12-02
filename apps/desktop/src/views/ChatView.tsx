@@ -34,6 +34,7 @@ import { pickGreeting } from "../core/greetings";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
+import { RunSteps } from "./RunSteps";
 import { Segmented } from "./Segmented";
 
 const RunViews = lazy(() => import("./RunViews").then(({ RunViews }) => ({ default: RunViews })));
@@ -987,6 +988,41 @@ export function ChatView() {
   const reviewed = changeSetById(thread, reviewing ?? undefined);
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
+  /**
+   * A run's tool calls as one progress block (RunSteps) instead of a row each: the plain calls of
+   * each run with two or more, the message the block shows under (the last one with calls while
+   * it runs; the run's last answer once it ended, so the answer comes first), and the empty call
+   * rows it replaces. Delegations, orchestrations, scripts and calls waiting for approval keep
+   * their own rows.
+   */
+  const runSteps = useMemo(() => {
+    const plain = (id: string) => {
+      const tl = thread.tools[id];
+      return !!tl && !thread.delegations[id] && !orchestrationOfCall(thread, id) && tl.status !== "asking" && tl.toolId !== CODE_SEARCH_TOOL && tl.toolId !== CODE_RUN_TOOL;
+    };
+    const byRun = new Map<string, string[]>();
+    const lastCalls = new Map<string, string>();
+    const lastText = new Map<string, string>();
+    for (const m of thread.messages) {
+      if (!m.runId) continue;
+      const ids = (m.toolCallIds ?? []).filter(plain);
+      if (ids.length) {
+        byRun.set(m.runId, [...(byRun.get(m.runId) ?? []), ...ids]);
+        lastCalls.set(m.runId, m.id);
+      }
+      if (m.role === "assistant" && m.text.trim() && !m.id.startsWith("call:")) lastText.set(m.runId, m.id);
+    }
+    const grouped = new Set<string>();
+    const anchor = new Map<string, string>();
+    for (const [runId, ids] of byRun) {
+      if (ids.length < 2) continue;
+      ids.forEach((id) => grouped.add(id));
+      anchor.set(runId, thread.activeRun?.runId === runId ? lastCalls.get(runId)! : lastText.get(runId) ?? lastCalls.get(runId)!);
+    }
+    const hide = new Set(thread.messages.filter((m) => m.id.startsWith("call:") && !m.text && m.runId && anchor.get(m.runId) !== m.id && (m.toolCallIds ?? []).every((id) => grouped.has(id))).map((m) => m.id));
+    return { byRun, grouped, anchor, hide };
+  }, [thread]);
+  const wallOfRun = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, s.wallMs])), [cards]);
   const question = pendingQuestion(thread);
   /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
   const fb = useMemo(() => fallbackState(shownEvents.filter((e) => e.conversationId === current)), [shownEvents, current]);
@@ -1095,7 +1131,7 @@ export function ChatView() {
               </div>
             </div>
           )}
-          {thread.messages.map((m) => m.handoff ? <HandoffNote key={m.id} h={m.handoff} />
+          {thread.messages.map((m) => runSteps.hide.has(m.id) ? null : m.handoff ? <HandoffNote key={m.id} h={m.handoff} />
             : m.orchestrationId && thread.orchestrations[m.orchestrationId] ? (
               <div key={m.id} className="turn"><OrchestrationCard o={thread.orchestrations[m.orchestrationId]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></div>
             ) : m.proposalId && thread.proposals[m.proposalId] ? (
@@ -1151,7 +1187,12 @@ export function ChatView() {
                 )}
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
-              {m.toolCallIds?.map((id) => thread.tools[id] && (thread.delegations[id]
+              {m.runId && runSteps.anchor.get(m.runId) === m.id && (
+                <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId}
+                  {...(thread.activeRun?.runId === m.runId && thread.activeRun.startedAt ? { startedAt: thread.activeRun.startedAt } : {})}
+                  {...(wallOfRun.get(m.runId) ? { wallMs: wallOfRun.get(m.runId)! } : {})} />
+              )}
+              {m.toolCallIds?.filter((id) => !runSteps.grouped.has(id)).map((id) => thread.tools[id] && (thread.delegations[id]
                 ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
                 : orchestrationOfCall(thread, id)
                   ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>

@@ -1485,3 +1485,26 @@ body:has(.remote-pair) { overflow: auto; }
 .chat { position: relative; }
 .drop-overlay { position: absolute; inset: var(--t3-sp-3); z-index: 20; display: grid; place-content: center; justify-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-lg); border: 2px dashed var(--t3-focus); background: color-mix(in srgb, var(--t3-surface-1) 88%, transparent); color: var(--t3-text); pointer-events: none; font-size: var(--t3-fs-md); }
 .drop-overlay .codicon { font-size: 28px; color: var(--t3-focus); }
+
+/* A run's steps as one line (views/RunSteps.tsx); nothing in the chat is wider than the pane. */
+.chat > .msgs { overflow-x: hidden; }
+.turn { min-width: 0; }
+.tool-body pre, .step-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-row > summary > *, .steps-head > *, .step summary > * { min-width: 0; }
+.tool-args, .step-target, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps { max-width: var(--chat-col); margin: var(--t3-sp-2) auto var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.steps-head { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-4); border: 0; background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; border-radius: var(--t3-r-md); }
+.steps-head:hover { background: var(--t3-surface-3); }
+.steps-head:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.steps-title { flex: 0 0 auto; }
+.steps-now { flex: 0 1 auto; color: var(--t3-text-2); }
+.steps-list { list-style: none; margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-3); display: grid; gap: 1px; }
+.steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
+.step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
+.step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
+.step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }
+.step-label { flex: 0 0 auto; }
+.step-target { flex: 0 1 auto; }
+.step-time { flex: 0 0 auto; }
+.step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
+.step-details pre { margin: 0; max-height: 240px; overflow: auto; }
