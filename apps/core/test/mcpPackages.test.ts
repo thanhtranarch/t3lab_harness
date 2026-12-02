@@ -212,7 +212,7 @@ describe("signed catalogue files (6.2)", () => {
     // Without a trusted key every signed file is refused and only the built-in entries are listed.
     const none = new McpCatalog({ tools: host(), file: null, platform: "linux", catalogDir: cats });
     expect(none.sources().files.filter((f) => f.source === "signed").every((f) => f.state === "refused")).toBe(true);
-    expect(none.list().map((i) => i.id)).toEqual(["t3lab-revit-mcp", "t3lab-autocad", "filesystem", "fetch", G]);
+    expect(none.list().map((i) => i.id)).toEqual(["t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad", "filesystem", "fetch", G]);
 
     const c = new McpCatalog({ tools: host(), file: null, platform: "linux", catalogDir: cats, keysFile });
     const s: McpCatalogSources = c.sources();

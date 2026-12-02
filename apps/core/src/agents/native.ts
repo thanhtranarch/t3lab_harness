@@ -17,6 +17,7 @@ import {
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
   HOST_DRAWING_RULE,
+  isHostDrawingTool,
   LEAN_INSTRUCTIONS,
   LEAN_READ_CHARS,
   LEAN_SAVERS,
@@ -142,9 +143,12 @@ export function limitToolResults(messages: ChatMessage[], max: number): ChatMess
   );
 }
 
-/** The Revit / AutoCAD drawing rule, when the run has tools of the add-ins (revit__*, autocad__*); "" otherwise. */
+/**
+ * The host drawing rule, when the run has tools that act on an open Revit, AutoCAD, SketchUp or
+ * Archicad (the add-ins' servers and the catalogue's T3Lab bridges); "" otherwise.
+ */
 export function hostDrawingRule(specs: { name: string }[]): string {
-  return specs.some((s) => /^(revit|autocad)__/.test(s.name)) ? HOST_DRAWING_RULE : "";
+  return specs.some((s) => isHostDrawingTool(s.name)) ? HOST_DRAWING_RULE : "";
 }
 
 /** The harness instructions go first, before the project's. */

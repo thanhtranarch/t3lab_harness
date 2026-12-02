@@ -556,6 +556,7 @@ export class McpCatalog {
   }
 
   private missing(e: BridgeEntry, r: Resolved): string {
+    if (!r.bridgeFound && e.planned) return `Not released yet: ${e.repoUrl.replace("https://github.com/", "")} has no release, so there is nothing to install. A development build of its bridge can be chosen by hand.`;
     if (!r.bridgeFound) return r.bridge ? `Bridge not found at ${r.bridge}. Run the ${e.name} installer first.` : "APPDATA is not set, so the bridge cannot be found";
     return "Bridge found, but no Python 3.8 or newer was found. Run the installer again.";
   }
@@ -577,7 +578,10 @@ export class McpCatalog {
       toolCount: tools.length, readTools: tools.filter((t) => t.risk === "read").length,
     };
     if (isPackageEntry(e)) return this.packageItem(e, common);
-    const base: McpCatalogItem = { ...common, installCommand: e.install.command, ...(e.install.note ? { installNote: e.install.note } : {}), state: "ready" };
+    const base: McpCatalogItem = {
+      ...common, installCommand: e.install.command, ...(e.install.note ? { installNote: e.install.note } : {}),
+      ...(e.planned ? { planned: true } : {}), ...(e.hostPart ? { hostPart: e.hostPart } : {}), state: "ready",
+    };
     if (!this.supported(e)) return { ...base, state: "unsupported", detail: "Windows only" };
     if (this.inMcpJson(e.id)) return { ...base, ...this.running(e, "In mcp.json, but not running"), fromMcpJson: true };
     const saved = this.connected.get(e.id);

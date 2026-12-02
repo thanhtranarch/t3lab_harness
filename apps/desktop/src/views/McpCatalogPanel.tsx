@@ -111,6 +111,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                       <span className="t3-chip">{s.trust}</span>
                       {s.source === "signed" && <span className="t3-chip">{t("mcp.signed")}</span>}
                       {s.managed && <span className="t3-chip chip-warn" title={t("policy.agentManaged")}>{t("policy.managed")}</span>}
+                      {s.planned && <span className="t3-chip chip-warn">{t("mcp.planned")}</span>}
                     </div>
                   </td>
                   <td className="t3-muted">
@@ -158,7 +159,7 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                 {(showInstall || confirmInstall === s.id || pathFor === s.id || error || (s.detail && s.state !== "connected" && s.state !== "unsupported")) && (
                   <tr className="catalog-more">
                     <td colSpan={5}>
-                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && confirmInstall !== s.id && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
+                      {s.state !== "connected" && s.state !== "unsupported" && s.detail && confirmInstall !== s.id && !(s.planned && showInstall) && <p className={s.state === "error" ? "hint err" : "t3-muted hint"} role={s.state === "error" ? "alert" : undefined}>{s.detail}</p>}
                       {error && error !== s.detail && <p className="hint err" role="alert">{error}</p>}
                       {s.python && s.state !== "connected" && <p className="t3-faint hint">Python: <span className="t3-data">{s.python}</span></p>}
                       {confirmInstall === s.id && s.package && (
@@ -185,12 +186,18 @@ export function McpCatalogPanel({ onChange }: { onChange: () => void }) {
                         </div>
                       )}
                       {showInstall && (
-                        <details className="row-details">
-                          <summary>{t("mcp.installWin")}</summary>
+                        <details className="row-details" data-testid={`howto-${s.id}`}>
+                          <summary>{s.planned ? t("mcp.plannedWhat") : t("mcp.installWin")}</summary>
                           <div className="catalog-install">
-                            <code className="t3-data">{s.installCommand}</code>
-                            <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
+                            {s.installCommand && (
+                              <>
+                                <code className="t3-data">{s.installCommand}</code>
+                                <button className="t3-btn t3-btn--sm" onClick={() => copy(s.id, s.installCommand)}>{copied === s.id ? t("common.copied") : t("mcp.copyCmd")}</button>
+                              </>
+                            )}
                             {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
+                            {s.hostPart && <p className="t3-faint hint"><span className="t3-label">{t("mcp.inHost")}</span> {s.hostPart}</p>}
+                            {s.hostPart && <p className="t3-faint hint">{t("mcp.changesAsk")}</p>}
                           </div>
                         </details>
                       )}

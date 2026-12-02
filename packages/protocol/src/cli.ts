@@ -19,13 +19,26 @@ export function dataDirFor(env: Record<string, string | undefined>, platform: st
 export const CLI_DISCOVERY_FILE = "core.json";
 
 /**
- * How every agent changes Revit and AutoCAD (owner rule, 2026-12-02): straight in the open model or
- * drawing through the add-in tools. Writing DXF/DWG/RVT files to draw, or opening them in the host
- * program for that, crashes Revit/AutoCAD and makes the drawing lag. Reading data from an existing
- * file with the dxf / ifc / drawings tools is fine (they do not open it in the host program).
+ * How every agent changes Revit, AutoCAD, SketchUp and Archicad (owner rule, 2026-12-02): straight in
+ * the open model or drawing through the host's tools. Writing DXF/DWG/RVT/SKP/PLN files to draw, or
+ * opening them in the host program for that, crashes the program and makes the drawing lag. Reading
+ * data from an existing file with the dxf / ifc / drawings tools is fine (they do not open it in the
+ * host program).
  */
 export const HOST_DRAWING_RULE =
-  "Revit and AutoCAD: draw and change things directly in the model or drawing that is open, with the revit and autocad tools (for AutoCAD: add_entities, update_entities, create_layout, add_viewport, …). Never create DXF, DWG or RVT files to draw (no ezdxf or similar libraries), and never open such files in AutoCAD or Revit for that: it crashes the program and makes the drawing lag. If a tool you need is missing, say so and ask the user instead of working around it with files.";
+  "Revit, AutoCAD, SketchUp and Archicad: draw and change things directly in the model or drawing that is open, with that program's tools (for AutoCAD: add_entities, update_entities, create_layout, add_viewport, …). Never create DXF, DWG, RVT, SKP or PLN files to draw (no ezdxf or similar libraries), and never open such files in AutoCAD, Revit, SketchUp or Archicad for that: it crashes the program and makes the drawing lag. If a tool you need is missing, say so and ask the user instead of working around it with files.";
+
+/**
+ * Tool servers that act on an open host program: the add-ins' own servers (revit, autocad) and the
+ * catalogue's T3Lab bridges. Tool ids are `<server>__<tool>`; a run with any of them gets HOST_DRAWING_RULE.
+ */
+export const HOST_DRAWING_SERVERS = ["revit", "autocad", "t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad"] as const;
+
+/** Whether a tool id (`<server>__<tool>`) belongs to a server that acts on an open host program. */
+export function isHostDrawingTool(toolId: string): boolean {
+  const i = toolId.indexOf("__");
+  return i > 0 && (HOST_DRAWING_SERVERS as readonly string[]).includes(toolId.slice(0, i));
+}
 
 /**
  * The note an agent gets instead of every tool schema. Paste it into CLAUDE.md,

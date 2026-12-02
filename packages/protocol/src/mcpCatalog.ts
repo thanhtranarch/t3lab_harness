@@ -54,9 +54,19 @@ export interface McpCatalogItem {
   license?: string;
   network: McpNetwork;
   source: McpCatalogSource;
-  /** Bridge entries: the installer command from the server's README. The app shows it; it never runs it. */
+  /** Bridge entries: the installer command from the server's README. The app shows it; it never runs it. "" when there is none yet. */
   installCommand: string;
   installNote?: string;
+  /**
+   * T3Lab's own server whose repository has no release yet (SketchUp, Archicad): nothing to install,
+   * `installNote` says what is coming. A bridge put in place by hand (a development build) still connects.
+   */
+  planned?: boolean;
+  /**
+   * The part that runs inside the host program (a SketchUp extension, an Archicad add-on), and how
+   * it gets installed: its own step, done by the user in the host program, never by this app.
+   */
+  hostPart?: string;
   /** Not allowed by the IT policy (mcpCatalog): it cannot be installed or connected. */
   managed?: boolean;
   /** Package entries: what Install runs, exactly, one command per line. Shown before the user clicks. */

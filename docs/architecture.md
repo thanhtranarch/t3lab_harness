@@ -1722,6 +1722,24 @@ lookup order, install command shown to copy, repo). They are installed by their 
 harness only detects them and connects (6.4 without the Installing step). Choices are kept in
 `mcp-catalog.json`.
 
+**[DECISION, 2026-12-02] SketchUp and Archicad: T3Lab's own bridges, planned.** The owner chose
+first-party repositories, `thanhtranarch/t3lab_mcp-sketchup` and `thanhtranarch/t3lab_mcp-archicad`
+(empty on 2026-12-02), over the community servers. Until they publish a release, the catalogue lists
+`t3lab-sketchup` and `t3lab-archicad` as bridge entries with `planned: true`: no install command, no
+licence claimed, a `hostPart` text for the part that runs inside the host program (the SketchUp
+`.rbz` extension from the Extension Manager; the Tapir add-on from Archicad's Add-On Manager), and
+"Not released yet" in the UI. A bridge already in `%APPDATA%\T3LabSketchUp\bridge.py` or
+`%APPDATA%\T3LabArchicad\bridge.py` (a development build) is found and connects like the others.
+Tools that change the model wait for approval through their MCP annotations (no `readOnlyHint` =
+write). The host drawing rule (`HOST_DRAWING_RULE`, `isHostDrawingTool` in
+`packages/protocol/src/cli.ts`) now names all four hosts and also covers the catalogue bridges'
+tool ids (`t3lab-revit-mcp__*`, `t3lab-autocad__*`, `t3lab-sketchup__*`, `t3lab-archicad__*`), which
+the old `revit__` / `autocad__` match missed. Prior art and the recommended design (an own Ruby
+extension on the T3Lab wire, after zinin/sketchup-mcp2; a Python sidecar on the Archicad JSON API
+and Tapir rather than a C++ add-on) are in `docs/sketchup-archicad.md`. When a release exists:
+give the entry its install command and licence, drop `planned`, and, for the one-click install,
+add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and AutoCAD.
+
 **[DECISION, 2026-11-27] Built (v1): package entries, signing.** Package entries (runtime `uvx` or
 `npx`) are validated JSON (`CatalogFileSchema` in `catalogEntries.ts`), the built-in ones in
 `apps/core/src/tools/catalog/builtin.json`: Filesystem (`@modelcontextprotocol/server-filesystem`

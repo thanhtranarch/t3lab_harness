@@ -2012,6 +2012,10 @@ export const vi: Catalogue = {
     keys: "{n} khóa tin cậy",
     noKey: "bản build này chưa có khóa danh mục",
     pinned: "với {n} gói đã ghim hash",
+    planned: "Chưa phát hành",
+    plannedWhat: "Sắp có gì",
+    inHost: "Bên trong phần mềm",
+    changesAsk: "Công cụ thay đổi mô hình đang mở sẽ chờ bạn duyệt; công cụ chỉ đọc chạy ngay.",
   },
   pipe: {
     labelProvider: "{label}: nhà cung cấp",
