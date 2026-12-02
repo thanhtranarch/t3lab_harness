@@ -50,6 +50,16 @@ describe("CI workflow", () => {
     assert.deepEqual(ci.on.push.branches, ["main"]);
   });
 
+  it("uploads only the installer, as the .exe itself (no zip of the build folders)", () => {
+    const uploads = ci.jobs["shell-windows"].steps.filter((s) => String(s.uses ?? "").startsWith("actions/upload-artifact@"));
+    assert.equal(uploads.length, 1);
+    const [u] = uploads;
+    assert.equal(u.uses, "actions/upload-artifact@v7");
+    assert.equal(u.with.archive, false);
+    assert.equal(u.with.path, "apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe");
+    assert.equal(u.with.name, undefined); // ignored with archive: false
+  });
+
   it("skips docs-only pull requests", () => {
     assert.deepEqual(ci.on.pull_request["paths-ignore"], ["docs/**", "**/*.md"]);
   });

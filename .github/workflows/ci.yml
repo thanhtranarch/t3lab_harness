@@ -101,10 +101,12 @@ jobs:
       - uses: actions/checkout@v4
       # Same steps as the release build (.github/actions/windows-build), without updater or Authenticode signing.
       - uses: ./.github/actions/windows-build
-      - uses: actions/upload-artifact@v4
+      # Only the installer, uploaded as the file itself: the run's artifact downloads as
+      # "T3Lab Harness_<version>_x64-setup.exe", not as a zip of the build folders. archive: false
+      # takes exactly one file and names the artifact after it. The portable zip is still built and
+      # checked by the action; releases publish it.
+      - uses: actions/upload-artifact@v7
         with:
-          name: t3lab-harness-windows
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
-            T3Lab-Harness-portable-win-x64.zip
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          archive: false
           if-no-files-found: error
