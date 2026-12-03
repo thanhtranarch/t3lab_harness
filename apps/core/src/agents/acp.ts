@@ -470,7 +470,10 @@ class AcpSession implements AgentSession {
       if (m?.currentModeId && m.availableModes?.length) this.modes = { available: m.availableModes, initial: m.currentModeId, current: m.currentModeId };
     } catch (err) {
       // Stopped or timed out: nothing more is waited for from this process.
-      await this.close(cutShort ? 0 : CLOSE_GRACE_MS);
+      // A stop or a timeout answers at once; the process tree is ended in the background
+      // (taskkill can take a second or more on a busy PC).
+      if (cutShort) void this.close(0).catch(() => {});
+      else await this.close(CLOSE_GRACE_MS);
       throw new Error(describeError(this.cfg.name, err));
     } finally {
       clearTimeout(timer);
