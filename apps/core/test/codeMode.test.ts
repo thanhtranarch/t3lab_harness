@@ -37,7 +37,7 @@ const callTool = (id: string, name: string, args: unknown): StreamEvent[] => [
 ];
 const runCode = (id: string, code: string) => () => callTool(id, CODE_RUN_TOOL, { code });
 
-function setup(adapter: ProviderAdapter, o: { codeMode?: boolean; mode?: "read-only" | "ask" | "auto-writes"; files?: Record<string, string> } = {}) {
+function setup(adapter: ProviderAdapter, o: { codeMode?: boolean; mode?: "read-only" | "ask" | "auto-approve"; files?: Record<string, string> } = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const reg = new ProviderRegistry();

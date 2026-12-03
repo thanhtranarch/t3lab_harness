@@ -109,8 +109,8 @@ function regexField(re) {
  */
 export const VERSION_FIELDS = [
   { file: "apps/desktop/src-tauri/tauri.conf.json", ...jsonVersion },
-  { file: "apps/desktop/src-tauri/Cargo.toml", ...regexField(/(\[package\][^[]*?\nversion = ")([^"]*)(")/) },
-  { file: "apps/desktop/src-tauri/Cargo.lock", ...regexField(/(\nname = "t3lab-harness"\nversion = ")([^"]*)(")/) },
+  { file: "apps/desktop/src-tauri/Cargo.toml", ...regexField(/(\[package\][^[]*?\r?\nversion = ")([^"]*)(")/) },
+  { file: "apps/desktop/src-tauri/Cargo.lock", ...regexField(/(\r?\nname = "t3lab-harness"\r?\nversion = ")([^"]*)(")/) },
   { file: "apps/desktop/package.json", ...jsonVersion },
   { file: "apps/core/package.json", ...jsonVersion },
   { file: "apps/cli/package.json", ...jsonVersion },

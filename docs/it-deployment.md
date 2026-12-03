@@ -14,7 +14,7 @@ Items marked **[VERIFY]** could not be checked on a Windows PC yet.
 | Program folder | Tauri's per-user folder under `%LOCALAPPDATA%` (`T3Lab Harness`) **[VERIFY exact path]** | `C:\Program Files\T3Lab Harness\` (Tauri's WiX template: `ProgramFiles64Folder`, `InstallScope="perMachine"`) |
 | Revit / AutoCAD add-ins | Not in either installer: from their own repositories, on the user's click in the app (section 4) | Same |
 | Updates | In the app (Settings → About and updates) | **Off in the app.** IT deploys each new MSI (section 3) |
-| Where to get it | Download page | The `release-msi` artifact of the release workflow (`.github/workflows/release.yml`); not on the download page |
+| Where to get it | Download page | The `T3Lab-Harness-<version>-win-x64.msi` file of the GitHub Release made by `scripts/release-local.ps1` (docs/release.md, "Release from this PC") |
 
 Both ship the same files: the app, a pinned Node runtime, the Core, the `t3lab` CLI, `uv`, the
 knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not included. User data is always per user, in
@@ -41,7 +41,7 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
   someone used the per-user installer before: the MSI's own WiX template
   (`apps/desktop/src-tauri/wix/main.wxs`) does not reuse the per-user folder the way Tauri's
   default template does.
-- The release workflow installs the MSI with `/qn`, starts the installed Core, checks the
+- The (removed) release workflow used to install the MSI with `/qn`, starts the installed Core, checks the
   machine policy and uninstalls it again on `windows-latest`. Nobody has installed it on a real
   company PC yet **[VERIFY]**.
 - Do not install the per-user installer and the MSI on the same PC for the same user: they are
@@ -84,7 +84,10 @@ contains them. Each T3Lab Harness version pins one tested release of each in
 
 **Policy:** the existing `mcpCatalog` field also decides this. `"off"` turns the Install button off
 for both; a list allows only the ids it names: `t3lab-revit-mcp` (Revit), `t3lab-autocad` (AutoCAD).
-Check and Remove always work.
+Check and Remove always work. The catalogue also lists `t3lab-sketchup` (SketchUp) and
+`t3lab-archicad` (Archicad), marked "Not released yet": their repositories
+(`thanhtranarch/t3lab_mcp-sketchup`, `thanhtranarch/t3lab_mcp-archicad`) have no release, so there
+is nothing to install; name them in the list now if they should be allowed once they ship.
 
 **Network:** the add-ins answer only on `127.0.0.1` (Revit 48910–48918, AutoCAD 48900–48908). The
 proxy and TLS notes of section 7 apply to the download.
@@ -123,6 +126,7 @@ Connections update without a restart. What happens per field:
 | Field | Turned off (or narrowed) while running | Allowed again while running |
 |---|---|---|
 | `maxMode` | The new cap applies to the next tool call; a chat's own looser mode is capped | The cap goes away |
+| `autoApprove` | `"off"`: chats in Auto-approve ask from the next tool call | Chats set to Auto-approve use it again |
 | `remoteClients` | Open phone connections are cut, the Wi-Fi/LAN listener stops, tokens are refused | Pairing works again; the Wi-Fi/LAN listener comes back if the user had it on |
 | `lanListener` | The Wi-Fi/LAN listener stops | The listener comes back if the user had it on |
 | `externalAgents` | Sessions of agents no longer allowed end (a running turn is cancelled); they show as managed | They can be used again |
@@ -151,7 +155,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 |---|---|---|
 | `version` | `1` | Optional. |
 | `contact` | text, ≤ 500 characters | Shown to users next to every managed setting ("Questions: …"). |
-| `maxMode` | `"read-only"`, `"ask"`, `"auto-writes"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve writes*; `"read-only"` denies every tool that writes, runs or uses the network. |
+| `maxMode` | `"read-only"`, `"ask"`, `"auto-approve"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve*; `"read-only"` denies every tool that writes, runs or uses the network. The old value `"auto-writes"` is still read, as `"auto-approve"`. |
+| `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto-approve* (Vietnamese *Tự duyệt*); every chat is capped at Ask, also chats and projects that had it on, and the mode shows as managed. `maxMode` still applies. With Auto-approve, the Assistant runs project file writes it can undo and changes to the open Revit or AutoCAD document without asking; deleting, commands, the network, file-level Revit / AutoCAD tools, unannotated MCP tools, external agents and the CLI always ask, and protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
 | `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
@@ -160,7 +165,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
-| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]`, allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
+| `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`) or by account id. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
 | `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |

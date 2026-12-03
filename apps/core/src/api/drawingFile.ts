@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isPdf } from "../drawings/index.js";
+import { safeUrl } from "./web.js";
 import { insideRoot } from "../tools/files.js";
 
 /**
@@ -33,7 +34,8 @@ export async function serveDrawingFile(
   if (req.method !== "GET" && req.method !== "HEAD") return end(405, "Method not allowed");
   if (!opts.authorized(req)) return end(401, "Unauthorized");
 
-  const url = new URL(req.url ?? "/", "http://localhost");
+  const url = safeUrl(req);
+  if (!url) return end(400, "Bad request");
   const projectId = url.searchParams.get("project") ?? "";
   const path = url.searchParams.get("path") ?? "";
   const root = opts.rootFolder(projectId);

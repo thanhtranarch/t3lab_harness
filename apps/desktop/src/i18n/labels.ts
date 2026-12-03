@@ -34,8 +34,8 @@ const CHECK: Record<CheckKind, MessageKey> = {
   yaml_parse: "labels.checkYaml",
   markdown_links: "labels.checkMarkdown",
 };
-const MODE: Record<PermissionMode, MessageKey> = { ask: "labels.modeAsk", "read-only": "labels.modeReadOnly", "auto-writes": "labels.modeAutoWrites" };
-const MODE_HINT: Record<PermissionMode, MessageKey> = { ask: "labels.modeHintAsk", "read-only": "labels.modeHintReadOnly", "auto-writes": "labels.modeHintAutoWrites" };
+const MODE: Record<PermissionMode, MessageKey> = { ask: "labels.modeAsk", "read-only": "labels.modeReadOnly", "auto-approve": "autoApprove.mode" };
+const MODE_HINT: Record<PermissionMode, MessageKey> = { ask: "labels.modeHintAsk", "read-only": "labels.modeHintReadOnly", "auto-approve": "autoApprove.hint" };
 const RULE_SCOPE: Record<RuleScope, MessageKey> = { global: "labels.ruleGlobal", project: "labels.ruleProject", chat: "labels.ruleChat" };
 const EFFECT: Record<PermissionEffect, MessageKey> = { allow: "labels.effectAllow", ask: "labels.effectAsk", deny: "labels.effectDeny" };
 const PRIORITY: Record<InferencePriority, MessageKey> = { chat: "labels.prioChat", agent: "labels.prioAgent", background: "labels.prioBackground" };

@@ -13,7 +13,8 @@
  * copy is removed) and rewrites the lock. Prints one line per host and, last, a JSON summary
  * {"changed": [...]} for the workflow. The contract test (apps/core/test/hostContract.test.ts)
  * then shows whether the Harness's tool mapping still fits the new release.
- * Needs `unzip` on PATH. GITHUB_TOKEN (optional) raises the API rate limit.
+ * Reads the zip with `tar -xOf` (bsdtar: Windows 10+ has it as System32	ar.exe, macOS has it; on Linux install libarchive-tools
+ * or unzip, which is used when tar cannot read zips). GITHUB_TOKEN (optional) raises the API rate limit.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,6 +25,23 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** The bsdtar that reads zip files: the Windows one by full path (Git for Windows puts a GNU tar first on PATH, which cannot). */
+export function zipTool(platform = process.platform, env = process.env) {
+  return platform === "win32" ? join(env.SystemRoot ?? env.windir ?? "C:\Windows", "System32", "tar.exe") : "tar";
+}
+
+/** One file out of a zip, as bytes. */
+export function readFromZip(zipFile, name, platform = process.platform) {
+  const opts = { maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] };
+  try {
+    return execFileSync(zipTool(platform), ["-xOf", zipFile, name], opts);
+  } catch (err) {
+    // GNU tar (Linux) cannot read zips: fall back to unzip when it is there.
+    if (platform === "win32") throw err;
+    return execFileSync("unzip", ["-p", zipFile, name], opts);
+  }
+}
+
 export const LOCK = join(root, "packages/protocol/src/addins.lock.json");
 export const FIXTURES = join(root, "apps/core/test/fixtures/addins");
 
@@ -104,7 +122,7 @@ async function main() {
     try {
       const file = join(dir, old.asset);
       writeFileSync(file, zip);
-      const read = (name) => execFileSync("unzip", ["-p", file, name], { maxBuffer: 64 * 1024 * 1024 });
+      const read = (name) => readFromZip(file, name);
       const manifest = JSON.parse(read(LAYOUT[host].manifest).toString("utf8"));
       const entry = bumpEntry(old, { tag, sha256: createHash("sha256").update(zip).digest("hex"), size: zip.length, version: manifest.version, host });
       if (!entry) {

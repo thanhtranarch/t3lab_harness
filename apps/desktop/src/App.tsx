@@ -1,13 +1,17 @@
-import { MAX_IMAGES, type DrawingRef, type ImageAttachment, type Project } from "@t3lab/protocol";
+import { MAX_IMAGES, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
 import { LogoMark } from "./views/Brand";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
+import { lazyPreload, preloadIdle } from "./core/lazyPreload";
+import { prefetchReads } from "./core/coreData";
+import { ViewSkeleton } from "./views/ViewSkeleton";
+import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
@@ -17,17 +21,18 @@ import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 const VIEWS = {
   chat: ChatView,
-  drawings: lazy(() => import("./views/DrawingsView").then(({ DrawingsView }) => ({ default: DrawingsView }))),
-  models: lazy(() => import("./views/ModelsView").then(({ ModelsView }) => ({ default: ModelsView }))),
-  knowledge: lazy(() => import("./views/KnowledgeView").then(({ KnowledgeView }) => ({ default: KnowledgeView }))),
-  memory: lazy(() => import("./views/MemoryView").then(({ MemoryView }) => ({ default: MemoryView }))),
-  batch: lazy(() => import("./views/BatchView").then(({ BatchView }) => ({ default: BatchView }))),
-  skills: lazy(() => import("./views/SkillsView").then(({ SkillsView }) => ({ default: SkillsView }))),
-  agents: lazy(() => import("./views/BuilderView").then(({ BuilderView }) => ({ default: BuilderView }))),
-  improve: lazy(() => import("./views/ImproveView").then(({ ImproveView }) => ({ default: ImproveView }))),
-  connections: lazy(() => import("./views/ConnectionsView").then(({ ConnectionsView }) => ({ default: ConnectionsView }))),
-  settings: lazy(() => import("./views/SettingsView").then(({ SettingsView }) => ({ default: SettingsView }))),
+  drawings: lazyPreload(() => import("./views/DrawingsView").then((m) => m.DrawingsView)),
+  models: lazyPreload(() => import("./views/ModelsView").then((m) => m.ModelsView)),
+  knowledge: lazyPreload(() => import("./views/KnowledgeView").then((m) => m.KnowledgeView)),
+  memory: lazyPreload(() => import("./views/MemoryView").then((m) => m.MemoryView)),
+  batch: lazyPreload(() => import("./views/BatchView").then((m) => m.BatchView)),
+  skills: lazyPreload(() => import("./views/SkillsView").then((m) => m.SkillsView)),
+  agents: lazyPreload(() => import("./views/BuilderView").then((m) => m.BuilderView)),
+  improve: lazyPreload(() => import("./views/ImproveView").then((m) => m.ImproveView)),
+  connections: lazyPreload(() => import("./views/ConnectionsView").then((m) => m.ConnectionsView)),
+  settings: lazyPreload(() => import("./views/SettingsView").then((m) => m.SettingsView)),
 } satisfies Record<View, ComponentType>;
+const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
@@ -63,7 +68,8 @@ export function App() {
   const [theme, setTheme] = useTheme();
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
-  const ActiveView = VIEWS[view];
+  // A view stays mounted (hidden) after its first visit: coming back is instant and keeps its state.
+  const visited = useVisited(view);
   const [openChat, setOpenChat] = useState<string>();
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
   const [projectId, setProjectId] = useState("");
@@ -88,6 +94,22 @@ export function App() {
     }).catch(() => {});
     return () => { active = false; };
   }, [client]);
+
+  // Once the Core is there and the app is idle: the code of every view and panel, and the local
+  // lists the views open with, so the first visit of a view shows its content in its first frame.
+  useEffect(() => {
+    if (!client) return;
+    void preloadIdle();
+  }, [client]);
+  useEffect(() => {
+    if (!client || state !== "open") return;
+    const timer = setTimeout(() => prefetchReads(client, [
+      ["agents.list", {}], ["providers.list", {}], ["core.info", {}], ["tools.servers", {}], ["userTools.list", {}],
+      ["knowledge.network", {}], ["aps.status", {}], ["agentPresets.list", {}],
+      ...(projectId ? [["skills.list", { projectId }], ["memory.list", { projectId }], ["knowledge.list", { projectId }]] as [Method, unknown][] : []),
+    ]), 300);
+    return () => clearTimeout(timer);
+  }, [client, state, projectId]);
 
   // Draft journal (P4): each chat keeps its own draft in the Core. Opening a chat saves the draft
   // being left at once and gives back the one the Core kept for the chat; each change is saved
@@ -163,7 +185,7 @@ export function App() {
   );
 
   return (
-    <div className="app">
+    <div className="app" data-view={view}>
       {/* Also the window's title bar on Windows: empty space drags the window, a double click maximises. */}
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-start" data-tauri-drag-region>
@@ -209,9 +231,14 @@ export function App() {
       <AppStateContext.Provider value={appState}>
         {client ? (
           <>
-            <Suspense fallback={<main className="main-span t3-tile empty" role="status">{t(view === "drawings" ? "app.loadingViewer" : "common.loading")}</main>}>
-              <ActiveView />
-            </Suspense>
+            {/* Chat stays mounted while another view shows: its chat, picks, draft, tab, scroll and
+                running answer are there on return. display: contents keeps its tiles in the grid. */}
+            <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
+              <ChatView />
+            </div>
+            {/* The other views likewise, once visited. Their code is loaded at idle, so the fallback
+                (a placeholder the size of a view) shows only when one opens in the first moments. */}
+            <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
             <ApprovalsDock />
             {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>

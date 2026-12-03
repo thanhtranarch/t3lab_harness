@@ -16,6 +16,8 @@ export interface ContextRequest {
   instructions?: string;
   toolResultChars?: number;
   tools?: ToolSpec[];
+  /** Tools on demand (toolLoading.ts): the index of every tool, sent with the loaded definitions. */
+  toolIndex?: { text: string; loaded: number; indexed: number };
 }
 
 export interface AgentStartOptions {
@@ -27,6 +29,8 @@ export interface AgentStartOptions {
    * token of its own. External agents add it to session/new; the native agent ignores it.
    */
   hubServer?: StdioServerSpec;
+  /** Aborts a start that is still under way (initialize, session/new). */
+  signal?: AbortSignal;
 }
 
 /** A stdio MCP server in the shape ACP's session/new takes it. */
@@ -109,7 +113,7 @@ export interface TurnContext {
    * through the client). Asks the user through the Permission Engine; `causedBy` is
    * the tool.call event it belongs to.
    */
-  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk }, causedBy?: string): Promise<PermissionDecision>;
+  askPermission(req: { callId: string; toolId: string; server: string; name: string; args: unknown; risk?: ToolRisk; /** The ACP tool kind, or "fs_write". */ kind?: string; /** Files the action names (absolute, or relative to the project folder). */ paths?: string[] }, causedBy?: string): Promise<PermissionDecision>;
   /**
    * A model request would fall back from a local server to a cloud account (4.5): asks the user
    * once per chat (or uses "always for this project"). Missing: nobody can answer, so it is refused.
@@ -140,6 +144,12 @@ export interface AgentSession {
   close(): Promise<void>;
   /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
   alive?(): boolean;
+  /**
+   * Auto-approve (9.3) for an external agent: switch its own sandbox and approvals to full access
+   * (Codex "agent-full-access", Claude Code "bypassPermissions") when on, back to the mode it started
+   * in when off. Agents that offer no such mode are left as they are.
+   */
+  setFullAccess?(on: boolean): Promise<void>;
 }
 
 /**

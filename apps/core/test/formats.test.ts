@@ -8,9 +8,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_CHUNKING, knowledgeCitation, type KnowledgeProgress } from "@t3lab/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
 import { DrawingIndex } from "../src/drawings/index.js";
@@ -136,7 +136,7 @@ describe("chunks with citations", () => {
     expect(a).toMatchObject({ status: "error", error: expect.stringMatching(/CAD\/IFC formats.*Connections, Knowledge worker/) });
     expect(b).toMatchObject({ status: "indexed" });
     expect(b!.tables).toBeUndefined();
-    await expect(kb.addSources(base.id, ["C.dwg"])).rejects.toThrow(/DWG is not supported.*DXF/);
+    await expect(kb.addSources(base.id, ["C.dwg"])).rejects.toThrow(/DWG is not supported.*open it in AutoCAD/);
   });
 
   it("a PDF read before the formats were installed gets its tables on re-index", async () => {
@@ -182,7 +182,7 @@ describe("read tools", () => {
     expect(find.text).toContain("Model | A-ANNO | MTEXT | 500, 5500 | NOTE 4: ALL FIRE DOORS TO BE SELF CLOSING");
     const layer = await call("dxf__inspect", { path: "A-101.dxf", layer: "a-door" });
     expect(layer.text).toContain("3 matches");
-    expect((await call("dxf__inspect", { path: "old.dwg" })).text).toMatch(/DWG is not supported.*export.*DXF.*AutoCAD plug-in/i);
+    expect((await call("dxf__inspect", { path: "old.dwg" })).text).toMatch(/DWG is not supported.*open it in AutoCAD.*AutoCAD tools/i);
     expect((await call("dxf__inspect", { path: "../x.dxf" })).isError).toBe(true);
   });
 
@@ -243,9 +243,28 @@ describe("knowledge worker extras and progress", () => {
     writeFileSync(join(proj, "extras.json"), JSON.stringify({ extras: [{ id: "formats", label: "CAD/IFC formats and PDF tables", packages: ["ezdxf"], download: { "linux-x64": 79_000_000, "win-x64": 60_000_000 }, diskMb: 267 }, { id: "umap", label: "UMAP", packages: ["umap-learn"], download: { "linux-x64": 1 } }] }));
     const rt = tmp("t3-rt-");
     // A fake uv: records its arguments and creates the venv's python.
-    const uv = join(rt, "fake-uv.sh");
-    writeFileSync(uv, `#!/bin/sh\necho "$@" >> "${join(rt, "uv-args.txt")}"\nmkdir -p "$UV_PROJECT_ENVIRONMENT/bin" "$UV_PROJECT_ENVIRONMENT/Scripts"\ntouch "$UV_PROJECT_ENVIRONMENT/bin/python" "$UV_PROJECT_ENVIRONMENT/Scripts/python.exe"\n`);
-    chmodSync(uv, 0o755);
+    let uv: string;
+    if (process.platform === "win32") {
+      // A sh script cannot be spawned on Windows: the node binary is the uv, with the fake preloaded (fixtures/fake-uv-preload.mjs).
+      uv = process.execPath;
+      const saved = { NODE_OPTIONS: process.env.NODE_OPTIONS, FAKE_UV_SYNC_LOG: process.env.FAKE_UV_SYNC_LOG };
+      process.env.NODE_OPTIONS = `--import ${pathToFileURL(fileURLToPath(new URL("./fixtures/fake-uv-preload.mjs", import.meta.url))).href}`;
+      process.env.FAKE_UV_SYNC_LOG = join(rt, "uv-args.txt");
+      onTestFinished(() => {
+        for (const [k, v] of Object.entries(saved)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      });
+    } else {
+      uv = join(rt, "fake-uv.sh");
+      writeFileSync(uv, `#!/bin/sh
+echo "$@" >> "${join(rt, "uv-args.txt")}"
+mkdir -p "$UV_PROJECT_ENVIRONMENT/bin" "$UV_PROJECT_ENVIRONMENT/Scripts"
+touch "$UV_PROJECT_ENVIRONMENT/bin/python" "$UV_PROJECT_ENVIRONMENT/Scripts/python.exe"
+`);
+      chmodSync(uv, 0o755);
+    }
     const w = new KnowledgeWorker({ projectDir: proj, uv, runtimesDir: rt, platform: "linux", arch: "x64" });
     expect(w.status().extras).toEqual([
       { id: "formats", label: "CAD/IFC formats and PDF tables", packages: ["ezdxf"], download: 79_000_000, diskMb: 267, installed: false },

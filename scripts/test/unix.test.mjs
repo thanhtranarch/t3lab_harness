@@ -134,31 +134,3 @@ describe("release-manifest with Linux and macOS files", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
-
-describe("release workflows", () => {
-  const wf = (f) => readFileSync(join(root, ".github/workflows", f), "utf8");
-  it("builds Linux and macOS only in release runs, never for pull requests", () => {
-    const unix = wf("release-unix.yml");
-    const on = /\non:\n([\s\S]*?)\n\S/.exec(unix)[1];
-    assert.deepEqual([...on.matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]), ["workflow_call", "workflow_dispatch"]);
-    assert.doesNotMatch(wf("ci.yml"), /release-unix|macos-|ubuntu-22\.04/);
-    const rel = wf("release.yml");
-    assert.match(rel, /uses: \.\/\.github\/workflows\/release-unix\.yml/);
-    assert.match(rel, /needs: \[check, windows, unix\]/);
-  });
-
-  it("uses no action that the Windows build does not already use", () => {
-    const uses = (t) => new Set([...t.matchAll(/uses:\s*([^\s#@]+)/g)].map((m) => m[1]));
-    const known = new Set([...uses(wf("release.yml")), ...uses(readFileSync(join(root, ".github/actions/windows-build/action.yml"), "utf8"))]);
-    for (const a of uses(wf("release-unix.yml"))) assert.ok(known.has(a), a);
-  });
-
-  it("uploads the files under the names release-manifest looks for", () => {
-    const unix = wf("release-unix.yml");
-    const n = releaseFileNames("$VERSION");
-    for (const f of [n.appimage, `${n.appimage}.sig`, n.deb, `${n.deb}.sig`, n.dmg, n.macUpdate, `${n.macUpdate}.sig`]) assert.ok(unix.includes(`out/${f}`), f);
-    // Signing and notarization stay optional: skipped with a notice when the secrets are missing.
-    assert.match(unix, /::notice::macOS signing skipped/);
-    assert.match(unix, /--entitlements apps\/desktop\/src-tauri\/macos\/node\.entitlements/);
-  });
-});

@@ -36,6 +36,26 @@ export function ChatTabs({ tab, onTab, replaying }: { tab: ChatTab; onTab: (t: C
   );
 }
 
+/**
+ * The one open/close button of the chats panel. It sits in the same spot, the top-left corner of
+ * the panel's column, whether the panel is open or closed; its icon's left half is lit while the
+ * panel is open and dark while it is closed. Ctrl+B does the same.
+ */
+export function PanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const t = useT();
+  const label = open ? t("panel.hide") : t("panel.show");
+  return (
+    <button type="button" className={`t3-icon-btn panel-toggle${open ? " panel-toggle--open" : ""}`} aria-controls="chat-sidebar"
+      aria-expanded={open} aria-label={label} title={`${label} (Ctrl+B)`} onClick={onToggle}>
+      <svg className="panel-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <rect className="panel-icon-left" x="2" y="3" width="4.5" height="10" rx="1" />
+        <rect className="panel-icon-frame" x="1.5" y="2.5" width="13" height="11" rx="2" />
+        <path className="panel-icon-frame" d="M6.5 2.5v11" />
+      </svg>
+    </button>
+  );
+}
+
 /** Play, pause, step and speed for a finished run; the scrubber moves through its events. */
 export function ReplayBar({ s, dispatch, onExit, label }: { s: ReplayState; dispatch: Dispatch<ReplayAction>; onExit: () => void; label: string }) {
   const t = useT();

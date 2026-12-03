@@ -27,6 +27,7 @@ export function policyLines(p: ItPolicy, t: T): string[] {
     v === "off" ? [t(off)] : Array.isArray(v) ? [t(only, { list: v.length ? v.join(", ") : t("policy.nothing") })] : [];
   const lines: string[] = [];
   if (p.maxMode) lines.push(t("policy.lineMaxMode", { mode: modeLabel(p.maxMode) }));
+  if (p.autoApprove === "off") lines.push(t("autoApprove.policyOff"));
   if (p.remoteClients === "off") lines.push(t("policy.lineRemoteOff"));
   else if (p.lanListener === "off") lines.push(t("policy.lineLanOff"));
   lines.push(...list(p.externalAgents, "policy.lineAgentsOff", "policy.lineAgentsOnly"));

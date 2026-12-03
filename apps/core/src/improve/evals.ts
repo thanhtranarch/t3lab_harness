@@ -68,6 +68,7 @@ const denyWrites = {
   needsAsk: (_c: string, tool: { risk: string }) => tool.risk !== "read",
   ask: () => ({ requestId: "eval", decision: Promise.resolve<PermissionDecision>("deny") }),
   respond: () => false,
+  mode: () => "ask",
 } as unknown as PermissionEngine;
 
 export interface EvalDeps {

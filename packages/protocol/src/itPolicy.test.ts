@@ -16,6 +16,7 @@ import {
   policyManages,
   policyUpdateChannels,
 } from "./itPolicy.js";
+import { capMode } from "./permissions.js";
 
 interface Case {
   name: string;
@@ -108,7 +109,20 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
-  it("knows the eighteen documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
+  it("knows the nineteen documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
+  });
+
+  it("reads the old auto-writes id as auto-approve; autoApprove off caps the mode at Ask; a broken file turns it off", () => {
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-writes" })).policy.maxMode).toBe("auto-approve");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-approve" })).policy.maxMode).toBe("auto-approve");
+    const off = parseItPolicy(JSON.stringify({ autoApprove: "off" })).policy;
+    expect(off.autoApprove).toBe("off");
+    expect(policyManages(off)).toBe(true);
+    expect(capMode("auto-approve", { autoApprove: off.autoApprove })).toBe("ask");
+    expect(capMode("auto-approve", { autoApprove: "on" })).toBe("auto-approve");
+    expect(capMode("read-only", { autoApprove: "off" })).toBe("read-only");
+    expect(capMode("auto-approve", { maxMode: "auto-approve", autoApprove: "off" })).toBe("ask");
+    expect(LOCKED_POLICY.autoApprove).toBe("off");
   });
 });

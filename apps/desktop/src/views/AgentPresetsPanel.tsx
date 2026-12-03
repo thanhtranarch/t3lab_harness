@@ -10,6 +10,8 @@ import { useCallback, useEffect, useState } from "react";
 import { PoolPicker, useModelLists, type ModelLists } from "./AutoPool";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
+import { SkeletonRows } from "./ViewSkeleton";
 import { useT, type MessageKey } from "../i18n";
 import { Lead } from "./Sections";
 
@@ -386,24 +388,26 @@ export function PresetSummary({ p, account }: { p: AgentPreset; account?: string
   );
 }
 
+const NO_ACCOUNTS: ProviderAccount[] = [];
+
 export function AgentPresetsPanel() {
   const t = useT();
   const core = useCore();
-  const [presets, setPresets] = useState<AgentPreset[]>();
-  const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
+  // The last known lists at once (read at start), asked again in the background.
+  const list = useCoreData("agentPresets.list", {});
+  const presets = list.data;
+  const accounts = useCoreData("providers.list", {}).data ?? NO_ACCOUNTS;
   const [editing, setEditing] = useState<Draft>();
-  const [error, setError] = useState<string>();
-  const load = useCallback(() => core.call("agentPresets.list", {}).then(setPresets, (e: Error) => setError(e.message)), [core]);
-  useEffect(() => {
-    void load();
-    core.call("providers.list", {}).then(setAccounts).catch(() => {});
-  }, [core, load]);
+  const [actionError, setError] = useState<string>();
+  const error = actionError ?? list.error;
+  const refreshList = list.refresh;
+  const load = useCallback(() => refreshList(), [refreshList]);
   const accountLabel = (id: string | undefined) => accounts.find((a) => a.id === id)?.label;
   return (
     <section className="hub2-panel" aria-label={t("apreset.title")}>
       <Lead text={t("apreset.lead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
-      {!presets ? !error && <p role="status">{t("common.loading")}</p> : presets.length === 0 && !editing && <p className="t3-muted">{t("apreset.none")}</p>}
+      {!presets ? !error && <SkeletonRows rows={2} /> : presets.length === 0 && !editing && <p className="t3-muted">{t("apreset.none")}</p>}
       <ul className="pipeline-list">
         {presets?.map((p) => (
           <li key={p.id} className="pipeline-item">

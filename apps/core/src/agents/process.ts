@@ -5,7 +5,7 @@
  * UI marks it Limited. The same guards as other external agents apply: the run's wall clock and
  * idle limit, the agent's own timeout, and Stop, which kills the process (and its children).
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ulid } from "ulid";
@@ -27,7 +27,10 @@ import { findProgram } from "./acp.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent } from "./known.js";
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
-import { withNetworkEnv } from "../net/proxy.js";
+import { agentEnv, killTree, needsCmd, spawnAgent } from "./spawn.js";
+
+/** Kept here for the callers that import it from this module (user tools). */
+export { killTree };
 
 /** Most output read from one run. */
 const MAX_OUTPUT = 5_000_000;
@@ -42,21 +45,6 @@ export interface ProcessAgentOptions {
 
 const notice = (c: ProcessAgentConfig) =>
   `This runs ${c.command} once for each message you send, in the project folder, with its own sign-in and plan: their limits and terms apply. ${PROCESS_LIMITED_NOTE}`;
-
-/** Kills a process and the processes it started. */
-export function killTree(p: ChildProcess): void {
-  if (p.exitCode !== null || p.signalCode !== null || !p.pid) return;
-  try {
-    if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-    else process.kill(-p.pid, "SIGKILL");
-  } catch {
-    try {
-      p.kill("SIGKILL");
-    } catch {
-      // already gone
-    }
-  }
-}
 
 export class ProcessJsonAgent implements AgentRuntime {
   constructor(
@@ -108,7 +96,7 @@ export class ProcessJsonAgent implements AgentRuntime {
 
   /** Passive: finds the program; never runs it. */
   async check(): Promise<AgentCheck> {
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
     return program ? { program } : { error: `${this.cfg.command} was not found` };
   }
 
@@ -122,18 +110,21 @@ export class ProcessJsonAgent implements AgentRuntime {
 
   private async turn(cwd: string, input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
     const me: Actor = { kind: "agent", id: this.cfg.id, label: this.cfg.name };
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env }, process.platform, { fresh: true });
     if (!program) return { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.command} was not found`, retryable: false } };
-    const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(program);
-    // cmd.exe would read the message as part of a command line: send it on stdin instead.
-    if (shellOnly && this.cfg.promptVia === "arg") {
+    // cmd.exe cannot carry a message's line breaks on a command line: send it on stdin instead.
+    if (needsCmd(program) && this.cfg.promptVia === "arg") {
       return { finishReason: "error", failed: { code: "bad_request", message: `${this.cfg.command} is a .cmd script on Windows; set "Message goes to" to the program's input (stdin), so the message is never read as a command.`, retryable: false } };
     }
     if (ctx.signal.aborted) return { finishReason: "cancelled" };
     const messageId = `msg_${ulid()}`;
     const args = processArgs(this.cfg, input.text);
-    const env = { ...withNetworkEnv({ ...process.env, ...this.opts.env?.() }), ...this.cfg.env };
-    const p = spawn(program, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly, detached: process.platform !== "win32" });
+    let p: ChildProcess;
+    try {
+      p = spawnAgent(program, args, { cwd, env: agentEnv(this.opts.env?.(), this.cfg.env) });
+    } catch (err) {
+      return { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.name} could not start (${err instanceof Error ? err.message : String(err)})`, retryable: false } };
+    }
     let stdout = "";
     let stderr = "";
     let size = 0;

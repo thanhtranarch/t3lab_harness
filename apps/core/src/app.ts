@@ -1,19 +1,24 @@
-import { CloudProviders, takeCloudSecrets } from "./providers/cloudProviders.js";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { CloudProviders } from "./providers/cloudProviders.js";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
+import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
 import { Runner } from "./orchestrator/runner.js";
-import { ProviderRegistry, envSecrets, type SecretSource } from "./providers/registry.js";
+import { RunScheduler } from "./orchestrator/scheduler.js";
+import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
+import { OpsStore } from "./orchestrator/opsStore.js";
+import { ProviderRegistry, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
+import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { PdfServer } from "./tools/pdf.js";
@@ -74,7 +79,7 @@ import { ClashToolServer } from "./tools/clash.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
-import { A2aAgent, A2aAgentStore, forgettable, takeA2aSecrets } from "./agents/a2a.js";
+import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
 import { PolicyWatcher } from "./policy/watch.js";
@@ -83,7 +88,9 @@ import type { SecretSink } from "./aps/secretSink.js";
 import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
-import { POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
+import { SkillProposals } from "./skills/proposals.js";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
 
@@ -127,6 +134,10 @@ export interface Core {
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
+  /** Skill proposals of agents and the learning review (11). */
+  skillProposals: SkillProposals;
+  /** The post-run learning review (7.6), off by default. */
+  learning: LearningReview;
   close(): Promise<void>;
 }
 
@@ -185,6 +196,10 @@ export function toAcpMcp(servers: McpServerConfig[]) {
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
 export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promise<Core> {
+  // Every key the Shell passed (provider, server, A2A and tool keys, cloud credentials, the APS
+  // token, the proxy password) leaves process.env before anything can start a child process;
+  // the Core reads them from memory (security/secrets.ts). Children get only what they are given.
+  const taken = processSecrets();
   // The IT policy first: it decides what the rest may start (docs/it-deployment.md).
   const policyFiles = opts.policy || opts.db || cfg.dataDir === ":memory:" ? undefined : { machine: cfg.policyFile ?? null, user: userPolicyPath(cfg.dataDir) };
   const policy = new OrgPolicy(opts.policy ?? (policyFiles ? loadItPolicy(policyFiles) : undefined));
@@ -201,7 +216,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const network = new NetworkService({
     file: opts.network?.file !== undefined ? opts.network.file : memoryOnlyNet ? null : networkFile(cfg.dataDir),
     bundleFile: memoryOnlyNet ? null : join(cfg.dataDir, "network", "ca-bundle.pem"),
-    secrets: opts.network?.secrets ?? (memoryOnlyNet ? memorySink() : shellSecretSink()),
+    secrets: opts.network?.secrets ?? (memoryOnlyNet ? memorySink() : shellSecretSink(process.env, undefined, taken)),
     masker,
     policy: () => policy.proxy(),
     systemEnv: cfg.systemProxy ?? {},
@@ -212,15 +227,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   network.load();
   if (network.loadError) console.error(`[core] ${network.loadError}`);
   await network.apply();
-  const secrets = masker.wrap(opts.secrets ?? envSecrets());
-  // A2A keys leave the environment at once, before any child process starts (agents, MCP servers).
-  // They can be forgotten when the user clears or replaces a key (agents.setA2aKey).
-  const a2aSource = opts.secrets ?? takeA2aSecrets();
+  const secrets = masker.wrap(opts.secrets ?? taken);
+  // A2A keys can be forgotten when the user clears or replaces a key (agents.setA2aKey).
+  const a2aSource = opts.secrets ?? taken;
   const a2aSecrets = forgettable({ get: masker.wrap(a2aSource).get, forget: (n) => (a2aSource as { forget?: (n: string) => void }).forget?.(n) });
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));
-  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? takeCloudSecrets()),
+  const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
   // Custom model servers (4.5). Memory only for an in-memory Core, so tests leave no file.
@@ -298,7 +312,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const memoryOnly = !!opts.db || cfg.dataDir === ":memory:";
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
-    secrets: opts.aps?.secrets ?? shellSecretSink(),
+    secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     ...(opts.aps?.fetch ? { fetch: opts.aps.fetch } : {}),
@@ -404,6 +418,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     console.error(`[core] agents.json not loaded: ${loadedAgents.error}`);
   }
   let corePort = 0; // known once the server listens
+  // What an agent gets on purpose (the `extra` of security/childEnv.ts). The rest of its environment is
+  // process.env, which holds no keys after start (processSecrets above), so no provider key reaches it.
   const agentEnv = (): Record<string, string> =>
     // Agents reach the harness tools through the t3lab CLI with the CLI token: it can call tools, never approve them.
     // cliAccess "off" (IT policy): agents get neither the token nor the CLI.
@@ -479,8 +495,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     projectFolder: (id) => store.getProject(id)?.rootFolder || null,
   });
   // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
-  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined));
-  const context = new ContextEngine({ store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined) });
+  // Skill proposals (11): agents propose a new skill or a patch (skills.propose, skill_propose in the Hub); the user applies it.
+  const skillProposals = new SkillProposals(db, skills, {
+    projectFolder: (id) => store.getProject(id)?.rootFolder || null,
+    userSkills: opts.skillsDir !== undefined ? opts.skillsDir !== null : !opts.db,
+    bus,
+  });
+  toolHost.add(new SkillsToolServer(skills, (conversationId) => store.getConversation(conversationId)?.projectId ?? undefined, { proposals: skillProposals, run: (runId) => runnerRef?.run(runId) }));
+  const context = new ContextEngine({
+    store, bus, memories, providers, settings: () => contextSettings.get(), toolSpecs: () => toolHost.specs(), native: improve.nativeSettings, blobs, skillIndex: (projectId) => skills.index(projectId ?? undefined),
+    frequentTools: (projectId) => store.frequentTools(projectId),
+    // Memory retrieval (7.3) with the project's own local embedding model, when it has one.
+    embed: (projectId, texts, kind, signal) => kb.embedLocal(projectId, texts, kind, signal),
+  });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
 
@@ -509,8 +536,37 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   teamRef.current = team;
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant } });
+  // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
+  // (chat-queue.json) the Core sends by itself, whether or not a UI is connected. Memory only in tests.
+  const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
+  if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
+  const scheduler = new RunScheduler(opsStore.getLimits());
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, scheduler });
   runnerRef = runner;
+  const chatQueue = new ChatQueue({
+    file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
+    busy: (c) => runner.busy(c),
+    exists: (c) => !!store.getConversation(c),
+    dispatch: queueDispatcher({
+      runner, store,
+      route: (text, grounded) => router.route(text, grounded),
+      resolveAttachments: async (_c, projectId, refs, pick) => {
+        const lim = pick.accountId && pick.model ? await context.attachmentLimits({ conversationId: _c, accountId: pick.accountId, model: pick.model }, true) : undefined;
+        return composer.resolveAll(projectId, refs, undefined, lim);
+      },
+    }),
+  });
+  if (chatQueue.loadError) console.error(`[core] ${chatQueue.loadError}`);
+  runner.onRunEnded((e) => {
+    if (!e.parentRunId) chatQueue.runEnded(e.conversationId, e.end);
+  });
+  const ops = { runner, scheduler, queue: chatQueue, store: opsStore };
+  // Post-run learning review (7.6): off by default; settings in learning.json (memory only in tests).
+  const learning = new LearningReview({
+    store, bus, providers, memories, proposals: skillProposals, skills,
+    agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
+    settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
+  }).start();
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
@@ -542,6 +598,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.hosts?.installer ?? {}),
     scan: (id) => hostClients[id].scan(),
     allowed: (id) => policy.catalogEntry(HOST_ADDINS[id].catalogId),
+    releaseCheckAllowed: () => policy.policy.updates !== "off",
   });
   // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
@@ -555,9 +612,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
-    policy, network, team,
+    policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
-    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker } });
+    a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
+    ops });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -570,8 +628,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     if (cliOn && !opts.db && !discoveryFile) {
       mkdirSync(cfg.dataDir, { recursive: true });
       discoveryFile = join(cfg.dataDir, CLI_DISCOVERY_FILE);
-      writeFileSync(discoveryFile, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
-      chmodSync(discoveryFile, 0o600);
+      // Written whole or not at all: a CLI reading it at the same moment never sees half a file.
+      const tmp = `${discoveryFile}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ port: server.port, token: cfg.cliToken, pid: process.pid }), { mode: 0o600 });
+      chmodSync(tmp, 0o600);
+      renameSync(tmp, discoveryFile);
     } else if (!cliOn && discoveryFile) {
       rmSync(discoveryFile, { force: true });
       discoveryFile = undefined;
@@ -663,20 +724,48 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
     team,
+    skillProposals,
+    learning,
     close: async () => {
-      team.stop();
-      policyWatcher?.close();
-      if (discoveryFile) rmSync(discoveryFile, { force: true });
-      apsAuth.close();
-      a2aHost.stopWhere(() => true);
-      await server.close();
-      await runner.closeSessions();
-      await hubListener?.close();
-      await tools.stopAll();
-      await knowledge.stop();
-      await kb.close();
-      network.close();
-      db.close();
+      // Every step runs even when one before it throws, so agent processes and tool servers always
+      // end. The whole shutdown is given 8 s; after that the Core stops waiting.
+      const steps: [string, () => unknown][] = [
+        ["team", () => team.stop()],
+        ["learning", () => learning.close()],
+        ["policy watcher", () => policyWatcher?.close()],
+        ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
+        ["aps", () => apsAuth.close()],
+        ["a2a", () => a2aHost.stopWhere(() => true)],
+        ["server", () => server.close()],
+        ["agent sessions", () => runner.closeSessions()],
+        ["hub", () => hubListener?.close()],
+        ["tools", () => tools.stopAll()],
+        ["knowledge worker", () => knowledge.stop()],
+        ["knowledge base", () => kb.close()],
+        ["network", () => network.close()],
+        ["database", () => db.close()],
+      ];
+      const run = async () => {
+        for (const [name, step] of steps) {
+          try {
+            await step();
+          } catch (err) {
+            console.error(`[core] shutdown: ${name} failed:`, err);
+          }
+        }
+      };
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        run(),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            console.error("[core] shutdown took longer than 8 s; leaving it");
+            resolve();
+          }, 8000);
+          timer.unref();
+        }),
+      ]);
+      clearTimeout(timer);
     },
   };
 }

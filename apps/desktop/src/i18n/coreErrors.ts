@@ -23,6 +23,7 @@ const VI: Rule[] = [
   [/^Batch runs over closed Revit files are not available/, () => "Chạy hàng loạt trên file Revit đang đóng không dùng được với add-in T3Lab Revit MCP (chưa có cách kiểm tra phiên bản file, trả lời hộp thoại khi mở nền, chạy thử và áp dụng). Không file nào được mở. Hãy mở model trong Revit và nhờ trợ lý."],
   [/^(Revit|AutoCAD) change sets can no longer be applied/, (m) => `Không thể áp dụng bộ thay đổi ${m[1]} từ T3Lab Harness nữa: add-in giờ nằm ở repo riêng và chưa có chạy thử hay áp dụng hàng loạt. Không có gì thay đổi. Hãy bỏ bộ này và nhờ trợ lý làm lại bằng các tool ${m[1]} (mỗi thay đổi hỏi trước và là một bước Undo).`],
   [/^Revit did not answer: (.+)$/, (m) => `Revit không trả lời: ${m[1]}`],
+  [/^Flagged by the safety scanner: (.+?)\. Check (?:.+), then accept it anyway if it is fine\.$/, (m) => `Trình quét an toàn đã đánh dấu: ${m[1]}. Hãy kiểm tra, rồi chỉ chấp nhận nếu không có vấn đề.`],
   [/^Only the desktop app can call (.+)$/, (m) => `Chỉ ứng dụng trên máy tính mới làm được việc này (${m[1]}).`],
   [/^This device may not call (\S+)\./, (m) => `Thiết bị này không được phép làm việc này (${m[1]}). Hãy đổi quyền trong Settings → Devices trên máy tính.`],
   [/^This device was revoked/, () => "Thiết bị này đã bị thu hồi quyền. Hãy ghép nối lại từ máy tính."],

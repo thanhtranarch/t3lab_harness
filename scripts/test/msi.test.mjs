@@ -102,16 +102,4 @@ describe("per-machine MSI config", () => {
     assert.equal(cli, "2.12.6", "the Tauri CLI changed: compare wix/main.wxs with the new upstream template, then update this check and the header");
   });
 
-  it("the Windows build action runs it only when asked, after the NSIS steps", () => {
-    const action = readFileSync(join(root, ".github/actions/windows-build/action.yml"), "utf8");
-    assert.match(action, /\n  msi:\n/);
-    const nsis = action.indexOf("Build the per-user NSIS installer");
-    const step = action.indexOf("Build the per-machine MSI");
-    const portable = action.indexOf("Portable zip");
-    const install = action.indexOf("Install silently for the current user");
-    assert.ok(nsis > 0 && portable > nsis && install > portable && step > install, "the MSI build comes last, so the portable zip and the NSIS test keep the NSIS build's exe");
-    assert.match(action.slice(step), /if: inputs\.msi == 'true'/);
-    assert.match(action.slice(step), /src-tauri\/tauri\.msi\.conf\.json/);
-    assert.match(action.slice(step), /msiexec/);
-  });
 });

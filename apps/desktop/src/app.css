@@ -157,9 +157,6 @@ body { overflow: hidden; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions .t3-btn + .t3-btn { margin-left: 6px; }
 .catalog-repo { font-size: var(--t3-fs-sm); margin-top: 2px; user-select: all; }
-.catalog tr:has(+ .catalog-more) td { border-bottom: 0; }
-.catalog .catalog-more td { padding-top: 0; }
-.catalog tbody tr.catalog-more:hover td { background: none; }
 .catalog-more .hint + .hint, .catalog-more .hint + div, .catalog-more div + div { margin-top: var(--t3-sp-3); }
 .catalog-install { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3) var(--t3-sp-4); }
 .catalog-install code { padding: 2px var(--t3-sp-3); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); overflow-wrap: anywhere; }
@@ -355,6 +352,14 @@ td > .t3-status { white-space: nowrap; }
 .run-kv dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); color: var(--t3-text); overflow-wrap: anywhere; }
 .run-kv-action { margin-left: auto; }
 .run-sources { margin: 0; }
+/* Auto-approved calls in the run summary (9.3) */
+.auto-approved { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); width: 100%; }
+.auto-approved li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-3); }
+.auto-approved li > .hint { flex-basis: 100%; margin: 0; }
+/* The permission mode in the composer (9.3): a select, and a chip while Auto-approve is on */
+.perm-mode-pick { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.auto-approve-on { --c: var(--t3-warn); }
+.auto-approve-on .t3-btn { height: 18px; padding: 0 6px; margin-right: calc(-1 * var(--t3-sp-3)); }
 .tl { display: grid; gap: var(--t3-sp-5); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
 .tl-chart { display: grid; gap: 6px; }
 .tl-lane { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: var(--t3-sp-4); }
@@ -413,6 +418,16 @@ td > .t3-status { white-space: nowrap; }
 .ctx-facts dd { margin: 0; }
 .ctx-warnings { display: grid; gap: var(--t3-sp-3); }
 .ctx-warning { margin: 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+/* Safety scanner findings (9.5) and learning from use (7.3, 7.6, 11). */
+.scan-flags { display: grid; gap: 6px; margin: var(--t3-sp-3) 0 0; padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }
+.scan-flags p { margin: 0; }
+.scan-flags ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.scan-flags li { overflow-wrap: anywhere; }
+.skill-proposal .diff { max-height: 320px; overflow: auto; }
+.skills-waiting { display: grid; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-6); }
+.mem-budget { display: grid; gap: var(--t3-sp-3); margin: var(--t3-sp-5) 0; }
+.mem-plan { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
+.team-held { display: grid; gap: 4px; margin-top: 6px; }
 .ctx-limits-form { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); }
 .msg-meta { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-top: 2px; }
 /* A question's only meta is "Remember this", shown on hover: it sits in the free space left of the
@@ -928,7 +943,7 @@ body:has(.remote-pair) { overflow: auto; }
 @media (max-width: 1100px) { .mdl-grid, .clash-grid { grid-template-columns: minmax(0, 1fr); } .mdl-side { max-height: 40vh; } }
 
 /* ── Run views (5.7): Live graph, Sequence, Replay; fallback consent (4.5) ── */
-.chat-top { display: grid; gap: 0; border-bottom: 1px solid var(--t3-line); }
+.chat-top { display: grid; gap: 0; }
 .chat-head { display: flex; align-items: center; gap: var(--t3-sp-4); padding: var(--t3-sp-3) var(--t3-sp-6); }
 .chat-tabs { align-items: center; }
 .replay-tag { margin-left: 6px; }
@@ -987,7 +1002,6 @@ body:has(.remote-pair) { overflow: auto; }
 .event-detail p { margin: 0; }
 .event-json { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .fallback-note { max-width: var(--chat-col, 75ch); margin: 0 auto var(--t3-sp-3); display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
-.fallback-cell { display: grid; gap: 2px; }
 .fallback-form { display: grid; gap: var(--t3-sp-4); max-width: 720px; margin: var(--t3-sp-4) 0 var(--t3-sp-6); padding: var(--t3-sp-5); }
 .fallback-row { display: grid; grid-template-columns: 2ch minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--t3-sp-3); align-items: center; }
 .proc-form { display: grid; gap: var(--t3-sp-4); max-width: 760px; margin: var(--t3-sp-4) 0; padding: var(--t3-sp-5); }
@@ -1033,12 +1047,13 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-check-text .t3-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-check-form { display: grid; gap: 4px; }
 /* ── v1: MCP catalogue packages, AutoCAD plug-in, skills, update channels and offline pack ── */
-.catalog-badges { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }
+.catalog-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-3); }
+.catalog .conn-sub > .conn-line:first-child { flex-basis: 100%; }
 .catalog-badges .t3-chip { height: 20px; font-size: 11px; }
 .catalog-badges .chip-warn { border-color: var(--t3-warn); color: var(--t3-warn); }
 .catalog-install .catalog-cmd { flex-basis: 100%; display: block; white-space: pre-wrap; }
 .catalog-install .row-actions { flex-basis: 100%; text-align: left; }
-.catalog .row-actions .t3-select { width: auto; max-width: 18ch; height: 26px; }
+.catalog .conn-actions .t3-select { width: auto; max-width: 18ch; height: 26px; }
 .catalog-sources { margin-top: var(--t3-sp-4); }
 .subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
 .acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
@@ -1177,13 +1192,12 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Connections → Extensions */
 .ext { display: grid; gap: var(--t3-sp-4); justify-items: start; }
-.ext > .t3-table { width: 100%; }
+.ext > .t3-table, .ext > .conn-list { width: 100%; margin: 0; }
 .ext-card { width: 100%; display: grid; gap: var(--t3-sp-4); }
 .ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .ext-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--t3-sp-4); }
 .ext-wide { grid-column: 1 / -1; }
 .ext-paste { width: 100%; resize: vertical; }
-.ext-cmd { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-actions { white-space: nowrap; text-align: right; }
 .ext .is-on { box-shadow: inset 0 -2px 0 var(--t3-data-1); }
 /* Builder → Tools (user tools). */
@@ -1461,3 +1475,195 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-dialog-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .proj-dialog-confirm { flex-wrap: wrap; }
 .proj-dialog-confirm .grow { flex: 0; }
+
+/* A failed tool says why in its row; the full text is in the row's details. */
+.tool-err { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-error); font-size: var(--t3-fs-sm); }
+
+/* A message typed during a run waits above the composer and goes out when the run ends. */
+.queued-chip { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: flex; align-items: center; gap: var(--t3-sp-3); padding: 4px 6px 4px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
+.queued-chip .codicon { font-size: 14px; color: var(--t3-text-3); }
+.queued-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text); }
+
+/* Before the first word of an answer: what is happening and for how long. */
+.run-progress { display: flex; align-items: center; gap: var(--t3-sp-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+
+/* "{agent} works in a folder": the folder card in the composer (views/FolderAsk.tsx). */
+.folder-ask { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5); margin: var(--t3-sp-3) var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); }
+.folder-ask-title { margin: 0; font-weight: 500; }
+.folder-ask .hint { margin: 0; }
+
+/* Copy and paste in the chat (core/clipboard.ts). */
+.copy-btn { gap: 4px; }
+.copy-btn .codicon { font-size: 13px; }
+.code-block { margin: var(--t3-sp-3) 0; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); white-space: normal; }
+.code-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--t3-line); }
+.code-block pre { margin: 0; padding: var(--t3-sp-4) var(--t3-sp-5); overflow: auto; white-space: pre; }
+.md-table { margin: var(--t3-sp-3) 0; display: grid; justify-items: start; gap: 2px; white-space: normal; }
+.md-table-scroll { max-width: 100%; overflow: auto; }
+.tool-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); }
+.err-copy { margin-left: var(--t3-sp-2); vertical-align: middle; }
+/* Drag files anywhere over the chat. */
+.chat { position: relative; }
+.drop-overlay { position: absolute; inset: var(--t3-sp-3); z-index: 20; display: grid; place-content: center; justify-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-lg); border: 2px dashed var(--t3-focus); background: color-mix(in srgb, var(--t3-surface-1) 88%, transparent); color: var(--t3-text); pointer-events: none; font-size: var(--t3-fs-md); }
+.drop-overlay .codicon { font-size: 28px; color: var(--t3-focus); }
+
+/* A run's steps as one line (views/RunSteps.tsx); nothing in the chat is wider than the pane. */
+.chat > .msgs { overflow-x: hidden; }
+.turn { min-width: 0; }
+.tool-body pre, .step-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-row > summary > *, .steps-head > *, .step summary > * { min-width: 0; }
+.tool-args, .step-target, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps { max-width: var(--chat-col); margin: var(--t3-sp-2) auto var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.steps-head { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-4); border: 0; background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; border-radius: var(--t3-r-md); }
+.steps-head:hover { background: var(--t3-surface-3); }
+.steps-head:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.steps-title { flex: 0 0 auto; }
+.steps-now { flex: 0 1 auto; color: var(--t3-text-2); }
+.steps-list { list-style: none; margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-3); display: grid; gap: 1px; }
+.steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
+/* Rows never grow past the card: a long target or error is cut with an ellipsis (grid items default to min-width: auto). */
+.steps-list { grid-template-columns: minmax(0, 1fr); }
+.steps-list > li, .step details, .step-group details { min-width: 0; }
+.step .tool-err { flex: 0 1 auto; }
+.step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
+.step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
+.step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }
+.step-label { flex: 0 0 auto; }
+.step-target { flex: 0 1 auto; }
+.step-time { flex: 0 0 auto; }
+.step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
+.step-details pre { margin: 0; max-height: 240px; overflow: auto; }
+
+/*
+ * Connections rows (providers, design apps, MCP servers): one card, one row per item, like
+ * "Use T3Lab in other apps". Name (and a small line under it) on the left, status in the middle,
+ * actions grouped right; a second line holds progress, warnings and Details. Never wider than
+ * the page: long text ellipsizes, actions wrap under the row on a narrow window.
+ */
+.conn-list { list-style: none; margin: 0 0 var(--t3-sp-4); padding: 0; min-width: 0; }
+.conn-row { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) auto; align-items: center; gap: var(--t3-sp-1) var(--t3-sp-5); min-height: 32px; padding: var(--t3-sp-3) var(--t3-sp-5); min-width: 0; }
+.conn-row + .conn-row { border-top: 1px solid var(--t3-line); }
+.conn-name { display: grid; min-width: 0; }
+.conn-name > b, .conn-name > span:first-child { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-name-sub { font-size: var(--t3-fs-sm); color: var(--t3-text-3); display: inline-flex; align-items: center; gap: var(--t3-sp-2); min-width: 0; white-space: nowrap; }
+.conn-state { display: flex; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-4); min-width: 0; flex-wrap: wrap; }
+.conn-state > .t3-status { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-2); flex-wrap: wrap; }
+.conn-actions .t3-btn { justify-content: center; }
+.conn-sub { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--t3-sp-1) var(--t3-sp-5); flex-wrap: wrap; min-width: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.conn-sub:empty { display: none; }
+.conn-line { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-line--warn { color: var(--t3-warn); }
+.conn-line--err { color: var(--t3-error); }
+.conn-sub .row-details[open] { flex-basis: 100%; }
+.conn-more { grid-column: 1 / -1; min-width: 0; }
+.catalog .conn-more { grid-column: 2 / -1; }
+.conn-more > :first-child { margin-top: var(--t3-sp-3); }
+.conn-details { display: grid; gap: var(--t3-sp-2); padding-top: var(--t3-sp-2); }
+.conn-details p { margin: 0; }
+.conn-details pre { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.conn-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--t3-sp-5); margin: var(--t3-sp-3) 0 var(--t3-sp-5); }
+.scroll-view .conn-toolbar .lead { margin: 0; }
+.conn-link { font-size: var(--t3-fs-sm); }
+.addin-main-btn { min-width: 9.5em; }
+.addin-check-btn { min-width: 5.5em; }
+@media (max-width: 900px) {
+  .conn-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .conn-state { grid-column: 1 / -1; grid-row: 2; }
+  .conn-sub, .catalog .conn-more { grid-column: 1 / -1; }
+}
+
+/* A section page is never wider than it can be read: rows and tables stop at about 1200 px. */
+.sect-body { min-width: 0; }
+.sect-body > * { max-width: 1200px; }
+
+/* Steady settings pages: a status that changes keeps one line, buttons keep their width. */
+.apps-row .t3-btn { min-width: 7.5em; justify-content: center; }
+.apps-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Chats panel: one setting for Chat, Live graph and Sequence. On a wide window its column closes
+   (the chat tile eases to the new width; only while toggling, never on a view switch); below
+   860 px it lies over the chat. No slide with reduced motion. */
+.side.side--list.side--closed { visibility: hidden; min-width: 0; overflow: hidden; padding: 0; }
+@media (min-width: 861px) {
+  .app[data-view="chat"]:has(#chat-sidebar.side--closed) { grid-template-columns: 52px 0px minmax(0, 1fr); }
+  .chat.chat--wide { margin-left: calc(-1 * var(--t3-gap-tile)); }
+  .app.panel-anim { transition: grid-template-columns 200ms var(--t3-ease); }
+  .app.panel-anim .chat { transition: margin-left 200ms var(--t3-ease); }
+}
+@media (max-width: 860px) {
+  .side.side--list.side--open { display: grid; grid-column: 2; grid-row: 2; z-index: 3; width: min(var(--side-w, 248px), 100%); background: var(--t3-surface-1); box-shadow: var(--t3-shadow-pop); }
+  .side.side--list.side--closed { display: none; }
+  .chat { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .app.panel-anim, .app.panel-anim .chat { transition: none; } }
+/* One chats-panel toggle, pinned to the top-left corner of the panel's column (the same spot open
+   or closed: the column narrows to 0 and the chat tile moves into it). The panel head and, while
+   the panel is closed, the chat head leave room for it. */
+.app { position: relative; }
+.panel-toggle { position: absolute; grid-row: 2; grid-column: 2; top: var(--t3-sp-3); left: var(--t3-sp-4); z-index: 6; }
+.panel-toggle .panel-icon { width: 18px; height: 18px; }
+.panel-icon-frame { fill: none; stroke: currentColor; stroke-width: 1; }
+.panel-icon-left { fill: transparent; transition: fill var(--t3-dur) var(--t3-ease); }
+.panel-toggle--open { color: var(--t3-text); }
+.panel-toggle--open .panel-icon-left { fill: currentColor; }
+#chat-sidebar .side-head { padding-top: var(--t3-sp-3); padding-left: 46px; min-height: 42px; }
+#chat-sidebar { grid-template-rows: auto auto minmax(0, 1fr); }
+.side-tabs { padding: 0 8px var(--t3-sp-4); }
+.side-tabs .t3-seg { display: flex; width: 100%; }
+.side-tabs .t3-seg > button { flex: 1; min-width: 0; padding: 0 var(--t3-sp-3); }
+.chat.chat--wide .chat-head { padding-left: 46px; }
+@media (max-width: 860px) { .chat .chat-head { padding-left: 46px; } }
+@media (max-width: 640px) { .panel-toggle { grid-column: 1; } }
+@media (prefers-reduced-motion: reduce) { .panel-icon-left { transition: none; } }
+
+/* Messages waiting for the answer: a numbered stack above the composer. */
+.queue-stack { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: grid; gap: 2px; }
+.queue-paused { display: flex; align-items: center; gap: var(--t3-sp-3); padding: 2px 6px 2px 12px; font-size: var(--t3-fs-sm); }
+.queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.queue-item { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 30px; padding: 0 4px 0 10px; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); cursor: grab; }
+.queue-item:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.queue-item--drag { opacity: .5; }
+.queue-num { flex: 0 0 auto; color: var(--t3-text-3); min-width: 1.2em; text-align: right; }
+.queue-next, .queue-tag { flex: 0 0 auto; }
+.queue-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text); }
+.queue-edit { flex: 1 1 auto; height: 24px; }
+.queue-more { justify-self: start; }
+
+/* MCP servers: Installed / Browse, one row per server with a switch, details a click away. */
+.mcp-bar { display: flex; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
+.seg-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+.mcp-empty { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; padding: var(--t3-sp-5); margin-bottom: var(--t3-sp-4); border: 1px dashed var(--t3-line); border-radius: var(--t3-r-sm); }
+.mcp-empty p { margin: 0; }
+.conn-more-btn { gap: var(--t3-sp-2); }
+.conn-detail { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) 0 var(--t3-sp-2); }
+.conn-detail p { margin: 0; }
+.conn-detail-field { display: grid; gap: var(--t3-sp-2); max-width: 40ch; }
+.conn-detail-actions { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.tool-perms { display: grid; gap: var(--t3-sp-2); }
+.tool-perms ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px var(--t3-sp-6); }
+.tool-perms li { display: flex; justify-content: space-between; gap: var(--t3-sp-4); min-width: 0; font-size: var(--t3-fs-sm); padding: 2px 0; }
+.tool-perms li .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-perms-ask { color: var(--t3-text-2); white-space: nowrap; }
+/* Placeholder of a view whose code is still loading, and rows holding the place of data on its way:
+   the final size, so nothing jumps; still, no shimmer (DESIGN.md Motion: no loops). */
+.skel { background: var(--t3-surface-2); border-radius: var(--t3-r-sm); }
+.skel-title { width: min(240px, 40%); height: calc(var(--t3-fs-xl) * var(--t3-lh-tight)); }
+.skel-lead { width: min(560px, 75%); height: 14px; margin: var(--t3-sp-5) 0 var(--t3-sp-7); }
+.skel-rows { display: grid; gap: var(--t3-sp-3); }
+.skel-row { height: 32px; }
+
+/* Agents: grouped like the chat's picker (ready, installed but off, not installed). */
+.agent-group + .agent-group { margin-top: var(--t3-sp-5); }
+.conn-group { display: flex; align-items: center; margin: 0 0 var(--t3-sp-3); }
+.conn-row--focus { box-shadow: inset 2px 0 0 var(--t3-focus); }
+.agent-deleg { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; font-size: var(--t3-fs-sm); }
+.agent-install { margin: 0; font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+.agent-row .agent-notice { margin-top: var(--t3-sp-3); }
+
+/* The composer's answer to a picker option that is not a ready agent: turn on, install, connect. */
+.pick-card { display: grid; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); border: 1px solid var(--t3-line); font-size: var(--t3-fs-sm); }
+.pick-card-text { margin: 0; }
+.pick-card-actions { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.pick-card--notice { padding: 0; border: 0; background: none; }
+.pick-card--notice .agent-notice { margin-top: 0; }

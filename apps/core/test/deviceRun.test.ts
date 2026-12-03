@@ -142,14 +142,16 @@ describe("a phone runs everything (9.7)", () => {
     });
     const cli = connect(c.port, "token=cli-token");
     await cli.open;
-    const read = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__query_elements", args: { categories: ["Walls"] }, projectId: project.id, conversationId: conv.id, client: "claude-code" });
+    const read = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__query_elements", args: { categories: ["Walls"] }, projectId: project.id, client: "claude-code" });
     expect(read.isError, read.text).toBe(false);
     expect(asked).toEqual([]);
-    const wrote = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__set_parameter", args: { element_ids: [1001, 1002], values: { Comments: "Checked" } }, projectId: project.id, conversationId: conv.id, client: "claude-code" });
+    const wrote = await cli.call<{ isError: boolean; text: string }>("tools.call", { toolId: "revit__set_parameter", args: { element_ids: [1001, 1002], values: { Comments: "Checked" } }, projectId: project.id, client: "claude-code" });
     expect(wrote.isError, wrote.text).toBe(false);
     expect(JSON.parse(wrote.text)).toEqual({ tool: "set_parameter", changed: 2 });
     expect(asked).toEqual(["revit__set_parameter"]);
     expect(app.calls.filter((x) => x.method === "tools/call").map((x) => x.params!.name)).toEqual(["query_elements", "set_parameter"]);
+    // The CLI token keeps to its project's Agent CLI chat: naming another chat is refused (that chat's mode is not the CLI's).
+    await expect(cli.call("tools.call", { toolId: "revit__query_elements", args: {}, projectId: project.id, conversationId: conv.id })).rejects.toMatchObject({ code: "forbidden" });
     await expect(phone.call("tools.call", { toolId: "revit__set_parameter", args: {} })).rejects.toMatchObject({ code: "forbidden" });
   }, 30_000);
 

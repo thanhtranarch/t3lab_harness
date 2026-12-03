@@ -26,7 +26,7 @@ export function limitsFor(s: GuardSettings, ...ids: (string | undefined)[]): Gua
   const { disabledAccounts, ...limits } = s;
   if (!ids.some((id) => id && disabledAccounts.includes(id))) return limits;
   // Unusual servers: the model guards are off; tool timeouts and the wall clock stay.
-  return { ...limits, toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, budgetTokens: null, budgetCost: null };
+  return { ...limits, toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, agentIdleMs: 0, budgetTokens: null, budgetCost: null };
 }
 
 /** "90 s", "2 min", "1.5 h". */
@@ -81,6 +81,8 @@ export interface RunGuards {
   /** The run waits (approval, server queue): the wall clock pauses until waitEnd(). Calls nest. */
   waitStart(): void;
   waitEnd(): void;
+  /** When the last wait ended (ms; 0 = never): a limit that was held by a wait counts from here. */
+  readonly waitEndedAt: number;
   /** Tokens (in + out) the run has used, for the budget; delegated runs add theirs when they end. */
   readonly spent: number;
   spend(tokens: number): void;
@@ -92,8 +94,9 @@ export interface RunGuards {
   step(limit: number): void;
   /**
    * Fires `onIdle` when no kick() comes for the limit: `firstMs` until the first kick,
-   * `nextMs` after it (0 = off). While `holdWhile()` is true (for example a tool call
-   * is open, or the user is asked) the wait starts again instead of firing.
+   * `nextMs` after it (0 = off). While the run waits (the user is asked, a server queue) or
+   * `holdWhile()` is true (for example a tool call is open) the wait starts again instead of
+   * firing, and after a wait the limit counts from the end of that wait.
    */
   idleTimer(firstMs: number, nextMs: number, onIdle: (ms: number) => void, holdWhile?: () => boolean): IdleTimer;
 }
@@ -105,6 +108,7 @@ export class RunGuard implements RunGuards {
   steps = 0;
   private stepLimit: number | undefined;
   private waits = 0;
+  waitEndedAt = 0;
   private clock: NodeJS.Timeout | undefined;
   private clockLeft = 0;
   private clockFrom = 0;
@@ -197,7 +201,9 @@ export class RunGuard implements RunGuards {
   }
 
   waitEnd(): void {
-    if (--this.waits > 0 || !this.limits.runTimeoutMs || this.failure || this.ac.signal.aborted) return;
+    if (--this.waits > 0) return;
+    this.waitEndedAt = Date.now();
+    if (!this.limits.runTimeoutMs || this.failure || this.ac.signal.aborted) return;
     this.arm();
   }
 
@@ -211,15 +217,18 @@ export class RunGuard implements RunGuards {
       }
       t = undefined;
     };
-    const arm = () => {
+    const arm = (ms?: number) => {
       clear();
       const limit = first ? firstMs : nextMs;
       if (!limit || this.ac.signal.aborted) return;
+      const armedAt = Date.now();
       t = setTimeout(() => {
         this.timers.delete(t!);
         if (this.waiting || holdWhile?.()) arm();
+        // A wait ended since: the user's time is not the agent's silence. Count from its end.
+        else if (this.waitEndedAt > armedAt) arm(Math.max(1, limit - (Date.now() - this.waitEndedAt)));
         else onIdle(limit);
-      }, limit);
+      }, ms ?? limit);
       t.unref?.();
       this.timers.add(t);
     };

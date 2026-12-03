@@ -12,9 +12,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
-  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type PermissionMode, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
+  type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
 import { ChecksError, type ChecksStore } from "../checks/checks.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
@@ -39,6 +39,8 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -55,8 +57,11 @@ import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
+import type { SkillProposals } from "../skills/proposals.js";
+import type { LearningReview } from "../improve/learning.js";
+import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
-import { SECURITY_HEADERS, classify, originAllowed, serveStatic, type Caller, type Listener } from "./web.js";
+import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
@@ -102,6 +107,10 @@ export interface ServerDeps {
   kb: KnowledgeService;
   /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
   scanTables?: ScanTables;
+  /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
+  ops?: OpsService;
+  /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
+  mcpHealth?: McpHealthService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -140,6 +149,10 @@ export interface ServerDeps {
   hostAddins?: HostAddinInstaller;
   /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
   skills?: SkillStore;
+  /** Agents' skill proposals (11). Listing, applying (skills.save) and rejecting are USER_ONLY. */
+  skillProposals?: SkillProposals;
+  /** The post-run learning review (7.6). Its settings are USER_ONLY. */
+  learning?: LearningReview;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -189,6 +202,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
  */
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
+  "ops.setLimits", "ops.cancelAll", "mcp.restart",
   // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
   "project.delete",
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
@@ -201,6 +216,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
+  // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
+  "skills.proposals", "skills.rejectProposal", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
   // Writes the t3lab server into other apps' MCP config files in the user's home folder.
   "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
@@ -211,7 +228,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Auto model: the Assistant's pool, savers, stats and answer votes.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
-  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart",
+  "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled",
   // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
   "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test",
   // Model prices change what runs may cost and what the router picks.
@@ -267,9 +284,9 @@ function sameToken(a: string, b: string): boolean {
 }
 
 function tokenFrom(req: IncomingMessage): string {
-  const url = new URL(req.url ?? "/", "http://localhost");
+  const url = safeUrl(req);
   const auth = req.headers.authorization;
-  return url.searchParams.get("token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : "");
+  return url?.searchParams.get("token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : "");
 }
 
 export interface RunningServer {
@@ -364,9 +381,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       json(res, 421, { error: "This address is not allowed" });
       return;
     }
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = safeUrl(req)?.pathname;
+    if (path === undefined) return json(res, 400, { error: "Bad request" });
     if (path === "/health") {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version }));
+      // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
+      // "keep running while runs go" on window close.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
@@ -454,7 +475,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const caller = classify(req, l, remote?.tailscaleHost());
     if (!caller.ok) return refuse(socket, "421 Misdirected Request");
     if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
-    const url = new URL(req.url ?? "/", "http://localhost");
+    const url = safeUrl(req);
+    if (!url) return refuse(socket, "400 Bad Request");
     const ticket = url.searchParams.get("ticket");
     let scope: Scope | undefined;
     let device: Device | undefined;
@@ -473,7 +495,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, scope, device));
   };
 
+  wss.on("error", (err) => console.error("[core] websocket server error:", err));
+
   wss.on("connection", (ws: WebSocket, scope: Scope, device?: Device) => {
+    // A socket error (a reset, a bad frame) closes that socket; it never reaches the process.
+    ws.on("error", (err) => {
+      console.error("[core] websocket error:", err.message);
+      ws.terminate();
+    });
     if (device) {
       let set = deviceSockets.get(device.id);
       if (!set) deviceSockets.set(device.id, (set = new Set()));
@@ -535,6 +564,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      * memory changes only on proposals; a batch only from a saved or recent configuration, and its
      * copies only into the batch's default folder; `@` mentions only in a project folder; no PDF uploads.
      */
+    /** Project instructions go into every request of the project: the scanner (9.5) first; flagged text needs "Save anyway". */
+    const instructionsOk = (text: string | undefined, accept: boolean | undefined) => {
+      if (!text) return;
+      const flags = scanText(text).findings;
+      if (flags.length && !accept) throw new RpcFailure("bad_request", scanRefusal(flags, "the project instructions"));
+    };
     const deviceChecks = async (method: Method, q: Record<string, unknown>) => {
       const scanRefusal = scanTablesDeviceCheck(method, q);
       if (scanRefusal) throw new RpcFailure("forbidden", scanRefusal);
@@ -673,6 +708,22 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isOpsRpc(method)) {
+        try {
+          return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isMcpHealthRpc(method)) {
+        try {
+          return await mcpHealthRpc({ ...(d.mcpHealth ? { mcpHealth: d.mcpHealth } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof McpHealthRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isPageReaderRpc(method)) {
         try {
           return await pageReaderRpc({ store: d.store, ...(d.pageReader ? { pageReader: d.pageReader } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
@@ -699,7 +750,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             }
             if (method === "team.conflict") {
               const q = RequestSchemas["team.conflict"].parse(raw);
-              return d.team.resolveConflict(q.id, q.action);
+              return d.team.resolveConflict(q.id, q.action, q.acceptFlagged ?? false);
             }
             policy.require(policy.extensions());
             return await d.team.addExtension(RequestSchemas["team.addExtension"].parse(raw).id);
@@ -742,12 +793,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "project.list":
           return d.store.listProjects();
         case "project.create": {
-          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string };
+          const q = p as unknown as { name: string; instructions?: string; rootFolder?: string; acceptFlagged?: boolean };
+          instructionsOk(q.instructions, q.acceptFlagged);
           return d.store.createProject(q.name, q.instructions ?? "", q.rootFolder ?? null);
         }
         case "project.update": {
-          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null };
-          const { id, ...patch } = q;
+          const q = p as unknown as { id: string; name?: string; instructions?: string; rootFolder?: string | null; acceptFlagged?: boolean };
+          const { id, acceptFlagged, ...patch } = q;
+          // Only new text is checked: instructions saved before stay as they are.
+          if (patch.instructions !== undefined && patch.instructions !== d.store.getProject(id)?.instructions) instructionsOk(patch.instructions, acceptFlagged);
           const updated = d.store.updateProject(id, patch);
           if (!updated) throw new RpcFailure("not_found", "Project not found");
           return updated;
@@ -1086,6 +1140,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "agents.warm": {
+          const q = p as unknown as { conversationId: string; agentId: string };
+          if (!d.runner.agents.get(q.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${q.agentId}`);
+          policy.require(policy.agent(q.agentId));
+          try {
+            return await d.runner.warm(q.conversationId, q.agentId);
+          } catch (err) {
+            throw new RpcFailure("not_found", err instanceof Error ? err.message : String(err));
+          }
+        }
         case "run.cancel":
           return { ok: d.runner.cancel((p as unknown as { runId: string }).runId) };
         case "runs.active":
@@ -1116,8 +1180,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "permissions.deleteRule":
                 return { ok: pe.deleteRule((p as unknown as { id: string }).id) };
               case "permissions.setMode": {
-                const q = p as unknown as { mode: PermissionMode | null; conversationId?: string };
-                pe.setMode(q.mode, q.conversationId);
+                const q = RequestSchemas["permissions.setMode"].parse(raw);
+                pe.setMode(q.mode, q.conversationId, q.projectId);
                 return full();
               }
               default: {
@@ -1128,9 +1192,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const stageWrites = d.changes?.settings().stageWrites ?? false;
                 return d.tools.list().map((t) => {
                   const staged = !!t.staged && !!d.changes && stageWrites && inProject;
+                  // The Assistant's view; a file write is explained for a path inside the project folder.
                   return {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
-                    verdict: pe.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject, ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}) }),
+                    verdict: pe.decide({
+                      toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject,
+                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), agent: "assistant",
+                      ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.fileWrite?.undo && d.changes ? { undoable: true } : {}),
+                    }),
                   };
                 });
               }
@@ -1167,7 +1236,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
-          return d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}) });
+          try {
+            return await d.runner.callTool({ toolId: q.toolId, args: q.args, signal: life.signal, ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.conversationId ? { conversationId: q.conversationId } : {}), ...(q.client ? { client: q.client } : {}), caller: scope });
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
@@ -1206,6 +1280,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "hostAddins.latest": {
+          if (!d.hostAddins) throw new RpcFailure("internal", "The add-in installer is not available");
+          return await d.hostAddins.latest(RequestSchemas["hostAddins.latest"].parse(raw ?? {}));
+        }
         case "hostAddins.status":
         case "hostAddins.install":
         case "hostAddins.check":
@@ -1213,10 +1291,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const h = d.hostAddins;
           if (!h) throw new RpcFailure("internal", "The add-in installer is not available");
           try {
-            if (method === "hostAddins.status") return await h.status();
+            if (method === "hostAddins.status") return await h.status(RequestSchemas["hostAddins.status"].parse(raw ?? {}));
             if (method === "hostAddins.install") {
               const q = RequestSchemas["hostAddins.install"].parse(raw);
-              return await h.install(q.id, { connectClients: q.connectClients ?? false });
+              return await h.install(q.id, { connectClients: q.connectClients ?? false, ...(q.release ? { release: q.release } : {}) });
             }
             const q = RequestSchemas["hostAddins.check"].parse(raw);
             return method === "hostAddins.check" ? await h.check(q.id) : await h.uninstall(q.id);
@@ -1229,15 +1307,48 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "skills.save":
         case "skills.delete": {
           if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
-          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean };
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean };
           try {
             if (method === "skills.list") return d.skills.list(q.projectId);
-            if (method === "skills.save") return d.skills.save(q.skill!, q.createOnly);
+            if (method === "skills.save") {
+              // An agent's proposal or an imported skill: the scanner (9.5) first; flagged text needs "Accept anyway".
+              const proposal = q.proposalId ? d.skillProposals?.get(q.proposalId) : undefined;
+              if (q.proposalId && !proposal) throw new RpcFailure("not_found", "This skill proposal is gone.");
+              if (proposal && proposal.status !== "proposed") throw new RpcFailure("bad_request", `This skill proposal was ${proposal.status} already.`);
+              if (proposal || q.imported) {
+                const s = q.skill!;
+                const flags = scanText([s.name, s.description, ...(s.arguments ?? []).map((a) => `${a.name} ${a.description ?? ""}`), s.body].join("\n")).findings;
+                if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, proposal ? "the proposed skill" : "the imported skill"));
+              }
+              const saved = d.skills.save(q.skill!, q.createOnly);
+              if (proposal) d.skillProposals!.applied(proposal.id, saved.id);
+              return saved;
+            }
             return d.skills.delete(q.id!, q.projectId);
           } catch (err) {
             if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
+        }
+        case "skills.proposals":
+          return d.skillProposals?.pending(RequestSchemas["skills.proposals"].parse(raw).projectId) ?? [];
+        case "skills.rejectProposal": {
+          if (!d.skillProposals) throw new RpcFailure("internal", "Skill proposals are not available");
+          try {
+            return d.skillProposals.reject(RequestSchemas["skills.rejectProposal"].parse(raw).id);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "learning.settings":
+          if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
+          return { settings: d.learning.settings(), defaults: DEFAULT_LEARNING_SETTINGS };
+        case "learning.setSettings": {
+          if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
+          const q = RequestSchemas["learning.setSettings"].parse(raw);
+          if (q.settings.model && !d.providers.account(q.settings.model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.settings.model.accountId}`);
+          return d.learning.set(q.settings);
         }
         case "knowledge.list":
         case "knowledge.files":
@@ -1510,9 +1621,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return mem;
           }
           if (method === "memory.update") {
-            const { id, ...patch } = RequestSchemas["memory.update"].parse(raw);
+            const { id, acceptFlagged, ...patch } = RequestSchemas["memory.update"].parse(raw);
             projectOk(patch.projectId);
             const before = m.get(id);
+            // Accepting an agent's proposal: the scanner (9.5) on the text that becomes active.
+            if (before?.status === "proposed" && patch.status === "active") {
+              const flags = scanText(patch.body ?? before.body).findings;
+              if (flags.length && !acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, "the memory"));
+            }
             const mem = m.update(id, patch);
             if (!mem) throw new RpcFailure("not_found", "Memory not found");
             // An agent's proposal (Hub 2) the user accepted: the chat it came from shows it.
@@ -1527,6 +1643,32 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             d.bus.publish({ conversationId: gone.source.conversationId, type: "memory.rejected", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: gone.id }, payload: { memoryId: gone.id } });
           }
           return { ok: deleted };
+        }
+        case "memory.consolidate": {
+          const q = RequestSchemas["memory.consolidate"].parse(raw);
+          if (!d.memories) throw new RpcFailure("internal", "Memories are not available");
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          // The model: the one picked on the Memory screen, else the learning review's; without one, near-duplicates only.
+          const set = d.learning?.settings().model;
+          const model = q.accountId && q.model ? { accountId: q.accountId, model: q.model } : set ?? undefined;
+          if (model && !d.providers.account(model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${model.accountId}`);
+          return await consolidate({
+            projectId: q.projectId, memories: d.memories.list(q.projectId), capChars: d.contextSettings?.get().memoryCapChars ?? MEMORY_DEFAULTS.capChars,
+            ...(model ? { model, chat: (accountId, req) => d.providers.chat(accountId, req, "background") } : {}),
+          });
+        }
+        case "memory.applyConsolidation": {
+          const q = RequestSchemas["memory.applyConsolidation"].parse(raw);
+          const m = d.memories;
+          if (!m) throw new RpcFailure("internal", "Memories are not available");
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          const archive = q.archive.map((id) => m.get(id));
+          if (archive.some((x) => !x || x.projectId !== q.projectId || x.status !== "active")) throw new RpcFailure("bad_request", "Only active memories of this project can be merged. Ask for a new proposal.");
+          const flags = q.merged.flatMap((x) => scanText(x.body).findings);
+          if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, "the merged memories"));
+          for (const x of q.merged) m.create({ projectId: x.scope === "global" ? null : q.projectId, kind: x.kind, body: x.body, status: "active" });
+          for (const id of q.archive) m.update(id, { status: "archived" });
+          return { added: q.merged.length, archived: q.archive.length };
         }
         case "context.compact": {
           if (!d.context) throw new RpcFailure("internal", "Context is not available");
@@ -1617,14 +1759,21 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "extensions.test":
         case "extensions.save":
         case "extensions.remove":
-        case "extensions.restart": {
+        case "extensions.restart":
+        case "extensions.setEnabled": {
           if (!d.extensions) throw new RpcFailure("internal", "Extensions are not available");
           if (method === "extensions.test" || method === "extensions.save" || method === "extensions.restart") policy.require(policy.extensions());
+          // Turning a server on starts a program: the IT policy decides. Turning it off is always allowed.
+          if (method === "extensions.setEnabled" && RequestSchemas["extensions.setEnabled"].parse(raw).enabled) policy.require(policy.extensions());
           try {
             if (method === "extensions.list") return d.extensions.list();
             if (method === "extensions.test") return await d.extensions.test(RequestSchemas["extensions.test"].parse(raw).extension);
             if (method === "extensions.save") return await d.extensions.save(RequestSchemas["extensions.save"].parse(raw).extension);
             if (method === "extensions.restart") return await d.extensions.restart(RequestSchemas["extensions.restart"].parse(raw).id);
+            if (method === "extensions.setEnabled") {
+              const q = RequestSchemas["extensions.setEnabled"].parse(raw);
+              return await d.extensions.setEnabled(q.id, q.enabled);
+            }
             await d.extensions.remove(RequestSchemas["extensions.remove"].parse(raw).id);
             return { ok: true };
           } catch (err) {
@@ -1645,6 +1794,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return d.autoModel.set(q.settings);
           }
           const q = RequestSchemas["autoModel.feedback"].parse(raw);
+          // A thumbs-down may start the learning review of that run (7.6; off by default, never for external agents).
+          void d.learning?.onVote(q.runId, q.vote);
           const ok = d.autoModel.feedback(q.runId, q.vote);
           if (!ok) throw new RpcFailure("not_found", "That answer is not known to Auto (only answers of the built-in Assistant and agent presets can be rated)");
           return { ok, vote: q.vote };
@@ -1778,6 +1929,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           // Kept for this run of the Core; the desktop app also saves it in the keychain, so it is back after a restart.
           const { account, adapter } = keyProvider(q.kind, q.apiKey, "session");
           if (!policy.account(account)) throw new PolicyError();
+          // A typed key is learned at once, so it never lands in an event, an export or the replay.
+          d.a2aPublish?.masker?.add(q.apiKey);
           d.providers.remove(account.id);
           d.providers.add(account, adapter);
           return d.providers.account(account.id) ?? account;
@@ -1926,7 +2079,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     ws.on("message", async (data) => {
       let msg: { id?: unknown; method?: unknown; params?: unknown };
       try {
-        msg = JSON.parse(String(data));
+        const parsed: unknown = JSON.parse(String(data));
+        // null, a number, a string or an array is not a request.
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+        msg = parsed as typeof msg;
       } catch {
         return;
       }
@@ -1966,8 +2122,30 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
     });
   const make = (l: Listener) => {
-    const srv = createServer(onRequest(l));
-    srv.on("upgrade", onUpgrade(l));
+    const handleRequest = onRequest(l);
+    const handleUpgrade = onUpgrade(l);
+    // A throw in a listener would end the whole Core: answer 500, or drop the socket, and go on.
+    const srv = createServer((req, res) => {
+      try {
+        handleRequest(req, res);
+      } catch (err) {
+        console.error("[core] request failed:", err);
+        try {
+          if (!res.headersSent) json(res, 500, { error: "Internal error" });
+          else res.end();
+        } catch {
+          res.destroy();
+        }
+      }
+    });
+    srv.on("upgrade", (req, socket, head) => {
+      try {
+        handleUpgrade(req, socket, head);
+      } catch (err) {
+        console.error("[core] upgrade failed:", err);
+        socket.destroy();
+      }
+    });
     // Connections of a stopped listener are cut with it.
     const conns = new Set<Socket>();
     srv.on("connection", (c: Socket) => {
@@ -2084,7 +2262,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "batch.exclude":
       return { method, ...pick("id", "path", "excluded") };
     case "memory.update":
-      return { method, ...pick("id", "status"), edited: p.body !== undefined };
+      return { method, ...pick("id", "status", "acceptFlagged"), edited: p.body !== undefined };
     case "memory.delete":
       return { method, ...pick("id") };
     default:

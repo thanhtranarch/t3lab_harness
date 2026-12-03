@@ -48,6 +48,22 @@ export interface ToolInfo {
    * (never allowed by a stored rule for the CLI): tables.verify.
    */
   cliAsk?: boolean;
+  /**
+   * Revit / AutoCAD add-in tools: "document" changes the open document (one Undo step each);
+   * "file" works on files (open, new, save, close, rename, import, attach an xref, export, publish,
+   * load a family, manage the document, reload the add-in) and always asks (9.3).
+   */
+  hostScope?: "document" | "file";
+  /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
+  unannotated?: boolean;
+  /**
+   * The tool writes files: the arguments (dotted names) that hold their paths, relative to the
+   * project folder. The Core checks them (inside the project? protected?). `undo`: the Core keeps
+   * an undo snapshot of each write (text files), which Auto-approve needs.
+   */
+  fileWrite?: { args: string[]; undo?: boolean };
+  /** Its results carry outside content (PDF, web, MCP, Revit / AutoCAD text): after one, network and execute ask even with a rule (9.5). */
+  externalContent?: boolean;
 }
 
 export interface ToolServerInfo {
@@ -59,6 +75,16 @@ export interface ToolServerInfo {
   toolCount: number;
   /** Host add-ins connected to a built-in bridge server (Revit), with the add-in version from their hello. */
   hosts?: { app: string; version: string; addinVersion?: string }[];
+  /** MCP servers (supervised): how often the Core started it again after it stopped or hung. */
+  restarts?: number;
+  /** When the status last changed (ISO time). */
+  since?: string;
+  /** The last error that stopped the server, if any. */
+  lastError?: string;
+  /** Round trip of the last health ping, in milliseconds. */
+  pingMs?: number;
+  /** The last lines the server wrote to stderr (at most 20, each cut at 500 characters). */
+  stderrTail?: string[];
 }
 
 /** A run in progress (`runs.active`). */
@@ -78,6 +104,8 @@ export interface PermissionWhy {
   reason: string;
   /** The stored rule that decided it, if any. */
   ruleId?: string;
+  /** Allowed by Auto-approve: listed in the run summary's "Auto-approved" row. */
+  auto?: boolean;
 }
 
 export interface ToolCallPayload {
@@ -110,6 +138,8 @@ export interface ToolResultPayload {
   parentCallId?: string;
   /** Code Mode: what the script of a harness__code_run call did. */
   script?: ScriptReport;
+  /** An auto-approved file write with an undo snapshot: the change set item that undoes it. */
+  undo?: { changeSetId: string; itemId: string };
 }
 
 export interface PermissionRequestedPayload {
@@ -128,6 +158,8 @@ export interface PermissionRequestedPayload {
   remote?: { caller: string; agent: string };
   /** Code Mode: the harness__code_run call whose script asks. */
   parentCallId?: string;
+  /** The call asks every time (destructive, execute, network, file-level host tools …): only Allow once / Deny are offered. */
+  alwaysAsk?: boolean;
 }
 
 export interface PermissionResolvedPayload {

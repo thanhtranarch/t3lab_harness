@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { appInstalled, INSTALLS, lmStudioHome, McpClients, removeToml, setToml, targetFor } from "../src/clients/mcpClients.js";
 
@@ -149,6 +149,14 @@ describe("Connect other apps (MCP config files)", () => {
     // Cursor's old ~/.cursor folder is not Cursor.
     mkdirSync(join(home, ".cursor"), { recursive: true });
     expect(appInstalled("cursor", o)).toBe(false);
+    // VS Code's bin\copilot-shim\copilot.exe only says the Copilot CLI is missing: it is not the CLI.
+    const shim = join(local, "Programs", "Microsoft VS Code", "bin", "copilot-shim");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(join(shim, "copilot.exe"), "");
+    const withShim = { ...o, env: { ...env, PATH: [bin, shim].join(delimiter) } };
+    expect(appInstalled("copilot-cli", withShim)).toBe(false);
+    writeFileSync(join(bin, "copilot.cmd"), "@echo off\r\n");
+    expect(appInstalled("copilot-cli", withShim)).toBe(true);
     // Every app has at least one way to be found.
     for (const [id, i] of Object.entries(INSTALLS)) expect(Object.keys(i).length, id).toBeGreaterThan(0);
   });

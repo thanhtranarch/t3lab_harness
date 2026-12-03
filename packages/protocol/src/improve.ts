@@ -125,4 +125,6 @@ export interface PerfStats {
   models: PerfRow[];
   /** Per tool. */
   tools: PerfRow[];
+  /** The post-run learning review (7.6): what it cost and what it proposed in the period. */
+  learning?: { reviews: number; tokensIn: number; tokensOut: number; memories: number; skills: number };
 }

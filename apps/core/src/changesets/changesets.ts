@@ -55,7 +55,8 @@ import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewRows, refusalCode, STALE_PREVIEW, type PreviewRow } from "../hosts/preview.js";
-import { insideRoot } from "../tools/files.js";
+import { insideRoot, insideRootReal } from "../tools/files.js";
+import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Staging } from "../tools/types.js";
 import { evaluateRevitChecks, revitQueries, runFileChecks, type ChecksStore, type ElementValues, type ValuesQuery } from "../checks/checks.js";
 
@@ -78,6 +79,8 @@ interface Snapshot {
 interface ItemSecrets {
   before: Snapshot;
   afterHash: string;
+  /** writeWithUndo saved the old bytes and is writing the file; set.json was saved first (crash recovery on load). */
+  writing?: boolean;
 }
 
 interface Saved {
@@ -96,6 +99,17 @@ const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex")
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const now = () => new Date().toISOString();
 const slash = (p: string) => p.split("\\").join("/");
+/** Paths of one project compare without case on Windows. */
+const pkey = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+/** The text of bytes that are valid UTF-8, else null (a cp1258 / Windows-1252 file). */
+const strictText = (b: Buffer): string | null => {
+  try {
+    return utf8.decode(b);
+  } catch {
+    return null;
+  }
+};
 
 export interface ChangeSetsOptions {
   /** Folder for sets and overlays; null keeps everything in memory (tests). */
@@ -130,7 +144,9 @@ export class ChangeSets {
   private readonly sets = new Map<string, Saved>();
   private readonly loaded = new Set<string>();
   /** File text when there is no folder. */
-  private readonly blobs = new Map<string, string>();
+  private readonly blobs = new Map<string, string | Buffer>();
+  /** One chain per conversation: stage, apply, write and undo run one after the other. */
+  private readonly locks = new Map<string, Promise<unknown>>();
   private settingsData: ChangeSetSettings = { ...DEFAULT_CHANGESET_SETTINGS };
 
   constructor(private readonly o: ChangeSetsOptions) {
@@ -192,18 +208,33 @@ export class ChangeSets {
     };
   }
 
+  private serial<T>(conversationId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(conversationId) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.then(() => undefined, () => undefined);
+    this.locks.set(conversationId, tail);
+    void tail.then(() => {
+      if (this.locks.get(conversationId) === tail) this.locks.delete(conversationId);
+    });
+    return run;
+  }
+
   /** Puts a file write in the conversation's open change set instead of the project folder. */
-  async stage(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  stage(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+    return this.serial(conversationId, () => this.stageNow(conversationId, path, text, from, runId));
+  }
+
+  private async stageNow(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
     const root = this.root(conversationId);
-    const file = insideRoot(root, path);
+    const file = await insideRootReal(root, path);
     const rel = slash(relative(root, file));
     const saved = this.openOrNew(conversationId);
     const set = saved.set;
-    let item = set.items.find((i): i is FileChangeItem => i.kind === "file" && i.path === rel && i.mode === "staged" && i.status === "pending");
+    let item = set.items.find((i): i is FileChangeItem => i.kind === "file" && pkey(i.path) === pkey(rel) && i.mode === "staged" && i.status === "pending");
     if (!item) {
       const id = `chg_${ulid()}`;
-      const { snap, text: beforeText } = await this.snapshot(file);
-      if (snap.copied) this.put(set, id, "before", beforeText!);
+      const { snap, bytes } = await this.snapshot(file);
+      if (snap.copied) this.put(set, id, "before", bytes!);
       saved.secrets[id] = { before: snap, afterHash: "" };
       item = { id, kind: "file", path: rel, op: snap.exists ? "replace" : "create", mode: "staged", status: "pending", excluded: false, from, beforeSize: snap.size, afterSize: 0, added: 0, removed: 0, updatedAt: now() };
       set.items.push(item);
@@ -218,29 +249,47 @@ export class ChangeSets {
   }
 
   /**
-   * An external agent writes a file (approved by the user): snapshot the old text,
-   * write, and record the change so the user can Undo it.
+   * An external agent writes a file (approved by the user): keep the old bytes, write, and record the
+   * change so the user can Undo it. Order: the old bytes and set.json (item still pending, marked
+   * `writing`) are saved first, then the file is written, then the item becomes applied. A crash in
+   * between is settled when the set is loaded (see `recover`).
    */
-  async writeWithUndo(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  writeWithUndo(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+    return this.serial(conversationId, () => this.writeWithUndoNow(conversationId, path, text, from, runId));
+  }
+
+  private async writeWithUndoNow(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
     const root = this.root(conversationId);
-    const file = insideRoot(root, path);
+    const file = await insideRootReal(root, path);
     const rel = slash(relative(root, file));
-    const { snap, text: beforeText } = await this.snapshot(file);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, text, "utf8");
+    const { snap, bytes } = await this.snapshot(file);
     const saved = this.openOrNew(conversationId);
     const set = saved.set;
     const id = `chg_${ulid()}`;
-    if (snap.copied) this.put(set, id, "before", beforeText!);
+    if (snap.copied) this.put(set, id, "before", bytes!);
     this.put(set, id, "after", text);
-    saved.secrets[id] = { before: snap, afterHash: sha(text) };
-    const stats = diffStats(lineDiff(snap.copied ? beforeText! : null, text));
+    saved.secrets[id] = { before: snap, afterHash: sha(text), writing: true };
+    const stats = diffStats(lineDiff(snap.copied ? bytes!.toString("utf8") : null, text));
     const item: FileChangeItem = {
-      id, kind: "file", path: rel, op: snap.exists ? "replace" : "create", mode: "written", status: "applied", excluded: false, from,
+      id, kind: "file", path: rel, op: snap.exists ? "replace" : "create", mode: "written", status: "pending", excluded: false, from,
       beforeSize: snap.size, afterSize: Buffer.byteLength(text), added: stats.added, removed: stats.removed, updatedAt: now(),
       ...(snap.exists && !snap.copied ? { message: "The old file was too large to keep a copy, so this write cannot be undone." } : {}),
     };
     set.items.push(item);
+    this.save(saved);
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, text, "utf8");
+    } catch (err) {
+      item.status = "failed";
+      item.message = errorText(err);
+      delete saved.secrets[id]!.writing;
+      this.changed(saved, "changeset.updated", from, runId, [item.id]);
+      throw err;
+    }
+    item.status = "applied";
+    item.updatedAt = now();
+    delete saved.secrets[id]!.writing;
     this.changed(saved, "changeset.updated", from, runId, [item.id]);
     return { ...item };
   }
@@ -359,9 +408,10 @@ export class ChangeSets {
     const item = this.item(saved, itemId);
     if (item.kind === "revit" || item.kind === "autocad") return { before: item.before, after: item.after };
     const sec = saved.secrets[item.id]!;
-    const before = sec.before.copied ? this.take(saved.set, item.id, "before") : null;
+    const beforeBytes = sec.before.copied ? this.takeBytes(saved.set, item.id, "before") : null;
+    const before = beforeBytes ? strictText(beforeBytes) : null;
     const after = this.take(saved.set, item.id, "after");
-    const note = sec.before.exists && !sec.before.copied ? "The old file was too large or not text, so it is not shown." : after === null ? "The new text is no longer kept." : undefined;
+    const note = sec.before.exists && !sec.before.copied ? "The old file was too large or not text, so it is not shown." : beforeBytes && before === null ? "The old file is not UTF-8 text, so it is not shown. Undo still restores its exact bytes." : after === null ? "The new text is no longer kept." : undefined;
     return { before, after, ...(note ? { note } : {}) };
   }
 
@@ -381,7 +431,11 @@ export class ChangeSets {
    * Writes the staged items that are not excluded. An item whose file changed on disk
    * since it was staged is refused (status conflict) and the others are still written.
    */
-  async apply(changeSetId: string): Promise<ChangeSet> {
+  apply(changeSetId: string): Promise<ChangeSet> {
+    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId));
+  }
+
+  private async applyNow(changeSetId: string): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
@@ -396,7 +450,7 @@ export class ChangeSets {
         continue;
       }
       try {
-        const file = insideRoot(root, item.path);
+        const file = await insideRootReal(root, item.path);
         const { snap } = await this.snapshot(file, false);
         const was = saved.secrets[item.id]!.before;
         if (snap.exists !== was.exists || snap.hash !== was.hash) {
@@ -434,7 +488,7 @@ export class ChangeSets {
     if (set.target === "revit" || set.target === "autocad") throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     const root = resolve(this.root(set.conversationId));
     const dest = folder ? resolve(root, folder) : join(root, COPY_FOLDER, set.id);
-    const under = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+    const under = (a: string, b: string) => pkey(a) === pkey(b) || pkey(a).startsWith(pkey(b.endsWith(sep) ? b : b + sep));
     // The copy must never land on the originals: not the project folder, not a folder that holds it,
     // and inside the project only under _t3lab-copies.
     if (under(root, dest)) throw new ChangeSetError("bad_request", "Choose a folder for the copy that is not the project folder or a folder above it. Nothing was written.");
@@ -512,7 +566,11 @@ export class ChangeSets {
   }
 
   /** Puts back the file an external agent wrote, if nobody changed it since. */
-  async undo(changeSetId: string, itemId: string): Promise<ChangeSet> {
+  undo(changeSetId: string, itemId: string): Promise<ChangeSet> {
+    return this.serial(this.saved(changeSetId).set.conversationId, () => this.undoNow(changeSetId, itemId));
+  }
+
+  private async undoNow(changeSetId: string, itemId: string): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
     if (item.kind !== "file" || item.mode !== "written" || item.status !== "applied") {
@@ -520,13 +578,13 @@ export class ChangeSets {
     }
     const sec = saved.secrets[item.id]!;
     if (sec.before.exists && !sec.before.copied) throw new ChangeSetError("bad_request", "There is no copy of the old file, so this write cannot be undone.");
-    const file = insideRoot(this.root(saved.set.conversationId), item.path);
+    const file = await insideRootReal(this.root(saved.set.conversationId), item.path);
     const { snap } = await this.snapshot(file, false);
     if (!snap.exists || snap.hash !== sec.afterHash) throw new ChangeSetError("bad_request", `${item.path} changed after the agent wrote it, so it was not undone.`);
     if (sec.before.exists) {
-      const old = this.take(saved.set, item.id, "before");
+      const old = this.takeBytes(saved.set, item.id, "before");
       if (old === null) throw new ChangeSetError("bad_request", "The copy of the old file is missing.");
-      await writeFile(file, old, "utf8");
+      await writeFile(file, old);
     } else {
       await rm(file, { force: true });
     }
@@ -681,7 +739,7 @@ export class ChangeSets {
     if (!root) return undefined;
     const rel = slash(relative(root, insideRoot(root, path)));
     const set = this.open(conversationId);
-    const item = this.stagedItems(conversationId).find((i) => i.path === rel);
+    const item = this.stagedItems(conversationId).find((i) => pkey(i.path) === pkey(rel));
     return set && item ? (this.take(set, item.id, "after") ?? undefined) : undefined;
   }
 
@@ -724,7 +782,7 @@ export class ChangeSets {
   }
 
   /** Reads what a file is now. With `copy`, also its text when it is small text and not a model file. */
-  private async snapshot(file: string, copy = true): Promise<{ snap: Snapshot; text?: string }> {
+  private async snapshot(file: string, copy = true): Promise<{ snap: Snapshot; bytes?: Buffer }> {
     let s;
     try {
       s = await stat(file);
@@ -736,7 +794,7 @@ export class ChangeSets {
     const snap: Snapshot = { exists: true, size: buf.length, hash: sha(buf), copied: false };
     if (copy && buf.length <= MAX_COPY && !MODEL_FILES.has(extname(file).toLowerCase()) && !buf.subarray(0, 8000).includes(0)) {
       snap.copied = true;
-      return { snap, text: buf.toString("utf8") };
+      return { snap, bytes: buf };
     }
     return { snap };
   }
@@ -753,20 +811,29 @@ export class ChangeSets {
     return join(this.o.dir!, set.conversationId, set.id);
   }
 
-  private put(set: ChangeSet, itemId: string, side: "before" | "after", text: string): void {
+  private put(set: ChangeSet, itemId: string, side: "before" | "after", text: string | Buffer): void {
     if (!this.o.dir) {
       this.blobs.set(`${set.id}/${side}/${itemId}`, text);
       return;
     }
     const dir = join(this.setDir(set), side === "after" ? "files" : "before");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, itemId), text, "utf8");
+    // Sets made before bytes were kept hold UTF-8 text, which is the same bytes.
+    writeFileSync(join(dir, itemId), typeof text === "string" ? Buffer.from(text, "utf8") : text);
   }
 
   private take(set: ChangeSet, itemId: string, side: "before" | "after"): string | null {
-    if (!this.o.dir) return this.blobs.get(`${set.id}/${side}/${itemId}`) ?? null;
+    return this.takeBytes(set, itemId, side)?.toString("utf8") ?? null;
+  }
+
+  /** The exact bytes kept for one side of an item. */
+  private takeBytes(set: ChangeSet, itemId: string, side: "before" | "after"): Buffer | null {
+    if (!this.o.dir) {
+      const v = this.blobs.get(`${set.id}/${side}/${itemId}`);
+      return v === undefined ? null : typeof v === "string" ? Buffer.from(v, "utf8") : v;
+    }
     try {
-      return readFileSync(join(this.setDir(set), side === "after" ? "files" : "before", itemId), "utf8");
+      return readFileSync(join(this.setDir(set), side === "after" ? "files" : "before", itemId));
     } catch {
       return null;
     }
@@ -783,8 +850,34 @@ export class ChangeSets {
   private save(saved: Saved): void {
     if (!this.o.dir) return;
     const dir = this.setDir(saved.set);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "set.json"), JSON.stringify(saved, null, 1));
+    writeJsonAtomic(join(dir, "set.json"), saved);
+  }
+
+  /**
+   * A write that was cut off (the process ended between saving the old bytes and marking the item):
+   * when the file now has the new text the write counts as applied; when it does not, the item is
+   * marked failed (interrupted) and the old bytes stay kept.
+   */
+  private recover(saved: Saved): void {
+    const root = this.o.rootFor(saved.set.conversationId);
+    for (const item of saved.set.items) {
+      const sec = saved.secrets[item.id];
+      if (!sec?.writing || item.kind !== "file") continue;
+      delete sec.writing;
+      let hash: string | null = null;
+      try {
+        if (root) hash = sha(readFileSync(insideRoot(root, item.path)));
+      } catch {
+        hash = null;
+      }
+      if (hash !== null && hash === sec.afterHash) {
+        item.status = "applied";
+      } else {
+        item.status = "failed";
+        item.message = "Interrupted: the app stopped while this file was being written. The old file is kept in the change set.";
+      }
+      item.updatedAt = now();
+    }
   }
 
   private load(conversationId: string): void {
@@ -795,8 +888,12 @@ export class ChangeSets {
     if (!existsSync(dir)) return;
     for (const id of readdirSync(dir)) {
       try {
-        const saved = JSON.parse(readFileSync(join(dir, id, "set.json"), "utf8")) as Saved;
-        if (saved.set?.id === id) this.sets.set(id, saved);
+        // A set.json that does not parse is moved aside as set.json.corrupt-<time>, never overwritten.
+        const saved = readJsonOr<Saved | null>(join(dir, id, "set.json"), null);
+        if (saved?.set?.id === id) {
+          this.recover(saved);
+          this.sets.set(id, saved);
+        }
       } catch {
         // a broken set is skipped
       }

@@ -13,14 +13,14 @@
  *   user signs in with the agent's own program).
  * - Every end path closes open work: finished, stopped, error or process exit.
  */
-import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import type { ChildProcess } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { pathToFileURL } from "node:url";
-import { LEAN_PROMPT_FOR_AGENTS, acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
+import { LEAN_PROMPT_FOR_AGENTS, acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type AgentStatusPayload, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
@@ -29,7 +29,7 @@ import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.j
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
-import { withNetworkEnv } from "../net/proxy.js";
+import { agentEnv, killTree, spawnAgent } from "./spawn.js";
 
 /* Risk classes of ACP tool kinds (9.3): acpKindRisk in the protocol package. */
 /** ACP error code for "authentication required". */
@@ -37,9 +37,67 @@ const AUTH_REQUIRED = -32000;
 const MAX_READ = 2_000_000;
 /** Titles of the agent's own reports of Hub calls that wait (delegate, ask the user). */
 const HUB_WAITS = /agent_delegate|ask_user/;
+/** How often a turn says "still working" while an action is open or the agent is quiet. */
+const STATUS_EVERY_MS = 5_000;
+/** How long initialize and session/new may take before the start fails (an agent that hangs there never ends otherwise). */
+export const ACP_START_TIMEOUT_MS = 60_000;
+/** After session/cancel, how long the agent has to end its turn before it is taken as stuck and ended. */
+export const ACP_CANCEL_GRACE_MS = 10_000;
+/** After its input is closed, how long an agent has to exit by itself before its process tree is killed. */
+const CLOSE_GRACE_MS = 1_500;
 
-/** Finds a program the way a shell would, without running it (passive health check). */
-export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+/**
+ * How long a listing of a PATH folder is used before it is read again. agents.list asks for every
+ * agent's program (each known agent, several times when a view opens), and stat-ing every PATH
+ * folder for every PATHEXT extension took about 60 ms per missing program on Windows: 0.7 s and
+ * more per list, with the Core's event loop blocked. Each folder is now listed once; an older
+ * listing is still answered from while it is read again in the background, so a program installed
+ * meanwhile shows on the next look. A check or a start lists the folders again at once.
+ */
+export const PATH_DIR_TTL_MS = 5_000;
+/** Names (lower case on Windows); null when the folder does not exist; undefined when it could not be listed. */
+type Listing = Set<string> | null | undefined;
+const pathDirs = new Map<string, { at: number; names: Listing; refreshing?: Promise<void> }>();
+
+const listing = (names: string[], win: boolean): Listing => new Set(names.map((n) => (win ? n.toLowerCase() : n)));
+const failedListing = (err: unknown): Listing => {
+  const code = (err as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
+};
+
+function pathDirNames(dir: string, win: boolean, fresh: boolean): Listing {
+  const key = `${win ? "w" : "p"}:${dir}`;
+  const hit = pathDirs.get(key);
+  if (!fresh && hit) {
+    if (Date.now() - hit.at >= PATH_DIR_TTL_MS && !hit.refreshing) {
+      hit.refreshing = readdir(dir).then((n) => listing(n, win), failedListing).then((names) => {
+        pathDirs.set(key, { at: Date.now(), names });
+      });
+    }
+    return hit.names;
+  }
+  let names: Listing;
+  try {
+    names = listing(readdirSync(dir), win);
+  } catch (err) {
+    names = failedListing(err);
+  }
+  if (pathDirs.size > 500) pathDirs.clear();
+  pathDirs.set(key, { at: Date.now(), names });
+  return names;
+}
+
+/** Resolves when the PATH listings being read again in the background are in (tests). */
+export async function pathListingsSettled(): Promise<void> {
+  await Promise.all([...pathDirs.values()].map((h) => h.refreshing));
+}
+
+/**
+ * Finds a program the way a shell would, without running it (passive health check): an absolute
+ * path, or the first match in PATH. PATH folders are listed once and read again in the background
+ * (PATH_DIR_TTL_MS); `fresh` lists them again at once.
+ */
+export function findProgram(command: string, env: NodeJS.ProcessEnv = process.env, platform = process.platform, opts: { fresh?: boolean } = {}): string | undefined {
   const isFile = (p: string) => {
     try {
       return statSync(p).isFile();
@@ -52,10 +110,14 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv = process.en
   const pathext = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean).map((e) => e.toLowerCase());
   const exts = platform !== "win32" ? [""] : pathext.includes(extname(command).toLowerCase()) ? [""] : pathext;
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return exts.map((e) => command + e).find(isFile);
+  const win = platform === "win32";
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (!dir) continue;
-    const hit = exts.map((e) => join(dir, command + e)).find(isFile);
-    if (hit) return hit;
+    const names = pathDirNames(dir, win, !!opts.fresh);
+    if (names === null) continue;
+    // A folder that could not be listed is asked file by file, as before.
+    const hit = exts.map((e) => command + e).find((n) => (!names || names.has(win ? n.toLowerCase() : n)) && isFile(join(dir, n)));
+    if (hit) return join(dir, hit);
   }
   return undefined;
 }
@@ -75,6 +137,12 @@ export interface AcpAgentOptions {
   mcpServers?: () => acp.McpServer[];
   /** Sent once at the start of each session, so the agent knows the t3lab command. */
   guide?: () => string | undefined;
+  /** How often a turn reports "still working" (agent.status); tests use a short one. */
+  statusEveryMs?: number;
+  /** ACP_START_TIMEOUT_MS; tests use a short one. */
+  startTimeoutMs?: number;
+  /** ACP_CANCEL_GRACE_MS; tests use a short one. */
+  cancelGraceMs?: number;
 }
 
 const configNotice = (c: AcpAgentConfig) =>
@@ -108,8 +176,14 @@ export class AcpAgent implements AgentRuntime {
     return !this.notice || !!this.opts.state?.noticeAccepted(this.cfg.id);
   }
 
+  /** The agent's program, unless what PATH has under its name is only a stand-in (meta.standIns). */
+  private program(env: NodeJS.ProcessEnv, fresh = false): string | undefined {
+    const p = findProgram(this.cfg.command, env, process.platform, { fresh });
+    return p && this.opts.meta?.standIns?.test(p) ? undefined : p;
+  }
+
   get descriptor(): AgentDescriptor {
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = this.program({ ...process.env, ...this.cfg.env });
     const enabled = this.enabled;
     const detail = !enabled ? "turned off" : !program ? `${this.cfg.command} was not found` : !this.noticeAccepted ? "waiting for you to read its notice" : undefined;
     return {
@@ -142,15 +216,19 @@ export class AcpAgent implements AgentRuntime {
   /** Passive health (5.5): find the program and run only `--version`; never a session or a login. */
   async check(): Promise<AgentCheck> {
     const env = { ...process.env, ...this.cfg.env };
-    const program = findProgram(this.cfg.command, env);
-    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env)) || program;
+    const program = this.program(env, true);
+    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env, process.platform, { fresh: true })) || program;
     if (!cli) return { error: `${this.cfg.command} was not found` };
     const version = await new Promise<AgentCheck>((resolve) => {
-      const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(cli);
-      const p = spawn(cli, ["--version"], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
+      let p: ChildProcess;
+      try {
+        p = spawnAgent(cli, ["--version"], { env: agentEnv(undefined, this.cfg.env), stdio: ["ignore", "pipe", "pipe"] });
+      } catch (e) {
+        return resolve({ error: e instanceof Error ? e.message : String(e) });
+      }
       let out = "";
       const t = setTimeout(() => {
-        p.kill();
+        void killTree(p);
         resolve({ error: "--version did not answer within 5 s" });
       }, 5000);
       p.stdout!.on("data", (d: Buffer) => (out += d.toString("utf8")));
@@ -171,10 +249,10 @@ export class AcpAgent implements AgentRuntime {
   async start(opts: AgentStartOptions): Promise<AgentSession> {
     if (!opts.cwd) throw new Error(`${this.cfg.name} works in the project folder: set one in the project settings first.`);
     if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
-    const program = findProgram(this.cfg.command, { ...process.env, ...this.cfg.env });
+    const program = this.program({ ...process.env, ...this.cfg.env }, true);
     if (!program) throw new Error(`${this.cfg.command} was not found`);
     const s = new AcpSession(this.cfg, program, opts.cwd, this.opts, opts.hubServer);
-    await s.open();
+    await s.open(opts.signal);
     return s;
   }
 }
@@ -184,6 +262,8 @@ interface OpenCall {
   eventId: string;
   title: string;
   kind: string;
+  /** When the agent reported the call, for its duration. */
+  startedAt: number;
   /** The tool timeout of this call (5.6). */
   timer?: NodeJS.Timeout;
 }
@@ -194,8 +274,15 @@ interface Turn {
   text: string;
   thought: string;
   calls: Map<string, OpenCall>;
-  /** No session/update for the limit ends the turn (stream_idle). */
+  /**
+   * Nothing from the agent for the limit ends the turn (stream_idle). The clock runs only while
+   * no action is open and nothing waits for the user.
+   */
   idle?: IdleTimer;
+  /** When the last session/update arrived (or the turn started), for "still working". */
+  heardAt: number;
+  /** Reports "still working" while an action is open or the agent is quiet. */
+  status?: NodeJS.Timeout;
 }
 
 /**
@@ -213,10 +300,23 @@ export function attachmentBlocks(list: MessageAttachment[], cwd: string, embedde
   });
 }
 
+/**
+ * The mode of an ACP agent that runs everything without its own sandbox or approvals, for
+ * Auto-approve: Codex "agent-full-access" (danger-full-access sandbox), Claude Code
+ * "bypassPermissions". Undefined when the agent offers none.
+ */
+export function fullAccessMode(available: { id: string; name?: string }[]): string | undefined {
+  const known = ["agent-full-access", "full-access", "danger-full-access", "bypassPermissions", "yolo"];
+  for (const id of known) if (available.some((m) => m.id === id)) return id;
+  return available.find((m) => /full[\s_-]?access|bypass/i.test(`${m.id} ${m.name ?? ""}`))?.id;
+}
+
 class AcpSession implements AgentSession {
   private proc: ChildProcess | undefined;
   private conn: acp.ClientConnection | undefined;
   private sessionId = "";
+  /** The session modes the agent offers (session/new), the one it started in and the one now set. */
+  private modes: { available: { id: string; name?: string }[]; initial: string; current: string } | undefined;
   private caps: acp.AgentCapabilities = {};
   private turn: Turn | undefined;
   private live = false;
@@ -254,10 +354,33 @@ class AcpSession implements AgentSession {
     return this.live;
   }
 
-  async open(): Promise<void> {
-    const shellOnly = process.platform === "win32" && /\.(cmd|bat)$/i.test(this.program); // Windows runs .cmd shims only through cmd.exe
-    const env = { ...withNetworkEnv({ ...process.env, ...this.opts.env?.() }), ...this.cfg.env };
-    const p = spawn(this.program, this.cfg.args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: shellOnly });
+  /**
+   * Starts the process, then initialize and session/new. Each waits for the answer, the process
+   * ending, the start timeout (an agent can hang there for ever) and `signal` (Stop while it
+   * starts), whichever comes first; on any of the last three the process tree is ended.
+   */
+  /** See AgentSession.setFullAccess. A failed switch leaves the mode as it was; the turn still runs. */
+  async setFullAccess(on: boolean): Promise<void> {
+    if (!this.modes || !this.conn || !this.sessionId) return;
+    const target = on ? fullAccessMode(this.modes.available) : this.modes.initial;
+    if (!target || target === this.modes.current) return;
+    try {
+      await this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: target });
+      this.modes.current = target;
+    } catch {
+      // An agent that refuses the mode keeps its own; its tools may then be limited by its sandbox.
+    }
+  }
+
+  async open(signal?: AbortSignal): Promise<void> {
+    const stoppedMsg = `${this.cfg.name} was stopped while it was starting`;
+    if (signal?.aborted) throw new Error(stoppedMsg);
+    let p: ChildProcess;
+    try {
+      p = spawnAgent(this.program, this.cfg.args, { cwd: this.cwd, env: agentEnv(this.opts.env?.(), this.cfg.env) });
+    } catch (err) {
+      throw new Error(`${this.cfg.name} could not start (${err instanceof Error ? err.message : String(err)})`);
+    }
     this.proc = p;
     this.live = true;
     p.stderr!.on("data", (d: Buffer) => {
@@ -270,6 +393,8 @@ class AcpSession implements AgentSession {
     const toAgent = new PassThrough();
     toAgent.pipe(p.stdin!);
     p.stdin!.on("error", () => {}); // the process may be gone; "exit" reports it
+    // Anything the agent writes shows it is alive, also messages that are not a session/update.
+    p.stdout!.on("data", () => this.turn?.idle?.kick());
     if (this.record) {
       toAgent.on("data", (d: Buffer) => this.record!("out", d));
       p.stdout!.on("data", (d: Buffer) => this.record!("in", d));
@@ -285,6 +410,21 @@ class AcpSession implements AgentSession {
     this.conn = app.connect(stream);
 
     const failed = this.exited.then((why) => Promise.reject(new Error(`${this.cfg.name} ${why}${this.stderrTail()}`)));
+    const limit = this.opts.startTimeoutMs ?? ACP_START_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    let cutShort = false;
+    const cut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        cutShort = true;
+        reject(new Error(`${this.cfg.name} did not answer while starting within ${fmtDuration(limit)}${this.stderrTail()}`));
+      }, limit);
+      onAbort = () => {
+        cutShort = true;
+        reject(new Error(stoppedMsg));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
     try {
       const init = await Promise.race([
         this.conn.agent.request(acp.methods.agent.initialize, {
@@ -293,6 +433,7 @@ class AcpSession implements AgentSession {
           clientInfo: { name: "t3lab-harness", title: "T3Lab Harness", version: this.opts.clientVersion },
         }),
         failed,
+        cut,
       ]);
       if (init.protocolVersion !== acp.PROTOCOL_VERSION) {
         throw new Error(`${this.cfg.name} speaks ACP version ${init.protocolVersion}; T3Lab Harness speaks version ${acp.PROTOCOL_VERSION}`);
@@ -302,11 +443,17 @@ class AcpSession implements AgentSession {
       const servers = (this.opts.mcpServers?.() ?? []).filter((m) => !("type" in m) || (m.type === "http" ? this.caps.mcpCapabilities?.http : this.caps.mcpCapabilities?.sse));
       // The Hub (5.4) is a stdio server, which every ACP agent must accept.
       if (this.hub) servers.push(this.hub);
-      const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: servers }), failed]);
+      const s = await Promise.race([this.conn.agent.request(acp.methods.agent.session.new, { cwd: this.cwd, mcpServers: servers }), failed, cut]);
       this.sessionId = s.sessionId;
+      const m = (s as { modes?: { currentModeId?: string; availableModes?: { id: string; name?: string }[] } | null }).modes;
+      if (m?.currentModeId && m.availableModes?.length) this.modes = { available: m.availableModes, initial: m.currentModeId, current: m.currentModeId };
     } catch (err) {
-      await this.close();
+      // Stopped or timed out: nothing more is waited for from this process.
+      await this.close(cutShort ? 0 : CLOSE_GRACE_MS);
       throw new Error(describeError(this.cfg.name, err));
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
     }
   }
 
@@ -324,13 +471,21 @@ class AcpSession implements AgentSession {
 
   async prompt(input: AgentPrompt, ctx: TurnContext): Promise<TurnOutcome> {
     if (!this.live || !this.conn) return { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.name} is not running`, retryable: true } };
-    const turn: Turn = { ctx, messageId: `msg_${ulid()}`, text: "", thought: "", calls: new Map() };
+    // One turn at a time per session: a second prompt would take over the first one's updates.
+    if (this.turn) return { finishReason: "error", failed: { code: "busy", message: `${this.cfg.name} is still answering another message in this chat. Send this one when it is done, or stop it first.`, retryable: true } };
+    const turn: Turn = { ctx, messageId: `msg_${ulid()}`, text: "", thought: "", calls: new Map(), heardAt: Date.now() };
     this.turn = turn;
-    // Guards for external agents (5.6): idle, tool timeout and the Runner's wall clock. We do not see
-    // their model calls. A stop aborts ctx.signal, which sends session/cancel below.
-    // While an action runs, its own timeout applies instead of the idle limit.
+    // Guards for external agents (5.6): idle, action timeout and the Runner's wall clock. A stop
+    // aborts ctx.signal, which sends session/cancel below.
+    // We do not see an agent's model calls: it can think, or write a long script, for minutes
+    // without one update. So its idle limit (agentIdleMs) is its own, longer than a model
+    // stream's. It counts only real silence: while an action is open the action's own limit
+    // (agentToolTimeoutMs) applies instead, and while the user is asked no clock runs.
     const lim = ctx.guards.limits;
-    turn.idle = ctx.guards.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => ctx.guards.stop("stream_idle", `Stopped: ${this.cfg.name} sent nothing for ${fmtDuration(ms)}.`), () => turn.calls.size > 0);
+    turn.idle = ctx.guards.idleTimer(lim.agentIdleMs, lim.agentIdleMs, (ms) => ctx.guards.stop("stream_idle", `Stopped: ${this.cfg.name} sent nothing for ${fmtDuration(ms)}, with no action running.`), () => turn.calls.size > 0);
+    const every = this.opts.statusEveryMs ?? STATUS_EVERY_MS;
+    turn.status = setInterval(() => this.reportWork(turn, every), every);
+    turn.status.unref?.();
     const blocks: acp.ContentBlock[] = [];
     let note = "";
     if (input.images?.length) {
@@ -362,10 +517,24 @@ class AcpSession implements AgentSession {
     const onAbort = () => void conn.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => {});
     ctx.signal.addEventListener("abort", onAbort, { once: true });
     let outcome: TurnOutcome;
+    // After a cancel the agent must still answer with stopReason "cancelled"; do not wait for ever.
+    // One that does not is stuck: it is ended, and the next message starts a new process.
+    let giveUp: NodeJS.Timeout | undefined;
+    let deaf = false;
+    let onGiveUp: (() => void) | undefined;
     try {
       const died = this.exited.then((why) => Promise.reject(new Error(`${this.cfg.name} ${why}${this.stderrTail()}`)));
-      // After a cancel the agent must still answer with stopReason "cancelled"; do not wait for ever.
-      const gaveUp = new Promise<never>((_, reject) => ctx.signal.addEventListener("abort", () => setTimeout(() => reject(new Error("cancelled")), 10_000).unref(), { once: true }));
+      const grace = this.opts.cancelGraceMs ?? ACP_CANCEL_GRACE_MS;
+      const gaveUp = new Promise<never>((_, reject) => {
+        onGiveUp = () => {
+          giveUp = setTimeout(() => {
+            deaf = true;
+            reject(new Error("cancelled"));
+          }, grace);
+          giveUp.unref?.();
+        };
+        ctx.signal.addEventListener("abort", onGiveUp, { once: true });
+      });
       const res = await Promise.race([conn.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: blocks }), died, gaveUp]);
       outcome =
         res.stopReason === "end_turn" ? { finishReason: "stop" }
@@ -382,17 +551,21 @@ class AcpSession implements AgentSession {
           ? { finishReason: "error", failed: { code: "agent_stopped", message: `${this.cfg.name} ${this.exitReason}${this.stderrTail()}`, retryable: true } }
           : { finishReason: "error", failed: classify(this.cfg.name, err) };
     } finally {
+      clearTimeout(giveUp);
       ctx.signal.removeEventListener("abort", onAbort);
+      if (onGiveUp) ctx.signal.removeEventListener("abort", onGiveUp);
       this.finishTurn(turn, note);
     }
+    if (deaf) await this.close(0);
     return outcome;
   }
 
   /** Closes what the turn left open and records the agent's message. */
   private finishTurn(turn: Turn, note: string): void {
-    turn.idle?.stop();
-    for (const c of turn.calls.values()) this.result(turn, c, "This action did not finish: the turn ended first.", true);
+    clearInterval(turn.status);
+    for (const c of [...turn.calls.values()]) this.result(turn, c, "This action did not finish: the turn ended first.", true);
     turn.calls.clear();
+    turn.idle?.stop();
     const text = turn.text + note;
     if (text || turn.thought) {
       turn.ctx.emit<MessageCreatedPayload>({
@@ -405,10 +578,31 @@ class AcpSession implements AgentSession {
     if (this.turn === turn) this.turn = undefined;
   }
 
+  /**
+   * "Still running: <action> · 2:30" for the chat (ephemeral agent.status): the open action that
+   * has run longest, or, with none open, how long the agent has sent nothing. Not while the
+   * user is asked: the approval card says what the run waits for.
+   */
+  private reportWork(turn: Turn, every: number): void {
+    if (this.turn !== turn || turn.ctx.signal.aborted || turn.ctx.guards.waiting) return;
+    const now = Date.now();
+    let oldest: OpenCall | undefined;
+    for (const c of turn.calls.values()) if (!HUB_WAITS.test(`${c.title} ${c.kind}`) && (!oldest || c.startedAt < oldest.startedAt)) oldest = c;
+    const elapsedMs = now - (oldest ? oldest.startedAt : turn.heardAt);
+    if (elapsedMs < every || (!oldest && turn.calls.size > 0)) return;
+    turn.ctx.emit<AgentStatusPayload>({
+      type: "agent.status",
+      from: this.me,
+      causedBy: turn.ctx.startedId,
+      payload: { agentId: this.cfg.id, state: "working", ...(oldest ? { tool: { callId: oldest.callId, name: oldest.title } } : {}), elapsedMs },
+    });
+  }
+
   private onUpdate(n: acp.SessionNotification): void {
     const turn = this.turn;
     if (!turn || n.sessionId !== this.sessionId) return; // replays or another session's updates
     turn.idle?.kick();
+    turn.heardAt = Date.now();
     const u = n.update;
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
@@ -422,13 +616,13 @@ class AcpSession implements AgentSession {
       }
       case "tool_call": {
         const c = this.call(turn, u.toolCallId, u.title, u.kind ?? "other", u.rawInput);
-        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content, u.rawOutput), u.status === "failed");
+        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content, u.rawOutput, u.status === "failed" ? this.cfg.name : undefined), u.status === "failed");
         return;
       }
       case "tool_call_update": {
         const c = this.call(turn, u.toolCallId, u.title ?? "", u.kind ?? "other", u.rawInput);
         if (u.title) c.title = u.title;
-        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content ?? undefined, u.rawOutput), u.status === "failed");
+        if (u.status === "completed" || u.status === "failed") this.result(turn, c, toolText(u.content ?? undefined, u.rawOutput, u.status === "failed" ? this.cfg.name : undefined), u.status === "failed");
         return;
       }
       case "plan":
@@ -450,21 +644,31 @@ class AcpSession implements AgentSession {
       to: { kind: "tool", id: `${this.cfg.id}:${kind}`, label: title || kind },
       payload: { callId, toolId: `${this.cfg.id}__${kind}`, server: this.cfg.id, name: title || kind, args: rawInput ?? {}, risk: acpKindRisk(kind) },
     });
-    const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind };
+    const c: OpenCall = { callId, eventId: ev.id, title: title || kind, kind, startedAt: Date.now() };
     turn.calls.set(toolCallId, c);
     this.armCall(turn, c);
     return c;
   }
 
-  /** Starts the call's tool timeout. Revit actions get the longer limit. */
-  private armCall(turn: Turn, c: OpenCall): void {
-    const lim = turn.ctx.guards.limits;
+  /**
+   * Starts the action's timeout. The agent runs its own actions (a shell command, an install, a
+   * scan of a folder), which can take far longer than one of our tools: its own, longer limit.
+   */
+  private armCall(turn: Turn, c: OpenCall, ms?: number): void {
     // A Hub call that waits for another agent or for the user has its own limits (5.4).
     if (HUB_WAITS.test(`${c.title} ${c.kind}`)) return;
-    const limit = /revit/i.test(`${c.title} ${c.kind}`) ? lim.revitToolTimeoutMs : lim.toolTimeoutMs;
+    const limit = turn.ctx.guards.limits.agentToolTimeoutMs;
     if (!limit) return;
     clearTimeout(c.timer);
-    c.timer = setTimeout(() => turn.ctx.guards.stop("tool_timeout", `Stopped: ${this.cfg.name}'s action "${c.title}" ran longer than ${fmtDuration(limit)}.`), limit);
+    const armedAt = Date.now();
+    c.timer = setTimeout(() => {
+      // The user is asked (this action's approval, or a write it makes), or was since the limit
+      // started: that time is not the action's. Count from the end of the wait.
+      const g = turn.ctx.guards;
+      if (g.waiting) return this.armCall(turn, c);
+      if (g.waitEndedAt > armedAt) return this.armCall(turn, c, Math.max(1, limit - (Date.now() - g.waitEndedAt)));
+      turn.ctx.guards.stop("tool_timeout", `Stopped: ${this.cfg.name}'s action "${c.title}" ran longer than ${fmtDuration(limit)}.`);
+    }, ms ?? limit);
     c.timer.unref?.();
   }
 
@@ -474,10 +678,12 @@ class AcpSession implements AgentSession {
       from: { kind: "tool", id: `${this.cfg.id}:${c.kind}`, label: c.title },
       to: this.me,
       causedBy: c.eventId,
-      payload: { callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, text: text.slice(0, 20_000), isError, durationMs: 0 },
+      payload: { callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, text: text.slice(0, 20_000), isError, durationMs: Math.max(0, Date.now() - c.startedAt) },
     });
     clearTimeout(c.timer);
     for (const [k, v] of turn.calls) if (v === c) turn.calls.delete(k);
+    // The idle clock starts when the last open action ends, not when it began.
+    if (!turn.calls.size) turn.idle?.kick();
   }
 
   private async onPermission(params: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse> {
@@ -487,10 +693,12 @@ class AcpSession implements AgentSession {
     const c = this.call(turn, t.toolCallId, t.title ?? "", t.kind ?? "other", t.rawInput);
     // Time waiting for the user does not count for the action's timeout.
     clearTimeout(c.timer);
-    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {}, risk: acpKindRisk(c.kind) }, c.eventId);
+    const paths = (t.locations ?? []).map((l) => l.path).filter((p): p is string => typeof p === "string" && !!p);
+    const decision: PermissionDecision = await turn.ctx.askPermission({ callId: c.callId, toolId: `${this.cfg.id}__${c.kind}`, server: this.cfg.id, name: c.title, args: t.rawInput ?? {}, risk: acpKindRisk(c.kind), kind: c.kind, ...(paths.length ? { paths } : {}) }, c.eventId);
     if (signal.aborted || turn.ctx.signal.aborted) return { outcome: { outcome: "cancelled" } };
     if (turn.calls.has(t.toolCallId)) this.armCall(turn, c);
     turn.idle?.kick();
+    turn.heardAt = Date.now();
     const pick = (...kinds: acp.PermissionOptionKind[]) => kinds.map((k) => params.options.find((o) => o.kind === k)).find(Boolean);
     // Never "always": the harness remembers "allow for this chat" itself.
     const option = decision === "deny" ? pick("reject_once", "reject_always") : pick("allow_once");
@@ -531,7 +739,7 @@ class AcpSession implements AgentSession {
       payload: { callId: `acp_${ulid()}`, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length }, risk: "write" },
     });
     const callId = (ev.payload as ToolCallPayload).callId;
-    const decision = await turn.ctx.askPermission({ callId, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length } }, ev.id);
+    const decision = await turn.ctx.askPermission({ callId, toolId: `${this.cfg.id}__fs_write`, server: this.cfg.id, name: "write file", args: { path: rel, characters: params.content.length }, kind: "fs_write", paths: [file] }, ev.id);
     const done = (text: string, isError: boolean) =>
       turn.ctx.emit<ToolResultPayload>({ type: isError ? "tool.error" : "tool.result", from: { kind: "tool", id: "files:write", label: "Write file" }, to: this.me, causedBy: ev.id, payload: { callId, toolId: `${this.cfg.id}__fs_write`, text, isError, durationMs: 0 } });
     if (decision === "deny" || signal.aborted) {
@@ -555,19 +763,26 @@ class AcpSession implements AgentSession {
     return {};
   }
 
-  async close(): Promise<void> {
+  /**
+   * Ends the session: closes the agent's input, gives it `graceMs` to exit by itself, then kills
+   * its process tree (a .cmd shim's cmd.exe, node under it and what the agent started).
+   */
+  async close(graceMs = CLOSE_GRACE_MS): Promise<void> {
     const p = this.proc;
     this.ended("was closed");
     if (!p || p.exitCode !== null || p.signalCode !== null) return;
+    const exit = new Promise((r) => p.once("exit", r));
     p.stdin?.end();
-    p.kill();
-    await Promise.race([new Promise((r) => p.once("exit", r)), new Promise((r) => setTimeout(r, 3000).unref())]);
-    if (p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+    if (graceMs > 0) await Promise.race([exit, new Promise((r) => setTimeout(r, graceMs).unref())]);
+    if (p.exitCode !== null || p.signalCode !== null) return;
+    await killTree(p);
+    await Promise.race([exit, new Promise((r) => setTimeout(r, 2000).unref())]);
   }
 }
 
 /** Text of a tool call's content for the result row. */
-function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown): string {
+/** The text of a tool result. `failedBy`: the call failed, so an empty result names who gave no reason. */
+export function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown, failedBy?: string): string {
   const parts: string[] = [];
   for (const c of content ?? []) {
     if (c.type === "content" && c.content.type === "text") parts.push(c.content.text);
@@ -575,7 +790,7 @@ function toolText(content: acp.ToolCallContent[] | undefined, raw: unknown): str
     else if (c.type === "terminal") parts.push(`Terminal ${c.terminalId}`);
   }
   if (!parts.length && raw !== undefined) parts.push(typeof raw === "string" ? raw : JSON.stringify(raw));
-  return parts.join("\n") || "Done";
+  return parts.join("\n") || (failedBy ? `${failedBy} gave no reason for the failure.` : "Done");
 }
 
 function describeError(name: string, err: unknown): string {

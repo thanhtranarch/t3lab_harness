@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, CODE_RUN_TOOL, JUDGE_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, LEARNING_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /** Code Mode demo scripts of the offline mock ("list files", "write a note" in CLI mode). */
 const MOCK_LIST_SCRIPT = `const listing = await tools.files.list({ path: "." });
@@ -28,8 +28,11 @@ export class MockAdapter implements ProviderAdapter {
 
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
     const lastMsg = req.messages[req.messages.length - 1];
+    // Tools on demand: after harness__tools_load, go on with the user's request (the tool is offered now).
+    const loadIds = new Set(req.messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_call" && p.name === TOOLS_LOAD_TOOL ? [p.id] : []))));
+    const justLoaded = lastMsg?.role === "tool" && lastMsg.parts.every((p) => p.type !== "tool_result" || loadIds.has(p.callId));
     // After a tool ran, report what it returned.
-    if (lastMsg?.role === "tool") {
+    if (lastMsg?.role === "tool" && !justLoaded) {
       const results = lastMsg.parts.flatMap((p) => (p.type === "tool_result" ? [p] : []));
       // Knowledge passages come numbered: answer from the first two and cite them, as a real model should.
       const passages = [...results.map((r) => r.content.map((c) => (c.type === "text" ? c.text : "")).join("")).join("\n\n").matchAll(/^\[(\d+)\] [^\n]*\n([\s\S]*?)(?=\n\n\[\d+\] |$(?![\s\S]))/gm)].slice(0, 2);
@@ -52,7 +55,10 @@ export class MockAdapter implements ProviderAdapter {
     // Attachment blocks are the user's files, not their words: leave them out of what the mock reads.
     const words = (p: ChatRequest["messages"][number]["parts"][number]) => (p.type === "text" && !p.text.startsWith(ATTACHMENT_TAG) ? p.text : "");
     const ask = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").toLowerCase();
-    const tool = (name: string) => req.tools?.find((t) => t.name === name);
+    const offered = (name: string) => req.tools?.some((t) => t.name === name) ?? false;
+    // With tools on demand, a tool of the index is loaded first (once: not again right after a load).
+    const canLoad = offered(TOOLS_LOAD_TOOL) && !justLoaded;
+    const tool = (name: string) => offered(name) || (canLoad && !name.startsWith("harness__"));
     const findOn = /\bfind\s+"?(.+?)"?\s+on\s+(?:the\s+)?(?:drawings|sheets)\b/.exec(ask);
     // "set Comments of 1001, 1002 to Checked" calls the Revit add-in's set_parameter (it asks first).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
@@ -66,6 +72,8 @@ export class MockAdapter implements ProviderAdapter {
     const askParallel = /^ask\s+([a-z0-9_,\s-]+?)\s+in parallel judged by\s+([a-z0-9_-]+):\s*(.+)$/i.exec(typed);
     const handOff = /^hand off to\s+([a-z0-9_-]+)(?::\s*(.+))?$/i.exec(typed);
     const rememberThat = /^remember that\s+(.+)$/i.exec(typed);
+    // Skills (11): "propose skill <slug>: <steps>" calls skills.propose (create).
+    const proposeSkill = /^propose skill\s+([a-z0-9-]+):\s*(.+)$/i.exec(typed);
     const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
     // Group chat (v2): "group chat a, b moderated by c: <task>" (without "moderated by": round-robin).
     const groupChat = /^group chat\s+([a-z0-9_,\s-]+?)(?:\s+moderated by\s+([a-z0-9_-]+))?:\s*(.+)$/i.exec(typed);
@@ -75,7 +83,16 @@ export class MockAdapter implements ProviderAdapter {
       : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
       : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
       : searchMem && tool("hub__memory_search") ? { name: "hub__memory_search", args: { query: searchMem[1]!.trim() } }
+      : proposeSkill && tool("skills__propose") ? { name: "skills__propose", args: { action: "create", slug: proposeSkill[1]!.toLowerCase(), content: `---\nname: ${proposeSkill[1]!.toLowerCase()}\ndescription: Proposed by the offline mock\n---\n${proposeSkill[2]!.trim()}` } }
       : undefined;
+    // The learning review (7.6): the offline mock proposes the user's message as a memory, and a
+    // skill when the message asks for one ("… as a skill").
+    if (typed.includes(LEARNING_FORMAT)) {
+      const msg = /The user's message: (.*)/.exec(typed)?.[1]?.trim() ?? "";
+      const skill = /\bas a skill\b/i.test(msg) ? { action: "create", slug: "mock-learned-steps", content: "---\nname: Mock learned steps\ndescription: Steps the offline mock learned from a run\n---\n1. Read the open model first.\n2. Change it in place." } : null;
+      yield* this.say(JSON.stringify({ memory: msg ? { kind: "fact", body: `Learned: ${msg.slice(0, 200)}` } : null, skill, reason: "offline mock review" }), req);
+      return;
+    }
     // A parallel run's judge (Hub 2): the offline mock picks the longest answer.
     if (typed.includes(JUDGE_FORMAT)) {
       const answers = [...typed.matchAll(/\nAnswer ([A-D]) \(([^)]*)\):\n([\s\S]*?)(?=\nAnswer [A-D] \(|\nReply with one line)/g)].map((m) => ({ letter: m[1]!, label: m[2]!, text: m[3]!.trim() }));
@@ -103,6 +120,15 @@ export class MockAdapter implements ProviderAdapter {
       : /\blist\b.*\bfiles?\b/.test(ask) && tool("files__list") ? { name: "files__list", args: { path: "." } }
       : /\bwrite\b.*\bnote\b/.test(ask) && tool("files__write") ? { name: "files__write", args: { path: "notes/mock-note.txt", text: `Note written by the offline mock at ${new Date().toISOString()}` } }
       : undefined);
+    if (plan && !offered(plan.name)) {
+      const id = `mock_load_${Date.now()}`;
+      yield { type: "start" };
+      yield { type: "text_delta", text: "Loading the tool first." };
+      yield { type: "tool_call_start", id, name: TOOLS_LOAD_TOOL };
+      yield { type: "tool_call_end", id, args: { names: [plan.name] } };
+      yield { type: "finish", reason: "tool_calls" };
+      return;
+    }
     if (plan) {
       const id = `mock_call_${Date.now()}`;
       yield { type: "start" };

@@ -25,7 +25,7 @@ const props = (p: Partial<PermissionsViewProps> = {}): PermissionsViewProps => (
 describe("Settings → Permissions", () => {
   it("shows the mode, the rules with edit and delete, and why for every tool", () => {
     const html = renderToStaticMarkup(<PermissionsSettingsView {...props()} />);
-    expect(html).toContain("Auto-approve writes in project");
+    expect(html).toContain(">Auto-approve<");
     expect(html).toMatch(/<input type="radio" name="perm-mode" checked=""[^>]*\/><span><span class="perm-mode-name">Ask/);
     expect(html).toContain("Project Riverside");
     expect(html).toContain("path matches models/**");
@@ -42,7 +42,7 @@ describe("Settings → Permissions", () => {
 
   it("an IT policy disables looser modes", () => {
     const html = renderToStaticMarkup(<PermissionsSettingsView {...props({ policy: { maxMode: "ask", source: "policy.json" } })} />);
-    expect(html).toMatch(/aria-disabled="true"><input type="radio" name="perm-mode" disabled=""[^>]*\/><span><span class="perm-mode-name">Auto-approve writes in project/);
+    expect(html).toMatch(/aria-disabled="true"><input type="radio" name="perm-mode" disabled=""[^>]*\/><span><span class="perm-mode-name">Auto-approve</);
     expect(html).toContain("IT policy: at most Ask.");
   });
 

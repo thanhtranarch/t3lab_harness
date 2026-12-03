@@ -1,5 +1,5 @@
 import { DEFAULT_GUARDS, type EvalCaseResult, type ProviderAdapter, type RunFailedPayload, type StreamEvent } from "@t3lab/protocol";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -31,6 +31,21 @@ const looping: ProviderAdapter = {
 };
 
 describe("model prices", () => {
+  it("a broken prices.json does not stop the start: it reports the error and uses no prices", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "t3-prices-")), "prices.json");
+    writeFileSync(file, '{"currency": "USD", "prices": [');
+    const s = new PriceStore(file);
+    expect(() => s.load()).not.toThrow();
+    expect(s.loadError).toMatch(/not valid JSON/);
+    expect(s.get().prices).toEqual([]);
+    // Saving again writes a good file and clears the error on the next load.
+    s.set({ currency: "USD", prices: [{ accountId: "a", model: "m", inputPerMTok: 1, outputPerMTok: 2 }] });
+    const again = new PriceStore(file);
+    again.load();
+    expect(again.loadError).toBeUndefined();
+    expect(again.get().prices).toHaveLength(1);
+  });
+
   it("keeps one price per model and survives a restart", () => {
     const file = join(mkdtempSync(join(tmpdir(), "t3-prices-")), "prices.json");
     const s = new PriceStore(file);

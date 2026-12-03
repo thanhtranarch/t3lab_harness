@@ -3,7 +3,8 @@
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
  * - Bridge entries (T3Lab Revit MCP, T3Lab CAD MCP) are installed by their own installers;
- *   the app finds the bridge and a Python and connects.
+ *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP and T3Lab Archicad MCP
+ *   are bridge entries too, marked `planned` until their repositories publish a release.
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
  *   made by the bundled uv) or `npx` (an npm package installed by the bundled Node's npm). Each
  *   pins the exact version and a hash of the package (the wheel's sha256, or npm's sha512
@@ -32,8 +33,15 @@ interface EntryBase {
 
 export interface BridgeEntry extends EntryBase {
   runtime: { kind: "bridge" };
-  /** From the server's README. Shown with a Copy button; the app never runs it. */
+  /** From the server's README. Shown with a Copy button; the app never runs it. "" while `planned`. */
   install: { command: string; note?: string };
+  /**
+   * The repository has no release yet: no install command, the note says what is coming. The app
+   * still connects a bridge that is already in place (a development build of the add-in).
+   */
+  planned?: true;
+  /** The part inside the host program (extension, add-on) and how the user installs it there. */
+  hostPart?: string;
   /** Where the installer puts the bridge, as path parts under %APPDATA%. */
   bridge: string[];
   /** Python to look for, in order: a file under %APPDATA%, or a program on PATH (with fixed leading args). */
@@ -189,6 +197,48 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
       note: "Easiest: Connections → Revit and AutoCAD add-ins → Install (the release this app was tested with). Or run this in a copy of the repo (needs .NET SDK 10 and Python 3), then restart AutoCAD.",
     },
     bridge: ["T3LabCAD", "bridge.py"],
+    python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
+  {
+    id: "t3lab-sketchup",
+    name: "T3Lab SketchUp MCP",
+    publisher: "T3Lab",
+    description: "Reads and edits the model open in SketchUp: entities, groups and components, tags, materials, scenes.",
+    needs: "SketchUp for Windows with the T3Lab SketchUp extension (supported versions come with its first release)",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-sketchup",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    planned: true,
+    install: {
+      command: "",
+      note: "Not released yet: thanhtranarch/t3lab_mcp-sketchup has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+    },
+    hostPart: "A Ruby extension (.rbz) inside SketchUp: Extensions → Extension Manager → Install Extension…, then restart SketchUp. It answers only on 127.0.0.1 and asks for the T3Lab token. While the .rbz is not signed, SketchUp loads it only if the Extension Manager's loading policy allows unsigned extensions.",
+    bridge: ["T3LabSketchUp", "bridge.py"],
+    python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
+  {
+    id: "t3lab-archicad",
+    name: "T3Lab Archicad MCP",
+    publisher: "T3Lab",
+    description: "Reads and edits the project open in Archicad through its JSON API and the Tapir add-on: elements, properties, classifications, stories, layouts.",
+    needs: "Archicad for Windows with the Tapir add-on (builds for Archicad 25–29) and the T3Lab Archicad bridge",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-archicad",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    planned: true,
+    install: {
+      command: "",
+      note: "Not released yet: thanhtranarch/t3lab_mcp-archicad has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+    },
+    hostPart: "The Tapir add-on (MIT, one build per Archicad version) in Archicad: Options → Add-On Manager, then restart Archicad. The bridge talks to Archicad's JSON API, which answers only on 127.0.0.1 (port 19723 and up), without a sign-in: while Archicad runs, any program on this PC can use it.",
+    bridge: ["T3LabArchicad", "bridge.py"],
     python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
     args: ["-I", "{bridge}"],
   },

@@ -129,7 +129,7 @@ describe("the policy files are watched", () => {
     const dir = tmp();
     const machine = join(dir, "policy.json");
     const seen: ItPolicyState[] = [];
-    const w = new PolicyWatcher({ files: { machine, user: join(dir, "user", "policy.json") }, onChange: (s) => void seen.push(s), debounceMs: 30, pollMs: 0 }).start();
+    const w = new PolicyWatcher({ files: { machine, user: join(dir, "user", "policy.json") }, onChange: (s) => void seen.push(s), debounceMs: 30, pollMs: 40 }).start();
     try {
       writeFileSync(machine, JSON.stringify({ cliAccess: "off" }));
       await waitFor(() => seen.at(-1)?.policy.cliAccess === "off", "the new file");
@@ -152,12 +152,53 @@ describe("the policy files are watched", () => {
     const w = new PolicyWatcher({ files: { machine }, onChange: (s) => void seen.push(s), debounceMs: 50, pollMs: 40, fsWatch: false }).start();
     try {
       for (const mode of ["read-only", "ask", "auto-writes"]) writeFileSync(machine, JSON.stringify({ maxMode: mode }));
-      await waitFor(() => seen.at(-1)?.policy.maxMode === "auto-writes", "the poll");
+      await waitFor(() => seen.at(-1)?.policy.maxMode === "auto-approve", "the poll");
       await new Promise((r) => setTimeout(r, 200));
       expect(seen.length).toBe(1);
     } finally {
       w.close();
     }
+  });
+
+  it("a failing onChange does not stop later changes from being applied", async () => {
+    const dir = tmp();
+    const machine = join(dir, "policy.json");
+    const seen: ItPolicyState[] = [];
+    let fail = true;
+    const w = new PolicyWatcher({
+      files: { machine },
+      onChange: (s) => {
+        if (fail) {
+          fail = false;
+          throw new Error("apply failed once");
+        }
+        seen.push(s);
+      },
+      debounceMs: 20,
+      pollMs: 40,
+      fsWatch: false,
+    }).start();
+    try {
+      writeFileSync(machine, JSON.stringify({ cliAccess: "off" }));
+      // The first apply throws; the poll applies the same file again, and a later change still arrives.
+      await waitFor(() => seen.at(-1)?.policy.cliAccess === "off", "the retry after a failed apply");
+      writeFileSync(machine, JSON.stringify({ cliAccess: "off", maxMode: "ask" }));
+      await waitFor(() => seen.at(-1)?.policy.maxMode === "ask", "a change after the failure");
+    } finally {
+      w.close();
+    }
+  });
+
+  it("check() resolves when onChange throws, and the next check still runs", async () => {
+    const dir = tmp();
+    const machine = join(dir, "policy.json");
+    writeFileSync(machine, JSON.stringify({}));
+    let calls = 0;
+    const w = new PolicyWatcher({ files: { machine }, onChange: () => { if (++calls === 1) throw new Error("boom"); }, pollMs: 0, fsWatch: false });
+    await expect(w.check(true)).resolves.toBeUndefined();
+    await w.check(true);
+    expect(calls).toBe(2);
+    w.close();
   });
 
   it("a policy that did not change runs nothing", async () => {
@@ -186,7 +227,7 @@ describe("the policy files are watched", () => {
     await waitFor(async () => ((await s.call("policy.get")) as ItPolicyState).error !== undefined, "the broken file");
     expect(await ids()).toEqual(["mock", "ollama"]);
     expect(((await s.call("permissions.get")) as { policy: { maxMode?: string } }).policy.maxMode).toBe("read-only");
-    expect(s.inbox.some((m) => "type" in m && m.type === "policy" && !!m.state.error)).toBe(true);
+    await waitFor(() => s.inbox.some((m) => "type" in m && m.type === "policy" && !!m.state.error), "the policy push to the UI");
     writeFileSync(machine, JSON.stringify({}));
     await waitFor(async () => (await ids()).length === 4, "the fixed file");
     expect(((await s.call("policy.get")) as ItPolicyState).managed).toBe(false);
@@ -208,12 +249,12 @@ describe("each field, on → off and back, in a running Core", () => {
   it("maxMode: the cap applies at once and goes away again", async () => {
     const c = await boot({});
     const s = await ui(c);
-    await s.call("permissions.setMode", { mode: "auto-writes" });
+    await s.call("permissions.setMode", { mode: "auto-approve" });
     await c.policy.update({ maxMode: "read-only" });
     expect(((await s.call("permissions.get")) as { policy: { maxMode: string } }).policy.maxMode).toBe("read-only");
     await expect(s.call("permissions.setMode", { mode: "ask" })).rejects.toMatchObject({ code: "bad_request" });
     await c.policy.update({});
-    await expect(s.call("permissions.setMode", { mode: "auto-writes" })).resolves.toBeTruthy();
+    await expect(s.call("permissions.setMode", { mode: "auto-approve" })).resolves.toBeTruthy();
     s.ws.close();
   });
 
@@ -300,6 +341,7 @@ describe("each field, on → off and back, in a running Core", () => {
     s.ws.close();
   });
 
+  // Skipped on Windows: the fake python.exe is a #!/bin/sh stub (see mcpCatalog.test.ts); no spawnable stand-in exists there.
   it.skipIf(process.platform === "win32")("mcpCatalog: saved connections stop, and start again when allowed", async () => {
     const root = tmp();
     const appData = join(root, "AppData");
