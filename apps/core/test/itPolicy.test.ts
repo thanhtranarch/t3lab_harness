@@ -119,6 +119,10 @@ const OFF = { code: "forbidden", message: POLICY_OFF_MESSAGE };
 describe("where the policy comes from", () => {
   it("machine path: T3_POLICY_FILE, else %ProgramData%\\T3Lab on Windows, else a fixed system folder", () => {
     expect(machinePolicyPath({ T3_POLICY_FILE: "/x/p.json" }, "win32")).toBe("/x/p.json");
+    // The installed app ignores the override: the machine file always counts.
+    expect(machinePolicyPath({ T3_POLICY_FILE: "/x/p.json", T3_PACKAGED: "1", ProgramData: "D:\\PD" }, "win32")).toBe("D:\\PD\\T3Lab\\policy.json");
+    expect(machinePolicyPath({ T3_POLICY_FILE: "/x/p.json", T3_PACKAGED: "1" }, "linux")).toBe("/etc/t3lab/policy.json");
+    expect(loadConfig({ T3_POLICY_FILE: "/x/p.json", T3_PACKAGED: "1" }).policyFile).not.toBe("/x/p.json");
     expect(machinePolicyPath({ ProgramData: "D:\\PD" }, "win32")).toBe("D:\\PD\\T3Lab\\policy.json");
     expect(machinePolicyPath({}, "win32")).toBe("C:\\ProgramData\\T3Lab\\policy.json");
     expect(machinePolicyPath({}, "darwin")).toBe("/Library/Application Support/T3Lab/policy.json");
@@ -171,7 +175,7 @@ describe("maxMode", () => {
   it("caps the permission modes; a broken file is Read-only", async () => {
     const c = await boot({ maxMode: "ask" });
     const s = await ui(c);
-    await expect(s.call("permissions.setMode", { mode: "auto-writes" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(s.call("permissions.setMode", { mode: "auto-approve" })).rejects.toMatchObject({ code: "bad_request" });
     expect(((await s.call("permissions.get")) as { policy: { maxMode: string } }).policy.maxMode).toBe("ask");
     s.ws.close();
     expect(new PermissionEngine({ policy: new OrgPolicy({ ...LOCKED_POLICY }).permissionPolicy() }).mode()).toBe("read-only");

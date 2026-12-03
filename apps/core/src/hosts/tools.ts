@@ -23,14 +23,30 @@ import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/type
  * Read or write, from what the add-in says about each tool:
  * 1. the tool that runs arbitrary code or commands (send_code_to_revit, run_command) → execute;
  * 2. MCP annotations: readOnlyHint true → read; destructiveHint true → destructive;
- * 3. anything else, including a tool without annotations → write (asks).
+ * 3. a tool that deletes or purges by its name (delete_elements, delete_layer, purge …) → destructive;
+ * 4. anything else, including a tool without annotations → write (asks).
  */
 export function classifyHostTool(executeTools: readonly string[], t: Pick<WireTool, "name" | "annotations">): ToolRisk {
   if (executeTools.includes(t.name)) return "execute";
   const a = t.annotations;
   if (a?.readOnlyHint === true) return "read";
-  if (a?.destructiveHint === true) return "destructive";
+  if (a?.destructiveHint === true || DESTRUCTIVE_NAME.test(t.name)) return "destructive";
   return "write";
+}
+
+const DESTRUCTIVE_NAME = /^(delete_|purge)/;
+
+/**
+ * Host tools that work on files rather than on the open document (9.3): opening, making, saving,
+ * closing and renaming documents, bringing content in from other files (import, xrefs, links,
+ * underlays, families), exports and publishing, document management and reloading the add-in.
+ * They always ask, also in Auto-approve. Every other write changes the open document (one Undo step).
+ */
+const FILE_SCOPE = /^(open_document|new_document|save_document|close_document|rename_document|import_from_drawing|attach_xref|attach_underlay|attach_point_cloud|manage_xref|manage_links|export_.*|publish_.*|load_family|manage_document|reload_addin|delete_drawing_file|schedule_roundtrip|transfer_elements)$/;
+
+/** "file" for a host tool that works on files, else "document". */
+export function hostToolScope(name: string): "document" | "file" {
+  return FILE_SCOPE.test(name) ? "file" : "document";
 }
 
 /** Longest text a result gives the model (as the add-in's own bridge does). */
@@ -174,6 +190,8 @@ export class HostToolServer implements ToolServer {
           description: staged ? `${t.description ?? t.title ?? t.name}\n\nIn T3Lab Harness this tool does not change the model at once: the call is previewed (a dry run that is rolled back) and staged in a change set; the user reviews it and presses Apply.` : (t.description ?? t.title ?? t.name),
           inputSchema: { ...schema, type: "object", properties: { ...properties, [INSTANCE_ARG]: instance } },
           risk: classifyHostTool(this.client.spec.executeTools, t),
+          hostScope: hostToolScope(t.name),
+          externalContent: true,
           ...(staged ? { staged: true } : {}),
         } satisfies ToolDef;
       }),

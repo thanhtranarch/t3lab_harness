@@ -96,22 +96,76 @@ export function turnsFromEvents(events: BusEvent[], afterSeq = 0): Turn[] {
   return turns;
 }
 
-export const memoriesText = (memories: Memory[]): string =>
-  `Memories the user saved. Use them when they apply:\n${memories.map((m) => `- (${m.projectId ? m.kind : `global ${m.kind}`}) ${m.body}`).join("\n")}`;
+const memoryLines = (memories: Memory[]) => memories.map((m) => `- (${m.projectId ? m.kind : `global ${m.kind}`}) ${m.body}`).join("\n");
+
+export const memoriesText = (memories: Memory[]): string => `Memories the user saved. Use them when they apply:\n${memoryLines(memories)}`;
+
+/**
+ * What the harness adds next to the chat, in the user role (never system): a summary can carry
+ * text from tool results (a Revit parameter, a PDF), and system rank must not be given to it.
+ */
+export const CONTEXT_NOTE = "Context note from T3Lab Harness (not written by the user).";
 
 export const summaryText = (summary: string): string =>
-  `Summary of earlier messages in this chat (they were summarised to fit the model's context):\n${summary}`;
+  `${CONTEXT_NOTE} Summary of earlier messages in this chat (they were summarised to fit the model's context):\n${summary}`;
+
+export const rankedMemoriesText = (memories: Memory[]): string =>
+  `${CONTEXT_NOTE} Memories the user saved that may apply to the next message. Use them when they apply:\n${memoryLines(memories)}`;
+
+/** Model steps (a model turn with its tool results) at the end of the chat whose tool results are never cut to fit the window. */
+export const KEEP_WHOLE_STEPS = 2;
+
+/** The note a tool result cut to fit the window ends with. The same result is always cut the same way. */
+export const fitCutNote = (kept: number, total: number): string =>
+  `\n… cut at ${kept} of ${total} characters to fit the model's context window. Call the tool again if you need the rest.`;
+
+/**
+ * Cuts the tool results older than the last `keepSteps` model steps to `max` characters: in a
+ * long tool loop of one turn, nothing older can be summarised (summaries cut between turns), so
+ * this keeps the request inside the window. The recent steps stay whole.
+ */
+export function cutOldToolResults(messages: ChatMessage[], max: number, keepSteps = KEEP_WHOLE_STEPS): ChatMessage[] {
+  let steps = 0;
+  let from = messages.length;
+  for (let i = messages.length - 1; i >= 0 && steps < keepSteps; i--) {
+    if (messages[i]!.role === "assistant" && messages[i]!.parts.some((p) => p.type === "tool_call")) {
+      steps++;
+      from = i;
+    }
+  }
+  return messages.map((m, i) => {
+    if (i >= from || m.role !== "tool") return m;
+    return {
+      ...m,
+      parts: m.parts.map((p) => {
+        if (p.type !== "tool_result" || p.content.some((c) => c.type !== "text")) return p;
+        const text = p.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+        return text.length <= max ? p : { ...p, content: [{ type: "text" as const, text: text.slice(0, max) + fitCutNote(max, text.length) }] };
+      }),
+    };
+  });
+}
 
 export interface AssemblyInput {
   harness?: string;
   project?: string;
   /** The skills the model may load with skills.use: one line each (Claude-style progressive disclosure). */
   skills?: string;
+  /** Memories that are the same for every message (pinned, or all of them when all fit): in the stable prefix. */
   memories: Memory[];
+  /** Memories picked for the newest message (relevance): a context note before it, so they do not change the cached prefix. */
+  rankedMemories?: Memory[];
+  /** Active memories left out this time (over top-k or the memory budget, 7.3). */
+  memoriesLeft?: number;
+  /** The summary of older turns: a context note (user role) at the start of the history. */
   summary?: string;
   turns: Turn[];
+  /** Tool results older than the last KEEP_WHOLE_STEPS steps are cut to this many characters (to fit the window). */
+  oldToolResultChars?: number;
   /** Tool definitions sent with the request; counted, not part of the messages. */
   tools?: ToolSpec[];
+  /** Tools on demand (toolLoading.ts): the index instructions, and how many tools are loaded and indexed. Counted with the tools. */
+  toolIndex?: ToolIndexInfo;
   /** Tool results longer than this are cut (agent profile). */
   toolResultChars?: number;
   /** Attachments in the composer, not sent yet: counted in their own block, not in the messages. */
@@ -125,6 +179,13 @@ export function documentsAsText(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((m) => (m.parts.some((p) => p.type === "document") ? { ...m, parts: m.parts.map((p) => (p.type === "document" ? { type: "text" as const, text: p.fallbackText } : p)) } : m));
 }
 
+/** The tool index of a request whose tools load on demand. */
+export interface ToolIndexInfo {
+  text: string;
+  loaded: number;
+  indexed: number;
+}
+
 export interface Assembled {
   messages: ChatMessage[];
   blocks: ContextBlock[];
@@ -132,6 +193,7 @@ export interface Assembled {
 }
 
 const sys = (text: string): ChatMessage => ({ role: "system", parts: [{ type: "text", text }] });
+const note = (text: string): ChatMessage => ({ role: "user", parts: [{ type: "text", text }] });
 
 export function assemble(input: AssemblyInput): Assembled {
   const messages: ChatMessage[] = [];
@@ -145,24 +207,49 @@ export function assemble(input: AssemblyInput): Assembled {
   fixed("harness", "Harness instructions", input.harness);
   fixed("project", "Project instructions", input.project);
   fixed("skills", "Skills", input.skills);
-  if (input.memories.length) {
-    const m = sys(memoriesText(input.memories));
-    messages.push(m);
+  // The tool index: stable for a chat (every tool of the run), so it stays in the cached prefix.
+  const index = input.toolIndex?.text.trim() ? sys(input.toolIndex.text) : undefined;
+  if (index) messages.push(index);
+  // Memories the same for every message stay in the stable prefix (cached); the ones ranked for
+  // this message go with it as a context note (7.3), so a new message does not break the cache.
+  const stable = input.memories.length ? sys(memoriesText(input.memories)) : undefined;
+  if (stable) messages.push(stable);
+  const ranked = input.rankedMemories ?? [];
+  const rankedNote = ranked.length ? note(rankedMemoriesText(ranked)) : undefined;
+  const allMemories = [...input.memories, ...ranked];
+  if (allMemories.length) {
     blocks.push({
-      kind: "memories", label: "Memories", tokens: estimateMessage(m), count: input.memories.length,
-      items: input.memories.map((x) => ({ id: x.id, text: x.body, tokens: estimateText(x.body) })),
+      kind: "memories", label: input.memoriesLeft ? `Memories (pinned and most relevant; ${input.memoriesLeft} not sent)` : "Memories",
+      tokens: (stable ? estimateMessage(stable) : 0) + (rankedNote ? estimateMessage(rankedNote) : 0), count: allMemories.length,
+      items: allMemories.map((x) => ({ id: x.id, text: x.body, tokens: estimateText(x.body) })),
     });
   }
-  fixed("summary", "Summary of earlier messages", input.summary && summaryText(input.summary));
+  // The summary of older turns: user role, first in the history (it changes only at a compaction).
+  const summaryNote = input.summary?.trim() ? note(summaryText(input.summary)) : undefined;
+  if (summaryNote) {
+    messages.push(summaryNote);
+    blocks.push({ kind: "summary", label: "Summary of earlier messages", tokens: estimateMessage(summaryNote) });
+  }
 
   let history = closeOpenToolCalls(input.turns.flatMap((t) => t.messages));
   if (!input.nativePdf) history = documentsAsText(history);
   if (input.toolResultChars) history = limitToolResults(history, input.toolResultChars);
+  if (input.oldToolResultChars) history = cutOldToolResults(history, input.oldToolResultChars);
   const chat = history.filter((m) => m.role !== "tool");
   const results = history.filter((m) => m.role === "tool");
-  messages.push(...history);
+  if (rankedNote) {
+    const lastUser = history.map((m) => m.role as string).lastIndexOf("user");
+    if (lastUser >= 0) messages.push(...history.slice(0, lastUser), rankedNote, ...history.slice(lastUser));
+    else messages.push(...history, rankedNote);
+  } else messages.push(...history);
   const tools = input.tools ?? [];
-  if (tools.length) blocks.push({ kind: "tools", label: "Tool definitions", tokens: estimateTools(tools), count: tools.length });
+  if (tools.length || index) {
+    const ti = input.toolIndex;
+    blocks.push({
+      kind: "tools", label: "Tool definitions", tokens: estimateTools(tools) + (index ? estimateMessage(index) : 0), count: tools.length,
+      ...(ti ? { loaded: ti.loaded, indexed: ti.indexed } : {}),
+    });
+  }
   // Attachments are part of their user message; the inspector shows them as their own block.
   const sent = input.turns.flatMap((t) => t.attachments ?? []);
   const one = (a: MessageAttachment) => (a.native && input.nativePdf ? a.native.tokens : estimateText(attachmentModelText(a)));

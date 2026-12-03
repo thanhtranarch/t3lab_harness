@@ -2,11 +2,11 @@ import { DEFAULT_GUARDS, type ChatRequest, type GuardSettings, type MessageCreat
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
-import { GuardStore, ToolLoopTracker, limitsFor, repeatingTail } from "../src/orchestrator/guards.js";
+import { GuardStore, RunGuard, ToolLoopTracker, limitsFor, repeatingTail } from "../src/orchestrator/guards.js";
 import { Runner } from "../src/orchestrator/runner.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { FilesServer } from "../src/tools/files.js";
@@ -273,10 +273,45 @@ describe("guard helpers", () => {
     expect(t.after({ name: "b", args: {} }, true)).toMatch(/failed twice/);
   });
 
+  it("idle timer: waits while the run waits or an action is open, then counts from the end of the wait", () => {
+    vi.useFakeTimers();
+    try {
+      const guard = new RunGuard({ ...DEFAULT_GUARDS }, new AbortController());
+      guard.start();
+      let open = false;
+      const idle: number[] = [];
+      const t0 = Date.now();
+      const timer = guard.idleTimer(100, 100, () => idle.push(Date.now() - t0), () => open);
+      // The user is asked from 50 to 180 ms: nothing fires at 100, nor at 200 (20 ms after the answer).
+      vi.advanceTimersByTime(50);
+      guard.waitStart();
+      vi.advanceTimersByTime(130);
+      guard.waitEnd();
+      vi.advanceTimersByTime(99);
+      expect(idle).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(idle).toEqual([280]); // 100 ms of silence after the wait ended at 180
+      // An open action holds the clock for as long as it is open; kick() when it ends starts it again.
+      open = true;
+      timer.kick();
+      vi.advanceTimersByTime(1000);
+      expect(idle).toHaveLength(1);
+      open = false;
+      timer.kick();
+      vi.advanceTimersByTime(99);
+      expect(idle).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(idle).toEqual([280, 1380]);
+      guard.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("turns the model guards off for listed accounts, but keeps tool timeouts and the wall clock", () => {
     const s = { ...DEFAULT_GUARDS, budgetTokens: 1000, disabledAccounts: ["lan-gpu"] };
     expect(limitsFor(s, "other")).toMatchObject({ toolLoop: true, budgetTokens: 1000 });
-    expect(limitsFor(s, "lan-gpu", "native")).toMatchObject({ toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, budgetTokens: null, toolTimeoutMs: DEFAULT_GUARDS.toolTimeoutMs, runTimeoutMs: DEFAULT_GUARDS.runTimeoutMs });
+    expect(limitsFor(s, "lan-gpu", "native")).toMatchObject({ toolLoop: false, repeatOutput: false, noAnswerChars: 0, idleFirstMs: 0, idleNextMs: 0, agentIdleMs: 0, budgetTokens: null, toolTimeoutMs: DEFAULT_GUARDS.toolTimeoutMs, agentToolTimeoutMs: DEFAULT_GUARDS.agentToolTimeoutMs, runTimeoutMs: DEFAULT_GUARDS.runTimeoutMs });
   });
 
   it("keeps the settings in guards.json", () => {
@@ -286,5 +321,10 @@ describe("guard helpers", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).budgetTokens).toBe(50_000);
     expect(new GuardStore(file).get()).toMatchObject({ budgetTokens: 50_000, disabledAccounts: ["ollama"], toolLoop: true });
     expect(() => new GuardStore().set({ ...DEFAULT_GUARDS, idleFirstMs: -1 })).toThrow();
+    // Settings saved before the external agent limits existed get their defaults.
+    const { agentIdleMs: _i, agentToolTimeoutMs: _t, ...older } = DEFAULT_GUARDS;
+    writeFileSync(file, JSON.stringify(older));
+    expect(new GuardStore(file).get()).toMatchObject({ agentIdleMs: 600_000, agentToolTimeoutMs: 1_800_000 });
+    expect(new GuardStore().set(older as typeof DEFAULT_GUARDS)).toMatchObject({ agentIdleMs: 600_000, agentToolTimeoutMs: 1_800_000 });
   });
 });

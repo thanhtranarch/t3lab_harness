@@ -1,5 +1,6 @@
 import type { ProviderAdapter, StreamEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
+import { retryTiming } from "../src/agents/native.js";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
@@ -76,10 +77,21 @@ describe("Runner", () => {
     ]);
   });
 
-  it("records a failed run with the provider error", async () => {
-    const { store, runner } = setup(scripted([{ type: "error", code: "rate_limit", message: "slow down", retryable: true }]));
+  it("records a failed run with the provider error, after the transient retries", async () => {
+    let calls = 0;
+    const adapter = scripted([{ type: "error", code: "rate_limit", message: "slow down", retryable: true }]);
+    const chat = adapter.chat.bind(adapter);
+    adapter.chat = (req) => (calls++, chat(req));
+    const { store, runner } = setup(adapter);
     const c = store.createConversation();
-    await runner.send({ conversationId: c.id, accountId: "p", model: "m", text: "x" }).done;
+    retryTiming.scale = 0;
+    try {
+      await runner.send({ conversationId: c.id, accountId: "p", model: "m", text: "x" }).done;
+    } finally {
+      retryTiming.scale = 1;
+    }
+    // A rate limit before any output is sent again three times, then the run fails with it.
+    expect(calls).toBe(4);
     const last = store.events(c.id).at(-1)!;
     expect(last.type).toBe("run.failed");
     expect(last.payload).toEqual({ code: "rate_limit", message: "slow down", retryable: true });

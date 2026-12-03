@@ -14,8 +14,11 @@ import {
   type ModelRequestPayload,
   type ModelResponsePayload,
   type RunFailedPayload,
+  type StreamEvent,
   type ToolSpec,
   UI_BLOCKS_INSTRUCTIONS,
+  HOST_DRAWING_RULE,
+  isHostDrawingTool,
   LEAN_INSTRUCTIONS,
   LEAN_READ_CHARS,
   LEAN_SAVERS,
@@ -50,11 +53,17 @@ import {
   type PoolCandidate,
   type ToolCallPayload,
   type ToolResultPayload,
+  TOOLS_LOAD_TOOL,
+  loadedTools,
+  planToolLoading,
+  resolveToolLoad,
+  type ToolLoadPlan,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { chatWithFallback, type FallbackStore } from "../providers/fallback.js";
+import { isTransientError, retryAfterOf } from "../providers/errors.js";
 import type { FallbackTarget, ModelFallbackPayload } from "@t3lab/protocol";
 import type { AgentPrompt, AgentRuntime, AgentSession, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_INSTRUCTIONS, KNOWLEDGE_SEARCH_TOOL, notFoundAnswer } from "./grounded.js";
@@ -62,7 +71,7 @@ import type { AutoPlanner } from "./autoModel.js";
 import { AutoRun, estimateRequest, isHarnessTool } from "./cascade.js";
 import { runScript } from "../code/sandbox.js";
 
-const HARNESS_LABEL: Record<string, string> = { [MORE_TOOLS_TOOL]: "More tools", [READ_RESULT_TOOL]: "Read more of a result", [CODE_SEARCH_TOOL]: "Find tools", [CODE_RUN_TOOL]: "Run script" };
+const HARNESS_LABEL: Record<string, string> = { [MORE_TOOLS_TOOL]: "More tools", [READ_RESULT_TOOL]: "Read more of a result", [CODE_SEARCH_TOOL]: "Find tools", [CODE_RUN_TOOL]: "Run script", [TOOLS_LOAD_TOOL]: "Load tools" };
 const HARNESS_ACTOR = (name: string): Actor => ({ kind: "tool", id: name, label: HARNESS_LABEL[name] ?? name });
 /** Code Mode: tools a script may not call (the harness's own, and the Hub's, which stay direct tools). */
 const NOT_FROM_SCRIPTS = /^(harness|hub)__/;
@@ -72,6 +81,36 @@ const sideOf = (c: PoolCandidate) => ({ accountId: c.accountId, model: c.model, 
 
 /** Characters of new text between two repeat checks (the check is cheap, but not free). */
 const REPEAT_CHECK_EVERY = 256;
+
+/** Waits before sending a step again after a transient provider failure (three tries). */
+export const RETRY_DELAYS_MS = [1_000, 4_000, 10_000] as const;
+/** Multiplies the waits; tests set 0 to skip them. */
+export const retryTiming = { scale: 1 };
+/** A Retry-After longer than this is not waited for: the step fails and the user decides. */
+const MAX_RETRY_WAIT_MS = 60_000;
+/** Stream events that are output: once one came, the step is not sent again. */
+const OUTPUT = new Set<StreamEvent["type"]>(["text_delta", "reasoning_delta", "reasoning_block", "tool_call_start", "tool_call_delta", "tool_call_end"]);
+
+/** The wait before try `attempt + 2`, at least what the provider asked for; undefined: do not try again. */
+export function retryDelay(attempt: number, retryAfter: number | undefined): number | undefined {
+  const base = RETRY_DELAYS_MS[attempt];
+  if (base === undefined) return undefined;
+  if (retryAfter === undefined) return base;
+  return retryAfter > MAX_RETRY_WAIT_MS ? undefined : Math.max(base, retryAfter);
+}
+
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 /**
  * The stream's events until the signal aborts. A stopped run leaves at once, even when
@@ -121,6 +160,8 @@ export interface NativeAgentOptions {
   autoPool?: ModelPool;
   /** CLI mode may run tools from scripts (Code Mode): the user's setting and the IT policy. Missing: on. */
   codeMode?: () => boolean;
+  /** The tools the chat's project uses most, most used first: always loaded when tools load on demand. */
+  frequentTools?: (conversationId: string) => string[];
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -139,6 +180,14 @@ export function limitToolResults(messages: ChatMessage[], max: number): ChatMess
           ),
         },
   );
+}
+
+/**
+ * The host drawing rule, when the run has tools that act on an open Revit, AutoCAD, SketchUp or
+ * Archicad (the add-ins' servers and the catalogue's T3Lab bridges); "" otherwise.
+ */
+export function hostDrawingRule(specs: { name: string }[]): string {
+  return specs.some((s) => isHostDrawingTool(s.name)) ? HOST_DRAWING_RULE : "";
 }
 
 /** The harness instructions go first, before the project's. */
@@ -164,6 +213,7 @@ export class NativeAgent implements AgentRuntime {
   private readonly planner: AutoPlanner | undefined;
   private readonly ownPool: ModelPool | undefined;
   private readonly codeMode: () => boolean;
+  private readonly frequentTools: (conversationId: string) => string[];
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -178,6 +228,7 @@ export class NativeAgent implements AgentRuntime {
     this.planner = opts.planner;
     this.ownPool = opts.autoPool;
     this.codeMode = opts.codeMode ?? (() => true);
+    this.frequentTools = opts.frequentTools ?? (() => []);
   }
 
   async start(): Promise<AgentSession> {
@@ -201,6 +252,8 @@ export class NativeAgent implements AgentRuntime {
     const lean = !!input.lean;
     // BIM UI blocks (P5): only when there are Revit or drawing results to show as a view, and not in CLI mode.
     const blocks = !lean && specs.some((s) => /^(revit|drawings)__/.test(s.name)) ? UI_BLOCKS_INSTRUCTIONS : "";
+    // Revit / AutoCAD: draw in the open model or drawing, never through DXF/DWG/RVT files (owner rule).
+    const hostRule = hostDrawingRule(specs);
     // Code Mode (codeMode.ts): CLI mode runs the tools from scripts, unless the setting or the IT
     // policy says no, the question is grounded (it must read its passages), or the tools are too few to save anything.
     const scriptable: CodeTool[] = specs.filter((s) => !NOT_FROM_SCRIPTS.test(s.name)).map((s) => ({ spec: s, ...(ctx.toolRisk?.(s.name) ? { risk: ctx.toolRisk(s.name)! } : {}) }));
@@ -209,21 +262,33 @@ export class NativeAgent implements AgentRuntime {
     let codeOn = lean && !input.grounded && scriptable.length > 0 && this.codeMode() && estimateToolSpecs(scriptable.map((t) => t.spec)) > estimateToolSpecs([...CODE_SPECS]) + Math.ceil(codeText.length / 4);
     const direct = specs.filter((s) => NOT_FROM_SCRIPTS.test(s.name));
     const instructionsFor = (code: boolean) => {
-      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
     let instructions = instructionsFor(codeOn);
+    // Tools on demand (toolLoading.ts): with many tools, only the core set and the tools this chat
+    // loaded are sent, with an index of the rest and harness__tools_load. Code Mode has its own index.
+    let frequent: string[] = [];
+    try {
+      frequent = this.frequentTools(ctx.conversationId);
+    } catch (err) {
+      console.error(`[tools] could not read the project's frequent tools: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const planTools = (): ToolLoadPlan | undefined => (codeOn ? undefined : planToolLoading(specs, { used: loadedTools(ctx.history()), frequent }));
+    let loadPlan = planTools();
+    const withIndex = (text: string | undefined) => [text ?? "", loadPlan?.instructions ?? ""].filter((x) => x.trim()).join("\n\n");
 
     // Auto model: pick the cheapest pool model good enough for this message.
     const pool = fixed ? undefined : (given.autoPool ?? this.ownPool);
     let auto: AutoRun | undefined;
     if (pool) {
       if (!this.planner) return { finishReason: "error", failed: { code: "bad_request", message: "Auto model is not available in this Core. Pick a model.", retryable: false } };
-      const raw = withInstructions(ctx.history(), instructions ?? "");
+      const raw = withInstructions(ctx.history(), withIndex(instructions));
+      const sent = loadPlan?.offered ?? specs;
       // What cannot be summarised away: the instructions, the tool definitions and the new message.
       const lastUser = raw.map((m) => m.role as string).lastIndexOf("user");
       const keep = [...raw.filter((m) => m.role === "system"), ...(lastUser >= 0 ? [raw[lastUser]!] : [])];
-      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, specs), mustKeepTokens: estimateRequest(keep, specs), ...(codeOn ? { code: true } : {}) });
+      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, sent), mustKeepTokens: estimateRequest(keep, sent), ...(codeOn ? { code: true } : {}) });
       if ("error" in plan) return { finishReason: "error", failed: { code: "bad_request", message: plan.error, retryable: false } };
       auto = new AutoRun(plan, { uiBlocks: !!blocks, text: input.text, costOn: (c, tin, tout) => (c.local ? 0 : c.price ? costOf(c.price, tin, tout) : undefined) });
       const c = auto.current;
@@ -242,15 +307,17 @@ export class NativeAgent implements AgentRuntime {
     /** After a fallback, the rest of the turn stays on the account that answered (4.5). */
     let use: FallbackTarget = { accountId, model: input.model };
     /** The tools offered this model turn (Auto narrows them). */
-    let offered = specs;
+    let offered = loadPlan?.offered ?? specs;
     const history = async () => {
       let h: ChatMessage[];
       if (ctx.context) {
-        h = await ctx.context({ accountId: use.accountId, model: use.model, tools: offered, ...(instructions !== undefined ? { instructions } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
+        const toolIndex = loadPlan ? { text: loadPlan.instructions, loaded: loadPlan.loaded, indexed: loadPlan.indexed } : undefined;
+        h = await ctx.context({ accountId: use.accountId, model: use.model, tools: offered, ...(instructions !== undefined ? { instructions } : {}), ...(toolIndex ? { toolIndex } : {}), ...(set ? { toolResultChars: set.toolResultChars } : {}) });
       } else {
         h = ctx.history();
         if (set) h = limitToolResults(h, set.toolResultChars);
-        if (instructions) h = withInstructions(h, instructions);
+        const text = withIndex(instructions);
+        if (text) h = withInstructions(h, text);
       }
       return h;
     };
@@ -366,7 +433,13 @@ export class NativeAgent implements AgentRuntime {
         return;
       }
       let text: string;
-      if (call.name === CODE_SEARCH_TOOL) {
+      let isError = false;
+      if (call.name === TOOLS_LOAD_TOOL) {
+        // Loading only changes which definitions the next request sends; the tools' own checks stay.
+        const r = resolveToolLoad(specs, call.args);
+        text = r.text;
+        isError = !r.loaded.length;
+      } else if (call.name === CODE_SEARCH_TOOL) {
         const a = (call.args ?? {}) as { query?: unknown; server?: unknown; limit?: unknown };
         text = searchTools(scriptable, { ...(typeof a.query === "string" ? { query: a.query } : {}), ...(typeof a.server === "string" ? { server: a.server } : {}), ...(typeof a.limit === "number" ? { limit: a.limit } : {}) });
       } else if (call.name === MORE_TOOLS_TOOL) {
@@ -378,7 +451,7 @@ export class NativeAgent implements AgentRuntime {
         const max = auto ? auto.plan.settings.savers.trimToolResultChars || 6000 : LEAN_READ_CHARS;
         text = typeof a.callId === "string" ? readResultPart(ctx.history(), a.callId, typeof a.offset === "number" && a.offset >= 0 ? Math.floor(a.offset) : 0, max) : "Give the callId of the result to read.";
       }
-      ctx.emit<ToolResultPayload>({ type: "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError: false, durationMs: 0 } });
+      ctx.emit<ToolResultPayload>({ type: isError ? "tool.error" : "tool.result", from: actor, to: model, causedBy: ev.id, payload: { callId: call.id, toolId: call.name, text, isError, durationMs: Date.now() - t0 } });
     };
 
     // Grounded: search the knowledge bases with the question before the first model turn. With
@@ -414,11 +487,15 @@ export class NativeAgent implements AgentRuntime {
       const reasoning: NonNullable<MessageCreatedPayload["reasoning"]> = [];
       const names = new Map<string, string>();
       const calls: NonNullable<MessageCreatedPayload["toolCalls"]> = [];
+      // Tools on demand: what this chat has loaded so far (a harness__tools_load of the last turn included).
+      loadPlan = planTools();
+      if (loadPlan) offered = loadPlan.offered;
       let messages = await history();
       // Auto: cut long results and summarise old turns first, then offer the tools (the result reader only once something was cut).
       if (auto) {
         messages = auto.prepare(messages).messages;
-        offered = codeOn ? [...direct, ...CODE_SPECS, ...(auto.wasCut ? [READ_RESULT_SPEC] : [])] : auto.tools(specs);
+        const read = auto.wasCut ? [READ_RESULT_SPEC] : [];
+        offered = codeOn ? [...direct, ...CODE_SPECS, ...read] : loadPlan ? [...loadPlan.offered, ...read] : auto.tools(specs);
       } else if (lean) {
         // The same savers as Auto, tighter: cut long results (readable on demand), summarise old turns sooner.
         const trimmed = trimToolResults(messages, LEAN_SAVERS.trimToolResultChars);
@@ -426,7 +503,7 @@ export class NativeAgent implements AgentRuntime {
         const c = compactMessages(trimmed.messages, { maxTokens: LEAN_SAVERS.compactAtTokens, keepRecent: LEAN_SAVERS.keepRecent, target: Math.floor(LEAN_SAVERS.compactAtTokens * 0.6), dropBlocks: leanDrop });
         leanDrop = c.dropBlocks;
         messages = c.messages;
-        const base = codeOn ? [...direct, ...CODE_SPECS] : leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
+        const base = codeOn ? [...direct, ...CODE_SPECS] : loadPlan ? loadPlan.offered : leanTools && !leanExpanded ? [...leanTools, MORE_TOOLS_SPEC] : specs;
         offered = leanCut && specs.length ? [...base, READ_RESULT_SPEC] : base;
       }
       if (nudge) {
@@ -482,64 +559,86 @@ export class NativeAgent implements AgentRuntime {
       };
       const onFallback = (p: ModelFallbackPayload) => void ctx.emit<ModelFallbackPayload>({ type: "model.fallback", from: model, causedBy: ctx.startedId, payload: p });
       let streamError: unknown;
-      try {
-        const stream = this.fallback
-          ? chatWithFallback({
-              registry: this.providers, store: this.fallback, primary: use, req: request, hooks,
-              control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
-              onUse: (t) => (use = t),
-            })
-          : this.providers.chat(use.accountId, request, hooks(use));
-        for await (const ev of untilAborted(stream, ctx.signal)) {
-          idle?.kick();
-          if (ev.type === "text_delta") {
-            text += ev.text;
-            ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
-            if (lim.repeatOutput && text.length - checkedText >= REPEAT_CHECK_EVERY) {
-              checkedText = text.length;
-              const rep = repeatingTail(text);
-              if (rep) {
-                text = text.slice(0, rep.keep); // keep one copy, so Continue does not feed the loop
-                g.stop("repeat_output", "Stopped: the model kept repeating the same text.");
+      let failedEvent: StreamEvent | undefined;
+      // A transient provider failure (rate limit, 5xx, dropped stream) before this step said
+      // anything is sent again after a short wait; once output came, it fails as before. Auto
+      // does not wait: it moves the request to the next model at once (escalate below).
+      for (let attempt = 0; ; attempt++) {
+        let produced = false;
+        try {
+          const stream = this.fallback
+            ? chatWithFallback({
+                registry: this.providers, store: this.fallback, primary: use, req: { ...request, model: use.model }, hooks,
+                control: { consent: ctx.consent ?? (async () => "deny" as const), onFallback },
+                onUse: (t) => (use = t),
+              })
+            : this.providers.chat(use.accountId, { ...request, model: use.model }, hooks(use));
+          for await (const ev of untilAborted(stream, ctx.signal)) {
+            idle?.kick();
+            if (OUTPUT.has(ev.type)) produced = true;
+            if (ev.type === "text_delta") {
+              text += ev.text;
+              ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
+              if (lim.repeatOutput && text.length - checkedText >= REPEAT_CHECK_EVERY) {
+                checkedText = text.length;
+                const rep = repeatingTail(text);
+                if (rep) {
+                  text = text.slice(0, rep.keep); // keep one copy, so Continue does not feed the loop
+                  g.stop("repeat_output", "Stopped: the model kept repeating the same text.");
+                }
               }
+            } else if (ev.type === "reasoning_delta") {
+              thought += ev.text;
+              ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
+              if (lim.repeatOutput && thought.length - checkedThought >= REPEAT_CHECK_EVERY) {
+                checkedThought = thought.length;
+                if (repeatingTail(thought)) g.stop("repeat_output", "Stopped: the model's reasoning kept repeating the same text.");
+              }
+              if (lim.noAnswerChars && !text && !names.size && thought.length > lim.noAnswerChars) {
+                g.stop("no_answer", `Stopped: the model reasoned for ${thought.length} characters without an answer or a tool call.`);
+              }
+            } else if (ev.type === "reasoning_block") {
+              reasoning.push({ text: ev.text, opaque: ev.opaque });
+            } else if (ev.type === "tool_call_start") {
+              names.set(ev.id, ev.name);
+            } else if (ev.type === "tool_call_end") {
+              calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
+            } else if (ev.type === "usage") {
+              usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
+              stepUsage = { in: stepUsage.in + ev.inputTokens, out: stepUsage.out + ev.outputTokens };
+              g.spend(ev.inputTokens + ev.outputTokens);
+              const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
+              if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
+            } else if (ev.type === "finish") {
+              finishReason = ev.reason;
+            } else if (ev.type === "error") {
+              failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+              failedEvent = ev;
             }
-          } else if (ev.type === "reasoning_delta") {
-            thought += ev.text;
-            ctx.emit({ type: "reasoning.delta", from: model, payload: { messageId, text: ev.text } });
-            if (lim.repeatOutput && thought.length - checkedThought >= REPEAT_CHECK_EVERY) {
-              checkedThought = thought.length;
-              if (repeatingTail(thought)) g.stop("repeat_output", "Stopped: the model's reasoning kept repeating the same text.");
-            }
-            if (lim.noAnswerChars && !text && !names.size && thought.length > lim.noAnswerChars) {
-              g.stop("no_answer", `Stopped: the model reasoned for ${thought.length} characters without an answer or a tool call.`);
-            }
-          } else if (ev.type === "reasoning_block") {
-            reasoning.push({ text: ev.text, opaque: ev.opaque });
-          } else if (ev.type === "tool_call_start") {
-            names.set(ev.id, ev.name);
-          } else if (ev.type === "tool_call_end") {
-            calls.push({ id: ev.id, name: names.get(ev.id) ?? "", args: ev.args });
-          } else if (ev.type === "usage") {
-            usage = { inputTokens: ev.inputTokens, outputTokens: usage.outputTokens + ev.outputTokens };
-            stepUsage = { in: stepUsage.in + ev.inputTokens, out: stepUsage.out + ev.outputTokens };
-            g.spend(ev.inputTokens + ev.outputTokens);
-            const price = lim.prices ? priceFor(lim.prices, use.accountId, use.model) : undefined;
-            if (price) g.spendCost(costOf(price, ev.inputTokens, ev.outputTokens));
-          } else if (ev.type === "finish") {
-            finishReason = ev.reason;
-          } else if (ev.type === "error") {
-            failed = { code: ev.code, message: ev.message, retryable: ev.retryable };
+            if (ctx.signal.aborted) break;
           }
-          if (ctx.signal.aborted) break;
+        } catch (err) {
+          // A stopped request may end with an abort error; anything else is a real failure.
+          if (ctx.signal.aborted) {
+            /* stopped */
+          } else if (auto) streamError = err;
+          else throw err;
+        } finally {
+          idle?.stop();
         }
-      } catch (err) {
-        // A stopped request may end with an abort error; anything else is a real failure.
-        if (ctx.signal.aborted) {
-          /* stopped */
-        } else if (auto) streamError = err;
-        else throw err;
-      } finally {
-        idle?.stop();
+        const wait = !auto && failed && failedEvent && !produced && !ctx.signal.aborted && isTransientError(failedEvent) ? retryDelay(attempt, retryAfterOf(failedEvent)) : undefined;
+        if (wait === undefined) break;
+        console.warn(`[native] ${use.accountId}:${use.model} failed before any output (${failed!.code}); trying again in ${Math.round(wait / 1000)} s (${attempt + 1}/${RETRY_DELAYS_MS.length})`);
+        // The wait does not count for the run's wall clock (like a queue wait).
+        g.waitStart();
+        try {
+          await sleepUnlessAborted(wait * retryTiming.scale, ctx.signal);
+        } finally {
+          g.waitEnd();
+        }
+        if (ctx.signal.aborted) break;
+        failed = undefined;
+        failedEvent = undefined;
       }
       auto?.usage(stepUsage.in, stepUsage.out);
 
@@ -589,7 +688,7 @@ export class NativeAgent implements AgentRuntime {
       // While Auto can still move up, a repeated call moves the run to a stronger model instead of stopping it.
       const canMove = () => !!auto && auto.next() !== undefined;
       for (const call of calls) {
-        if ((auto || lean) && isHarnessTool(call.name)) {
+        if (isHarnessTool(call.name) && (auto || lean || call.name === TOOLS_LOAD_TOOL)) {
           // The same script again and again is a loop, as for any tool.
           const looped = call.name === CODE_RUN_TOOL && lim.toolLoop ? loops.before(call) : undefined;
           if (looped && !canMove()) {
@@ -605,7 +704,7 @@ export class NativeAgent implements AgentRuntime {
           break;
         }
         const r = await ctx.runTool(call, model);
-        auto?.afterCall(call, offered.find((s) => s.name === call.name), r);
+        auto?.afterCall(call, specs.find((s) => s.name === call.name), r);
         const again = lim.toolLoop ? loops.after(call, r.isError) : undefined;
         if (again && !canMove()) g.stop("tool_loop", again);
         if (ctx.signal.aborted) break;
@@ -626,7 +725,11 @@ export class NativeAgent implements AgentRuntime {
     if (!this.planner) return out;
     const ok = !out.failed && !ctx.signal.aborted && out.finishReason !== "cancelled";
     try {
-      if (auto) this.planner.record(auto.report(ctx.runId, ok));
+      if (auto) {
+        // A provider outage, rate limit or dropped stream says nothing about the model: Auto does not learn from it.
+        const report = auto.report(ctx.runId, ok);
+        this.planner.record({ ...report, escalatedFrom: report.escalatedFrom.filter((e) => e.reason !== "provider_error") });
+      }
       else if (use) this.planner.record({ runId: ctx.runId, auto: false, tag: classifyTask(text), accountId: use.accountId, model: use.model, escalatedFrom: [], ok, tokensIn: out.inputTokens ?? 0, tokensOut: out.outputTokens ?? 0, saved: { tools: 0, trim: 0, compact: 0 } });
     } catch (err) {
       console.error(`[auto] could not record run ${ctx.runId}: ${err instanceof Error ? err.message : String(err)}`);

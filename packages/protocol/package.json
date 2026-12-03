@@ -1,6 +1,6 @@
 {
   "name": "@t3lab/protocol",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Shared types and schemas between the T3Lab Harness UI and Core.",

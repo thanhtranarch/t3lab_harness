@@ -17,11 +17,12 @@ import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
-import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinStatus } from "./hostAddins.js";
-import { SkillInputSchema, type Skill } from "./skills.js";
+import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
+import { SkillInputSchema, type Skill, type SkillProposal } from "./skills.js";
+import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
-import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory } from "./memory.js";
+import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
@@ -40,6 +41,9 @@ import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js"
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
+import { OpsRequestSchemas, type OpsResults } from "./ops.js";
+import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
+import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -85,10 +89,12 @@ export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
 export interface McpClientInfo {
   id: McpClientId;
   name: string;
-  /** The app's folder is on this PC. */
+  /** The app itself is installed on this PC (its program was found, not only a config folder). */
   found: boolean;
-  /** Its MCP config has the t3lab server. */
+  /** Installed, and its MCP config has the t3lab server. */
   connected: boolean;
+  /** Not installed, but its config still has a t3lab entry (left from an earlier Connect): Disconnect removes it. */
+  leftover?: boolean;
   configPath: string;
   /** The config could not be read (for example not valid JSON). */
   error?: string;
@@ -151,8 +157,11 @@ export const RequestSchemas = {
   "conversation.list": z.object({ projectId: z.string().optional() }),
   "conversation.search": z.object({ projectId: z.string().min(1).max(100), query: z.string().trim().min(1).max(200) }),
   "project.list": z.object({}),
-  "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional() }),
-  "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional() }),
+  /** Instructions with scanner findings (9.5) are refused unless `acceptFlagged` (the user's "Save anyway"). */
+  "project.create": z.object({ name: z.string().min(1).max(120), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).optional(), acceptFlagged: z.boolean().optional() }),
+  "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional(), acceptFlagged: z.boolean().optional() }),
+  /** Deletes a project with its knowledge bases and project memories; its chats stay, without a project. The last project cannot be deleted. Files on disk are not touched. */
+  "project.delete": z.object({ id: z.string().min(1).max(100) }),
   "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
@@ -193,8 +202,8 @@ export const RequestSchemas = {
   "permissions.addRule": z.object({ rule: PermissionRuleInputSchema }),
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
-  /** The default mode, or a chat's mode (null clears the chat's own mode). */
-  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional() }),
+  /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
+  "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }).refine((q) => !(q.conversationId && q.projectId), { message: "Give a chat or a project, not both" }),
   /** Every tool with its risk class and what would happen now, with the reason. */
   "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
   /** A project's checks (checks.json). Also for a device with the read scope. */
@@ -209,6 +218,12 @@ export const RequestSchemas = {
   "agents.setEnabled": z.object({ id: z.string(), enabled: z.boolean(), acceptNotice: z.boolean().optional() }),
   /** Passive health: finds the program and runs only `--version`. */
   "agents.check": z.object({ id: z.string() }),
+  /**
+   * Starts an external agent's program and session for a chat in the background, so the first
+   * message does not wait for it. Only on a user action (picking the agent, opening its chat);
+   * an unused warm session closes after a few minutes. UI only.
+   */
+  "agents.warm": z.object({ conversationId: z.string(), agentId: z.string() }),
   /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
@@ -310,19 +325,37 @@ export const RequestSchemas = {
   /** Reads the signed catalogue files again (after IT put a new one in the folder). UI only. */
   "mcpCatalog.reload": z.object({}),
   /** The Revit and AutoCAD add-ins (external repos): pinned release, installed version, running instances, job. Reads only. User only. */
-  "hostAddins.status": z.object({}),
+  /**
+   * The add-ins: pinned and installed versions (from disk, at once) and, unless `probe` is false,
+   * the Revit / AutoCAD windows answering now (a health call per port, up to 2 s each).
+   */
+  "hostAddins.status": z.object({ probe: z.boolean().optional() }).default({}),
   /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
-  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional() }),
+  /** `release: "latest"`: the newest release found by hostAddins.latest, checked against GitHub's SHA-256 digest. */
+  "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional(), release: z.enum(["pinned", "latest"]).optional() }),
+  /** Asks GitHub for each add-in's newest release (api.github.com), at most once an hour unless `force`. Uses the network. User only. */
+  "hostAddins.latest": z.object({ force: z.boolean().optional() }).default({}),
   /** Runs the add-in's own check (installer -Check) and asks the running add-ins for `health`. User only. */
   "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Removes the add-in with its own uninstaller. User only. */
   "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
-  /** Creates or replaces a user or project skill file. User only. */
-  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional() }),
+  /**
+   * Creates or replaces a user or project skill file. User only. With `proposalId` it applies an
+   * agent's proposal (the skill may be edited first) and records it as applied in its chat; a
+   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`.
+   */
+  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional() }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
+  /** Skill proposals of agents that wait for the user (this project's and those without a project), oldest first. User only. */
+  "skills.proposals": z.object({ projectId: z.string().optional() }),
+  /** Rejects an agent's skill proposal: nothing is written. User only. */
+  "skills.rejectProposal": z.object({ id: z.string().min(1).max(100) }),
+  /** The post-run learning review (7.6): off by default. User only. */
+  "learning.settings": z.object({}),
+  "learning.setSettings": z.object({ settings: LearningSettingsSchema }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** PDF files in the project folder (all subfolders). */
@@ -499,15 +532,33 @@ export const RequestSchemas = {
     status: z.enum(MEMORY_STATUSES).default("active"),
     source: z.object({ conversationId: z.string(), messageId: z.string() }).optional(),
   }),
-  /** Edits, accepts (status active) or archives a memory. UI; a device with approve may only accept a proposal. */
+  /**
+   * Edits, accepts (status active), pins or archives a memory. UI; a device with approve may only
+   * accept a proposal. Accepting a proposal with scanner findings (9.5) needs `acceptFlagged`.
+   */
   "memory.update": z.object({
     id: z.string(),
     projectId: z.string().nullable().optional(),
     kind: z.enum(MEMORY_KINDS).optional(),
     body: z.string().trim().min(1).max(MAX_MEMORY_CHARS).optional(),
     status: z.enum(MEMORY_STATUSES).optional(),
+    pinned: z.boolean().optional(),
+    acceptFlagged: z.boolean().optional(),
   }),
   "memory.delete": z.object({ id: z.string() }),
+  /**
+   * "Consolidate": a proposal that merges the project's active memories into fewer, shorter ones
+   * (a model from the live list when given or set for the learning review, else near-duplicates
+   * folded without a model). Nothing is written. UI only.
+   */
+  "memory.consolidate": z.object({ projectId: z.string().min(1).max(100), accountId: z.string().max(200).optional(), model: z.string().max(300).optional() }),
+  /** Applies a consolidation the user reviewed: adds the merged memories, archives the ones they replace. UI only. */
+  "memory.applyConsolidation": z.object({
+    projectId: z.string().min(1).max(100),
+    merged: z.array(z.object({ kind: z.enum(MEMORY_KINDS), body: z.string().trim().min(1).max(MAX_MEMORY_CHARS), scope: z.enum(["project", "global"]).default("project") })).max(100),
+    archive: z.array(z.string().min(1).max(100)).max(500),
+    acceptFlagged: z.boolean().optional(),
+  }),
   /**
    * What the next request of the native agent would hold, per block (Context Inspector,
    * context meter). Pure estimate: no provider call. UI only.
@@ -549,6 +600,8 @@ export const RequestSchemas = {
   "extensions.save": z.object({ extension: ExtensionInputSchema }),
   "extensions.remove": z.object({ id: z.string().min(1).max(40) }),
   "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
+  /** Turns a server on (started now) or off (stopped, kept in the list). */
+  "extensions.setEnabled": z.object({ id: z.string().min(1).max(40), enabled: z.boolean() }),
   /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
   "team.get": z.object({}),
   /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
@@ -556,7 +609,7 @@ export const RequestSchemas = {
   /** Pulls (and, for a publisher, pushes) now. UI token only. */
   "team.sync": z.object({}),
   /** A conflict copy: "use" writes it on this PC (a publisher then shares it), "dismiss" deletes the copy. */
-  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]) }),
+  "team.conflict": z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,200}$/), action: z.enum(["use", "dismiss"]), acceptFlagged: z.boolean().optional() }),
   /** Adds an extension the team offers, after the user clicked Add. Secrets (env values, headers) are left empty. */
   "team.addExtension": z.object({ id: z.string().min(1).max(40) }),
   /** Agent router (P1): the routing table and the latest comparison. UI token only. */
@@ -694,6 +747,12 @@ export const RequestSchemas = {
   "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
   /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
   ...A2aPublishRequestSchemas,
+  /** Who is doing what, limits and the chat queue (ops.ts). */
+  ...OpsRequestSchemas,
+  /** MCP server health and restart (mcpHealth.ts). */
+  ...McpHealthRequestSchemas,
+  /** Installing a known agent's CLI from fixed package names (agentInstall.ts). */
+  ...AgentInstallRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -743,7 +802,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -767,6 +826,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "project.list": Project[];
   "project.create": Project;
   "project.update": Project;
+  "project.delete": { ok: true };
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };
@@ -791,6 +851,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "agents.list": AgentDescriptor[];
   "agents.setEnabled": AgentDescriptor;
   "agents.check": AgentCheck;
+  "agents.warm": { started: boolean };
   "agents.setDelegatable": AgentDescriptor;
   "question.respond": { ok: boolean };
   "pipeline.list": Pipeline[];
@@ -817,6 +878,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "mcpCatalog.reload": McpCatalogSources;
   "hostAddins.status": HostAddinStatus[];
   "hostAddins.install": HostAddinResult;
+  "hostAddins.latest": HostAddinLatest[];
   "hostAddins.check": HostAddinResult;
   "hostAddins.uninstall": HostAddinResult;
   "skills.list": Skill[];
@@ -889,6 +951,12 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "memory.create": Memory;
   "memory.update": Memory;
   "memory.delete": { ok: boolean };
+  "memory.consolidate": MemoryConsolidation;
+  "memory.applyConsolidation": { added: number; archived: number };
+  "skills.proposals": SkillProposal[];
+  "skills.rejectProposal": SkillProposal;
+  "learning.settings": { settings: LearningSettings; defaults: LearningSettings };
+  "learning.setSettings": LearningSettings;
   "context.inspect": ContextSnapshot;
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
@@ -905,6 +973,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "extensions.save": Extension;
   "extensions.remove": { ok: true };
   "extensions.restart": Extension;
+  "extensions.setEnabled": Extension;
   "team.get": TeamState;
   "team.set": TeamState;
   "team.sync": TeamState;

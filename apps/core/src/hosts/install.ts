@@ -22,7 +22,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import { join } from "node:path";
 import {
   HOST_ADDIN_IDS, HOST_ADDIN_LOCK, HOST_ADDINS, compareVersions, hostAddinSupported, hostAddinUrl,
-  type HostAddinId, type HostAddinInstance, type HostAddinJob, type HostAddinLock, type HostAddinResult, type HostAddinStatus,
+  type HostAddinId, type HostAddinInstance, type HostAddinJob, type HostAddinLock, type HostAddinResult, type HostAddinLatest, type HostAddinStatus,
 } from "@t3lab/protocol";
 import { checkZip, extractZip, readZipFile, ZipCheckError } from "./zip.js";
 
@@ -50,7 +50,12 @@ export interface HostInstallerOptions {
   lock?: Partial<Record<HostAddinId, HostAddinLock>>;
   /** Hard cap of a download, whatever the lock says. */
   maxDownloadBytes?: number;
+  /** IT policy allows asking GitHub for newer releases (`updates` is not "off"). */
+  releaseCheckAllowed?: () => boolean;
 }
+
+/** How long a latest-release answer is kept. */
+export const LATEST_TTL_MS = 60 * 60_000;
 
 /** Files a release must contain (checked before anything is extracted). */
 const REQUIRED: Record<HostAddinId, string[]> = {
@@ -139,15 +144,17 @@ export class HostAddinInstaller {
     return { version: m?.[1] ?? "unknown", folder: b };
   }
 
-  async status(): Promise<HostAddinStatus[]> {
-    return Promise.all(HOST_ADDIN_IDS.map((id) => this.statusOf(id)));
+  /** All add-ins. `probe: false` skips the health calls to running windows, so the answer is at once. */
+  async status(opts: { probe?: boolean } = {}): Promise<HostAddinStatus[]> {
+    return Promise.all(HOST_ADDIN_IDS.map((id) => this.statusOf(id, opts)));
   }
 
-  async statusOf(id: HostAddinId): Promise<HostAddinStatus> {
+  async statusOf(id: HostAddinId, opts: { probe?: boolean } = {}): Promise<HostAddinStatus> {
     const spec = HOST_ADDINS[id];
     const l = this.lockOf(id);
     const installed = this.installed(id);
-    const running = await this.o.scan(id).catch(() => [] as HostAddinInstance[]);
+    const probe = opts.probe !== false;
+    const running = probe ? await this.o.scan(id).catch(() => [] as HostAddinInstance[]) : [];
     const win = this.platform === "win32";
     const allowed = this.o.allowed(id);
     const notes: string[] = [];
@@ -163,6 +170,7 @@ export class HostAddinInstaller {
       pinned: { tag: l.tag, version: l.version, url: hostAddinUrl(l), sha256: l.sha256, repo: l.repo },
       installed,
       running,
+      ...(probe ? {} : { probed: false }),
       updateAvailable: !!installed && installed.version !== "unknown" && compareVersions(l.version, installed.version) > 0,
       ...(notes.length ? { versionNote: notes.join(" ") } : {}),
       allowed,
@@ -189,8 +197,8 @@ export class HostAddinInstaller {
   }
 
   /** Downloads (or takes the local copy of) the pinned zip and checks size and SHA-256. */
-  async fetchRelease(id: HostAddinId): Promise<{ zip: Buffer; sha256: string; source: string }> {
-    const l = this.lockOf(id);
+  async fetchRelease(id: HostAddinId, release?: HostAddinLock): Promise<{ zip: Buffer; sha256: string; source: string }> {
+    const l = release ?? this.lockOf(id);
     if (!/^[0-9a-f]{64}$/.test(l.sha256)) throw new HostInstallError("unavailable", `addins.lock.json has no SHA-256 for the ${HOST_ADDINS[id].app} add-in (${l.tag}): nothing is installed without one.`);
     const cap = Math.min(this.o.maxDownloadBytes ?? 128 * 1024 * 1024, Math.ceil(l.size * 1.05) + 1024);
     const local = join(this.o.dir, "downloads", l.tag, l.asset);
@@ -235,18 +243,67 @@ export class HostAddinInstaller {
     return { zip: Buffer.concat(parts), sha256, source: url };
   }
 
-  /** Install or update. `connectClients`: also connect the user's other AI apps (Claude Desktop, Codex, ...). */
-  install(id: HostAddinId, opts: { connectClients?: boolean } = {}): Promise<HostAddinResult> {
+  private readonly latestCache = new Map<HostAddinId, { at: number; value: HostAddinLatest; lock?: HostAddinLock }>();
+
+  /**
+   * Each add-in's newest GitHub release (api.github.com/repos/<repo>/releases/latest), kept for an
+   * hour. A newer release can be installed only when GitHub publishes the asset's SHA-256 digest
+   * and its version is inside the lock's supported range.
+   */
+  async latest(opts: { force?: boolean } = {}): Promise<HostAddinLatest[]> {
+    return Promise.all(HOST_ADDIN_IDS.map((id) => this.latestOf(id, opts)));
+  }
+
+  private async latestOf(id: HostAddinId, opts: { force?: boolean }): Promise<HostAddinLatest> {
+    if (this.o.releaseCheckAllowed && !this.o.releaseCheckAllowed()) return { id, state: "off", detail: "Update checks are turned off by your organization's policy." };
+    const hit = this.latestCache.get(id);
+    if (hit && !opts.force && Date.now() - hit.at < LATEST_TTL_MS) return hit.value;
+    const l = this.lockOf(id);
+    const f = this.o.fetch ?? fetch;
+    try {
+      const res = await f(`https://api.github.com/repos/${l.repo}/releases/latest`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "T3Lab-Harness", "X-GitHub-Api-Version": "2022-11-28" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      const r = (await res.json()) as { tag_name?: string; assets?: { name: string; size: number; digest?: string | null; browser_download_url?: string }[] };
+      const tag = String(r.tag_name ?? "");
+      const version = tag.replace(/^v/i, "");
+      const zips = (r.assets ?? []).filter((a) => a.name.toLowerCase().endsWith(".zip"));
+      const asset = zips.find((a) => a.name === l.asset) ?? (zips.length === 1 ? zips[0] : undefined);
+      const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset?.digest ?? "")?.[1]?.toLowerCase();
+      const newer = !!version && compareVersions(version, l.version) > 0;
+      const inRange = hostAddinSupported(l, version);
+      const value: HostAddinLatest = { id, state: "checked", tag, version, newer, inRange, digest: !!digest, checkedAt: new Date().toISOString() };
+      const lock = asset && digest && newer && inRange ? { ...l, tag, version, asset: asset.name, sha256: digest, size: asset.size } : undefined;
+      this.latestCache.set(id, { at: Date.now(), value, ...(lock ? { lock } : {}) });
+      return value;
+    } catch (err) {
+      return { id, state: "error", detail: `Could not ask GitHub for the newest ${HOST_ADDINS[id].app} add-in: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  /** Install or update. `connectClients`: also connect the user's other AI apps (Claude Desktop, Codex, ...). `release: "latest"`: the newest release, checked against GitHub's digest. */
+  install(id: HostAddinId, opts: { connectClients?: boolean; release?: "pinned" | "latest" } = {}): Promise<HostAddinResult> {
     return this.exclusive(id, async () => {
       const spec = HOST_ADDINS[id];
       const st = await this.statusOf(id);
       if (!st.allowed) throw new HostInstallError("forbidden", "Turned off by your organization's policy.");
       if (!st.canInstall) throw new HostInstallError("unavailable", st.detail ?? `The ${spec.app} add-in cannot be installed here.`);
-      const l = this.lockOf(id);
+      let l = this.lockOf(id);
+      if (opts.release === "latest") {
+        const hit = this.latestCache.get(id);
+        if (!hit) throw new HostInstallError("unavailable", `Check for the newest ${spec.app} add-in first (open Revit and AutoCAD, or press Refresh).`);
+        if (!hit.lock) {
+          const v = hit.value;
+          throw new HostInstallError("unavailable", !v.newer ? `No release newer than ${l.version} was found.` : !v.inRange ? `${v.version} is outside the versions this T3Lab Harness supports (${l.minVersion} – <${l.maxVersionExclusive}). Update T3Lab Harness first.` : `GitHub publishes no SHA-256 for the ${v.tag} asset, so it cannot be checked. Nothing was installed.`);
+        }
+        l = hit.lock;
+      }
       let tmp: string | undefined;
       try {
         this.setJob(id, "install", "download", `Downloading ${l.asset} ${l.tag}…`);
-        const { zip, sha256, source } = await this.fetchRelease(id);
+        const { zip, sha256, source } = await this.fetchRelease(id, l);
         this.setJob(id, "install", "verify", "Checking the zip…");
         const entries = checkZip(zip, REQUIRED[id]);
         const manifest = JSON.parse(readZipFile(zip, entries, MANIFEST[id])!.toString("utf8")) as { version?: string };

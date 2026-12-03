@@ -59,7 +59,7 @@ function host() {
 }
 
 describe("MCP catalogue detection (passive)", () => {
-  it("lists both T3Lab servers as Windows only on other systems", async () => {
+  it("lists the T3Lab servers as Windows only on other systems", async () => {
     const pc = fakePc();
     pc.put(pc.revitBridge);
     const c = new McpCatalog({ tools: host(), file: null, env: pc.env, platform: "linux" });
@@ -67,6 +67,8 @@ describe("MCP catalogue detection (passive)", () => {
     expect(items.map((i) => [i.id, i.state, i.detail])).toEqual([
       ["t3lab-revit-mcp", "unsupported", "Windows only"],
       ["t3lab-autocad", "unsupported", "Windows only"],
+      ["t3lab-sketchup", "unsupported", "Windows only"],
+      ["t3lab-archicad", "unsupported", "Windows only"],
     ]);
     expect(items[0]).toMatchObject({ publisher: "T3Lab", repoUrl: expect.stringContaining("github.com/thanhtranarch/"), installCommand: expect.stringContaining("install.ps1") });
     await expect(c.connect("t3lab-revit-mcp")).rejects.toThrow(/Windows only/);
@@ -109,6 +111,10 @@ describe("MCP catalogue detection (passive)", () => {
   });
 });
 
+// Skipped on Windows: the fake python is a #!/bin/sh stub that records its arguments (-I <bridge>) and starts the demo server.
+// Windows cannot spawn a shell script, Node refuses .cmd files without a shell, and `node -I` is not a node option,
+// so no executable stand-in exists without compiling one. The code under test is platform independent (it runs with
+// platform "win32" on any OS), so these tests run on Linux and macOS.
 describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   function readyPc() {
     const pc = fakePc();
@@ -212,6 +218,10 @@ describe.skipIf(process.platform === "win32")("MCP catalogue connect", () => {
   }, 20_000);
 });
 
+// Skipped on Windows: the fake python is a #!/bin/sh stub that records its arguments (-I <bridge>) and starts the demo server.
+// Windows cannot spawn a shell script, Node refuses .cmd files without a shell, and `node -I` is not a node option,
+// so no executable stand-in exists without compiling one. The code under test is platform independent (it runs with
+// platform "win32" on any OS), so these tests run on Linux and macOS.
 describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
   let core: Core | undefined;
   afterEach(async () => {
@@ -259,7 +269,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
         await expect(cli.call(m, { id: "t3lab-revit-mcp" })).rejects.toThrow(/forbidden/);
       }
       const list = await ui.call<McpCatalogItem[]>("mcpCatalog.list");
-      expect(list.filter((i) => i.runtime === "bridge").map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"]]);
+      expect(list.filter((i) => i.runtime === "bridge").map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"], ["t3lab-sketchup", "not-installed"], ["t3lab-archicad", "not-installed"]]);
       await expect(ui.call("mcpCatalog.connect", { id: "nope" })).rejects.toThrow(/not_found/);
       await expect(ui.call("mcpCatalog.connect", { id: "t3lab-autocad" })).rejects.toThrow(/bad_request: Bridge not found/);
       expect(await ui.call("mcpCatalog.connect", { id: "t3lab-revit-mcp" })).toMatchObject({ state: "connected", toolCount: 2 });

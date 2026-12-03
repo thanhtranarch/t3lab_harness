@@ -30,10 +30,10 @@ describe("A2A publish helpers", () => {
   });
 
   it("caps the mode by the user's default and the IT policy, never looser than Ask", () => {
-    expect(publishMode("ask", "auto-writes")).toBe("ask");
+    expect(publishMode("ask", "auto-approve")).toBe("ask");
     expect(publishMode("ask", "read-only")).toBe("read-only");
     expect(publishMode("ask", "ask", { maxMode: "read-only" })).toBe("read-only");
-    expect(publishMode("read-only", "auto-writes")).toBe("read-only");
+    expect(publishMode("read-only", "auto-approve")).toBe("read-only");
   });
 
   it("remote calls: reads as decided, Hub tools never, everything else asks (Ask) or is denied (Read-only)", () => {

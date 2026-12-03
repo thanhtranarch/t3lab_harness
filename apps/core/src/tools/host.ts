@@ -7,6 +7,12 @@ export function toolId(server: string, name: string): string {
   return `${clean(server)}__${clean(name)}`.slice(0, 64);
 }
 
+/**
+ * Built-in servers whose results carry outside content (PDF text, documents, web pages, cloud
+ * data, add-in text): after one such result a run is "tainted" (9.5). MCP servers always are.
+ */
+const EXTERNAL_CONTENT_SERVERS = new Set(["drawings", "pdf", "tables", "knowledge", "aps", "clash", "revit", "autocad"]);
+
 /** All tool servers behind one interface for the Orchestrator. */
 export class ToolHost {
   private readonly servers = new Map<string, ToolServer>();
@@ -48,7 +54,12 @@ export class ToolHost {
     const out: ToolInfo[] = [];
     for (const s of this.servers.values()) {
       for (const t of s.listTools()) {
-        out.push({ id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk, ...(t.staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), ...(t.cliAsk ? { cliAsk: true } : {}) });
+        const external = t.externalContent || s.kind !== "builtin" || EXTERNAL_CONTENT_SERVERS.has(s.id);
+        out.push({
+          id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk,
+          ...(t.staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), ...(t.cliAsk ? { cliAsk: true } : {}),
+          ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.fileWrite ? { fileWrite: t.fileWrite } : {}), ...(external ? { externalContent: true } : {}),
+        });
       }
     }
     return out;

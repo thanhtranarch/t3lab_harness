@@ -1,12 +1,13 @@
-import type { AgentDescriptor, ApsStatus, KnowledgeNetworkInfo, ProviderAccount, Results, ToolServerInfo, UserTool } from "@t3lab/protocol";
+import type { ProviderAccount } from "@t3lab/protocol";
 import { isLocalWhere } from "@t3lab/protocol";
 import { whereLabel } from "../i18n/labels";
-import { useEffect, useState } from "react";
-import { useCore } from "../core/useCore";
+import { useEffect, useMemo, useState } from "react";
+import { useCoreData } from "../core/coreData";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
+import { LearningSettingsPanel } from "./LearningParts";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -17,12 +18,16 @@ import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
 import { usePolicy } from "../core/policy";
+import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
 /**
- * Settings, starting with "Network calls" (docs/architecture.md 9.6): what can leave this PC,
- * to where and when. The rule: nothing leaves without a user action. No telemetry.
+ * Settings, one section at a time. Network lists every call that can leave this PC
+ * (docs/architecture.md 9.6), to where and when. The rule: nothing leaves without a user action.
+ * No telemetry.
  */
+/** An empty list, the same one each time (no new array per render). */
+const NONE: never[] = [];
 const formatDateTimeShort = (iso: string) => formatDateTime(iso);
 const hostOf = (url: string) => {
   try {
@@ -34,29 +39,20 @@ const hostOf = (url: string) => {
 
 export function SettingsView() {
   const t = useT();
-  const core = useCore();
-  const [info, setInfo] = useState<Results["core.info"]>();
-  const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [servers, setServers] = useState<ToolServerInfo[]>([]);
-  const [kbNet, setKbNet] = useState<KnowledgeNetworkInfo>();
-  const [aps, setAps] = useState<ApsStatus>();
-  const [remotes, setRemotes] = useState<AgentDescriptor[]>([]);
-  const [userTools, setUserTools] = useState<UserTool[]>([]);
-  /** Devices (screen 20) is its own page of Settings, with its own primary action. */
-  const [page, setPage] = useState<"general" | "permissions" | "devices" | "network" | "team">(() => (location.hash === "#devices" ? "devices" : location.hash === "#permissions" ? "permissions" : location.hash === "#network" ? "network" : location.hash === "#team" ? "team" : "general"));
+  // Local reads, kept between visits and read at start: the last answers show at once and are
+  // asked again in the background each time the view opens.
+  const info = useCoreData("core.info", {}).data;
+  const accounts = useCoreData("providers.list", {}).data ?? NONE;
+  const servers = useCoreData("tools.servers", {}).data ?? NONE;
+  const kbNet = useCoreData("knowledge.network", {}).data;
+  const aps = useCoreData("aps.status", {}).data;
+  const agents = useCoreData("agents.list", {}).data;
+  const remotes = useMemo(() => agents?.filter((a) => a.remote) ?? [], [agents]);
+  const userTools = useCoreData("userTools.list", {}).data?.tools ?? NONE;
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   useEffect(() => updates().subscribe(setUpd), []);
 
-  useEffect(() => {
-    core.call("core.info", {}).then(setInfo).catch(() => {});
-    core.call("providers.list", {}).then(setAccounts).catch(() => {});
-    core.call("tools.servers", {}).then(setServers).catch(() => {});
-    core.call("knowledge.network", {}).then(setKbNet).catch(() => {});
-    core.call("aps.status", {}).then(setAps).catch(() => {});
-    core.call("agents.list", {}).then((xs) => setRemotes(xs.filter((a) => a.remote))).catch(() => {});
-    core.call("userTools.list", {}).then((r) => setUserTools(r.tools)).catch(() => {});
-  }, [core]);
 
   const isCloud = (a: ProviderAccount) => (a.where ? a.where === "cloud" : a.credential === "env" || a.credential === "keychain");
   const cloud = accounts.filter(isCloud);
@@ -65,27 +61,34 @@ export function SettingsView() {
   const mcp = servers.filter((s) => s.kind === "mcp-stdio");
   const httpTools = userTools.flatMap((x) => (x.def.kind === "http" && x.def.enabled ? [x.def] : []));
 
-  return (
-    <main className="main-span t3-tile scroll-view">
-      <h1 className="t3-display">{t("settings.title")}</h1>
-      <div className="settings-pages" role="tablist" aria-label={t("settings.pages")}>
-        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "general"} onClick={() => setPage("general")}>{t("settings.general")}</button>
-        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "permissions"} onClick={() => setPage("permissions")}>{t("settings.permissions")}</button>
-        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "devices"} onClick={() => setPage("devices")}>{t("settings.devices")}</button>
-        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "network"} onClick={() => setPage("network")}>{t("settings.network")}</button>
-        <button role="tab" className="t3-btn t3-btn--sm t3-btn--ghost" aria-selected={page === "team"} onClick={() => setPage("team")}>{t("settings.team")}</button>
-      </div>
-      {page === "devices" ? <DevicesSettings /> : page === "permissions" ? <PermissionsSettings /> : page === "network" ? <NetworkSettings /> : page === "team" ? <TeamSettings /> : <>
+  const [shown, setShown] = useState(0);
+  /** A link in one section to another (Devices, Team) opens that section. */
+  const go = (id: string) => {
+    location.hash = id;
+    setShown((n) => n + 1);
+  };
+  const updateMeta = upd.phase === "available" || upd.phase === "downloaded" ? t("nav.updateReady") : info?.version;
 
+  const general = () => (
+    <>
       <PolicySummary state={policy} />
-
-      <h2 className="t3-title section" id="language">{t("language.title")}</h2>
+      <h2 className="t3-title section first" id="language">{t("language.title")}</h2>
       <LanguageSettings />
+      <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
+      <RunGuardsSettings />
+      <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
+      <Lead text={t("price.lead")} />
+      <PricesPanel />
+      <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
+      <ChangeSetSettings />
+    </>
+  );
 
-      <h2 className="t3-title section">{t("settings.networkCalls")}</h2>
-      <p className="t3-muted lead">
-        {t("settings.lead")}
-      </p>
+  const network = () => (
+    <>
+      <NetworkSettings />
+      <h2 className="t3-title section" id="network-calls">{t("settings.networkCalls")}</h2>
+      <Lead text={t("settings.lead")} />
       <table className="t3-table">
         <thead>
           <tr>
@@ -177,7 +180,7 @@ export function SettingsView() {
             <td>{t("settings.phones")}</td>
             <td className="t3-muted">{t("settings.phonesTo")}</td>
             <td className="t3-muted">{t("settings.phonesWhen")}</td>
-            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("devices")}>{t("settings.devices")}</button></td>
+            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => go("devices")}>{t("settings.devices")}</button></td>
           </tr>
           <tr>
             <td>{t("settings.web")}</td>
@@ -228,7 +231,13 @@ export function SettingsView() {
             <td>{t("settings.teamSync")}</td>
             <td className="t3-muted">{t("settings.teamSyncTo")}</td>
             <td className="t3-muted">{t("settings.teamSyncWhen")}</td>
-            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setPage("team")}>{t("settings.team")}</button></td>
+            <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => go("team")}>{t("settings.team")}</button></td>
+          </tr>
+          <tr>
+            <td>{t("addin.netRow")}</td>
+            <td className="t3-muted">api.github.com, github.com</td>
+            <td className="t3-muted">{t("addin.netWhen")}</td>
+            <td><span className="t3-faint">{t("addin.netNote")}</span></td>
           </tr>
           <tr>
             <td>{t("settings.external")}</td>
@@ -239,24 +248,17 @@ export function SettingsView() {
         </tbody>
       </table>
       <p className="t3-faint hint note">{t("settings.testNote")}</p>
+    </>
+  );
 
-      <h2 className="t3-title section" id="updates">{t("settings.about")}</h2>
+  const about = () => (
+    <>
       <UpdatesPanel />
       <LicensesPanel />
-
-      <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
-      <RunGuardsSettings />
-      <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
-      <p className="t3-muted lead">{t("price.lead")}</p>
-      <PricesPanel />
-
-      <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
-      <ChangeSetSettings />
-
       <h2 className="t3-title section" id="diagnostics">{t("diagnostics.title")}</h2>
       <DiagnosticsSettings />
-
       <h2 className="t3-title section">{t("settings.data")}</h2>
+      <Details summary={t("nav.showPaths")}>
       <table className="t3-table">
         <tbody>
           <tr>
@@ -281,7 +283,27 @@ export function SettingsView() {
           </tr>
         </tbody>
       </table>
-      </>}
-    </main>
+      </Details>
+    </>
+  );
+
+  const sections: Section[] = [
+    { id: "general", label: t("settings.general"), render: general },
+    { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
+    { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
+    { id: "network", label: t("settings.network"), render: network },
+    { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
+    { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
+    { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "downloaded" ? { status: "warn" as const } : {}), render: about },
+  ];
+
+  return (
+    <SectionedView
+      key={shown}
+      id="settings"
+      title={t("settings.title")}
+      sections={sections}
+      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", "network-calls": "network" }}
+    />
   );
 }

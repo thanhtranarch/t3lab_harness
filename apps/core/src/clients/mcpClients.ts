@@ -9,8 +9,8 @@
  * it was. A file that is not valid JSON is never overwritten. The person at the desktop does this
  * (USER_ONLY_METHODS); each app keeps its own sign-in and plan.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { MCP_CLIENTS, type McpClientId, type McpClientInfo } from "@t3lab/protocol";
 
 export const SERVER_NAME = "t3lab";
@@ -27,6 +27,101 @@ export interface McpClientsOptions {
   platform: NodeJS.Platform;
   /** The command that starts `t3lab mcp`; undefined when this build has no CLI. */
   entry: (client: string) => McpEntry | undefined;
+  /** Is the app itself on this PC? Default: appInstalled (its program, not just a config folder). Tests replace it. */
+  installed?: (id: McpClientId) => boolean;
+}
+
+/**
+ * Where each app's program is, so "Connect" is offered only for apps that are really installed. A
+ * config folder alone does not count: other apps create them (Antigravity makes ~/.gemini, which
+ * Gemini CLI also uses) and they stay after an uninstall.
+ * - commands: on PATH (Windows: with a PATHEXT extension);
+ * - win: files under %LOCALAPPDATA% ("L:"), %ProgramFiles% ("P:") or the home folder ("H:");
+ * - msix: Microsoft Store / MSIX package names (a folder <name>_<publisher id> in %LOCALAPPDATA%\Packages);
+ * - mac: app bundles in /Applications or ~/Applications;
+ * - files: other files that only the app's installer makes (any OS, "H:" = home).
+ */
+interface Install {
+  commands?: string[];
+  win?: string[];
+  msix?: string[];
+  mac?: string[];
+  files?: string[];
+  /** A VS Code extension (id prefix in ~/.vscode/extensions). */
+  vscodeExtension?: string;
+}
+
+export const INSTALLS: Record<McpClientId, Install> = {
+  "claude-desktop": { commands: ["claude-desktop"], win: ["L:AnthropicClaude\\claude.exe", "L:Programs\\Claude\\Claude.exe"], msix: ["Claude"], mac: ["Claude.app"] },
+  "claude-code": { commands: ["claude"], files: ["H:.claude/local/claude", "H:.local/bin/claude.exe"] },
+  codex: { commands: ["codex"], msix: ["OpenAI.Codex"], mac: ["Codex.app"] },
+  antigravity: { commands: ["antigravity"], win: ["L:Programs\\Antigravity\\Antigravity.exe"], mac: ["Antigravity.app"] },
+  "gemini-cli": { commands: ["gemini"] },
+  cursor: { commands: ["cursor"], win: ["L:Programs\\cursor\\Cursor.exe", "P:Cursor\\Cursor.exe"], mac: ["Cursor.app"] },
+  vscode: { commands: ["code"], win: ["L:Programs\\Microsoft VS Code\\Code.exe", "P:Microsoft VS Code\\Code.exe"], mac: ["Visual Studio Code.app"] },
+  cline: { vscodeExtension: "saoudrizwan.claude-dev-" },
+  windsurf: { commands: ["windsurf"], win: ["L:Programs\\Windsurf\\Windsurf.exe"], mac: ["Windsurf.app"] },
+  "copilot-cli": { commands: ["copilot"] },
+  opencode: { commands: ["opencode"] },
+  kiro: { commands: ["kiro"], win: ["L:Programs\\Kiro\\Kiro.exe"], mac: ["Kiro.app"] },
+  "amazon-q": { commands: ["q", "qchat"], mac: ["Amazon Q.app"] },
+  "lm-studio": { commands: ["lms"], win: ["L:Programs\\LM Studio\\LM Studio.exe", "L:Programs\\lm-studio\\LM Studio.exe"], mac: ["LM Studio.app"], files: ["H:.lmstudio/bin/lms", "H:.lmstudio/bin/lms.exe"] },
+};
+
+const listDir = (dir: string): string[] => {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * The file names in every PATH folder, one directory read per folder. Checking 14 apps with one
+ * stat per folder and PATHEXT extension took seconds on a PC with a long PATH.
+ */
+export function pathIndex(env: NodeJS.ProcessEnv): Set<string> {
+  const names = new Set<string>();
+  for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) if (dir && !STAND_IN_DIRS.test(dir)) for (const f of listDir(dir)) names.add(f.toLowerCase());
+  return names;
+}
+
+/** PATH folders whose programs only stand in for an app: VS Code's bin\copilot-shim has a `copilot` that says the Copilot CLI is not installed. */
+const STAND_IN_DIRS = /[\\/]copilot-shim[\\/]?$/i;
+
+/** A command on PATH, by name (Windows: with a PATHEXT extension; an extensionless shim does not count). */
+function onPath(command: string, names: Set<string>, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  const exts = platform !== "win32" ? [""] : (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  return exts.some((e) => names.has(`${command}${e}`.toLowerCase()));
+}
+
+/** True when the app's program is on this PC (INSTALLS). `index`: a PATH index shared by several checks. */
+export function appInstalled(id: McpClientId, o: Pick<McpClientsOptions, "home" | "env" | "platform">, index?: Set<string>): boolean {
+  const { home, env, platform } = o;
+  const i = INSTALLS[id];
+  if (i.commands?.length) {
+    const names = index ?? pathIndex(env);
+    if (i.commands.some((c) => onPath(c, names, env, platform))) return true;
+  }
+  const at = (p: string) => {
+    const [root, rest] = [p.slice(0, 2), p.slice(2)];
+    const base = root === "L:" ? env.LOCALAPPDATA ?? join(home, "AppData", "Local") : root === "P:" ? env.ProgramFiles ?? "C:\\Program Files" : home;
+    // Split on both separators: path.join on a non-Windows host keeps "\" inside a file name.
+    return join(base, ...rest.split(/[\\/]/));
+  };
+  if (i.files?.some((f) => existsSync(at(f)))) return true;
+  if (platform === "win32") {
+    if (i.win?.some((f) => existsSync(at(f)))) return true;
+    if (i.msix?.length) {
+      const pkgs = listDir(join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Packages"));
+      if (i.msix.some((m) => pkgs.some((p) => p.startsWith(`${m}_`)))) return true;
+    }
+  }
+  if (platform === "darwin" && i.mac?.some((a) => existsSync(join("/Applications", a)) || existsSync(join(home, "Applications", a)))) return true;
+  if (i.vscodeExtension && appInstalled("vscode", o, index)) {
+    return listDir(join(home, ".vscode", "extensions")).some((d) => d.startsWith(i.vscodeExtension!));
+  }
+  return false;
 }
 
 type Format = "json" | "toml";
@@ -98,10 +193,24 @@ export function targetFor(id: McpClientId, o: Pick<McpClientsOptions, "home" | "
       return json(dir, join(dir, "mcp.json"));
     }
     case "lm-studio": {
-      const dir = join(home, ".lmstudio");
+      const dir = lmStudioHome(home);
       return json(dir, join(dir, "mcp.json"));
     }
   }
+}
+
+/**
+ * LM Studio's home folder: ~/.lmstudio, unless the user moved it; LM Studio then writes the
+ * folder's path into ~/.lmstudio-home-pointer (one line).
+ */
+export function lmStudioHome(home: string): string {
+  try {
+    const p = readFileSync(join(home, ".lmstudio-home-pointer"), "utf8").trim();
+    if (p && isAbsolute(p)) return p;
+  } catch {
+    // No pointer: the default folder.
+  }
+  return join(home, ".lmstudio");
 }
 
 export class McpClientError extends Error {}
@@ -116,20 +225,37 @@ export class McpClients {
   info(id: McpClientId): McpClientInfo {
     const c = MCP_CLIENTS.find((x) => x.id === id)!;
     const t = targetFor(id, this.o);
-    let connected = false;
+    let entry = false;
     let error: string | undefined;
     try {
-      connected = hasEntry(t, readText(t.file));
+      entry = hasEntry(t, readText(t.file));
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
-    return { id, name: c.name, found: existsSync(t.appDir) || existsSync(t.file), connected, configPath: t.file, ...(error ? { error } : {}) };
+    const found = this.isInstalled(id);
+    // Connected only when the app is here too; an entry left by an app that was removed is a leftover.
+    return { id, name: c.name, found, connected: found && entry, ...(entry && !found ? { leftover: true } : {}), configPath: t.file, ...(error ? { error } : {}) };
   }
+
+  /** Which apps are installed, kept for a minute: Connections asks again on every visit. */
+  private readonly installedCache = new Map<McpClientId, { at: number; value: boolean }>();
+  private isInstalled(id: McpClientId, fresh = false): boolean {
+    if (this.o.installed) return this.o.installed(id);
+    const hit = this.installedCache.get(id);
+    if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.value;
+    // One PATH index for the checks of one listing (a few seconds), not one per app.
+    if (!this.index || Date.now() - this.index.at > 5_000) this.index = { at: Date.now(), names: pathIndex(this.o.env) };
+    const value = appInstalled(id, this.o, this.index.names);
+    this.installedCache.set(id, { at: Date.now(), value });
+    return value;
+  }
+  private index?: { at: number; names: Set<string> };
 
   connect(id: McpClientId): McpClientInfo {
     const c = MCP_CLIENTS.find((x) => x.id === id)!;
     const entry = this.o.entry(c.name);
     if (!entry) throw new McpClientError("This build has no t3lab command to connect apps to. Install T3Lab Harness, or set T3_CLI_DIR in development.");
+    if (!this.isInstalled(id, true)) throw new McpClientError(`${c.name} is not installed on this PC. Install it first, then press Connect.`);
     const t = targetFor(id, this.o);
     const text = readText(t.file);
     write(t.file, t.format === "json" ? setJson(text, t.file, t.shape(entry), t.key) : setToml(text, entry));

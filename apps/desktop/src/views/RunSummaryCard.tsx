@@ -1,4 +1,4 @@
-import type { DrawingRef, RunSummary } from "@t3lab/protocol";
+import type { DrawingRef, RunAutoApproval, RunSummary } from "@t3lab/protocol";
 import { useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
@@ -72,8 +72,54 @@ function RunTimeline({ s }: { s: RunSummary }) {
   );
 }
 
+/** A call's arguments in one short line. */
+const argsLine = (args: unknown): string => {
+  const s = JSON.stringify(args ?? {});
+  return s.length > 120 ? `${s.slice(0, 119)}…` : s;
+};
+
+/** "Auto-approved (N)" (9.3): each call that ran without asking, why, and Undo for file writes. */
+function AutoApprovedRow({ items, onUndo }: { items: RunAutoApproval[]; onUndo?: UndoAutoApproval }) {
+  const t = useT();
+  const [state, setState] = useState<Record<string, "busy" | "done" | string>>({});
+  const undo = (a: RunAutoApproval) => {
+    if (!a.undo || !onUndo) return;
+    setState((x) => ({ ...x, [a.callId]: "busy" }));
+    onUndo(a.undo).then(
+      () => setState((x) => ({ ...x, [a.callId]: "done" })),
+      (e: unknown) => setState((x) => ({ ...x, [a.callId]: e instanceof Error ? e.message : String(e) })),
+    );
+  };
+  return (
+    <div className="run-kv-row">
+      <dt className="t3-label" title={t("autoApprove.summaryTitle")}>{t("autoApprove.summary", { count: items.length })}</dt>
+      <dd>
+        <ul className="auto-approved">
+          {items.map((a) => {
+            const st = state[a.callId];
+            return (
+              <li key={a.callId}>
+                <span className="t3-data">{a.server ? `${a.server}.${a.name}` : a.name}</span> <span className="t3-data t3-faint">{argsLine(a.args)}</span>
+                {a.status === "error" && <span className="t3-tag tag-write">{t("common.error")}</span>}
+                {a.undo && onUndo && (st === "done"
+                  ? <span className="t3-faint">{t("autoApprove.undone")}</span>
+                  : <button className="t3-btn t3-btn--sm t3-btn--ghost run-kv-action" disabled={st === "busy"} onClick={() => undo(a)}>{t("autoApprove.undo")}</button>)}
+                <div className="t3-faint hint">{a.reason}</div>
+                {st && st !== "busy" && st !== "done" && <div className="hint err" role="alert">{t("autoApprove.undoFailed", { error: st })}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      </dd>
+    </div>
+  );
+}
+
+/** Undoes one auto-approved file write (changeset.undo). */
+export type UndoAutoApproval = (undo: NonNullable<RunAutoApproval["undo"]>) => Promise<unknown>;
+
 /** The summary card at the end of a run (screen 2): quiet label / value rows, sources, timeline on request. */
-export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, exportable = true }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void; /** Export issue buttons per change set (needs the Core). */ exportable?: boolean }) {
+export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, onUndo, exportable = true }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void; /** Undo of an auto-approved file write. */ onUndo?: UndoAutoApproval; /** Export issue buttons per change set (needs the Core). */ exportable?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [cls, labelKey] = RUN_STATUS[s.status];
@@ -105,6 +151,7 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, 
             </dd>
           </div>
         ))}
+        {(s.autoApproved?.length ?? 0) > 0 && <AutoApprovedRow items={s.autoApproved} {...(onUndo ? { onUndo } : {})} />}
         {s.tools.byTool.length > 1 && (
           <div className="run-kv-row">
             <dt className="t3-label">{t("summary.byTool")}</dt>
@@ -132,6 +179,51 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, 
         <ExportButtons key={c.changeSetId} source={{ kind: "changeset", id: c.changeSetId }} label={s.changes!.sets.length > 1 ? t("summary.exportIssuesOf", { name: c.name ?? t("summary.filesWord") }) : t("summary.exportIssues")} />
       ))}
       {open && <RunTimeline s={s} />}
+    </section>
+  );
+}
+
+/**
+ * A plain answer: finished, no tools, no changes, no checks, no approvals, no other agents. Its
+ * summary is only in the message's Details; nothing is shown under the answer.
+ */
+export function isPlainRun(s: RunSummary): boolean {
+  return s.status === "finished" && s.tools.calls === 0 && !s.changes && s.checks.length === 0 && s.approvals.asked === 0
+    && !s.delegations?.length && !s.orchestrations?.length && !s.fallbacks?.length;
+}
+
+/**
+ * Under an answer that did work: one line ("3 tools, 1 change set to review" with Review), the
+ * error when it failed, and the full summary card with the timeline on request.
+ */
+export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, onUndo }: { summary: RunSummary; onOpenRef: (r: DrawingRef) => void; onReview?: (changeSetId: string) => void; onOpenSource?: (src: RunSummary["sources"][number]) => void; onUndo?: UndoAutoApproval }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [cls, labelKey] = RUN_STATUS[s.status];
+  const sets = s.changes?.sets ?? [];
+  const toReview = sets.filter((c) => c.open).length;
+  const parts = [
+    s.tools.calls ? t("msg.tools", { count: s.tools.calls }) : "",
+    toReview ? t("msg.toReview", { count: toReview }) : sets.length ? t("msg.changeSets", { count: sets.length }) : "",
+    s.checks.length ? t("msg.checks", { count: s.checks.length }) : "",
+    s.delegations.length ? t("msg.agents", { count: s.delegations.length }) : "",
+    s.autoApproved?.length ? t("autoApprove.summary", { count: s.autoApproved.length }) : "",
+  ].filter(Boolean);
+  return (
+    <section className="run-line" aria-label={t("summary.title")}>
+      <div className="run-line-head">
+        <span className={`t3-status ${cls}`}>{s.status === "finished" ? parts.join(", ") || t(labelKey) : t(labelKey)}</span>
+        {s.status !== "finished" && parts.length > 0 && <span className="t3-faint">{parts.join(", ")}</span>}
+        {toReview > 0 && onReview && s.changes && (
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onReview(sets.find((c) => c.open)?.changeSetId ?? s.changes!.changeSetId)}>{t("common.review")}</button>
+        )}
+        <span className="grow" />
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+          <i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" /> {t("summary.details")}
+        </button>
+      </div>
+      {s.status === "failed" && s.endMessage && <p className="hint err" role="alert">{s.endMessage}</p>}
+      {open && <RunSummaryCard summary={s} onOpenRef={onOpenRef} {...(onReview ? { onReview } : {})} {...(onOpenSource ? { onOpenSource } : {})} {...(onUndo ? { onUndo } : {})} />}
     </section>
   );
 }

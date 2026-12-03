@@ -3,6 +3,8 @@
  * provider and model the user picks; external agents (ACP, step 5) bring their own.
  */
 
+import type { AgentInstallStep } from "./agentInstall.js";
+
 export type AgentKind = "native" | "acp" | "process" | "remote";
 
 export interface AgentCaps {
@@ -36,8 +38,10 @@ export interface AgentDescriptor {
   managed?: boolean;
   /** Where the program was found; none when it is not installed. */
   program?: string;
-  /** How to install it, in plain text (we never install vendor programs). */
+  /** How to install it, in plain text. */
   install?: string;
+  /** The steps of Install (agents.install): fixed package-manager commands the app runs on the user's click, and sign-in steps shown for the user to run. */
+  installSteps?: AgentInstallStep[];
   /** Shown before first use: whose plan and terms apply. */
   notice?: string;
   noticeAccepted?: boolean;

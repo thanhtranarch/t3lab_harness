@@ -5,7 +5,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 - [docs/architecture.md](docs/architecture.md): stack, processes, protocols, roadmap
 - [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
 - [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
-- [docs/release.md](docs/release.md): versions, the release workflow, hosting and updates; [CHANGELOG.md](CHANGELOG.md)
+- [docs/release.md](docs/release.md): versions, releases built on the release PC (`scripts/release-local.ps1`, no GitHub Actions), hosting and updates; [CHANGELOG.md](CHANGELOG.md)
 
 ## What works now (MVP)
 
@@ -418,7 +418,7 @@ Two loops, both measured and both under your control:
 - **You decide:** nothing changes until you press **Apply**. Every change is a profile version; **Undo** goes back. The chat then defaults to the profile's model, and the Assistant uses the new settings at once.
 - **Real use:** time (average and p95), tokens and failures per model, and time and errors per tool, from your own chats (nothing leaves the PC).
 
-**2. On the code (GitHub Actions, `.github/workflows/self-improve.yml`).** Every Monday, or on demand with an optional focus ("OCR speed", "UI bundle size"):
+**2. On the code (removed with the GitHub Actions workflows on 2026-12-02; the text below describes the old workflow).** Every Monday, or on demand with an optional focus ("OCR speed", "UI bundle size"):
 - **Measure:** tests, build, and `pnpm --filter @t3lab/core bench`: sheet index of a 60-sheet set, text search, Core start, harness time per eval case, UI main chunk, OCR of an A1 sheet. Each has a budget; the report is in the run summary.
 - **Propose:** only if the repo has an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) secret. Claude Code (the official action, pinned to a commit) makes **one** focused improvement with before/after numbers and opens a **draft PR**. It may not touch workflows, pins or eval answers, lower a budget or skip a test, and it never merges.
 - Note: a PR opened with the workflow's `GITHUB_TOKEN` does not start CI by itself (a GitHub rule). Push a commit to it or re-run CI, or give the action a GitHub App token if you want CI on these PRs automatically.
@@ -467,7 +467,7 @@ Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\
 
 A tool runs without asking only if the server marks it `readOnlyHint` or you list it in `trustedReadTools`. Every other tool asks first: allow once, allow for this chat, or deny.
 
-## T3Lab MCP servers (Revit, AutoCAD)
+## T3Lab MCP servers (Revit, AutoCAD, SketchUp, Archicad)
 
 Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small built-in catalogue (`apps/core/src/tools/catalogEntries.ts`, data only):
 
@@ -475,6 +475,10 @@ Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small bui
 |---|---|---|---|
 | T3Lab Revit MCP ([t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit)) | `t3lab-revit-mcp` | Revit 2022–2027 with its add-in | `%APPDATA%\T3LabRevit\bridge.py` |
 | T3Lab CAD MCP ([t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad)) | `t3lab-autocad` | AutoCAD / Civil 3D 2022–2027 with its add-in | `%APPDATA%\T3LabCAD\bridge.py` |
+| T3Lab SketchUp MCP ([t3lab_mcp-sketchup](https://github.com/thanhtranarch/t3lab_mcp-sketchup)), **not released yet** | `t3lab-sketchup` | SketchUp for Windows with the T3Lab SketchUp extension (`.rbz`, Extension Manager) | `%APPDATA%\T3LabSketchUp\bridge.py` |
+| T3Lab Archicad MCP ([t3lab_mcp-archicad](https://github.com/thanhtranarch/t3lab_mcp-archicad)), **not released yet** | `t3lab-archicad` | Archicad for Windows with the Tapir add-on (Add-On Manager) and the T3Lab bridge | `%APPDATA%\T3LabArchicad\bridge.py` |
+
+SketchUp and Archicad are listed as **Not released yet**: their repositories have no release, so the row shows what is coming (the bridge, and the part inside the program, which the user installs there) and no install command. A development build of the bridge in that folder, or one chosen with "Bridge elsewhere", still connects. Their tools follow the same rules as Revit and AutoCAD: read tools run at once, tools that change the open model wait for approval, and agents draw in the open model, never by writing SKP or PLN files. Research and the plan for the two repositories: [docs/sketchup-archicad.md](docs/sketchup-archicad.md).
 
 - **Install** in Connections → Revit and AutoCAD add-ins (the pinned release, SHA-256 checked), or with each server's own installer; the row shows the command from its README with a Copy button. The native assistant does not need this entry: the Core talks to the add-ins directly. Connect it here to give external agents the add-in's own `bridge.py`.
 - **Detection is passive:** it looks for the bridge file and a Python (the Revit add-in's embedded `%APPDATA%\T3LabRevit\python\python.exe` first; then `py -3`, `python`, `python3` on PATH, Store aliases last) and runs nothing. States: Not installed, Ready to connect, Connected (with tool count), Error; on Linux and macOS, Windows only.
@@ -553,9 +557,9 @@ pnpm --filter @t3lab/desktop tauri build --config src-tauri/tauri.bundle.conf.js
 - **Per-user install, no admin:** the NSIS installer (`installMode: currentUser`) installs to `%LOCALAPPDATA%`, with no UAC prompt and no PATH change.
 - **Self-contained:** the app ships its own Node runtime (version and checksums pinned in `apps/desktop/src-tauri/runtime.json`), the Core as one file, the `t3lab` CLI, the built web app for phones (`ui/`) and `THIRD_PARTY_NOTICES.txt`. Nothing is downloaded at run time unless you ask (the Revit and AutoCAD add-ins come from their own repositories on your click).
 - **Revit and AutoCAD add-ins:** not in the installer any more (no NSIS hook). Install them in the app (see "Revit and AutoCAD"). An add-in installed by an earlier version (`T3Lab.Revit.addin` with a `T3Lab\<version>` folder in `%APPDATA%\Autodesk\Revit\Addins\<year>`, `T3Lab.AutoCAD.bundle` in `%APPDATA%\Autodesk\ApplicationPlugins`) is not removed by an update: delete those by hand.
-- **Portable:** CI also builds `T3Lab-Harness-portable-win-x64.zip`. Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
+- **Portable:** `T3Lab-Harness-portable-win-x64.zip` (from a release's download page, or `scripts/build-windows.ps1 -Portable`). Unzip and run; the `portable.flag` file keeps all data in a `data` folder next to the exe.
 - **Needs** Microsoft Edge WebView2, which Windows 10/11 normally have.
-- **CI** builds both on pushes to main and on pull requests that are ready for review (not drafts; docs-only changes build nothing), installs the app silently for the current user, smoke-tests the installed Core and CLI and uninstalls it. Get them from the run's artifacts.
+- **CI** builds both on pushes to main and on pull requests that are ready for review (not drafts; docs-only changes build nothing), installs the app silently for the current user, smoke-tests the installed Core and CLI and uninstalls it. The run's only artifact is the installer itself, `T3Lab Harness_<version>_x64-setup.exe`: it downloads as the .exe, not as a zip.
 - **Code signing (Authenticode):** optional, from CI secrets: a PFX certificate or Azure Trusted Signing (docs/release.md, "Code signing" and "Which one to choose": Trusted Signing is not open to companies in Vietnam, so an OV certificate as a PFX or in a cloud HSM). It signs the app exe, the installer and the uninstaller. Without the secrets the build is unsigned and the workflow summary says "unsigned: SmartScreen will warn". **Pull-request builds are always unsigned**; only the release workflow signs.
 - **Licences:** `THIRD_PARTY_NOTICES.txt` in the install folder and **Settings → About → Licences** (searchable, with full texts) list every part that ships (Core, CLI and UI packages, Node.js, uv, fonts) and, separately, what is downloaded on your click (the knowledge worker's Python wheels, ifcopenshell LGPL-3.0 in a separate process, the e5 model, MCP servers, the APS Viewer from Autodesk's CDN). CI fails on a missing licence or a GPL/AGPL one (`node scripts/third-party.mjs check`).
 - **Not yet:** a test on a locked-down company PC.
@@ -582,7 +586,7 @@ $env:T3_DEVTOOLS = "1"; Start-Process (Get-ChildItem *.exe -Exclude uninstall.ex
 
 ## Download and update
 
-Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z` and published on T3Lab's own web host (the repo is private, so not on GitHub Releases). The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
+Releases are built and signed on the release PC with `scripts/release-local.ps1` and attached to a GitHub Release (no GitHub Actions since 2026-12-02); the in-app updater reads T3Lab's own web host. The default host is **Cloudflare R2**; the code names no host, so any S3-compatible bucket works. Setup step by step, the secrets and how to release or roll back are in [docs/release.md](docs/release.md).
 
 - **Download:** the download page (`<host>/index.html`) lists the installer, the portable zip and the offline pack, each with its SHA-256. A release built without the code-signing secrets is unsigned, so **Windows SmartScreen warns on the first install** (More info → Run anyway, after checking the SHA-256); the page says which it is. Even a signed release can get a SmartScreen warning until it has built up reputation.
 - **Update the installed app:** Settings → About and updates → **Check for updates**. If a new version is there you see its notes and **Download and install**. The app checks the update's Ed25519 signature, makes sure no agent run is in progress (or asks you to wait or stop it), closes, installs for your Windows user and starts again. Nothing installs without your click.

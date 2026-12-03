@@ -2,6 +2,11 @@
 //! keeps secrets in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) and checks for updates
 //! only when the user asks (updates.rs). Logs and the DevTools switch: diagnostics.rs.
 //! See docs/architecture.md sections 3.1 and 9.1.
+//!
+//! The Core owns everything that runs; the window only shows it. Closing the window while runs
+//! are going hides it to the tray (setting `keepRunning`, in `ui-shell.json`), and "Quit" in the
+//! tray menu stops the Core with its agents and MCP servers. A Core that exits on its own after it
+//! was ready is restarted (1 s, 3 s, 10 s; at most 3 times in 5 minutes) with the same UI token.
 
 mod core_process;
 mod diagnostics;
@@ -12,20 +17,28 @@ mod policy;
 mod updates;
 pub mod sandbox;
 
-use core_process::{CoreEndpoint, CoreProcess};
-use serde::Serialize;
+use core_process::{CoreEndpoint, CoreProcess, Reuse};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 
 /// Where the Core start-up is. The window opens at once; the Core starts on a background thread,
 /// so the main thread (which WebView2 needs to show the page) is never blocked by it.
+/// Sent to the UI as the `core-status` event whenever it changes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum CoreStatus {
     Starting,
     Ready { endpoint: CoreEndpoint },
+    /// The Core exited on its own after it was ready; a new one starts after a short wait.
+    Restarting { attempt: u32, reason: String },
     Failed { error: String },
 }
 
@@ -33,43 +46,148 @@ pub(crate) struct AppState {
     core: Mutex<Option<CoreProcess>>,
     status: Mutex<CoreStatus>,
     changed: Condvar,
+    /// Bumped by every start and every stop. The exit of an older Core, or a restart planned for
+    /// it, is ignored once the number moved on: only a Core that stopped on its own is restarted.
+    generation: Mutex<u64>,
+    /// When the Core was restarted after it stopped on its own.
+    restarts: Mutex<Vec<Instant>>,
 }
 
 /// How long `core_endpoint` waits for a start in progress (the start itself gives up after 60 s).
 const ENDPOINT_WAIT: Duration = Duration::from_secs(90);
+/// Waits before the 1st, 2nd and 3rd restart of a Core that stopped on its own.
+const RESTART_DELAYS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10)];
+/// Restarts count within this window; past `RESTART_DELAYS.len()` of them the Core stays stopped.
+const RESTART_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 fn set_status(handle: &AppHandle, status: CoreStatus) {
     let state = handle.state::<AppState>();
     if let Ok(mut s) = state.status.lock() {
-        *s = status;
+        *s = status.clone();
     }
     state.changed.notify_all();
+    let _ = handle.emit("core-status", &status);
+}
+
+/// The wait before the next restart and its number (1-based), or None when the Core restarted
+/// too often lately. Records the restart in `history` (instants of earlier restarts).
+pub fn restart_delay(history: &mut Vec<Instant>, now: Instant) -> Option<(u32, Duration)> {
+    history.retain(|t| now.saturating_duration_since(*t) < RESTART_WINDOW);
+    let delay = *RESTART_DELAYS.get(history.len())?;
+    history.push(now);
+    Some((history.len() as u32, delay))
+}
+
+/// A new generation: what an older start, stop or exit does from now on is ignored.
+fn next_generation(handle: &AppHandle) -> u64 {
+    let state = handle.state::<AppState>();
+    let mut g = state.generation.lock().unwrap_or_else(|e| e.into_inner());
+    *g += 1;
+    *g
+}
+
+fn generation(handle: &AppHandle) -> u64 {
+    *handle.state::<AppState>().generation.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Starts the Core on a background thread and records the result in `AppState`.
 fn start_core_in_background(handle: AppHandle) {
     set_status(&handle, CoreStatus::Starting);
-    std::thread::spawn(move || match CoreProcess::start(&handle) {
-        Ok(core) => {
-            diagnostics::info(&format!("Core listening on 127.0.0.1:{}", core.endpoint.port));
-            let endpoint = core.endpoint.clone();
-            if let Ok(mut c) = handle.state::<AppState>().core.lock() {
-                *c = Some(core);
+    launch(handle, Reuse::default(), None);
+}
+
+/// Starts a Core. `restart`: the restart number when this replaces a Core that stopped on its own.
+fn launch(handle: AppHandle, reuse: Reuse, restart: Option<u32>) {
+    let gen = next_generation(&handle);
+    std::thread::spawn(move || {
+        let on_exit = {
+            let handle = handle.clone();
+            Box::new(move || core_exited(handle, gen))
+        };
+        match CoreProcess::start(&handle, &reuse, on_exit) {
+            Ok(mut core) => {
+                let state = handle.state::<AppState>();
+                let g = state.generation.lock().unwrap_or_else(|e| e.into_inner());
+                if *g != gen {
+                    // Stopped (Quit, Try again) while it was starting.
+                    drop(g);
+                    core.stop();
+                    return;
+                }
+                diagnostics::info(&format!("Core listening on 127.0.0.1:{}", core.endpoint.port));
+                let endpoint = core.endpoint.clone();
+                if let Ok(mut c) = state.core.lock() {
+                    *c = Some(core);
+                }
+                drop(g);
+                set_status(&handle, CoreStatus::Ready { endpoint });
             }
-            set_status(&handle, CoreStatus::Ready { endpoint });
-        }
-        Err(error) => {
-            diagnostics::error(&format!("Core start failed: {error}"));
-            set_status(&handle, CoreStatus::Failed { error });
+            Err(error) => {
+                if generation(&handle) != gen {
+                    return;
+                }
+                diagnostics::error(&format!("Core start failed: {error}"));
+                match restart {
+                    // The port may be taken now: the next try takes any free port.
+                    Some(_) => schedule_restart(handle, Reuse { port: None, ..reuse }, error),
+                    None => set_status(&handle, CoreStatus::Failed { error }),
+                }
+            }
         }
     });
 }
 
-/// Waits while the Core is starting, up to `limit`.
+/// The Core exited after READY. Unless that was asked for (`stop_core`, a newer Core), the
+/// processes it left are ended and a new Core starts with the same token and port.
+fn core_exited(handle: AppHandle, gen: u64) {
+    let state = handle.state::<AppState>();
+    {
+        let mut g = state.generation.lock().unwrap_or_else(|e| e.into_inner());
+        if *g != gen {
+            return;
+        }
+        *g += 1;
+    }
+    let dead = state.core.lock().ok().and_then(|mut c| c.take());
+    // None: it exited right after READY, before `launch` recorded it (`launch` then stops it).
+    let (code, reuse) = match dead {
+        Some(mut dead) => (dead.reap(), Reuse { token: Some(dead.endpoint.token.clone()), port: Some(dead.endpoint.port) }),
+        None => ("right after it started".to_string(), Reuse::default()),
+    };
+    diagnostics::error(&format!("the Core stopped on its own ({code})"));
+    schedule_restart(handle, reuse, format!("The Core stopped ({code})."));
+}
+
+fn schedule_restart(handle: AppHandle, reuse: Reuse, reason: String) {
+    let planned = {
+        let state = handle.state::<AppState>();
+        let mut history = state.restarts.lock().unwrap_or_else(|e| e.into_inner());
+        restart_delay(&mut history, Instant::now())
+    };
+    let Some((attempt, delay)) = planned else {
+        let error = format!("{reason} It stopped {} times in {} minutes, so it is not started again. Use Try again, or restart the app.", RESTART_DELAYS.len(), RESTART_WINDOW.as_secs() / 60);
+        diagnostics::error(&error);
+        set_status(&handle, CoreStatus::Failed { error });
+        return;
+    };
+    diagnostics::info(&format!("restarting the Core in {} s (restart {attempt})", delay.as_secs()));
+    set_status(&handle, CoreStatus::Restarting { attempt, reason });
+    let gen = generation(&handle);
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        // Quit or Try again in the meantime.
+        if generation(&handle) == gen {
+            launch(handle, reuse, Some(attempt));
+        }
+    });
+}
+
+/// Waits while the Core is starting or restarting, up to `limit`.
 fn wait_for_core(handle: &AppHandle, limit: Duration) -> CoreStatus {
     let state = handle.state::<AppState>();
     let Ok(guard) = state.status.lock() else { return CoreStatus::Failed { error: "Core state is poisoned".into() } };
-    let status = match state.changed.wait_timeout_while(guard, limit, |s| *s == CoreStatus::Starting) {
+    let busy = |s: &mut CoreStatus| matches!(s, CoreStatus::Starting | CoreStatus::Restarting { .. });
+    let status = match state.changed.wait_timeout_while(guard, limit, busy) {
         Ok((s, _)) => s.clone(),
         Err(_) => CoreStatus::Failed { error: "Core state is poisoned".into() },
     };
@@ -84,7 +202,7 @@ async fn core_endpoint(app: AppHandle) -> Result<CoreEndpoint, String> {
     match status {
         CoreStatus::Ready { endpoint } => Ok(endpoint),
         CoreStatus::Failed { error } => Err(error),
-        CoreStatus::Starting => Err(format!("The Core is still starting after {} seconds.", ENDPOINT_WAIT.as_secs())),
+        CoreStatus::Starting | CoreStatus::Restarting { .. } => Err(format!("The Core is still starting after {} seconds.", ENDPOINT_WAIT.as_secs())),
     }
 }
 
@@ -99,6 +217,9 @@ fn core_status(app: AppHandle) -> CoreStatus {
 fn core_restart(app: AppHandle) {
     diagnostics::info("Core restart requested by the UI");
     stop_core(&app);
+    if let Ok(mut r) = app.state::<AppState>().restarts.lock() {
+        r.clear();
+    }
     start_core_in_background(app);
 }
 
@@ -118,26 +239,200 @@ fn secret_delete(name: String) -> Result<(), String> {
 }
 
 /// Stops the Core cleanly (its agents and MCP servers with it). Used on exit and before an update installs.
+/// Not restarted: the generation moves on, so its exit is not taken for a crash.
 pub(crate) fn stop_core(handle: &tauri::AppHandle) {
+    next_generation(handle);
     let core = handle.state::<AppState>().core.lock().ok().and_then(|mut c| c.take());
     if let Some(mut core) = core {
         core.stop();
     }
 }
 
+/// What closing the main window does (`keepRunning` in `<data>/ui-shell.json`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeepRunning {
+    /// Hide to the tray while something runs; quit when nothing does.
+    #[default]
+    WhileBusy,
+    /// Always hide to the tray; "Quit" in the tray menu quits.
+    Always,
+    /// Closing the window quits, runs and all.
+    Never,
+}
+
+#[derive(Default, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+struct UiShellSettings {
+    keep_running: KeepRunning,
+}
+
+const UI_SHELL_FILE: &str = "ui-shell.json";
+
+fn ui_shell_path(app: &AppHandle) -> Option<PathBuf> {
+    core_process::data_dir(app).map(|d| d.join(UI_SHELL_FILE))
+}
+
+/// The setting from the file's text; a missing or broken file is the default.
+pub fn keep_running_from_text(text: Option<&str>) -> KeepRunning {
+    text.and_then(|t| serde_json::from_str::<UiShellSettings>(t.trim_start_matches('\u{feff}')).ok()).map(|s| s.keep_running).unwrap_or_default()
+}
+
+fn load_keep_running(app: &AppHandle) -> KeepRunning {
+    keep_running_from_text(ui_shell_path(app).and_then(|p| std::fs::read_to_string(p).ok()).as_deref())
+}
+
+#[tauri::command]
+fn shell_get_keep_running(app: AppHandle) -> KeepRunning {
+    load_keep_running(&app)
+}
+
+#[tauri::command]
+fn shell_set_keep_running(app: AppHandle, value: KeepRunning) -> Result<(), String> {
+    let path = ui_shell_path(&app).ok_or("no data folder")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(&UiShellSettings { keep_running: value }).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    diagnostics::info(&format!("keepRunning set to {value:?}"));
+    Ok(())
+}
+
+/// Whether closing the window leaves the app running in the tray. `busy`: whether runs are going;
+/// None when the Core does not say (before `activeRuns` is in /health), which counts as busy.
+pub fn keep_running_on_close(setting: KeepRunning, busy: Option<bool>) -> bool {
+    match setting {
+        KeepRunning::Always => true,
+        KeepRunning::Never => false,
+        KeepRunning::WhileBusy => busy.unwrap_or(true),
+    }
+}
+
+/// Runs going in the Core, from the body of `/health?runs=1`: `activeRuns` as a count or a list.
+/// None when the field is not there.
+pub fn active_runs_from_health(body: &str) -> Option<usize> {
+    let json = match (body.find('{'), body.rfind('}')) {
+        (Some(a), Some(b)) if b > a => &body[a..=b],
+        _ => return None,
+    };
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    match v.get("activeRuns")? {
+        serde_json::Value::Number(n) => n.as_u64().map(|n| n as usize),
+        serde_json::Value::Array(a) => Some(a.len()),
+        _ => None,
+    }
+}
+
+/// GET on the Core's loopback port; the response body.
+fn local_get(port: u16, path: &str, timeout: Duration) -> std::io::Result<String> {
+    let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), timeout)?;
+    s.set_read_timeout(Some(timeout))?;
+    s.set_write_timeout(Some(timeout))?;
+    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")?;
+    let mut text = String::new();
+    s.read_to_string(&mut text)?;
+    Ok(text.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default())
+}
+
+/// Whether runs are going: Some(false) when no Core is ready (nothing can run), None when the Core
+/// does not say.
+fn core_busy(app: &AppHandle) -> Option<bool> {
+    let status = app.state::<AppState>().status.lock().map(|s| s.clone()).ok()?;
+    let CoreStatus::Ready { endpoint } = status else { return Some(false) };
+    match local_get(endpoint.port, "/health?runs=1", Duration::from_secs(2)) {
+        Ok(body) => active_runs_from_health(&body).map(|n| n > 0),
+        Err(_) => Some(false),
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// "Quit" in the tray: the app exits, and on exit the Core stops with its agents and MCP servers.
+fn quit_app(app: &AppHandle) {
+    diagnostics::info("quit from the tray");
+    app.exit(0);
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open T3Lab Harness", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit T3Lab Harness", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("T3Lab Harness")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_main_window(app),
+            "quit" => quit_app(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Closing the main window: quit, or hide to the tray while runs go on in the Core.
+fn on_main_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    let app = window.app_handle().clone();
+    let setting = load_keep_running(&app);
+    if setting == KeepRunning::Never {
+        return;
+    }
+    api.prevent_close();
+    let _ = window.hide();
+    if setting == KeepRunning::Always {
+        diagnostics::info("window closed: still running in the tray");
+        return;
+    }
+    // Asking the Core takes a moment: not on the main thread.
+    std::thread::spawn(move || {
+        if keep_running_on_close(setting, core_busy(&app)) {
+            diagnostics::info("window closed while runs are going: still running in the tray");
+        } else {
+            diagnostics::info("window closed with nothing running: quitting");
+            app.exit(0);
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     diagnostics::install_panic_hook();
     let app = tauri::Builder::default()
-        .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new() })
+        .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new(), generation: Mutex::new(0), restarts: Mutex::new(Vec::new()) })
         .manage(updates::UpdateState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Folder and file pickers for "Browse…"; the capability allows only `open` (no save, message or ask).
+        .plugin(tauri_plugin_dialog::init())
         .on_page_load(|webview, payload| {
             let what = match payload.event() {
                 PageLoadEvent::Started => "started",
                 PageLoadEvent::Finished => "finished",
             };
             diagnostics::info(&format!("page load {what} in '{}': {}", webview.label(), payload.url()));
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    on_main_close(window, api);
+                }
+            }
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -157,10 +452,22 @@ pub fn run() {
             let devtools = diagnostics::devtools_allowed(env, &diagnostics::load_settings(&handle));
             app.manage(diagnostics::DevtoolsState(devtools));
             let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("tauri.conf.json has no \"main\" window")?;
-            let window = WebviewWindowBuilder::from_config(&handle, &config)?.devtools(devtools).build()?;
+            // Windows: no system title bar. The app's own 44 px title bar (DESIGN.md "Layout") is the
+            // drag area and has the minimise / maximise / close buttons, so the logo and name show once
+            // and the bar has the app's colours. Resizing and the window shadow stay (Tauri keeps both
+            // for an undecorated window on Windows). macOS and Linux keep their system title bar.
+            let window = WebviewWindowBuilder::from_config(&handle, &config)?
+                .devtools(devtools)
+                .decorations(!cfg!(target_os = "windows"))
+                .build()?;
             diagnostics::info(&format!("window created; DevTools {}", if devtools { "allowed" } else { "off" }));
             if env {
                 window.open_devtools();
+            }
+
+            // The tray keeps the app (and the Core's runs) going after the window closes.
+            if let Err(e) = build_tray(app) {
+                diagnostics::warn(&format!("no tray icon: {e}"));
             }
 
             // Never on the main thread: WebView2 cannot show the page while it is blocked.
@@ -174,6 +481,8 @@ pub fn run() {
             secret_set,
             secret_exists,
             secret_delete,
+            shell_get_keep_running,
+            shell_set_keep_running,
             diagnostics::diag_info,
             diagnostics::diag_set_devtools,
             diagnostics::diag_open_devtools,
@@ -209,6 +518,8 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     fn config() -> serde_json::Value {
         serde_json::from_str(include_str!("../tauri.conf.json")).unwrap()
     }
@@ -247,8 +558,64 @@ mod tests {
         assert!(directive("script-src").contains("'wasm-unsafe-eval'"));
     }
 
+    /// "Browse…" opens the native folder picker: the dialog plugin, with only its open command allowed.
+    #[test]
+    fn the_ui_may_open_the_folder_picker_and_nothing_else_of_the_dialog_plugin() {
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert!(perms.contains(&"dialog:allow-open"), "{perms:?}");
+        assert!(!perms.iter().any(|p| *p == "dialog:default" || *p == "dialog:allow-save"), "{perms:?}");
+    }
+
     #[test]
     fn the_ui_is_embedded_from_the_vite_build() {
         assert_eq!(config()["build"]["frontendDist"], "../dist");
+    }
+
+    #[test]
+    fn a_core_that_stops_on_its_own_restarts_after_1_3_and_10_seconds_then_stays_stopped() {
+        let t0 = Instant::now();
+        let mut h = Vec::new();
+        assert_eq!(restart_delay(&mut h, t0), Some((1, Duration::from_secs(1))));
+        assert_eq!(restart_delay(&mut h, t0 + Duration::from_secs(20)), Some((2, Duration::from_secs(3))));
+        assert_eq!(restart_delay(&mut h, t0 + Duration::from_secs(60)), Some((3, Duration::from_secs(10))));
+        assert_eq!(restart_delay(&mut h, t0 + Duration::from_secs(120)), None);
+        // Restarts older than 5 minutes no longer count: at 5:30 only the one at 1:00 does.
+        assert_eq!(restart_delay(&mut h, t0 + Duration::from_secs(5 * 60 + 30)), Some((2, Duration::from_secs(3))));
+        let mut h = Vec::new();
+        restart_delay(&mut h, t0);
+        assert_eq!(restart_delay(&mut h, t0 + Duration::from_secs(11 * 60)), Some((1, Duration::from_secs(1))));
+    }
+
+    #[test]
+    fn closing_the_window_keeps_the_app_while_runs_go_by_default() {
+        assert_eq!(keep_running_from_text(None), KeepRunning::WhileBusy);
+        assert_eq!(keep_running_from_text(Some("not json")), KeepRunning::WhileBusy);
+        assert_eq!(keep_running_from_text(Some(r#"{"keepRunning":"always"}"#)), KeepRunning::Always);
+        assert_eq!(keep_running_from_text(Some("\u{feff}{\"keepRunning\":\"never\"}")), KeepRunning::Never);
+        assert_eq!(keep_running_from_text(Some(r#"{"keepRunning":"sometimes"}"#)), KeepRunning::WhileBusy);
+        assert_eq!(serde_json::to_string(&KeepRunning::WhileBusy).unwrap(), "\"whileBusy\"");
+
+        assert!(keep_running_on_close(KeepRunning::WhileBusy, Some(true)));
+        assert!(!keep_running_on_close(KeepRunning::WhileBusy, Some(false)));
+        // A Core that does not report its runs yet: as if something runs.
+        assert!(keep_running_on_close(KeepRunning::WhileBusy, None));
+        assert!(keep_running_on_close(KeepRunning::Always, Some(false)));
+        assert!(!keep_running_on_close(KeepRunning::Never, Some(true)));
+    }
+
+    #[test]
+    fn reads_the_active_runs_from_health() {
+        assert_eq!(active_runs_from_health(r#"{"ok":true,"version":"0.2.0"}"#), None);
+        assert_eq!(active_runs_from_health(r#"{"ok":true,"activeRuns":2}"#), Some(2));
+        assert_eq!(active_runs_from_health(r#"{"ok":true,"activeRuns":[{"runId":"a"}]}"#), Some(1));
+        assert_eq!(active_runs_from_health("2b\r\n{\"ok\":true,\"activeRuns\":0}\r\n0\r\n\r\n"), Some(0));
+        assert_eq!(active_runs_from_health(""), None);
+    }
+
+    #[test]
+    fn the_core_status_names_the_restart_for_the_ui() {
+        let s = serde_json::to_value(CoreStatus::Restarting { attempt: 2, reason: "The Core stopped.".into() }).unwrap();
+        assert_eq!(s, serde_json::json!({ "state": "restarting", "attempt": 2, "reason": "The Core stopped." }));
     }
 }

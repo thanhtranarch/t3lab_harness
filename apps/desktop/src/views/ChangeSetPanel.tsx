@@ -25,8 +25,8 @@ function itemState(i: FileChangeItem): [string, string] {
   return [cls, t(key)];
 }
 
-/** The text diff of one item: changed lines with 3 lines around them. */
-function Diff({ content }: { content: ChangeItemContent }) {
+/** The text diff of one item: changed lines with 3 lines around them (also skill proposals). */
+export function Diff({ content }: { content: ChangeItemContent }) {
   const t = useT();
   const rows = useMemo(() => diffHunks(lineDiff(content.before, content.after)), [content]);
   if (content.before === content.after) return <p className="t3-faint hint">{t("cs.noChange")}</p>;

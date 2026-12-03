@@ -175,7 +175,7 @@ describe("Builder script tools", () => {
     expect(loud).toMatchObject({ ok: false, error: "size" });
   });
 
-  it.skipIf(process.platform === "win32")("kills the script and the processes it started at the time limit", async () => {
+  it("kills the script and the processes it started at the time limit", async () => {
     const marker = join(mkdtempSync(join(tmpdir(), "t3-utool-kill-")), "child-ran");
     const code = `
       import { spawn } from "node:child_process";
@@ -252,10 +252,11 @@ describe("Builder tools store, tool server and permissions", () => {
     };
     expect(decide("user__echo")).toBe("ask");
     expect(decide("user__calc")).toBe("ask");
-    perms.setMode("auto-writes");
-    expect(decide("user__calc")).toBe("ask");
     perms.addRule({ effect: "allow", scope: "global", tool: "user__calc" });
     expect(decide("user__calc")).toBe("allow");
+    // Auto-approve has no exceptions: execute runs too.
+    perms.setMode("auto-approve");
+    expect(decide("user__echo")).toBe("allow");
   });
 
   it("the Builder RPCs are for the UI token only, never the CLI or a device", () => {

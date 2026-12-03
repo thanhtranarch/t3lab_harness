@@ -6,6 +6,9 @@ import type {
   PermissionWhy,
   MemoryProposedPayload,
   MemoryRejectedPayload,
+  SkillProposal,
+  SkillProposedPayload,
+  SkillResolvedPayload,
   MemoryWritePayload,
   OrchestrationStatus,
   GroupEndReason,
@@ -39,10 +42,12 @@ import type {
   ModelQueuedPayload,
   ModelResponsePayload,
   PermissionRequestedPayload,
+  PermissionModeChangedPayload,
   PermissionResolvedPayload,
   RunFailedPayload,
   RunFinishedPayload,
   RunStartedPayload,
+  AgentStatusPayload,
   RunSummary,
   ToolCallPayload,
   ToolResultPayload,
@@ -77,6 +82,8 @@ export interface ThreadTool {
   via?: string;
   /** A remote A2A caller started the run (9.8): only Allow once / Deny. */
   remote?: { caller: string; agent: string };
+  /** The call asks every time (9.3): the card offers only Allow once / Deny. */
+  alwaysAsk?: boolean;
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
   /** Code Mode: the harness__code_run call whose script made this call. */
@@ -173,6 +180,13 @@ export interface ThreadProposal {
   status: "proposed" | "accepted" | "rejected";
 }
 
+/** An agent's (or the learning review's) skill proposal and what the user did with it. */
+export interface ThreadSkillProposal {
+  proposal: SkillProposal;
+  via?: string;
+  status: SkillProposal["status"];
+}
+
 export interface ThreadMessage {
   id: string;
   role: "user" | "assistant";
@@ -211,6 +225,8 @@ export interface ThreadMessage {
   orchestrationId?: string;
   /** A card row: an agent's memory proposal (id in ThreadState.proposals). */
   proposalId?: string;
+  /** A card row: a skill proposal (id in ThreadState.skillProposals). */
+  skillProposalId?: string;
 }
 
 export interface ThreadState {
@@ -223,6 +239,16 @@ export interface ThreadState {
     messageId?: string;
     /** Set while the run's model request waits in a local server's queue (4.5). */
     queued?: { server: string; ahead: number };
+    /** When the run started (ms), for the elapsed time while nothing has arrived yet. */
+    startedAt?: number;
+    /** An external agent's program and session are still starting. */
+    starting?: boolean;
+    /**
+     * An external agent's last "still working" report: the action that is still open (`name`),
+     * or none when the agent has gone quiet, and when that began (ms). Any other event of the
+     * run clears it.
+     */
+    working?: { name?: string; since: number };
   };
   /** The last model.response, until the assistant message it belongs to arrives. */
   pendingTiming?: ThreadMessage["timing"];
@@ -248,9 +274,13 @@ export interface ThreadState {
   orchestrations: Record<string, ThreadOrchestration>;
   /** Memory proposals of agents (Hub 2), by memory id. */
   proposals: Record<string, ThreadProposal>;
+  /** The latest change of the chat's permission mode during a run (Auto-approve's circuit breaker). */
+  modeChange?: PermissionModeChangedPayload & { seq?: number };
+  /** Skill proposals of agents and the learning review (11), by proposal id. */
+  skillProposals?: Record<string, ThreadSkillProposal>;
 }
 
-export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {} };
+export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {}, skillProposals: {} };
 
 /** A note or card row in the chat (not a message). */
 const row = (id: string, e: BusEvent, patch: Partial<ThreadMessage>): ThreadMessage => ({ id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, ...(e.runId ? { runId: e.runId } : {}), ...patch });
@@ -319,7 +349,12 @@ export function runCards(state: ThreadState, childEvents: readonly BusEvent[] = 
 
 /** Keeps the stored events of runs, then folds the event into the chat state. */
 export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
-  const next = foldThread(state, e);
+  let next = foldThread(state, e);
+  // Something else of the run arrived: the "still working" line is out of date.
+  if (next.activeRun?.working && e.type !== "agent.status" && e.runId === next.activeRun.runId) {
+    const { working: _w, ...run } = next.activeRun;
+    next = { ...next, activeRun: run };
+  }
   if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
   return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
 }
@@ -464,9 +499,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as PermissionRequestedPayload;
       // A delegated agent's request: its tool row is in the child chat, the card is here.
       if (p.via && !state.tools[p.callId]) {
-        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}) } } };
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) });
+    }
+    case "permission.mode": {
+      const p = e.payload as PermissionModeChangedPayload;
+      return { ...state, modeChange: { ...p, seq: e.seq } };
     }
     case "agent.delegated": {
       const p = e.payload as AgentDelegatedPayload;
@@ -515,7 +554,16 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as RunStartedPayload;
       const { lastError: _drop, ...rest } = state;
       // An external agent has no model of ours: label the run with the agent's name.
-      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "" }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
+      return { ...rest, activeRun: { runId: e.runId ?? "", model: p.model ?? e.to?.label ?? "", startedAt: Date.parse(e.ts) || Date.now() }, lastRun: p, ...(p.parent ? { parent: p.parent } : {}) };
+    }
+    case "agent.status": {
+      const p = e.payload as AgentStatusPayload;
+      if (!state.activeRun || (e.runId && e.runId !== state.activeRun.runId)) return state;
+      if (p.state === "working") {
+        const since = (Date.parse(e.ts) || Date.now()) - (p.elapsedMs ?? 0);
+        return { ...state, activeRun: { ...state.activeRun, working: { ...(p.tool ? { name: p.tool.name } : {}), since } } };
+      }
+      return { ...state, activeRun: { ...state.activeRun, starting: p.state === "starting" } };
     }
     case "run.finished":
     case "run.failed":
@@ -659,6 +707,18 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const id = (e.payload as MemoryRejectedPayload).memoryId;
       const cur = state.proposals[id];
       return cur ? { ...state, proposals: { ...state.proposals, [id]: { ...cur, status: "rejected" } } } : state;
+    }
+    case "skill.proposed": {
+      const p = e.payload as SkillProposedPayload;
+      const all = state.skillProposals ?? {};
+      if (all[p.proposal.id]) return state;
+      const sp: ThreadSkillProposal = { proposal: p.proposal, ...(p.via ? { via: p.via.label } : {}), status: "proposed" };
+      return { ...state, skillProposals: { ...all, [p.proposal.id]: sp }, messages: [...state.messages, row(`skp:${p.proposal.id}`, e, { skillProposalId: p.proposal.id })] };
+    }
+    case "skill.resolved": {
+      const p = e.payload as SkillResolvedPayload;
+      const cur = state.skillProposals?.[p.proposalId];
+      return cur ? { ...state, skillProposals: { ...state.skillProposals, [p.proposalId]: { ...cur, status: p.status } } } : state;
     }
     case "changeset.updated":
     case "changeset.applied":

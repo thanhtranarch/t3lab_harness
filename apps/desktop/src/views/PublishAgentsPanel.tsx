@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
+import { Lead } from "./Sections";
 
 const when = (iso: string) => formatDate(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
 const WHERE: Record<A2aPublishStatus["endpoints"][number]["where"], MessageKey> = { "this-pc": "publish.whereThisPc", lan: "publish.whereLan", tailscale: "publish.whereTailscale" };
@@ -136,7 +137,7 @@ export function PublishAgentsPanel() {
 
   return (
     <div className="publish-panel">
-      <p className="t3-muted lead">{t("publish.lead")}</p>
+      <Lead text={t("publish.lead")} />
       <PolicyNote state={policy} show={!s.allowed}>{t("publish.policyOff")}</PolicyNote>
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <label className="agent-check">

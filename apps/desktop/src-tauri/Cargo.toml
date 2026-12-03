@@ -1,6 +1,6 @@
 [package]
 name = "t3lab-harness"
-version = "0.1.0"
+version = "0.2.0"
 description = "T3Lab Harness desktop shell"
 edition = "2021"
 rust-version = "1.90"
@@ -14,11 +14,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # devtools: DevTools in release builds, only when allowed (T3_DEVTOOLS=1 or Settings → Diagnostics).
-tauri = { version = "2", features = ["devtools"] }
+# tray-icon: the tray icon that keeps the app (and its runs) going after the window closes (lib.rs).
+tauri = { version = "2", features = ["devtools", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 tauri-plugin-updater = "=2.14.1"
+# The native folder and file pickers behind "Browse…" (FolderField in the UI).
+tauri-plugin-dialog = "~2.8.4"
 # The same reqwest as tauri-plugin-updater: extra root certificates for the updater (src/netcfg.rs).
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
 # Offline pack checks (src/offline.rs): the same crates and versions tauri-plugin-updater uses.

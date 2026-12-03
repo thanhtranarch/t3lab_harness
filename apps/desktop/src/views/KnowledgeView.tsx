@@ -1,12 +1,16 @@
-import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval, type Project } from "@t3lab/protocol";
+import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval } from "@t3lab/protocol";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { formatDate, type MessageKey, useT } from "../i18n";
 import { useCore } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
 import { VectorMapSection } from "./KnowledgeMap";
 import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
+import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
+import { NoFolderNote } from "./ProjectBar";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -168,11 +172,11 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
         {mode === "agent" && away && ` ${t("kb.awayLead", { to: away.label })}`}
       </p>
       <form className="kb-search" onSubmit={(e) => (e.preventDefault(), void search())}>
-        <div className="t3-seg" role="group" aria-label={t("kb.searchMode")}>
+        <Segmented label={t("kb.searchMode")}>
           <button type="button" aria-pressed={mode === "agent"} onClick={() => setMode("agent")}>{t("kb.asAgent")}</button>
           {kb.embedding && <button type="button" aria-pressed={mode === "hybrid"} onClick={() => setMode("hybrid")}>{t("kb.hybrid")}</button>}
           <button type="button" aria-pressed={mode === "keyword"} onClick={() => setMode("keyword")}>{t("kb.keyword")}</button>
-        </div>
+        </Segmented>
         <input className="t3-input" type="search" placeholder={t("kb.searchPh")} aria-label={t("kb.searchAria")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? t("kb.searching") : t("common.search")}</button>
       </form>
@@ -242,7 +246,7 @@ function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: Knowl
   return (
     <>
       <h2 className="t3-title section">{t("kb.webPages")}</h2>
-      <p className="t3-muted lead">{t("kb.webLead")}</p>
+      <Lead text={t("kb.webLead")} />
       <form className="kb-url" onSubmit={(e) => (e.preventDefault(), void add())}>
         <input className="t3-input" type="url" placeholder="https://…" aria-label={t("kb.webAddr")} value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!url.trim() || busy}>{busy ? t("kb.fetching") : t("kb.addPage")}</button>
@@ -399,32 +403,18 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
 export function KnowledgeView() {
   const t = useT();
   const core = useCore();
-  const { projectId, setProjectId } = useAppState();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [bases, setBases] = useState<KnowledgeBase[]>();
+  const { projectId, project } = useAppState();
+  // The last known list at once (read at start), asked again in the background.
+  const kbList = useCoreData("knowledge.list", projectId ? { projectId } : undefined);
+  const bases = kbList.data;
+  const setBases = kbList.set;
   const [selected, setSelected] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [actionError, setError] = useState<string>();
+  const error = actionError ?? kbList.error;
   const [newName, setNewName] = useState<string>();
 
-  useEffect(() => {
-    core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core]);
-  useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
-  }, [projects, projectId, setProjectId]);
-  const project = projects.find((p) => p.id === projectId);
-
-  const load = useCallback(() => {
-    if (!projectId) return Promise.resolve();
-    return core.call("knowledge.list", { projectId }).then((b) => {
-      setBases(b);
-      setError(undefined);
-    }, (e: Error) => setError(e.message));
-  }, [core, projectId]);
-  useEffect(() => {
-    setBases(undefined);
-    void load();
-  }, [load]);
+  const refreshList = kbList.refresh;
+  const load = useCallback(() => refreshList().then((b) => { if (b) setError(undefined); }), [refreshList]);
 
   const kb = bases?.find((b) => b.id === selected) ?? bases?.[0];
   // Documents are read in the background: refresh while any is waiting or being read.
@@ -451,25 +441,16 @@ export function KnowledgeView() {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const replace = (next: KnowledgeBase) => setBases((cur) => cur?.map((b) => (b.id === next.id ? next : b)));
+  const replace = (next: KnowledgeBase) => setBases((cur) => (cur ?? []).map((b) => (b.id === next.id ? next : b)));
 
   return (
     <>
-      <aside className="side t3-tile" aria-label={t("kb.bases")}>
-        <div className="proj">
-          <div className="side-head">
-            <span className="t3-label">{t("kb.bases")}</span>
-            <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
-              <i className="codicon codicon-add" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="proj-body">
-            <select className="t3-select" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
+      <aside className="side side--list t3-tile" aria-label={t("kb.bases")}>
+        <div className="side-head">
+          <span className="t3-label">{t("kb.bases")}</span>
+          <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
+            <i className="codicon codicon-add" aria-hidden="true" />
+          </button>
         </div>
         <div className="side-body">
           {bases?.length === 0 && <p className="t3-muted side-empty">{t("kb.noBases")}</p>}
@@ -500,7 +481,7 @@ export function KnowledgeView() {
           <div className="empty-view">
             <div>
               <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <p className="t3-muted">{t("kb.noFolder")}</p>
+              <NoFolderNote text={t("kb.noFolder")} />
             </div>
           </div>
         )}
@@ -529,7 +510,7 @@ export function KnowledgeView() {
           <div className="empty-view">
             <div>
               <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <p className="t3-muted">{t("kb.noBasesYet")}</p>
+              <Lead text={t("kb.noBasesYet")} />
               <p><button className="t3-btn t3-btn--primary" onClick={() => setNewName("")}>{t("kb.newKb")}</button></p>
             </div>
           </div>

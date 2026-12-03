@@ -145,17 +145,4 @@ describe("offline pack", () => {
     for (const f of m.files) assert.match(f.sha256, /^[0-9a-f]{64}$/);
   });
 
-  it("the release workflow publishes beta and stable separately and builds the offline pack", () => {
-    const wf = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-    assert.match(wf, /scripts\/offline-pack\.mjs/);
-    assert.match(wf, /scripts\/offline-knowledge\.mjs/);
-    assert.match(wf, /tauri signer sign "[^"]*SHA256SUMS\.txt"/);
-    assert.match(wf, /case "\$v" in \*-\*\) echo "channel=beta"/);
-    assert.match(wf, /--channel "\$CHANNEL"/);
-    assert.match(wf, /sub="beta\/"/);
-    // No action that the workflow did not use before (new ones would have to be pinned to a full SHA). Local
-    // workflows are ours; release-unix.yml uses only actions the Windows build action already uses.
-    const used = new Set([...wf.matchAll(/uses:\s*([^\s#@]+)/g)].map((m) => m[1]));
-    assert.deepEqual([...used].sort(), ["./.github/actions/windows-build", "./.github/workflows/release-unix.yml", "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact"]);
-  });
 });

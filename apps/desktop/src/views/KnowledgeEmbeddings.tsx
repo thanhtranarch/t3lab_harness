@@ -17,6 +17,7 @@ import { useCore } from "../core/useCore";
 import { LocalModelInstall } from "./KnowledgeSettings";
 import { whereLabel } from "../i18n/labels";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /** The built-in model (multilingual-e5-small in the Python worker) shows as one more "server". */
 const BUILTIN: ProviderAccount = { id: LOCAL_EMBEDDING_ACCOUNT, kind: "openai-compatible", label: "On this PC (built-in)", credential: "local", where: "this-pc" };
@@ -162,7 +163,7 @@ export function EmbeddingSection({ kb, onChange }: { kb: KnowledgeBase; onChange
     <>
       <h2 className="t3-title section">{t("emb.byMeaning")}</h2>
       {!e ? (
-        <p className="t3-muted lead">{t("emb.keywordOnlyLead")}</p>
+        <Lead text={t("emb.keywordOnlyLead")} />
       ) : (
         <>
           <dl className="kb-embed-facts">

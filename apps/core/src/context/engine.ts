@@ -13,16 +13,23 @@ import {
   UNKNOWN_WINDOW,
   adaptiveKeepTurns,
   attachmentLimits,
+  loadedTools,
+  planToolLoading,
+  cosine,
+  memoryChars,
   modelKeyOf,
+  selectMemories,
   pdfProviderLimits,
   toolsWindowWarning,
   withProviderDefaults,
   type Actor,
+  type BusEvent,
   type ChangeSet,
   type ChatMessage,
   type ContextCompactedPayload,
   type ContextSettings,
   type ContextSnapshot,
+  type MemorySelection,
   type MessageAttachment,
   type ModelInfo,
   type ProviderAdapter,
@@ -33,7 +40,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { NativeSettings } from "../agents/native.js";
-import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type Turn } from "./assembly.js";
+import { CHARS_PER_TOKEN, HISTORY_EVENT_TYPES, assemble, estimateMessage, eventToMessage, extractSummary, transcript, turnsFromEvents, type Assembled, type ToolIndexInfo, type Turn } from "./assembly.js";
 import { materialize } from "./native.js";
 import type { BlobStore } from "../composer/blobs.js";
 import type { ResolveLimits } from "../composer/attachments.js";
@@ -88,7 +95,26 @@ export interface ContextDeps {
   blobs?: BlobStore;
   /** The skills index of a project (one line per skill), offered with the skills.use tool. */
   skillIndex?: (projectId: string | null) => string | undefined;
+  /** The tools a project uses most, most used first (always loaded when tools load on demand). */
+  frequentTools?: (projectId: string | null) => string[];
+  /**
+   * Vectors from the project's own local embedding model (a knowledge base's, on this PC or the
+   * LAN), for memory retrieval (7.3). Without it, or when it gives none: keyword overlap.
+   */
+  embed?: (projectId: string, texts: string[], kind: "query" | "passage", signal?: AbortSignal) => Promise<{ model: string; vectors: number[][] } | undefined>;
 }
+
+/** The text of the newest user message: what memories are ranked against (7.3). */
+export function lastUserText(turns: readonly Turn[]): string {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const m = turns[i]!.messages.find((x) => x.role === "user");
+    if (m) return m.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").slice(0, 4000);
+  }
+  return "";
+}
+
+/** Memory vectors kept per model, memory and version. */
+const MAX_MEMORY_VECTORS = 4000;
 
 /** The window in use and where it came from. "assumed": the provider did not say; UNKNOWN_WINDOW was used. */
 export interface WindowInfo {
@@ -113,8 +139,44 @@ export interface PrepareInput {
   instructions?: string;
   toolResultChars?: number;
   tools?: ToolSpec[];
+  /** Tools on demand: the index sent with the tools. */
+  toolIndex?: ToolIndexInfo;
   signal?: AbortSignal;
 }
+
+interface BuildOptions {
+  instructions?: string;
+  toolResultChars?: number;
+  tools?: ToolSpec[];
+  toolIndex?: ToolIndexInfo;
+  pending?: MessageAttachment[];
+  nativePdf?: boolean;
+  memories?: MemorySelection;
+  /** Tool results older than the last steps cut to this many characters (to fit the window). */
+  oldToolResultChars?: number;
+  /** The skills index to use (a run's cached one); else the project's, read now. */
+  skillIndex?: (projectId: string | null) => string | undefined;
+}
+
+/**
+ * What one run keeps between its model steps, so a step does not read the whole chat from
+ * SQLite again, scan the skill folders again or embed the same question again.
+ */
+interface RunCache {
+  conversationId: string;
+  /** Highest seq read so far. */
+  seq: number;
+  /** History events and context.compacted events, oldest first. */
+  events: BusEvent[];
+  skills: Map<string, string | undefined>;
+  query?: { key: string; model: string; vector: number[] };
+}
+
+/** Runs whose cache is kept (the newest ones). */
+const MAX_RUN_CACHES = 16;
+
+/** Characters an old tool result is cut to when a request would not fit, largest first (each the same every step, for the prompt cache). */
+export const FIT_CUT_LADDER = [8_000, 2_000, 500] as const;
 
 interface ConvState {
   project?: string;
@@ -122,14 +184,58 @@ interface ConvState {
   summary?: string;
   coversToSeq: number;
   turns: Turn[];
+  /** Tools the chat called or loaded, summarised turns too (tools on demand stay loaded). */
+  used: Set<string>;
 }
 
 export class ContextEngine {
   /** Model info per account and model, from listModels (null: the provider does not list it). */
   private readonly models = new Map<string, ModelInfo | null>();
   private readonly snapshots = new Map<string, ContextSnapshot>();
+  private readonly memVectors = new Map<string, number[]>();
+  private readonly runs = new Map<string, RunCache>();
 
   constructor(private readonly d: ContextDeps) {}
+
+  /** Pinned + top-k within the memory budget (7.3): keyword overlap, or the embedding scores when given. */
+  selectMemories(projectId: string | null, query: string, scores?: ReadonlyMap<string, number>): MemorySelection {
+    const set = this.d.settings();
+    return selectMemories(this.d.memories.active(projectId), query, { topK: set.memoryTopK, capChars: set.memoryCapChars, ...(scores ? { scores } : {}) });
+  }
+
+  /**
+   * Similarity of each unpinned memory to the newest message, from the project's local embedding
+   * model; undefined when everything fits anyway, there is no such model, or it fails.
+   */
+  private async memoryScores(s: ConvState, signal?: AbortSignal, cache?: RunCache): Promise<Map<string, number> | undefined> {
+    if (!this.d.embed || !s.projectId) return undefined;
+    const set = this.d.settings();
+    const all = this.d.memories.active(s.projectId);
+    const rest = all.filter((m) => !m.pinned);
+    if (rest.length <= set.memoryTopK && memoryChars(all) <= set.memoryCapChars) return undefined;
+    const query = lastUserText(s.turns);
+    if (!query.trim()) return undefined;
+    try {
+      // The question is the same for every step of a run: embedded once.
+      const qkey = `${s.projectId}|${query}`;
+      let q: { model: string; vectors: number[][] } | undefined = cache?.query?.key === qkey ? { model: cache.query.model, vectors: [cache.query.vector] } : undefined;
+      q ??= await this.d.embed(s.projectId, [query], "query", signal);
+      const qv = q?.vectors[0];
+      if (!q || !qv?.length) return undefined;
+      if (cache) cache.query = { key: qkey, model: q.model, vector: qv };
+      const key = (m: { id: string; updatedAt: string }) => `${q.model}|${m.id}|${m.updatedAt}`;
+      const missing = rest.filter((m) => !this.memVectors.has(key(m)));
+      if (missing.length) {
+        const v = await this.d.embed(s.projectId, missing.map((m) => m.body), "passage", signal);
+        if (!v || v.model !== q.model) return undefined;
+        missing.forEach((m, i) => this.memVectors.set(key(m), v.vectors[i]!));
+        while (this.memVectors.size > MAX_MEMORY_VECTORS) this.memVectors.delete(this.memVectors.keys().next().value!);
+      }
+      return new Map(rest.map((m) => [m.id, cosine(qv, this.memVectors.get(key(m)) ?? [])]));
+    } catch {
+      return undefined;
+    }
+  }
 
   /** Caches a model list the UI just asked for, so the meter and the limits need no call of their own. */
   rememberModels(accountId: string, models: ModelInfo[]): void {
@@ -187,7 +293,7 @@ export class ContextEngine {
     if (!l.window) return undefined;
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: l.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: l.nativePdf });
     const lim = attachmentLimits({ window: l.window, usedTokens: a.tokens, assumed: l.source === "assumed", share: l.attachmentShare, fileShare: l.attachmentShare / 2 });
     return { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, window: l.window, ...(l.pdf ? { nativePdf: l.pdf } : {}) };
   }
@@ -198,32 +304,72 @@ export class ContextEngine {
     return adaptiveKeepTurns(turns.map((t) => t.messages.reduce((n, m) => n + estimateMessage(m), 0)), window, { share: set.keepShare, min: set.keepTurns });
   }
 
-  private load(conversationId: string | undefined, projectId: string | undefined): ConvState {
+  /** The run's cache, made on its first step; the oldest run's goes when there are too many. */
+  private runCache(runId: string, conversationId: string): RunCache {
+    let c = this.runs.get(runId);
+    if (!c || c.conversationId !== conversationId) {
+      c = { conversationId, seq: 0, events: [], skills: new Map() };
+      this.runs.set(runId, c);
+      while (this.runs.size > MAX_RUN_CACHES) this.runs.delete(this.runs.keys().next().value!);
+    }
+    return c;
+  }
+
+  /** The chat's history events: all of them, or (in a run) only the ones after what the run read already. Events are never changed or deleted. */
+  private historyEvents(conversationId: string, cache?: RunCache): BusEvent[] {
+    const types = [...HISTORY_EVENT_TYPES, "context.compacted"];
+    if (!cache) return this.d.store.events(conversationId, 0, types);
+    const top = this.d.store.lastSeq(conversationId);
+    if (top > cache.seq) {
+      cache.events.push(...this.d.store.events(conversationId, cache.seq, types).filter((e) => e.seq <= top));
+      cache.seq = top;
+    }
+    return cache.events;
+  }
+
+  private load(conversationId: string | undefined, projectId: string | undefined, cache?: RunCache): ConvState {
     const conv = conversationId ? this.d.store.getConversation(conversationId) : undefined;
     const pid = conv ? conv.projectId : (projectId ?? null);
     const project = pid ? this.d.store.getProject(pid) : undefined;
     let summary: string | undefined;
     let coversToSeq = 0;
-    const events = conv ? this.d.store.events(conv.id, 0, [...HISTORY_EVENT_TYPES, "context.compacted"]) : [];
+    const events = conv ? this.historyEvents(conv.id, cache) : [];
     for (const e of events) {
       if (e.type !== "context.compacted") continue;
       const p = e.payload as ContextCompactedPayload;
       summary = p.summary;
       coversToSeq = p.coversToSeq;
     }
-    return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq) };
+    const used = loadedTools(events.flatMap((e) => eventToMessage(e) ?? []));
+    return { ...(project?.instructions.trim() ? { project: project.instructions } : {}), projectId: project?.id ?? null, ...(summary ? { summary } : {}), coversToSeq, turns: turnsFromEvents(events, coversToSeq), used };
   }
 
-  private build(s: ConvState, o: { instructions?: string; toolResultChars?: number; tools?: ToolSpec[]; pending?: MessageAttachment[]; nativePdf?: boolean }): Assembled {
+  /** The tools the native agent would send in this chat: every tool, or the loaded ones and the index (toolLoading.ts). */
+  private planTools(s: ConvState): { tools: ToolSpec[]; toolIndex?: ToolIndexInfo } {
+    const all = this.d.toolSpecs?.() ?? [];
+    const plan = planToolLoading(all, { used: s.used, frequent: this.d.frequentTools?.(s.projectId) ?? [] });
+    return plan ? { tools: plan.offered, toolIndex: { text: plan.instructions, loaded: plan.loaded, indexed: plan.indexed } } : { tools: all };
+  }
+
+  private build(s: ConvState, o: BuildOptions): Assembled {
+    const mem = o.memories ?? this.selectMemories(s.projectId, lastUserText(s.turns));
+    // When every memory fits, the set is the same for every message: all of it stays in the
+    // stable prefix. Otherwise only the pinned ones do; the ones ranked for this message go with it.
+    const split = mem.method !== "all" && mem.selected.length > mem.pinned;
+    const skills = o.tools?.some((t) => t.name === "skills__use") ? (o.skillIndex ?? this.d.skillIndex)?.(s.projectId) : undefined;
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
-      ...(o.tools?.some((t) => t.name === "skills__use") && this.d.skillIndex?.(s.projectId) ? { skills: this.d.skillIndex(s.projectId)! } : {}),
-      memories: this.d.memories.active(s.projectId),
+      ...(skills ? { skills } : {}),
+      memories: split ? mem.selected.slice(0, mem.pinned) : mem.selected,
+      ...(split ? { rankedMemories: mem.selected.slice(mem.pinned) } : {}),
+      ...(mem.left ? { memoriesLeft: mem.left } : {}),
       ...(s.summary ? { summary: s.summary } : {}),
       turns: s.turns,
       ...(o.tools ? { tools: o.tools } : {}),
+      ...(o.toolIndex ? { toolIndex: o.toolIndex } : {}),
       ...(o.toolResultChars ? { toolResultChars: o.toolResultChars } : {}),
+      ...(o.oldToolResultChars ? { oldToolResultChars: o.oldToolResultChars } : {}),
       ...(o.pending?.length ? { pending: o.pending } : {}),
       ...(o.nativePdf ? { nativePdf: true } : {}),
     });
@@ -251,10 +397,19 @@ export class ContextEngine {
 
   /** The messages for the next model call; summarises older turns first when the estimate is over the threshold. */
   async prepare(input: PrepareInput): Promise<ChatMessage[]> {
-    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}) };
+    const cache = this.runCache(input.runId, input.conversationId);
+    // The skills index is read once per run (a folder scan), not at every step.
+    const skillIndex = (pid: string | null) => {
+      const k = pid ?? "";
+      if (!cache.skills.has(k)) cache.skills.set(k, this.d.skillIndex?.(pid));
+      return cache.skills.get(k);
+    };
+    const base = { ...(input.instructions ? { instructions: input.instructions } : {}), ...(input.toolResultChars ? { toolResultChars: input.toolResultChars } : {}), ...(input.tools ? { tools: input.tools } : {}), ...(input.toolIndex ? { toolIndex: input.toolIndex } : {}), skillIndex };
     const w = await this.limitsOf(input.accountId, input.model, true);
-    const opts = { ...base, nativePdf: w.nativePdf };
-    let s = this.load(input.conversationId, undefined);
+    let s = this.load(input.conversationId, undefined, cache);
+    // Memories: pinned + top-k for the newest message, by the project's local embeddings when it has some (7.3).
+    const scores = await this.memoryScores(s, input.signal, cache);
+    const opts: BuildOptions = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores) };
     let a = this.build(s, opts);
     const set = this.d.settings();
     // An assumed window never triggers a summary: the guess could be far too small.
@@ -275,6 +430,16 @@ export class ContextEngine {
         a = after;
       }
     }
+    // One long tool loop is one turn, and summaries cut only between turns: when the request is
+    // still over the threshold, cut the older tool results (the last steps stay whole).
+    if (w.window && w.source !== "assumed" && a.tokens > w.window * set.compactAt) {
+      for (const chars of FIT_CUT_LADDER) {
+        const cut = this.build(s, { ...opts, oldToolResultChars: chars });
+        if (cut.tokens >= a.tokens) continue;
+        a = cut;
+        if (a.tokens <= w.window * set.compactAt) break;
+      }
+    }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
     return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
   }
@@ -287,8 +452,8 @@ export class ContextEngine {
   async compactNow(input: { conversationId: string; accountId: string; model: string; signal?: AbortSignal }): Promise<{ compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string }> {
     const w = await this.limitsOf(input.accountId, input.model, true);
     const n = this.d.native?.();
-    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], nativePdf: w.nativePdf };
     const s = this.load(input.conversationId, undefined);
+    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: w.nativePdf };
     const a = this.build(s, opts);
     // Asked for by the user: keep only the minimum of recent turns whole.
     const keep = this.d.settings().keepTurns;
@@ -310,7 +475,7 @@ export class ContextEngine {
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
     const w = await this.limitsOf(q.accountId, q.model, false);
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), tools: this.d.toolSpecs?.() ?? [], ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
     const pendingTokens = a.blocks.filter((b) => b.pending).reduce((x, b) => x + b.tokens, 0);
     return this.snapshot(a, w, s, a.tokens - pendingTokens);
   }
@@ -321,7 +486,7 @@ export class ContextEngine {
    */
   handoff(conversationId: string, o: { fromLabel: string; toLabel: string; note?: string; changeSets: ChangeSet[] }): { text: string; tokens: number } {
     const s = this.load(conversationId, undefined);
-    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.d.memories.active(s.projectId) });
+    return handoffSummary({ ...o, ...(s.summary ? { compaction: s.summary } : {}), turns: s.turns, memories: this.selectMemories(s.projectId, lastUserText(s.turns)).selected });
   }
 
   /** The snapshot of the last request sent in this chat. */

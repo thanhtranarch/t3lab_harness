@@ -94,6 +94,24 @@ describe("Core API", () => {
     client.ws.close();
   });
 
+  it("deletes a project with its knowledge bases and memories, keeps its chats, and never the last one", async () => {
+    const c = await boot();
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const [first] = (await client.call("project.list")) as { id: string }[];
+    await expect(client.call("project.delete", { id: first!.id })).rejects.toThrow(/last project/);
+    const other = (await client.call("project.create", { name: "Other" })) as { id: string };
+    const conv = (await client.call("conversation.create", { projectId: other.id })) as { id: string };
+    await client.call("knowledge.create", { projectId: other.id, name: "Specs" });
+    await client.call("memory.create", { projectId: other.id, kind: "fact", body: "Levels are named L01, L02" });
+    expect(await client.call("project.delete", { id: other.id })).toEqual({ ok: true });
+    expect(((await client.call("project.list")) as { id: string }[]).map((p) => p.id)).toEqual([first!.id]);
+    expect(((await client.call("conversation.list")) as { id: string; projectId: string | null }[]).find((x) => x.id === conv.id)?.projectId).toBeNull();
+    expect(((await client.call("memory.list", {})) as { body: string }[]).some((m) => m.body.startsWith("Levels"))).toBe(false);
+    await expect(client.call("project.delete", { id: other.id })).rejects.toThrow(/not found/);
+    client.ws.close();
+  });
+
   it("asks the UI for permission and continues when it answers", async () => {
     const c = await boot();
     const client = connect(c.port, "secret-token");

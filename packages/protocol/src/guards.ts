@@ -21,6 +21,14 @@ export const GuardSettingsSchema = z.object({
   toolTimeoutMs: ms,
   /** The same for Revit tools, which can take longer on big models. */
   revitToolTimeoutMs: ms,
+  /**
+   * An external agent (ACP) sends nothing while none of its actions is open and nothing waits
+   * for the user. We do not see its model work (it can think or write a long script without a
+   * word), so this is longer than the limits of a model stream. 0 turns it off.
+   */
+  agentIdleMs: ms.default(10 * 60_000),
+  /** Longest run time of one action of an external agent (a shell command, an install). 0 turns it off. */
+  agentToolTimeoutMs: ms.default(30 * 60_000),
   /** Tokens (in + out) of one run. null turns it off. */
   budgetTokens: z.number().int().min(1).nullable(),
   /** Estimated cost of one run in the price table's currency (models with a price only). null turns it off. */
@@ -46,6 +54,8 @@ export const DEFAULT_GUARDS: GuardSettings = {
   idleNextMs: 2 * 60_000,
   toolTimeoutMs: 2 * 60_000,
   revitToolTimeoutMs: 10 * 60_000,
+  agentIdleMs: 10 * 60_000,
+  agentToolTimeoutMs: 30 * 60_000,
   budgetTokens: null,
   budgetCost: null,
   runTimeoutMs: 30 * 60_000,

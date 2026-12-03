@@ -79,7 +79,7 @@ export class ExtensionStore {
     }
     const reserved = new Set(this.o.reservedIds());
     for (const e of this.items) this.learn(e);
-    for (const e of this.items) if (!reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(toServerConfig(e)));
+    for (const e of this.items) if (!e.disabled && !reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(toServerConfig(e)));
   }
 
   list(): Extension[] {
@@ -93,7 +93,7 @@ export class ExtensionStore {
   /** Configs for external agents (ACP session/new), like mcp.json servers. */
   agentServers(): McpServerConfig[] {
     // ACP session/new gets stdio servers; URL servers stay with the native agent for now.
-    return this.items.filter((e) => !e.url).map(toServerConfig);
+    return this.items.filter((e) => !e.url && !e.disabled).map(toServerConfig);
   }
 
   /** Starts the server once with a throw-away id, lists its tools, stops it. Saves nothing. */
@@ -129,12 +129,18 @@ export class ExtensionStore {
       throw new ExtensionError("bad_request", `"${e.id}" is already used by another tool server. Choose another id.`);
     }
     if (existing) await this.o.tools.remove(e.id);
+    // An edit keeps a server that was turned off, off.
+    const disabled = e.disabled ?? existing?.disabled;
     const saved: Saved = { ...e, addedAt: existing?.addedAt ?? new Date().toISOString() };
+    if (disabled) saved.disabled = true;
+    else delete saved.disabled;
     this.items = existing ? this.items.map((x) => (x.id === e.id ? saved : x)) : [...this.items, saved];
     this.write();
-    const server = this.make(toServerConfig(saved));
-    this.o.tools.add(server);
-    await server.start();
+    if (!disabled) {
+      const server = this.make(toServerConfig(saved));
+      this.o.tools.add(server);
+      await server.start();
+    }
     return this.list().find((x) => x.id === e.id)!;
   }
 
@@ -145,9 +151,29 @@ export class ExtensionStore {
     this.write();
   }
 
+  /** Off: stopped and kept in the list (not offered to agents). On: started now. */
+  async setEnabled(id: string, enabled: boolean): Promise<Extension> {
+    const e = this.items.find((x) => x.id === id);
+    if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
+    if (!enabled === !!e.disabled) return this.list().find((x) => x.id === id)!;
+    const next: Saved = { ...e };
+    if (enabled) delete next.disabled;
+    else next.disabled = true;
+    this.items = this.items.map((x) => (x.id === id ? next : x));
+    this.write();
+    await this.o.tools.remove(id);
+    if (enabled) {
+      const server = this.make(toServerConfig(next));
+      this.o.tools.add(server);
+      await server.start();
+    }
+    return this.list().find((x) => x.id === id)!;
+  }
+
   async restart(id: string): Promise<Extension> {
     const e = this.items.find((x) => x.id === id);
     if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
+    if (e.disabled) return this.setEnabled(id, true);
     await this.o.tools.remove(id);
     const server = this.make(toServerConfig(e));
     this.o.tools.add(server);

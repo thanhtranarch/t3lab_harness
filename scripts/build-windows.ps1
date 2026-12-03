@@ -21,15 +21,47 @@
 .PARAMETER Msi
   Also build the per-machine MSI for IT (src-tauri/tauri.msi.conf.json). Built last, as in CI.
 
+.PARAMETER CertificateThumbprint
+  Authenticode-sign the build with a code-signing certificate already in Cert:\CurrentUser\My (its
+  SHA-1 thumbprint): Tauri signs the app exe, the NSIS installer and uninstaller, and the MSI with
+  signtool (SHA-256, RFC 3161 time stamp), the same settings as CI's PFX mode. Each signed file is
+  then checked with Get-AuthenticodeSignature. scripts/new-signing-certificate.ps1 makes a free
+  self-signed certificate for testing and for PCs your company manages (docs/release.md).
+
+.PARAMETER TimestampUrl
+  The RFC 3161 time-stamp server used with -CertificateThumbprint. Default http://timestamp.digicert.com.
+
+.PARAMETER UpdateUrl
+  The address of latest.json that the app's updater reads. Default: $env:T3LAB_UPDATE_URL, else the "latest" release
+  of this repository's GitHub origin (https://github.com/<owner>/<repo>/releases/latest/download/latest.json).
+
+.PARAMETER NoUpdater
+  Do not turn the in-app updater on, even when the local updater key exists.
+
+.NOTES
+  In-app updates: when the updater key exists (the Ed25519 key of docs/release.md section 1, by default
+  ~/.tauri/t3lab-harness.key with its password in ~/.tauri/t3lab-harness.key.password; $env:T3LAB_UPDATER_KEY
+  names another key file), the build turns on updater artifacts and the update address and signs the
+  installer (a .sig next to it). The key and its password are only handed to the Tauri signer through its
+  environment variables (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD) for this process; they
+  are never printed or copied. The matching public key must be the one in tauri.conf.json. Without the key the
+  build is as before and Settings says "Updates are off".
+
 .EXAMPLE
   pwsh -File scripts/build-windows.ps1 -Portable
+.EXAMPLE
+  pwsh -File scripts/build-windows.ps1 -Msi -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
 #>
 [CmdletBinding()]
 param(
   [switch]$Portable,
-  [switch]$Msi
+  [switch]$Msi,
+  [string]$CertificateThumbprint = "",
+  [string]$TimestampUrl = "http://timestamp.digicert.com",
+  [string]$UpdateUrl = $env:T3LAB_UPDATE_URL,
+  [switch]$NoUpdater
 )
 
 $ErrorActionPreference = "Stop"
@@ -115,7 +147,58 @@ if (Test-Path $vswhere) {
 }
 
 if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
-  Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build is unsigned and does not use it."
+  Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build does not use it."
+}
+
+# Optional Authenticode signing with a certificate in the user's store (no .pfx file, no password here).
+$SignConfig = $null
+if ($CertificateThumbprint) {
+  $thumb = ($CertificateThumbprint -replace "\s", "").ToUpperInvariant()
+  if ($thumb -notmatch "^[0-9A-F]{40}$") { Write-Bad "-CertificateThumbprint must be the 40 hex characters of the certificate's SHA-1 thumbprint." }
+  else {
+    $cert = Get-ChildItem "Cert:\CurrentUser\My\$thumb" -ErrorAction SilentlyContinue
+    if (-not $cert) { Write-Bad "No certificate $thumb in Cert:\CurrentUser\My. Run scripts/new-signing-certificate.ps1 or import your .pfx first." }
+    elseif (-not $cert.HasPrivateKey) { Write-Bad "Certificate $thumb has no private key on this PC, so it cannot sign." }
+    elseif (-not ($cert.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" })) { Write-Bad "Certificate $thumb is not a code-signing certificate (no Code Signing key usage)." }
+    elseif ($cert.NotAfter -lt (Get-Date)) { Write-Bad "Certificate $thumb expired on $($cert.NotAfter)." }
+    else {
+      $SignConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-signing-$PID.conf.json"
+      $overlay = @{ bundle = @{ windows = @{ certificateThumbprint = $thumb; digestAlgorithm = "sha256"; timestampUrl = $TimestampUrl; tsp = $true } } }
+      [System.IO.File]::WriteAllText($SignConfig, ($overlay | ConvertTo-Json -Depth 5))
+      Write-Ok "Signing with $($cert.Subject) ($thumb), valid until $($cert.NotAfter.ToString('yyyy-MM-dd')), time stamp $TimestampUrl"
+    }
+  }
+}
+
+# Optional in-app updater: the local Ed25519 key signs the installer (see .NOTES).
+$UpdaterConfig = $null
+$UpdaterKey = if ($env:T3LAB_UPDATER_KEY) { $env:T3LAB_UPDATER_KEY } else { Join-Path $HOME ".tauri\t3lab-harness.key" }
+if ($NoUpdater) { Write-Note "-NoUpdater: updates are off in this build." }
+elseif (-not (Test-Path $UpdaterKey)) { Write-Note "No updater key at $UpdaterKey. Updates are off in this build (Settings says so)." }
+else {
+  $pubFile = "$UpdaterKey.pub"
+  $conf = Get-Content (Join-Path $Tauri "tauri.conf.json") -Raw | ConvertFrom-Json
+  $builtIn = [string]$conf.plugins.updater.pubkey
+  if (-not (Test-Path $pubFile)) { Write-Bad "The updater key has no public key file ($pubFile), so it cannot be checked against tauri.conf.json. Restore it or pass -NoUpdater." }
+  elseif ((Get-Content $pubFile -Raw).Trim() -ne $builtIn.Trim()) { Write-Bad "The updater key at $UpdaterKey does not match plugins.updater.pubkey in tauri.conf.json: installed apps would reject its updates. Use the right key or pass -NoUpdater." }
+  else {
+    if (-not $UpdateUrl) {
+      $origin = Get-ToolOutput "git" @("remote", "get-url", "origin")
+      $om = [regex]::Match([string]$origin, "github\.com[:/]([^/\s]+)/([^/\s]+?)(\.git)?\s*$")
+      if ($om.Success) { $UpdateUrl = "https://github.com/$($om.Groups[1].Value)/$($om.Groups[2].Value)/releases/latest/download/latest.json" }
+    }
+    if (-not $UpdateUrl -or $UpdateUrl -notmatch "^https://.+\.json$") { Write-Bad "No update address: pass -UpdateUrl (an https URL to latest.json) or set T3LAB_UPDATE_URL, or pass -NoUpdater." }
+    else {
+      $UpdaterConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-updater-$PID.conf.json"
+      $overlay = @{ bundle = @{ createUpdaterArtifacts = $true }; plugins = @{ updater = @{ endpoints = @($UpdateUrl) } } }
+      [System.IO.File]::WriteAllText($UpdaterConfig, ($overlay | ConvertTo-Json -Depth 5))
+      # The Tauri signer reads these two variables; nothing here prints or copies the key or the password.
+      $env:TAURI_SIGNING_PRIVATE_KEY = $UpdaterKey
+      $pwFile = "$UpdaterKey.password"
+      if (Test-Path $pwFile) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content $pwFile -Raw).Trim() }
+      Write-Ok "Updater on: signing with the key at $UpdaterKey, address $UpdateUrl"
+    }
+  }
 }
 
 if ($Problems.Count) {
@@ -141,10 +224,16 @@ Invoke-Native "The Core smoke test" { node scripts/smoke-core.mjs apps/desktop/s
 
 Write-Step "Build the per-user NSIS installer (tauri build)"
 $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
+if ($SignConfig) { $configs += @("--config", $SignConfig) }
+if ($UpdaterConfig) { $configs += @("--config", $UpdaterConfig) }
 Invoke-Native "tauri build" { pnpm --filter @t3lab/desktop tauri build @configs }
 $setup = Get-ChildItem (Join-Path $Tauri "target\release\bundle\nsis") -Filter "*-setup.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $setup) { throw "tauri build finished but no *-setup.exe is in apps/desktop/src-tauri/target/release/bundle/nsis." }
 $made = @($setup.FullName)
+if ($UpdaterConfig) {
+  if (-not (Test-Path "$($setup.FullName).sig")) { throw "The updater is on but $($setup.Name).sig was not made. Check the key and its password." }
+  $made += "$($setup.FullName).sig"
+}
 
 if ($Portable) {
   Write-Step "Portable zip (portable.flag keeps data next to the exe)"
@@ -165,12 +254,38 @@ if ($Msi) {
   Write-Step "Build the per-machine MSI (WiX)"
   $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
   $configs += @("--config", "src-tauri/tauri.msi.conf.json")
+  if ($SignConfig) { $configs += @("--config", $SignConfig) }
+  if ($UpdaterConfig) { $configs += @("--config", $UpdaterConfig) }
   Invoke-Native "The MSI build" { pnpm --filter @t3lab/desktop tauri build @configs }
   $msiFile = Get-ChildItem (Join-Path $Tauri "target\release\bundle\msi") -Filter "*.msi" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $msiFile) { throw "No .msi under apps/desktop/src-tauri/target/release/bundle/msi." }
   $made += $msiFile.FullName
 }
 
+if ($SignConfig) {
+  Remove-Item -Force $SignConfig -ErrorAction SilentlyContinue
+  Write-Step "Check the Authenticode signatures"
+  # The installers. Tauri signs the app exe it packs into them; the MSI build recompiles
+  # target\release\t3lab-harness.exe afterwards, so that copy is not checked here.
+  $signed = @($made | Where-Object { $_ -match "\.(exe|msi)$" })
+  foreach ($f in $signed) {
+    $sig = Get-AuthenticodeSignature -FilePath $f
+    if ($sig.Status -eq "NotSigned" -or -not $sig.SignerCertificate) { throw "$f is not signed." }
+    if ($sig.SignerCertificate.Thumbprint -ne $thumb) { throw "$f is signed by $($sig.SignerCertificate.Thumbprint), not $thumb." }
+    $ts = if ($sig.TimeStamperCertificate) { "time-stamped" } else { "NOT time-stamped" }
+    if ($sig.Status -eq "Valid") { Write-Ok "$(Split-Path $f -Leaf): Valid, $ts" }
+    else { Write-Note "$(Split-Path $f -Leaf): signed and $ts, status $($sig.Status) (a self-signed certificate is not trusted until it is in Trusted Root and Trusted Publishers)" }
+  }
+}
+
+if ($UpdaterConfig) {
+  Remove-Item -Force $UpdaterConfig -ErrorAction SilentlyContinue
+  Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+  Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
+
 Write-Host ""
-Write-Host "Done. Unsigned local build (SmartScreen will warn; no update address, so Settings says 'Updates are off'):" -ForegroundColor Green
+$kind = if ($SignConfig) { "Signed" } else { "Unsigned" }
+$updates = if ($UpdaterConfig) { "in-app updates on, signed with the local updater key" } else { "no updater key, so Settings says 'Updates are off'" }
+Write-Host "Done. $kind local build (SmartScreen warns unless the publisher is trusted; $updates):" -ForegroundColor Green
 foreach ($f in $made) { Write-Host "  $f" }

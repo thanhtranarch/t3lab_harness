@@ -57,6 +57,8 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
       const r = e!.contentRect;
+      // Hidden (the view is kept mounted while another shows): keep the size, so the page is not drawn again on return.
+      if (!r.width || !r.height) return;
       setView({ w: Math.round(r.width), h: Math.round(r.height) });
     });
     ro.observe(el);

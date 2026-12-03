@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { Lead } from "./Sections";
 import { AutoStats, PoolPicker, useModelLists } from "./AutoPool";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -60,8 +61,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
 
   return (
     <section className="router">
-      <h2 className="t3-title section">{t("route.title")}</h2>
-      <p className="t3-muted lead">{t("route.lead")}</p>
+      <Lead text={t("route.lead")} />
 
       <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("common.provider")}</span>
@@ -152,8 +152,8 @@ function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
   };
   return (
     <div className="auto-section">
-      <h3 className="t3-label">{t("auto.title")}</h3>
-      <p className="t3-muted lead">{t("auto.lead")}</p>
+      <h2 className="t3-title section">{t("auto.title")}</h2>
+      <Lead text={t("auto.lead")} />
       <div className="ocr-head">
         <span>{settings.assistant.models.length ? t("auto.assistantPool", { count: settings.assistant.models.length }) : t("auto.assistantPoolEmpty")}</span>
         {!editing && <button className="t3-btn t3-btn--sm" onClick={() => { setStatus(undefined); setEditing(true); }}>{t("auto.editPool")}</button>}

@@ -1,14 +1,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { McpClients, removeToml, setToml, targetFor } from "../src/clients/mcpClients.js";
+import { appInstalled, INSTALLS, lmStudioHome, McpClients, removeToml, setToml, targetFor } from "../src/clients/mcpClients.js";
 
 const entry = (client: string) => ({ command: "/app/node", args: ["/app/cli/t3lab.mjs", "mcp"], env: { T3_MCP_CLIENT: client, T3_DATA_DIR: "/data" } });
 
-function setup(withEntry = true) {
+function setup(withEntry = true, installed: (id: string) => boolean = () => true) {
   const home = mkdtempSync(join(tmpdir(), "t3-mcp-home-"));
-  const c = new McpClients({ home, env: {}, platform: "linux", entry: (n) => (withEntry ? entry(n) : undefined) });
+  const c = new McpClients({ home, env: {}, platform: "linux", entry: (n) => (withEntry ? entry(n) : undefined), installed });
   return { home, c };
 }
 
@@ -30,7 +30,7 @@ describe("Connect other apps (MCP config files)", () => {
 
   it("creates the file when the app has none yet; Claude Code uses ~/.claude.json", () => {
     const { home, c } = setup();
-    expect(c.info("antigravity").found).toBe(false);
+    expect(c.info("antigravity").connected).toBe(false);
     c.connect("antigravity");
     expect(JSON.parse(readFileSync(join(home, ".gemini", "antigravity", "mcp_config.json"), "utf8")).mcpServers.t3lab.env.T3_MCP_CLIENT).toBe("Antigravity");
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ numStartups: 3, projects: { "/p": {} } }));
@@ -74,8 +74,8 @@ describe("Connect other apps (MCP config files)", () => {
     expect(setToml(undefined, { command: "C:\\T3Lab\\node.exe", args: [], env: {} })).toContain('command = "C:\\\\T3Lab\\\\node.exe"');
     expect(removeToml("[a]\nx = 1\n")).toBe("[a]\nx = 1\n");
     expect(targetFor("claude-desktop", { home: "C:\\Users\\u", env: { APPDATA: "C:\\Users\\u\\AppData\\Roaming" }, platform: "win32" }).file).toContain("Claude");
-    expect(targetFor("claude-desktop", { home: "/Users/u", env: {}, platform: "darwin" }).file).toBe("/Users/u/Library/Application Support/Claude/claude_desktop_config.json");
-    expect(targetFor("codex", { home: "/h", env: { CODEX_HOME: "/c" }, platform: "linux" }).file).toBe("/c/config.toml");
+    expect(targetFor("claude-desktop", { home: "/Users/u", env: {}, platform: "darwin" }).file).toBe(join("/Users/u", "Library", "Application Support", "Claude", "claude_desktop_config.json"));
+    expect(targetFor("codex", { home: "/h", env: { CODEX_HOME: "/c" }, platform: "linux" }).file).toBe(join("/c", "config.toml"));
   });
 
   it("each app gets the entry in its own shape: VS Code `servers` with type stdio, OpenCode `mcp` with one command list, Copilot CLI with every tool", () => {
@@ -102,6 +102,73 @@ describe("Connect other apps (MCP config files)", () => {
     }
     // Gemini CLI and Antigravity share ~/.gemini but not a file.
     expect(targetFor("gemini-cli", { home: "/h", env: {}, platform: "linux" }).file).not.toBe(targetFor("antigravity", { home: "/h", env: {}, platform: "linux" }).file);
+  });
+
+  it("offers Connect only for apps that are installed; a leftover entry of a removed app is not 'connected'", () => {
+    let present = false;
+    const { home, c } = setup(true, () => present);
+    // A config folder alone (Antigravity creates ~/.gemini, which Gemini CLI also uses) is not an install.
+    mkdirSync(join(home, ".gemini"), { recursive: true });
+    expect(c.info("gemini-cli")).toMatchObject({ found: false, connected: false });
+    expect(() => c.connect("gemini-cli")).toThrow(/Gemini CLI is not installed on this PC/);
+    present = true;
+    expect(c.connect("gemini-cli")).toMatchObject({ found: true, connected: true });
+    present = false; // uninstalled afterwards: the entry stays in the file, the app is not "connected"
+    expect(c.info("gemini-cli")).toMatchObject({ found: false, connected: false, leftover: true });
+    expect(c.disconnect("gemini-cli")).toMatchObject({ connected: false });
+    expect(c.info("gemini-cli").leftover).toBeUndefined();
+  });
+
+  it("finds apps by their program: PATH, install folders, MSIX packages, VS Code extensions", () => {
+    const home = mkdtempSync(join(tmpdir(), "t3-mcp-inst-"));
+    const local = join(home, "AppData", "Local");
+    const bin = join(home, "bin");
+    mkdirSync(bin, { recursive: true });
+    const env = { LOCALAPPDATA: local, ProgramFiles: join(home, "PF"), PATH: bin, PATHEXT: ".EXE;.CMD" };
+    const o = { home, env, platform: "win32" as const };
+    for (const id of ["claude-desktop", "codex", "cursor", "gemini-cli", "lm-studio", "cline", "vscode"] as const) expect(appInstalled(id, o), id).toBe(false);
+    // npm puts an extensionless sh shim next to the .cmd: only the .cmd counts on Windows.
+    writeFileSync(join(bin, "gemini"), "#!/bin/sh\n");
+    expect(appInstalled("gemini-cli", o)).toBe(false);
+    writeFileSync(join(bin, "gemini.cmd"), "@echo off\r\n");
+    expect(appInstalled("gemini-cli", o)).toBe(true);
+    mkdirSync(join(local, "Packages", "Claude_pzs8sxrjxfjjc"), { recursive: true });
+    mkdirSync(join(local, "Packages", "OpenAI.Codex_2p2nqsd0c76g0"), { recursive: true });
+    expect(appInstalled("claude-desktop", o)).toBe(true);
+    expect(appInstalled("codex", o)).toBe(true);
+    mkdirSync(join(local, "Programs", "LM Studio"), { recursive: true });
+    writeFileSync(join(local, "Programs", "LM Studio", "LM Studio.exe"), "");
+    expect(appInstalled("lm-studio", o)).toBe(true);
+    // Cline needs VS Code and its extension.
+    mkdirSync(join(home, ".vscode", "extensions", "saoudrizwan.claude-dev-3.40.0"), { recursive: true });
+    expect(appInstalled("cline", o)).toBe(false);
+    mkdirSync(join(local, "Programs", "Microsoft VS Code"), { recursive: true });
+    writeFileSync(join(local, "Programs", "Microsoft VS Code", "Code.exe"), "");
+    expect(appInstalled("vscode", o)).toBe(true);
+    expect(appInstalled("cline", o)).toBe(true);
+    // Cursor's old ~/.cursor folder is not Cursor.
+    mkdirSync(join(home, ".cursor"), { recursive: true });
+    expect(appInstalled("cursor", o)).toBe(false);
+    // VS Code's bin\copilot-shim\copilot.exe only says the Copilot CLI is missing: it is not the CLI.
+    const shim = join(local, "Programs", "Microsoft VS Code", "bin", "copilot-shim");
+    mkdirSync(shim, { recursive: true });
+    writeFileSync(join(shim, "copilot.exe"), "");
+    const withShim = { ...o, env: { ...env, PATH: [bin, shim].join(delimiter) } };
+    expect(appInstalled("copilot-cli", withShim)).toBe(false);
+    writeFileSync(join(bin, "copilot.cmd"), "@echo off\r\n");
+    expect(appInstalled("copilot-cli", withShim)).toBe(true);
+    // Every app has at least one way to be found.
+    for (const [id, i] of Object.entries(INSTALLS)) expect(Object.keys(i).length, id).toBeGreaterThan(0);
+  });
+
+  it("LM Studio follows ~/.lmstudio-home-pointer when the user moved its folder", () => {
+    const { home } = setup();
+    expect(lmStudioHome(home)).toBe(join(home, ".lmstudio"));
+    const moved = join(home, "elsewhere", "lmstudio");
+    writeFileSync(join(home, ".lmstudio-home-pointer"), `${moved}\n`);
+    expect(targetFor("lm-studio", { home, env: {}, platform: "linux" }).file).toBe(join(moved, "mcp.json"));
+    writeFileSync(join(home, ".lmstudio-home-pointer"), "relative/path");
+    expect(lmStudioHome(home)).toBe(join(home, ".lmstudio"));
   });
 
   it("a build without the CLI says so instead of writing a broken entry", () => {

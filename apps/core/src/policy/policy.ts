@@ -31,12 +31,13 @@ export class PolicyError extends Error {
 }
 
 /**
- * The machine-wide policy file (docs/it-deployment.md). T3_POLICY_FILE replaces it (tests and
- * development). Windows: %ProgramData%\T3Lab\policy.json. macOS: /Library/Application Support/T3Lab/policy.json.
- * Linux and others: /etc/t3lab/policy.json.
+ * The machine-wide policy file (docs/it-deployment.md). T3_POLICY_FILE replaces it in tests and
+ * development only: the installed app (the Shell sets T3_PACKAGED=1) ignores it, so a user cannot
+ * turn the IT policy off with an environment variable. Windows: %ProgramData%\T3Lab\policy.json.
+ * macOS: /Library/Application Support/T3Lab/policy.json. Linux and others: /etc/t3lab/policy.json.
  */
 export function machinePolicyPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  if (env.T3_POLICY_FILE) return env.T3_POLICY_FILE;
+  if (env.T3_POLICY_FILE && env.T3_PACKAGED !== "1") return env.T3_POLICY_FILE;
   if (platform === "win32") return win32.join(env.ProgramData || env.PROGRAMDATA || env.ALLUSERSPROFILE || "C:\\ProgramData", "T3Lab", "policy.json");
   if (platform === "darwin") return "/Library/Application Support/T3Lab/policy.json";
   return "/etc/t3lab/policy.json";
@@ -134,9 +135,9 @@ export class OrgPolicy {
     return this.state.policy;
   }
 
-  /** The permission mode cap for the PermissionEngine (9.3). */
+  /** The permission mode cap for the PermissionEngine (9.3): maxMode, and autoApprove "off" (cap at Ask). */
   permissionPolicy(): PermissionPolicy {
-    return { ...(this.policy.maxMode ? { maxMode: this.policy.maxMode } : {}), ...(this.state.file ? { source: this.state.file } : {}) };
+    return { ...(this.policy.maxMode ? { maxMode: this.policy.maxMode } : {}), ...(this.policy.autoApprove ? { autoApprove: this.policy.autoApprove } : {}), ...(this.state.file ? { source: this.state.file } : {}) };
   }
 
   remote(): boolean {

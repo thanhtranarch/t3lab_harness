@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { withProviderDefaults, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type InputModality, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
-import { errorEvent, isAbort } from "./errors.js";
+import { DEFAULT_CLOUD_MAX_OUTPUT, errorEvent, isAbort, nextOutputLimit, retryAfterMs, withRetryAfter } from "./errors.js";
 
 type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type BetaContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
@@ -18,8 +18,15 @@ export interface AnthropicAdapterOptions {
    * when a safety classifier declines a request. Turned off per model if the API rejects it.
    */
   refusalFallback?: "default" | "off";
-  /** Top-level automatic prompt caching; on unless false. */
+  /** Prompt caching: top-level automatic caching, or explicit breakpoints on Vertex (messagesOnly). On unless false. */
   promptCache?: boolean;
+  /**
+   * Output limits the API named in a 400 ("max_tokens: … > 8192"), per model. Pass a map that
+   * outlives the adapter when it is rebuilt per request (Vertex).
+   */
+  outputLimits?: Map<string, number>;
+  /** Models that refused explicit cache breakpoints (messagesOnly). Shared like outputLimits. */
+  noCache?: Set<string>;
 }
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -66,6 +73,34 @@ export function toModelInfo(m: SdkModel): ModelInfo {
 
 const textOfParts = (parts: ContentPart[]) => parts.map((p) => (p.type === "text" ? p.text : "")).join("");
 
+/** A thinking or redacted thinking block as Claude sent it (the `opaque` of a reasoning part). */
+export function isAnthropicThinking(o: unknown): o is BetaContentBlockParam {
+  if (!o || typeof o !== "object") return false;
+  const b = o as { type?: unknown; signature?: unknown; data?: unknown };
+  return (b.type === "thinking" && typeof b.signature === "string") || (b.type === "redacted_thinking" && typeof b.data === "string");
+}
+
+/** Block types a cache breakpoint may sit on (thinking blocks cannot carry one). */
+const CACHEABLE = new Set(["text", "image", "document", "tool_use", "tool_result"]);
+
+/**
+ * Explicit cache breakpoints (Vertex, which does not take the top-level automatic caching): the
+ * last tool, the system prompt and the last block of the history. In a tool loop the next step
+ * reads everything up to the previous step's last block from the cache.
+ */
+export function withCacheBreakpoints(p: BetaStreamParams): BetaStreamParams {
+  const mark = { cache_control: { type: "ephemeral" as const } };
+  const tools = p.tools?.length ? p.tools.map((t, i) => (i === p.tools!.length - 1 ? { ...t, ...mark } : t)) : p.tools;
+  const system = typeof p.system === "string" && p.system ? [{ type: "text" as const, text: p.system, ...mark }] : p.system;
+  const messages = p.messages.map((m, i): BetaMessageParam => {
+    if (i !== p.messages.length - 1 || !Array.isArray(m.content) || !m.content.length) return m;
+    const last = m.content[m.content.length - 1]!;
+    if (!CACHEABLE.has(last.type)) return m;
+    return { ...m, content: [...m.content.slice(0, -1), { ...last, ...mark }] } as BetaMessageParam;
+  });
+  return { ...p, ...(tools ? { tools } : {}), ...(system !== undefined ? { system } : {}), messages };
+}
+
 /** Maps our messages to the Messages API shape. System text goes to the top-level `system` field. */
 export function toAnthropicMessages(messages: ChatMessage[]): { system?: string; messages: BetaMessageParam[] } {
   const system: string[] = [];
@@ -97,7 +132,8 @@ export function toAnthropicMessages(messages: ChatMessage[]): { system?: string;
           break;
         case "reasoning":
           // Thinking blocks must go back unchanged during a tool loop; we keep the raw block in `opaque`.
-          if (m.role === "assistant" && p.opaque) blocks.push(p.opaque as BetaContentBlockParam);
+          // Only Claude's own blocks: another provider's (Gemini parts after a model switch) would be a 400.
+          if (m.role === "assistant" && isAnthropicThinking(p.opaque)) blocks.push(p.opaque);
           break;
         case "tool_call":
           blocks.push({ type: "tool_use", id: p.id, name: p.name, input: (p.args ?? {}) as Record<string, unknown> });
@@ -128,9 +164,13 @@ export class AnthropicAdapter implements ProviderAdapter {
   private readonly client: Anthropic;
   private readonly models = new Map<string, SdkModel>();
   private readonly noFallback = new Set<string>();
+  private readonly outputLimits: Map<string, number>;
+  private readonly noCache: Set<string>;
 
   constructor(private readonly opts: AnthropicAdapterOptions = {}) {
     this.client = opts.client ?? new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
+    this.outputLimits = opts.outputLimits ?? new Map();
+    this.noCache = opts.noCache ?? new Set();
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -169,8 +209,11 @@ export class AnthropicAdapter implements ProviderAdapter {
     const { system, messages } = toAnthropicMessages(req.messages);
     const adaptive = supported(caps, "thinking", "types", "adaptive");
     const effortLevel = req.reasoning && req.reasoning !== "off" ? req.reasoning : req.reasoning === "off" ? "low" : undefined;
-    const maxTokens = req.maxOutputTokens ?? Math.min(info?.max_tokens ?? (this.opts.messagesOnly ? 4096 : 16_000), 64_000);
-    return {
+    // The model's own limit (Models API), else what the API told us it takes, else a provider
+    // default (Vertex lists no output limits); capped so one answer stays a sane size.
+    const learned = this.outputLimits.get(req.model);
+    const maxTokens = req.maxOutputTokens ?? Math.min(info?.max_tokens ?? learned ?? (this.opts.messagesOnly ? DEFAULT_CLOUD_MAX_OUTPUT : 16_000), learned ?? 64_000, 64_000);
+    const params: BetaStreamParams = {
       model: req.model,
       max_tokens: maxTokens,
       stream: true,
@@ -189,33 +232,55 @@ export class AnthropicAdapter implements ProviderAdapter {
       // Prompt caching (Auto model token savers): the API's top-level automatic caching puts the
       // breakpoint on the last cacheable block, so tools, system and the history so far are read
       // from the cache on the next turn of a tool loop (usage.cache_read_input_tokens). Prefixes
-      // below the model's minimum are simply not cached. Not sent on Vertex (messagesOnly).
+      // below the model's minimum are simply not cached. Vertex gets explicit breakpoints instead.
       ...(!this.opts.messagesOnly && this.opts.promptCache !== false ? { cache_control: { type: "ephemeral" as const } } : {}),
     };
+    return this.opts.messagesOnly && this.opts.promptCache !== false && !this.noCache.has(req.model) ? withCacheBreakpoints(params) : params;
   }
 
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
-    const useFallback = (this.opts.refusalFallback ?? "default") === "default" && !this.noFallback.has(req.model);
-    try {
-      yield* this.run(req, useFallback);
-    } catch (err) {
-      // If this model or account does not accept server-side fallbacks, remember it and retry once without.
-      if (useFallback && err instanceof Anthropic.BadRequestError && /fallback/i.test(err.message)) {
-        this.noFallback.add(req.model);
-        try {
-          yield* this.run(req, false);
-        } catch (err2) {
-          yield this.mapError(err2);
+    let useFallback = (this.opts.refusalFallback ?? "default") === "default" && !this.noFallback.has(req.model);
+    /** This request only: the room left in the window when the API said input + max_tokens do not fit. */
+    let room: number | undefined;
+    for (let attempt = 0; ; attempt++) {
+      let started = false;
+      let sent = 0;
+      try {
+        const params = await this.buildParams(room !== undefined ? { ...req, maxOutputTokens: room } : req, useFallback);
+        sent = params.max_tokens;
+        for await (const ev of this.run(params, req.signal)) {
+          started = true;
+          yield ev;
         }
         return;
+      } catch (err) {
+        // Nothing was sent on yet, so the request can go again with what the 400 taught us.
+        const bad = !started && attempt < 3 && err instanceof Anthropic.BadRequestError;
+        // If this model or account does not accept server-side fallbacks, remember it and retry without.
+        if (bad && useFallback && /fallback/i.test(err.message)) {
+          this.noFallback.add(req.model);
+          useFallback = false;
+          continue;
+        }
+        // max_tokens over the model's limit (Vertex and old models): learn the limit and go again.
+        const next = bad && req.maxOutputTokens === undefined ? nextOutputLimit(err.message, sent, req.model, this.outputLimits) : undefined;
+        if (next !== undefined) {
+          // A learned limit is in outputLimits for every later request; room is for this one only.
+          room = next.learned ? undefined : next.maxTokens;
+          continue;
+        }
+        if (bad && this.opts.messagesOnly && !this.noCache.has(req.model) && /cache/i.test(err.message)) {
+          this.noCache.add(req.model);
+          continue;
+        }
+        yield this.mapError(err);
+        return;
       }
-      yield this.mapError(err);
     }
   }
 
-  private async *run(req: ChatRequest, withFallback: boolean): AsyncIterable<StreamEvent> {
-    const params = await this.buildParams(req, withFallback);
-    const stream = this.client.beta.messages.stream(params, req.signal ? { signal: req.signal } : {});
+  private async *run(params: BetaStreamParams, signal: AbortSignal | undefined): AsyncIterable<StreamEvent> {
+    const stream = this.client.beta.messages.stream(params, signal ? { signal } : {});
     const blocks = new Map<number, { kind: "text" | "thinking" | "redacted" | "tool"; id?: string; name?: string; json: string; thinking: string; signature: string; raw?: unknown }>();
     let inputTokens = 0;
     let cachedTokens = 0;
@@ -225,9 +290,10 @@ export class AnthropicAdapter implements ProviderAdapter {
     for await (const ev of stream) {
       switch (ev.type) {
         case "message_start":
-          // With prompt caching, input_tokens leaves out cache writes and reads: writes are billed input, so they count here; reads are reported apart.
-          inputTokens = (ev.message.usage.input_tokens ?? 0) + (ev.message.usage.cache_creation_input_tokens ?? 0);
+          // input_tokens leaves out cache writes and reads. Like every other adapter, inputTokens is
+          // the whole prompt (uncached + cache writes + cache reads); cachedTokens is the part read from the cache.
           cachedTokens = ev.message.usage.cache_read_input_tokens ?? 0;
+          inputTokens = (ev.message.usage.input_tokens ?? 0) + (ev.message.usage.cache_creation_input_tokens ?? 0) + cachedTokens;
           yield { type: "start", responseId: ev.message.id };
           break;
         case "content_block_start": {
@@ -284,19 +350,25 @@ export class AnthropicAdapter implements ProviderAdapter {
       }
     }
     yield { type: "usage", inputTokens, outputTokens, ...(cachedTokens ? { cachedTokens } : {}) };
-    yield { type: "finish", reason: stopReason ? (FINISH[stopReason] ?? "stop") : "stop" };
+    if (!stopReason) {
+      // The stream ended without message_delta: the connection dropped, the answer is not whole.
+      yield signal?.aborted ? { type: "finish", reason: "error" } : errorEvent("stream_truncated", "The Anthropic stream ended before the model finished.", true);
+      return;
+    }
+    yield { type: "finish", reason: FINISH[stopReason] ?? "stop" };
   }
 
   private mapError(err: unknown): StreamEvent {
     if (isAbort(err)) return { type: "finish", reason: "error" };
+    const wait = err instanceof Anthropic.APIError ? retryAfterMs(err.headers as { get(name: string): string | null } | undefined) : undefined;
     // Most specific first. APIConnectionError is a subclass of APIError in the TS SDK.
     if (err instanceof Anthropic.AuthenticationError) return errorEvent("auth", "The Anthropic API key was rejected. Check it in Connections.", false);
     if (err instanceof Anthropic.NotFoundError) return errorEvent("not_found", err.message, false);
-    if (err instanceof Anthropic.RateLimitError) return errorEvent("rate_limit", "Rate limited by Anthropic. Try again shortly.", true);
+    if (err instanceof Anthropic.RateLimitError) return withRetryAfter(errorEvent("rate_limit", "Rate limited by Anthropic. Try again shortly.", true), wait);
     if (err instanceof Anthropic.APIConnectionError) return errorEvent("network", err.message, true);
     if (err instanceof Anthropic.APIError) {
       const status = err.status ?? 0;
-      return errorEvent(err.type ?? `http_${status}`, err.message, status === 429 || status >= 500);
+      return withRetryAfter(errorEvent(err.type ?? `http_${status}`, err.message, status === 429 || status >= 500), wait);
     }
     return errorEvent("internal", err instanceof Error ? err.message : String(err), false);
   }

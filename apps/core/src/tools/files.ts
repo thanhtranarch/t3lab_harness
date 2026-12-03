@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
@@ -13,6 +13,32 @@ export function insideRoot(root: string, p: string): string {
   const rel = relative(base, target);
   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error(`Path is outside the project folder: ${p}`);
   return target;
+}
+
+const samePathCase = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+
+/**
+ * `insideRoot` plus the real path: a symlink or junction inside the folder that points out of it is
+ * refused. The nearest folder (or file) that exists on the way to `p` is resolved with realpath and
+ * must lie inside the real project folder, so a file that does not exist yet is checked through its parent.
+ */
+export async function insideRootReal(root: string, p: string): Promise<string> {
+  const target = insideRoot(root, p);
+  const realRoot = await realpath(resolve(root)).catch(() => resolve(root));
+  let probe = target;
+  for (;;) {
+    try {
+      const real = await realpath(probe);
+      const rel = relative(samePathCase(realRoot), samePathCase(real));
+      if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error(`Path is outside the project folder: ${p}`);
+      return target;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT" && (err as NodeJS.ErrnoException).code !== "ENOTDIR") throw err;
+      const up = dirname(probe);
+      if (up === probe) return target;
+      probe = up;
+    }
+  }
 }
 
 const ok = (text: string): ToolOutput => ({ text, isError: false });
@@ -65,6 +91,7 @@ export class FilesServer implements ToolServer {
         inputSchema: { type: "object", properties: { path: { type: "string" }, text: { type: "string" } }, required: ["path", "text"], additionalProperties: false },
         risk: "write",
         staged: true,
+        fileWrite: { args: ["path"], undo: true },
       },
     ];
   }
@@ -75,8 +102,13 @@ export class FilesServer implements ToolServer {
     if (name === "write") {
       if (!a.path || typeof a.text !== "string") return fail("path and text are required");
       try {
-        const file = insideRoot(ctx.rootFolder, a.path);
+        const file = await insideRootReal(ctx.rootFolder, a.path);
         if (ctx.staging) return ok(await ctx.staging.stage(a.path, a.text));
+        // Auto-approved: through the change set, which keeps the old text for Undo.
+        if (ctx.undoWrite) {
+          const r = await ctx.undoWrite(a.path, a.text);
+          return { text: r.text, isError: false, undo: r.undo };
+        }
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, a.text, "utf8");
         return ok(`Wrote ${a.text.length} characters to ${a.path}`);
@@ -86,7 +118,7 @@ export class FilesServer implements ToolServer {
     }
     try {
       if (name === "list") {
-        const dir = insideRoot(ctx.rootFolder, a.path ?? ".");
+        const dir = await insideRootReal(ctx.rootFolder, a.path ?? ".");
         const entries = await readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
           if (err.code === "ENOENT" && ctx.staging) return [];
           throw err;
@@ -103,15 +135,26 @@ export class FilesServer implements ToolServer {
       }
       if (name === "read") {
         if (!a.path) return fail("path is required");
-        const file = insideRoot(ctx.rootFolder, a.path);
+        const file = await insideRootReal(ctx.rootFolder, a.path);
         const staged = ctx.staging?.read(a.path);
         if (staged !== undefined) return ok(`${staged.length > MAX_READ ? `${staged.slice(0, MAX_READ)}\n… cut at ${MAX_READ} characters of ${staged.length}` : staged}\n\n(This is the staged version in the change set. It is not applied yet.)`);
         const s = await stat(file);
         if (!s.isFile()) return fail(`${a.path} is not a file`);
-        const buf = await readFile(file);
+        // Read only what is shown (UTF-8 takes up to 4 bytes per character), not the whole file.
+        const limit = MAX_READ * 4 + 4;
+        const fh = await open(file, "r");
+        let buf: Buffer;
+        try {
+          const chunk = Buffer.alloc(Math.min(s.size, limit));
+          const { bytesRead } = await fh.read(chunk, 0, chunk.length, 0);
+          buf = chunk.subarray(0, bytesRead);
+        } finally {
+          await fh.close();
+        }
         if (buf.subarray(0, 8000).includes(0)) return fail(`${a.path} looks like a binary file. Use a tool made for that format.`);
         const text = buf.toString("utf8");
-        return ok(text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n… cut at ${MAX_READ} characters of ${text.length}` : text);
+        if (s.size > buf.length || text.length > MAX_READ) return ok(`${text.slice(0, MAX_READ)}\n… cut at ${MAX_READ} characters${s.size > buf.length ? ` (file is ${s.size} bytes)` : ` of ${text.length}`}`);
+        return ok(text);
       }
       if (name === "find") {
         if (!a.text) return fail("text is required");

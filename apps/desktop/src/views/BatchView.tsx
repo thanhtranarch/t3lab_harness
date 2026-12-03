@@ -5,6 +5,9 @@ import type { MessageKey } from "../i18n";
 import { ExportButtons } from "./IssueExport";
 import { fmtDuration } from "../core/runView";
 import { useT, t } from "../i18n";
+import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
+import { FolderField } from "./FolderField";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -126,14 +129,12 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
   return (
     <div className="batch-new">
       <h1 className="t3-display">{t("batch.newRun")}</h1>
-      <p className="t3-muted lead">
-        {t("batch.lead")}
-      </p>
+      <Lead text={t("batch.lead")} />
 
       <section className="t3-card batch-step" aria-label={t("checks.files")}>
         <span className="t3-label">1 · {t("checks.files")}</span>
         <form className="batch-row" onSubmit={(e) => (e.preventDefault(), void scan())}>
-          <input className="t3-input grow" placeholder={t("batch.folderPh")} aria-label={t("batch.folder")} value={folder} onChange={(e) => setFolder(e.target.value)} />
+          <FolderField className="grow" placeholder={t("batch.folderPh")} aria-label={t("batch.folder")} value={folder} onChange={setFolder} />
           <label className="batch-check"><input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> {t("batch.subfolders")}</label>
           <button className="t3-btn" type="submit" disabled={!folder.trim()}>{t("batch.findFiles")}</button>
         </form>
@@ -163,10 +164,10 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
 
       <section className="t3-card batch-step" aria-label={t("hub.task")}>
         <span className="t3-label">2 · {t("hub.task")}</span>
-        <div className="t3-seg" role="group" aria-label={t("batch.taskKind")}>
+        <Segmented label={t("batch.taskKind")}>
           <button type="button" aria-pressed={kind === "check"} onClick={() => setKind("check")}>{t("batch.readOnly")}</button>
           <button type="button" aria-pressed={kind === "write"} onClick={() => setKind("write")}>{t("batch.staged")}</button>
-        </div>
+        </Segmented>
         {kind === "check" ? (
           <>
             <div className="batch-row batch-wrap">
@@ -419,7 +420,7 @@ function BatchDetail({ b }: { b: BatchRun }) {
         <section className="t3-card batch-step" aria-label={t("common.apply")}>
           <span className="t3-label">{t("common.apply")}</span>
           <label className="batch-check"><input type="radio" name="save" checked={mode === "copy"} onChange={() => setMode("copy")} /> {t("batch.saveCopyTo")}</label>
-          {mode === "copy" && <input className="t3-input t3-data" aria-label={t("batch.copiesFolder")} value={copyFolder} onChange={(e) => setCopyFolder(e.target.value)} />}
+          {mode === "copy" && <FolderField aria-label={t("batch.copiesFolder")} value={copyFolder} onChange={setCopyFolder} />}
           <label className="batch-check"><input type="radio" name="save" checked={mode === "inPlace"} onChange={() => setMode("inPlace")} /> {t("batch.inPlace2")}</label>
           {b.files.some((f) => f.info?.workshared && f.status === "done" && !f.excluded && f.rows?.length) && <p className="hint warn batch-workshared" role="note">{t("batch.worksharedNote")}</p>}
           <p className="t3-faint hint">{t("batch.applyHint")}</p>

@@ -148,7 +148,7 @@ export function ContextPanel({ snap, modelWindow, onClose, core, model, onChange
                 <tr key={`${b.kind}${b.pending ? ":pending" : ""}`} className={b.pending ? "ctx-pending" : undefined}>
                   <td>
                     {blockLabel(b)}
-                    {b.count !== undefined && <span className="t3-faint"> ({b.count})</span>}
+                    {b.indexed !== undefined ? <span className="t3-faint"> ({t("ctx.toolsLoaded", { loaded: b.loaded ?? b.count ?? 0, indexed: b.indexed })})</span> : b.count !== undefined && <span className="t3-faint"> ({b.count})</span>}
                     {b.items && (
                       <ul className="ctx-items">
                         {b.items.map((i) => (

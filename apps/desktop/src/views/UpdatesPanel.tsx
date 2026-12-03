@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
+import { Segmented } from "./Segmented";
+import { FolderField } from "./FolderField";
 
 
 export interface UpdatesPanelViewProps {
@@ -43,7 +45,7 @@ function OfflinePack(p: UpdatesPanelViewProps) {
         {t("upd.offlineLead")}
       </p>
       <div className="catalog-path">
-        <input className="t3-input t3-data" value={path} onChange={(e) => setPath(e.target.value)} placeholder={"D:\T3Lab-Harness-0.2.0-offline-win-x64.zip"} spellCheck={false} aria-label={t("upd.packAria")} />
+        <FolderField kind="file" filters={[{ name: "Zip", extensions: ["zip"] }]} className="grow" value={path} onChange={setPath} placeholder={"D:\T3Lab-Harness-0.2.0-offline-win-x64.zip"} spellCheck={false} aria-label={t("upd.packAria")} />
         <button type="button" className="t3-btn t3-btn--sm" disabled={!path.trim() || o?.phase === "checking" || o?.phase === "installing"} onClick={() => p.onOfflineCheck(path)}>
           {o?.phase === "checking" ? t("upd.checking") : t("upd.checkPack")}
         </button>
@@ -135,13 +137,13 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
           <tr>
             <td>{t("upd.channel")}</td>
             <td className="updates-tags">
-              <span className="t3-seg" role="group" aria-label={t("upd.channelAria")}>
+              <Segmented label={t("upd.channelAria")}>
                 {(["stable", "beta"] as const).map((c) => (
                   <button key={c} type="button" aria-pressed={(info?.channel ?? "stable") === c} disabled={busy || !info || channelLocked} onClick={() => (info?.channel ?? "stable") !== c && p.onChannel(c)}>
                     {c === "stable" ? t("upd.stable") : "Beta"}
                   </button>
                 ))}
-              </span>
+              </Segmented>
               {info?.portable ? <span className="t3-tag">portable</span> : null}
               <span className="t3-muted hint updates-channel-note">
                 {(info?.channel ?? "stable") === "beta"

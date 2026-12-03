@@ -28,8 +28,18 @@ import {
   type ToolInfo,
   type ToolSpec,
   type A2aPublishMode,
+  type PermissionAgent,
+  type PermissionCall,
+  type PermissionVerdict,
+  type OpsRun,
+  type RunWaitReason,
+  type AgentStatusPayload,
+  alwaysAsks,
+  argValues,
+  protectedWritePath,
   remoteCallVerdict,
 } from "@t3lab/protocol";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
 import { NativeAgent, type NativeSettings } from "../agents/native.js";
 import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
@@ -47,6 +57,7 @@ import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
 import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+import type { RunScheduler, SlotPriority } from "./scheduler.js";
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
 export interface ToolParent {
@@ -123,6 +134,14 @@ export interface DirectCallInput {
   conversationId?: string;
   client?: string;
   signal?: AbortSignal;
+  /**
+   * Who calls (the token's scope). "cli": the `t3lab` CLI token, which may only use its project's
+   * "Agent CLI" chat; naming another chat is refused (that chat's mode is not the CLI's). "ui": the
+   * person at the desktop (a chat's "select in Revit" button), any chat. Left out (an API server that
+   * does not pass it yet): another chat may be named, but the call is decided as in Ask there, so a
+   * chat in Auto-approve lends the caller nothing.
+   */
+  caller?: "ui" | "cli" | "device";
 }
 
 export interface RunnerOptions {
@@ -152,13 +171,36 @@ export interface RunnerOptions {
   prices?: () => PriceTable;
   /** Auto model: the planner and the built-in Assistant's pool. */
   autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
+  /** Run slots (multi-agent operation): every agent run waits for one before its session opens. None: no limit. */
+  scheduler?: RunScheduler;
+  /** An external agent's session with no run for this long is closed (its process ends). Default 15 minutes; 0 keeps sessions until shutdown. */
+  sessionIdleMs?: number;
+  /** How often idle sessions are looked for. Default 60 s. */
+  sessionSweepMs?: number;
 }
 
-/** A request the Runner refuses before it starts (unknown agent, missing model). */
+/** A request the Runner refuses before it starts (unknown agent, missing model, a busy chat). */
 export class SendError extends Error {
-  constructor(readonly code: "not_found" | "bad_request" | "forbidden", message: string) {
+  constructor(
+    readonly code: "not_found" | "bad_request" | "forbidden",
+    message: string,
+    /** busy: the agent is still answering in this chat (add the message to the chat's queue instead). */
+    readonly reason?: "busy",
+  ) {
     super(message);
   }
+}
+
+/** Default: an external agent's session idle this long is closed. */
+export const SESSION_IDLE_MS = 15 * 60_000;
+
+/** How a run ended, for listeners (the chat queue). */
+export interface RunEndInfo {
+  runId: string;
+  conversationId: string;
+  agentId: string;
+  parentRunId?: string;
+  end: "finished" | "failed" | "cancelled";
 }
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
@@ -198,6 +240,25 @@ export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pic
   if (!scope && !readOnly) return {};
   const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
   return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
+/** The promise's value, or a rejection as soon as the signal aborts (the promise itself goes on). */
+export function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("The run was stopped."));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error("The run was stopped."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
 }
 
 /** Title of the per-project chat where CLI tool calls are recorded. */
@@ -260,6 +321,45 @@ export interface RunInfo {
   allowTool?: (tool: ToolInfo) => boolean;
   /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
   knowledgeBases?: string[];
+  /** The Assistant or a preset, or an external agent (Codex, Claude Code …). Auto-approve is the same for both. */
+  agentKind: "assistant" | "external";
+  /** What Auto-approve counted in this run (9.3, 9.5). */
+  auto: AutoRunState;
+  /** Waiting for a run slot (the RunScheduler), not running yet. */
+  queued?: { ahead: number; reason: RunWaitReason };
+  /** The tool call running now (our tools, and an external agent's own actions), for ops.status. */
+  tool?: { callId: string; name: string };
+}
+
+/** What Auto-approve counts in one run. */
+export interface AutoRunState {
+  /** Calls approved by the mode in this run (no cap): our tools and external agents' own actions. */
+  approved: number;
+  /** The run has read outside content (PDF, web, MCP, Revit / AutoCAD text): in Ask, network and execute ask even with a rule. */
+  tainted: boolean;
+}
+
+export const newAutoState = (): AutoRunState => ({ approved: 0, tainted: false });
+
+/**
+ * The files a call writes, resolved against the project folder: whether all of them are inside it,
+ * and the first protected one (protectedWritePath). Undefined when the call names no file.
+ */
+export function writeTargets(paths: readonly string[], rootFolder: string | null): { inProject: boolean; protectedPath?: string } | undefined {
+  if (!paths.length) return undefined;
+  let inProject = !!rootFolder;
+  let protectedPath: string | undefined;
+  for (const p of paths) {
+    let rel = p;
+    if (rootFolder) {
+      const base = resolve(rootFolder);
+      const r = relative(base, resolve(base, p));
+      if (r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r)) inProject = false;
+      else rel = r;
+    } else inProject = false;
+    if (!protectedPath && protectedWritePath(rel)) protectedPath = rel.split(sep).join("/");
+  }
+  return { inProject, ...(protectedPath ? { protectedPath } : {}) };
 }
 
 /** Where one tool call runs: its own run, and the chat that approves it. */
@@ -270,6 +370,8 @@ interface ToolCtx {
   home: { conversationId: string; runId: string };
   /** The run, when the call is part of one (not a CLI call). */
   run?: RunInfo;
+  /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
+  askCap?: boolean;
 }
 
 /**
@@ -277,12 +379,19 @@ interface ToolCtx {
  * run.started and how the run ended, keeps one agent session per conversation,
  * and runs every tool call through the Permission Engine, whichever agent asks.
  */
+/** How long a warm external-agent session waits for its first message before it closes. */
+export const WARM_IDLE_MS = 5 * 60_000;
+
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
   private readonly openApprovals = new Map<string, BusEvent<PermissionRequestedPayload>>();
   readonly agents: AgentRegistry;
   private readonly sessions = new Map<string, Promise<AgentSession>>();
+  /** Sessions still starting (the program and its ACP session), by `conversationId|agentId`. */
+  private readonly opening = new Set<string>();
+  /** Warm sessions no run has used yet: each closes when its timer ends. */
+  private readonly warmTimers = new Map<string, NodeJS.Timeout>();
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
@@ -308,6 +417,14 @@ export class Runner {
   private readonly after = new Map<string, (() => void)[]>();
   /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
   private readonly remoteChats = new Map<string, RemoteChat>();
+  /** Run slots (multi-agent operation); none: no limit. */
+  readonly scheduler: RunScheduler | undefined;
+  /** When each session was last used by a run, by `conversationId|agentId` (idle sessions close). */
+  private readonly lastUsed = new Map<string, number>();
+  private readonly sessionIdleMs: number;
+  private sweepTimer: NodeJS.Timeout | undefined;
+  /** Called once a run ended and its end event is stored, after the run's own afterRun callbacks. */
+  private readonly endListeners: ((e: RunEndInfo) => void)[] = [];
 
   constructor(
     private readonly store: Store,
@@ -326,8 +443,14 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     this.autoModel = opts.autoModel;
+    this.scheduler = opts.scheduler;
+    this.sessionIdleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
+    if (this.sessionIdleMs > 0) {
+      this.sweepTimer = setInterval(() => this.closeIdleSessions(), opts.sessionSweepMs ?? 60_000);
+      this.sweepTimer.unref?.();
+    }
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -392,6 +515,9 @@ export class Runner {
     // A run delegated through the Hub (5.4) belongs to its parent run.
     const parent = input.parentRunId ? this.runInfo.get(input.parentRunId) : undefined;
     if (input.parentRunId && !parent) throw new SendError("not_found", "The run that delegated this task has ended");
+    // One run per agent per chat: a second message would interleave with the first in the same
+    // session and history. It waits in the chat's queue instead (chatQueue.add).
+    if (this.busyWith(input.conversationId, agentId)) throw new SendError("bad_request", `${d.name} is still answering in this chat. Add the message to the chat's queue, or wait until it is done.`, "busy");
 
     const runId = `run_${ulid()}`;
     const userMessageId = `msg_${ulid()}`;
@@ -438,34 +564,64 @@ export class Runner {
       startedId: started.id,
       startedAt: new Date().toISOString(),
       ...runScope(agent.scope, input.readOnly),
+      // The Assistant and presets, or an external agent: Auto-approve treats both the same (no exceptions).
+      agentKind: d.kind === "native" ? "assistant" : "external",
+      auto: newAutoState(),
     };
     this.runInfo.set(runId, info);
     guard.start();
     const t0 = Date.now();
     const tc: ToolCtx = { base, rootFolder, signal: ac.signal, home: info.home, run: info };
+    const external = agent.descriptor.kind !== "native";
+    const key = `${input.conversationId}|${agentId}`;
+    const status = (payload: AgentStatusPayload) => this.bus.publish<AgentStatusPayload>({ ...base, type: "agent.status", from: target, causedBy: started.id, payload });
+    // A parent that waits for this delegate gives its slot up meanwhile (no deadlock with nested delegates).
+    if (parent) this.scheduler?.suspend(parent.runId);
 
     const done = (async () => {
       let outcome: { finishReason: string; inputTokens?: number; outputTokens?: number; failed?: RunFailedPayload };
       try {
-        const key = `${input.conversationId}|${agentId}`;
-        let session = this.sessions.get(key);
-        // An external agent whose process ended starts again with a new session.
-        if (session && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
-          this.sessions.delete(key);
-          this.hub?.revokeSession(input.conversationId, agentId);
-          session = undefined;
+        // A slot first (RunScheduler). Waiting is not the run's time: the wall clocks of the run and
+        // the runs above it pause. It only waits, in every permission mode; Stop leaves the queue.
+        if (this.scheduler) {
+          const resume = this.waitForUser(info);
+          try {
+            const cloud = input.accountId && this.providers.account(input.accountId)?.where === "cloud" ? input.accountId : undefined;
+            const priority: SlotPriority = parent ? "child" : (input.priority ?? this.priority) === "background" ? "background" : "user";
+            await this.scheduler.acquire({
+              runId, agentId, conversationId: input.conversationId, external, ...(cloud ? { cloudAccount: cloud } : {}), priority, signal: ac.signal,
+              onWait: (ahead, reason) => {
+                info.queued = { ahead, reason };
+                status({ agentId, state: "queued", ahead, reason });
+              },
+            });
+          } finally {
+            resume();
+          }
+          if (info.queued) {
+            delete info.queued;
+            status({ agentId, state: "ready" });
+          }
         }
-        if (!session) {
-          const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(input.conversationId, agentId);
-          session = agent.start({ conversationId: input.conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
-          this.sessions.set(key, session);
-          session.catch(() => {
-            this.sessions.delete(key);
-            this.hub?.revokeSession(input.conversationId, agentId);
-          }); // a failed start is tried again next time
+        this.lastUsed.set(key, Date.now());
+        const { session } = await this.sessionFor(input.conversationId, agentId, agent, rootFolder, ac.signal);
+        this.clearWarm(key);
+        // An external agent takes seconds to start: say so, so the chat does not look stuck.
+        const starting = external && this.opening.has(key);
+        if (starting) status({ agentId, state: "starting" });
+        // Stop works while the agent still starts (initialize, session/new): the run ends at once.
+        let s: AgentSession;
+        try {
+          s = await untilAborted(session, ac.signal);
+        } catch (err) {
+          if (ac.signal.aborted) this.abandonStart(input.conversationId, agentId, session);
+          throw err;
         }
-        const s = await session;
+        if (starting) status({ agentId, state: "ready" });
         this.hub?.bindRun(input.conversationId, agentId, runId);
+        // Auto-approve has no exceptions: an external agent's own sandbox and approvals go too
+        // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
+        await s.setFullAccess?.(!this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
         outcome = await s.prompt(
           { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
@@ -473,11 +629,23 @@ export class Runner {
             conversationId: input.conversationId,
             startedId: started.id,
             signal: ac.signal,
-            emit: <P>(e: EmitInput<P>) => this.bus.publish<P>({ ...base, ...e }),
+            emit: <P>(e: EmitInput<P>) => {
+              // An external agent's own actions: the one running now, for ops.status.
+              if (e.type === "tool.call") {
+                const p = e.payload as unknown as ToolCallPayload;
+                info.tool = { callId: p.callId, name: p.name };
+              } else if ((e.type === "tool.result" || e.type === "tool.error") && info.tool?.callId === (e.payload as unknown as ToolResultPayload).callId) delete info.tool;
+              return this.bus.publish<P>({ ...base, ...e });
+            },
             history: () => this.history(input.conversationId),
             ...(info.allowTool ? { tools: () => this.toolSpecs(info) } : {}),
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
-            runTool: (call, from, opts) => this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false), opts?.parent),
+            runTool: (call, from, opts) => {
+              if (!opts?.parent) info.tool = { callId: call.id, name: call.name };
+              return this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false), opts?.parent).finally(() => {
+                if (info.tool?.callId === call.id) delete info.tool;
+              });
+            },
             toolRisk: (name: string) => this.tools?.find(name)?.risk,
             askPermission: (req, causedBy) => this.agentPermission(tc, req, causedBy),
             ...(this.fallback ? { consent: (from: FallbackSide, to: FallbackSide, reason: FallbackReason, detail: string) => this.askConsent(tc, from, to, reason, detail) } : {}),
@@ -496,23 +664,53 @@ export class Runner {
         this.runInfo.delete(runId);
         parent?.signal.removeEventListener("abort", onParentAbort);
         guard.dispose();
+        this.lastUsed.set(key, Date.now());
+        // The parent takes its slot back before this one is given to a waiting run.
+        if (parent) this.scheduler?.resume(parent.runId);
+        this.scheduler?.release(runId);
       }
 
       const usage = { inputTokens: outcome.inputTokens ?? 0, outputTokens: outcome.outputTokens ?? 0 };
+      let end: RunEndInfo["end"];
       // A guard aborts the run too, but the run ends as failed with the guard's code, not as cancelled.
       if (guard.failure) {
+        end = "failed";
         this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
       } else if (ac.signal.aborted) {
+        end = "cancelled";
         this.bus.publish({ ...base, type: "run.cancelled", from: parent ? asker : USER, causedBy: started.id, payload: {} });
       } else if (outcome.failed) {
+        end = "failed";
         this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: target, causedBy: started.id, payload: outcome.failed });
       } else {
+        end = "finished";
         this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: target, causedBy: started.id, payload: { finishReason: outcome.finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
       }
-      this.runAfter(runId);
+      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, ...(parent ? { parentRunId: parent.runId } : {}), end });
     })();
 
     return { runId, messageId: userMessageId, done };
+  }
+
+  /** Whether this agent has a run going in this chat now. */
+  busyWith(conversationId: string, agentId: string): boolean {
+    for (const r of this.runInfo.values()) if (r.conversationId === conversationId && r.agentId === agentId && !r.coordinator) return true;
+    return false;
+  }
+
+  /** Whether any run (an agent's, or a pipeline, parallel run or group chat) is going in this chat now. */
+  busy(conversationId: string): boolean {
+    for (const r of this.runInfo.values()) if (r.conversationId === conversationId) return true;
+    return false;
+  }
+
+  /** Listens for every run's end (after its end event and its afterRun callbacks). Returns the unsubscribe. */
+  onRunEnded(fn: (e: RunEndInfo) => void): () => void {
+    this.endListeners.push(fn);
+    return () => {
+      const i = this.endListeners.indexOf(fn);
+      if (i >= 0) this.endListeners.splice(i, 1);
+    };
   }
 
   /** Runs `fn` once the run ended (its end event is stored); at once if it already ended. */
@@ -521,10 +719,11 @@ export class Runner {
     this.after.set(runId, [...(this.after.get(runId) ?? []), fn]);
   }
 
-  private runAfter(runId: string): void {
+  private runAfter(runId: string, ended: RunEndInfo): void {
     const fns = this.after.get(runId) ?? [];
     this.after.delete(runId);
-    for (const fn of fns) {
+    // The run's own callbacks first (a handoff starts the next agent), then the listeners (the chat queue sees it).
+    for (const fn of [...fns, ...this.endListeners.map((l) => () => l(ended))]) {
       try {
         fn();
       } catch (err) {
@@ -562,6 +761,7 @@ export class Runner {
       ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
       writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
       startedId: started.id, startedAt: new Date().toISOString(),
+      agentKind: "assistant", auto: newAutoState(),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -579,13 +779,109 @@ export class Runner {
         this.hub?.endRun(runId);
       }
       if (out.text) this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: me, causedBy: started.id, payload: { messageId: `msg_${ulid()}`, role: "assistant", text: out.text } });
+      const end: RunEndInfo["end"] = guard.failure || (!ac.signal.aborted && out.failed) ? "failed" : ac.signal.aborted ? "cancelled" : "finished";
       if (guard.failure) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: guard.failure, meta: { durationMs: Date.now() - t0 } });
       else if (ac.signal.aborted) this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
       else if (out.failed) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: out.failed, meta: { durationMs: Date.now() - t0 } });
       else this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: me, causedBy: started.id, payload: { finishReason: "stop", inputTokens: 0, outputTokens: 0 }, meta: { durationMs: Date.now() - t0 } });
-      this.runAfter(runId);
+      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, end });
     })();
     return { runId, messageId: userMessageId, done };
+  }
+
+  /** The agent's session in this chat; a new one when there is none or its process ended. */
+  private async sessionFor(conversationId: string, agentId: string, agent: NonNullable<ReturnType<Runner["agents"]["get"]>>, rootFolder: string | null, signal?: AbortSignal): Promise<{ session: Promise<AgentSession> }> {
+    const key = `${conversationId}|${agentId}`;
+    let session = this.sessions.get(key);
+    // An external agent whose process ended starts again with a new session.
+    if (session && !this.opening.has(key) && !(await session.then((s) => s.alive?.() ?? true, () => false))) {
+      if (this.sessions.get(key) === session) this.sessions.delete(key);
+      this.hub?.revokeSession(conversationId, agentId);
+      session = undefined;
+    }
+    if (!session) {
+      const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
+      // The run's Stop also stops a start still under way (initialize, session/new).
+      const started = agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}), ...(signal ? { signal } : {}) });
+      session = started;
+      this.sessions.set(key, started);
+      this.opening.add(key);
+      // Only this start's own entries: a start given up on Stop may end after a new one began.
+      const mine = () => this.sessions.get(key) === started;
+      started.then(() => {
+        if (mine()) this.opening.delete(key);
+      }, () => {
+        if (!mine()) return;
+        this.opening.delete(key);
+        this.sessions.delete(key);
+        this.hub?.revokeSession(conversationId, agentId);
+      }); // a failed start is tried again next time
+    }
+    return { session };
+  }
+
+  /**
+   * The run was stopped while its agent was still starting: that start is given up (the next
+   * message starts a new one) and its session closed if it still comes up, so no process is left.
+   */
+  private abandonStart(conversationId: string, agentId: string, session: Promise<AgentSession>): void {
+    const key = `${conversationId}|${agentId}`;
+    if (this.sessions.get(key) !== session || !this.opening.has(key)) return;
+    this.sessions.delete(key);
+    this.opening.delete(key);
+    this.lastUsed.delete(key);
+    this.hub?.revokeSession(conversationId, agentId);
+    session.then((s) => s.close()).catch(() => {});
+  }
+
+  /** Closes external agents' sessions that no run used for sessionIdleMs (their processes end). */
+  closeIdleSessions(now = Date.now()): Promise<void> {
+    const due: Promise<void>[] = [];
+    for (const key of this.sessions.keys()) {
+      if (this.opening.has(key) || this.warmTimers.has(key)) continue;
+      const used = this.lastUsed.get(key);
+      if (used === undefined || now - used < this.sessionIdleMs) continue;
+      const [conv, agentId] = key.split("|") as [string, string];
+      if (this.agents.get(agentId)?.descriptor.kind === "native") continue;
+      if (this.busyWith(conv, agentId)) continue;
+      this.lastUsed.delete(key);
+      due.push(this.closeSession(conv, agentId));
+    }
+    return Promise.all(due).then(() => {});
+  }
+
+  /**
+   * Starts an external agent's session for a chat ahead of the first message (picking the agent
+   * or opening its chat is the user's action). Unused, it closes after WARM_IDLE_MS.
+   */
+  async warm(conversationId: string, agentId: string): Promise<{ started: boolean }> {
+    const agent = this.agents.get(agentId);
+    if (!agent || agent.descriptor.kind === "native") return { started: false };
+    const d = this.agents.describe(agent.descriptor);
+    if (d.managed || d.status !== "ready") return { started: false };
+    const conv = this.store.getConversation(conversationId);
+    if (!conv) throw new SendError("not_found", `Unknown conversation: ${conversationId}`);
+    const rootFolder = conv.projectId ? this.store.getProject(conv.projectId)?.rootFolder ?? null : null;
+    if (!rootFolder) return { started: false };
+    const key = `${conversationId}|${agentId}`;
+    const had = this.sessions.has(key);
+    // A chat that already has a run keeps its session as before; only an idle one is warmed.
+    if (had && !this.warmTimers.has(key)) return { started: false };
+    const { session } = await this.sessionFor(conversationId, agentId, agent, rootFolder);
+    session.catch(() => {});
+    clearTimeout(this.warmTimers.get(key));
+    const timer = setTimeout(() => {
+      this.warmTimers.delete(key);
+      void this.closeSession(conversationId, agentId);
+    }, WARM_IDLE_MS);
+    timer.unref?.();
+    this.warmTimers.set(key, timer);
+    return { started: !had };
+  }
+
+  private clearWarm(key: string): void {
+    clearTimeout(this.warmTimers.get(key));
+    this.warmTimers.delete(key);
   }
 
   /**
@@ -603,6 +899,10 @@ export class Runner {
 
   /** Ends the sessions of one agent (its kill switch), or of every agent (on shutdown). Running turns are cancelled first. */
   async closeSessions(agentId?: string): Promise<void> {
+    if (agentId === undefined) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
     for (const [runId, info] of this.runInfo) if (agentId === undefined || info.agentId === agentId) this.active.get(runId)?.abort();
     const all = keys.map((k) => this.sessions.get(k)!);
@@ -633,10 +933,10 @@ export class Runner {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"]) => {
       const durationMs = Date.now() - t0;
       const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...nested } });
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...nested } });
       return { text, isError, durationMs, ...r };
     };
 
@@ -653,25 +953,51 @@ export class Runner {
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
     // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
     // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
-    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit";
-    const staged = hostPreview || (!!tool.staged && !!this.changes && stage && !!rootFolder);
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
-    const decide = (asStaged: boolean) => {
+    // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
+    // tools change the open document and the files directly.
+    // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
+    const autoMode = !remote && !tc.askCap && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    const stageNow = stage && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
+    const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
+    const run = tc.run;
+    // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
+    const agent: PermissionAgent = remote ? "remote" : !run ? "cli" : run.agentKind;
+    // The files it writes, resolved: "in the project" means every target is inside the project folder.
+    const targets = tool.fileWrite ? writeTargets(tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []), rootFolder) : undefined;
+    const pcall: PermissionCall = {
+      toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
+      inProject: targets ? targets.inProject : !!rootFolder, agent,
+      ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
+      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}),
+      ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
+    };
+    const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
-        toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId, inProject: !!rootFolder,
-        ...(asStaged ? { staged: true } : {}), ...(tool.selfApproval ? { selfApproval: true } : {}),
+        ...pcall, ...(asStaged ? { staged: true } : {}),
+        ...(run?.auto.tainted ? { tainted: true } : {}),
       });
+      if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     };
+    const alwaysAsk = !!alwaysAsks(pcall);
     const verdict = decide(staged);
+    /** The verdict let the call run through Auto-approve: count it for the run summary. */
+    const useAuto = (v: PermissionVerdict | undefined): boolean => {
+      if (!v?.auto || v.decision !== "allow") return false;
+      if (run) run.auto.approved++;
+      return true;
+    };
+    let auto = useAuto(verdict);
     const callEv = this.bus.publish<ToolCallPayload>({
       ...base, type: "tool.call", from: model, to: toolActor,
       payload: {
         callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
-        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}) } } : {}),
+        ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}), ...(auto ? { auto: true } : {}) } } : {}),
         ...nested,
       },
     });
@@ -679,16 +1005,17 @@ export class Runner {
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
-    // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, but every call asks the user.
+    // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, and every call asks the
+    // user, except in Auto-approve, which asks nothing (owner, 2026-12).
     if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
-    const cliMustAsk = !!tool.cliAsk && !tc.run;
+    const cliMustAsk = !!tool.cliAsk && !tc.run && !autoMode;
 
     /** The verdict's prompt; a message when the call may not run. */
     const gate = async (v: typeof verdict, asStaged: boolean): Promise<string | undefined> => {
       if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
       if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
-        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...nested }, callEv.id, projectId, parent);
+        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
       }
       return undefined;
@@ -721,21 +1048,35 @@ export class Runner {
       // A delegated agent stages into the change set of the chat the user looks at (5.4).
       // A parallel child stages into its own chat's change set instead (Hub 2).
       const writeTo = tc.run?.writeHome ?? home.conversationId;
-      const staging = stage && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
+      const staging = stageNow && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
       const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
+      const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
+        ? {
+            undoWrite: async (path: string, text: string) => {
+              const item = await changes.writeWithUndo(writeTo, path, text, model, base.runId);
+              const set = changes.open(writeTo);
+              return { text: `Wrote ${text.length} characters to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
+            },
+          }
+        : {});
       const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
-      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview }), clock()]);
+      let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
-        // direct write now, so it asks like any write, and then runs as one Undo step in Revit.
+        // direct write now, so it asks like any write (or runs through Auto-approve, counted), as one Undo step in Revit.
         clearTimeout(timer);
-        const why = await gate(decide(false), false);
+        const direct = decide(false);
+        auto = useAuto(direct);
+        const why = await gate(direct, false);
         out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
       }
-      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge);
+      // Outside content read by this call: from now on network and execute ask even with a rule (9.5).
+      if (run && (tool.externalContent || tool.risk === "network")) run.auto.tainted = true;
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
     } finally {
@@ -781,7 +1122,7 @@ export class Runner {
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
     // A remote caller's request is answered once: no rule is stored from it.
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}) });
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}), ...(req.alwaysAsk ? { alwaysAsk: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).
@@ -802,16 +1143,30 @@ export class Runner {
    * user already allowed this kind of action for the chat. Without a Permission
    * Engine nobody can answer, so it is denied.
    */
-  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk }, causedBy: string | undefined): Promise<PermissionDecision> {
+  private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk; kind?: string; paths?: string[] }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
     // The agent's own tools have no read class here: it asks only for actions that change something.
     const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
-    const v = this.permissions.decide({ toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId, inProject: !!tc.rootFolder });
+    // The files it names (an edit's locations, fs/write_text_file's path): inside the project? protected?
+    const targets = writeTargets(req.paths ?? [], tc.rootFolder);
+    const remote = this.remoteChats.has(tc.home.conversationId);
+    const call: PermissionCall = {
+      toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId,
+      inProject: targets ? targets.inProject : false, agent: remote ? "remote" : (tc.run?.agentKind ?? "external"),
+      ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}), ...(req.kind ? { acpKind: req.kind } : {}),
+      ...(tc.run?.auto.tainted ? { tainted: true } : {}),
+    };
+    const v = this.permissions.decide(call);
     if (v.decision === "deny") return "deny";
-    if (v.decision === "allow") return "allow_conversation";
-    const { risk: _r, ...rest } = req;
-    return this.askUser(tc, { ...rest, risk, reason: v.reason }, causedBy, projectId);
+    if (v.decision === "allow" && !remote) {
+      // Let run by Auto-approve: counted like our own tools' auto-approved calls (ops.status, the run's count).
+      if (v.auto && tc.run) tc.run.auto.approved++;
+      return "allow_conversation";
+    }
+    const { risk: _r, kind: _k, paths: _p, ...rest } = req;
+    const always = alwaysAsks(call);
+    return this.askUser(tc, { ...rest, risk, reason: v.reason, ...(always ? { alwaysAsk: true } : {}) }, causedBy, projectId);
   }
 
   /**
@@ -840,11 +1195,21 @@ export class Runner {
     const delegated = tc.home.runId !== tc.base.runId;
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;
+    const card = { kind: "cloud_fallback" as const, from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) };
+    // An Auto-approve chat (the owner's decision, plan E.1): the mode grants it for this chat, and the
+    // trace says so. IT policy already left cloud accounts out when cloud fallback is off. A remote
+    // A2A caller's chat and a CLI call that may not use the chat's mode still ask at the PC.
+    if (!this.remoteChats.has(home) && !tc.askCap && this.permissions?.mode(home, projectId) === "auto-approve") {
+      const consentId = `consent_${ulid()}`;
+      const asked = this.bus.publish<ConsentRequestedPayload>({ ...where, type: "consent.requested", from: SYSTEM, to: USER, payload: { consentId, ...card } });
+      this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: SYSTEM, causedBy: asked.id, payload: { consentId, decision: "allow_chat", byMode: "auto-approve" } });
+      let granted = this.chatConsents.get(home);
+      if (!granted) this.chatConsents.set(home, (granted = new Set()));
+      granted.add(consentKey);
+      return "chat";
+    }
     const { consentId, decision } = fb.consents.ask(tc.signal);
-    const asked = this.bus.publish<ConsentRequestedPayload>({
-      ...where, type: "consent.requested", from: SYSTEM, to: USER,
-      payload: { consentId, kind: "cloud_fallback", from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) },
-    });
+    const asked = this.bus.publish<ConsentRequestedPayload>({ ...where, type: "consent.requested", from: SYSTEM, to: USER, payload: { consentId, ...card } });
     this.openConsents.set(consentId, asked);
     const resume = this.waitForUser(tc.run);
     let d: Awaited<typeof decision>;
@@ -897,11 +1262,18 @@ export class Runner {
       if (!project) throw new Error(input.projectId ? `Unknown project: ${input.projectId}` : "No project exists yet");
       conv = this.store.listConversations(project.id).find((c) => c.title === CLI_CHAT) ?? this.store.createConversation(CLI_CHAT, project.id);
     }
+    // The CLI token works in its project's Agent CLI chat only: another chat's mode (an Auto-approve
+    // chat) is not the CLI's. The person at the desktop may name any chat.
+    let askCap = false;
+    if (conv.title !== CLI_CHAT && input.caller !== "ui") {
+      if (input.caller === "cli" || input.caller === "device") throw new SendError("forbidden", `The t3lab CLI records its calls in the "${CLI_CHAT}" chat of a project. Leave conversationId out (or pass the ${CLI_CHAT} chat), and pass projectId to choose the project.`);
+      askCap = true;
+    }
     const project = conv.projectId ? this.store.getProject(conv.projectId) : undefined;
     const client = input.client?.trim() || "agent";
     const actor: Actor = { kind: "agent", id: `cli:${client}`, label: `${client} (CLI)` };
     const base = { conversationId: conv.id, runId: `cli_${ulid()}` };
-    const out = await this.runTool({ base, rootFolder: project?.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base }, actor, { id: `cli_${ulid()}`, name: toolId, args: input.args });
+    const out = await this.runTool({ base, rootFolder: project?.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, ...(askCap ? { askCap } : {}) }, actor, { id: `cli_${ulid()}`, name: toolId, args: input.args });
     return { ...out, conversationId: conv.id };
   }
 
@@ -925,5 +1297,31 @@ export class Runner {
     if (!ac) return false;
     ac.abort();
     return true;
+  }
+
+  /** Stops every run ("Stop all"): queued ones leave the queue, running ones stop their agent. Returns how many. */
+  cancelAll(): number {
+    let n = 0;
+    for (const ac of this.active.values()) {
+      if (ac.signal.aborted) continue;
+      ac.abort();
+      n++;
+    }
+    return n;
+  }
+
+  /** Every run going now as the Activity panel shows it (ops.status). */
+  opsRuns(): OpsRun[] {
+    const waitingUser = new Set<string>();
+    for (const e of this.openApprovals.values()) if (e.runId) waitingUser.add(e.runId);
+    for (const e of this.openConsents.values()) if (e.runId) waitingUser.add(e.runId);
+    const delegating = new Set<string>();
+    for (const r of this.runInfo.values()) if (r.parentRunId) delegating.add(r.parentRunId);
+    return [...this.runInfo.values()].map((r) => ({
+      runId: r.runId, conversationId: r.conversationId, agentId: r.agentId, label: r.label,
+      ...(r.parentRunId ? { parentRunId: r.parentRunId } : {}), ...(r.coordinator ? { coordinator: r.coordinator } : {}),
+      state: r.queued ? "queued" : waitingUser.has(r.runId) ? "waiting_user" : delegating.has(r.runId) || r.delegating ? "delegating" : "running",
+      since: r.startedAt, ...(r.tool ? { tool: { ...r.tool } } : {}), autoApproved: r.auto.approved,
+    }));
   }
 }

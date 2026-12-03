@@ -1,11 +1,11 @@
 import { DEFAULT_GUARDS, type GuardSettings } from "@t3lab/protocol";
-import type { BusEvent, MessageCreatedPayload, PermissionRequestedPayload, RunFailedPayload, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import type { AgentStatusPayload, BusEvent, MessageCreatedPayload, PermissionRequestedPayload, RunFailedPayload, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
-import { AcpAgent, findProgram } from "../src/agents/acp.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AcpAgent, PATH_DIR_TTL_MS, findProgram, fullAccessMode, pathListingsSettled } from "../src/agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "../src/agents/config.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { EventBus } from "../src/bus/bus.js";
@@ -24,11 +24,12 @@ afterEach(async () => {
   runners = [];
 });
 
-function setup(agentCfg = cfg(), opts: { recordDir?: string } = {}, guards: Partial<GuardSettings> = {}) {
+function setup(agentCfg = cfg(), opts: { recordDir?: string; statusEveryMs?: number; answerAfterMs?: number } = {}, guards: Partial<GuardSettings> = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const permissions = new PermissionEngine();
-  const agents = new AgentRegistry().add(new AcpAgent(agentCfg, { clientVersion: "test", ...opts }));
+  const { answerAfterMs = 5, ...agentOpts } = opts;
+  const agents = new AgentRegistry().add(new AcpAgent(agentCfg, { clientVersion: "test", ...agentOpts }));
   const settings = { ...DEFAULT_GUARDS, ...guards };
   const runner = new Runner(store, bus, new ProviderRegistry(), undefined, permissions, { agents, guards: () => settings });
   runners.push(runner);
@@ -39,14 +40,14 @@ function setup(agentCfg = cfg(), opts: { recordDir?: string } = {}, guards: Part
   // Answer approvals like a user would.
   let answer: "allow_once" | "allow_conversation" | "deny" = "allow_once";
   bus.subscribeAll((e) => {
-    if (e.type === "permission.requested") setTimeout(() => permissions.respond((e.payload as PermissionRequestedPayload).requestId, answer), 5);
+    if (e.type === "permission.requested") setTimeout(() => permissions.respond((e.payload as PermissionRequestedPayload).requestId, answer), answerAfterMs);
   });
   const send = async (text: string, extra: Partial<Parameters<Runner["send"]>[0]> = {}) => {
     const r = runner.send({ conversationId: conv.id, agentId: agentCfg.id, text, ...extra });
     await r.done;
     return r;
   };
-  return { store, bus, runner, root, conv, send, setAnswer: (a: typeof answer) => (answer = a) };
+  return { store, bus, runner, root, conv, send, permissions, setAnswer: (a: typeof answer) => (answer = a) };
 }
 
 /** Resolves on the first bus event of this run that matches: waits on what the test needs, not on a clock. */
@@ -83,13 +84,89 @@ describe("agents.json", () => {
     expect(findProgram(process.execPath)).toBe(process.execPath);
     expect(findProgram("node")).toBeTruthy();
     expect(findProgram("no-such-agent-xyz")).toBeUndefined();
+    // Windows: npm's extensionless sh shim sits next to the .cmd; only the .cmd can be started.
+    const bin = mkdtempSync(join(tmpdir(), "t3-bin-"));
+    writeFileSync(join(bin, "codex-acp"), "#!/bin/sh\n");
+    writeFileSync(join(bin, "codex-acp.cmd"), "@echo off\r\n");
+    const winEnv = { PATH: bin, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(findProgram("codex-acp", winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram("codex-acp.cmd", winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram(join(bin, "codex-acp"), winEnv, "win32")).toBe(join(bin, "codex-acp.cmd"));
+    expect(findProgram("codex-acp", { PATH: bin }, "linux")).toBe(join(bin, "codex-acp"));
     expect(new AcpAgent(cfg({ command: "no-such-agent-xyz" }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "no-such-agent-xyz was not found" });
     expect(new AcpAgent(cfg({ enabled: false }), { clientVersion: "t" }).descriptor).toMatchObject({ status: "unavailable", detail: "turned off" });
     expect(new AcpAgent(cfg(), { clientVersion: "t" }).descriptor).toMatchObject({ kind: "acp", status: "ready", caps: { choosesModel: false } });
   });
+
+  it("does not count VS Code's copilot stand-in as the Copilot CLI", async () => {
+    const { KNOWN_AGENTS } = await import("../src/agents/known.js");
+    const copilot = KNOWN_AGENTS.find((k) => k.config.id === "copilot")!;
+    const root = mkdtempSync(join(tmpdir(), "t3-shim-"));
+    const shim = join(root, "copilot-shim");
+    const real = join(root, "npm");
+    for (const dir of [shim, real]) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, "copilot"), "");
+      writeFileSync(join(dir, "copilot.cmd"), "");
+    }
+    const at = (dir: string) => new AcpAgent({ ...copilot.config, enabled: true, env: { PATH: dir } }, { clientVersion: "t", meta: copilot.meta }).descriptor;
+    expect(at(shim).program).toBeUndefined();
+    expect(at(shim).detail).toBe("copilot was not found");
+    expect(at(real).program).toContain(join(real, "copilot"));
+  });
+
+  it("lists each PATH folder once and again in the background, so agents.list stays fast; a check or a start looks again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const bin = mkdtempSync(join(tmpdir(), "t3-bin-"));
+      // Many empty or missing folders, as on a real Windows PATH.
+      const dirs = Array.from({ length: 40 }, (_, i) => (i % 2 ? mkdtempSync(join(tmpdir(), "t3-path-")) : join(tmpdir(), `t3-missing-${i}-${Date.now()}`)));
+      const env = { PATH: [...dirs, bin].join(process.platform === "win32" ? ";" : ":"), PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.PY" };
+      expect(findProgram("late-agent", env, "win32")).toBeUndefined();
+      writeFileSync(join(bin, "late-agent.cmd"), "@echo off");
+      // The listing is reused: the new program shows after the TTL, or at once when asked fresh.
+      expect(findProgram("late-agent", env, "win32")).toBeUndefined();
+      expect(findProgram("late-agent", env, "win32", { fresh: true })).toBe(join(bin, "late-agent.cmd"));
+      // Windows file names are matched without case.
+      if (process.platform === "win32") expect(findProgram("LATE-AGENT", env, "win32")).toBe(join(bin, "LATE-AGENT.cmd"));
+      writeFileSync(join(bin, "later-agent.cmd"), "@echo off");
+      expect(findProgram("later-agent", env, "win32")).toBeUndefined();
+      // After the TTL the old listing still answers once while the folders are read again.
+      vi.setSystemTime(Date.now() + PATH_DIR_TTL_MS + 1);
+      expect(findProgram("later-agent", env, "win32")).toBeUndefined();
+      await pathListingsSettled();
+      expect(findProgram("later-agent", env, "win32")).toBe(join(bin, "later-agent.cmd"));
+      // A hundred look-ups of missing programs no longer stat every folder for every extension.
+      const t0 = performance.now();
+      for (let i = 0; i < 100; i++) expect(findProgram(`no-such-${i}`, env, "win32")).toBeUndefined();
+      expect(performance.now() - t0).toBeLessThan(250);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("generic ACP client", () => {
+  it("Auto-approve switches the agent to its full-access mode, and back when the chat leaves it", async () => {
+    const { store, conv, send, permissions } = setup(cfg({ env: { FAKE_ACP_MODES: "1" } }));
+    const said = async () => {
+      const r = await send("mode?");
+      return (last(ofRun(store.events(conv.id), r.runId), "message.created")!.payload as MessageCreatedPayload).text;
+    };
+    expect(await said()).toBe("mode=agent");
+    permissions.setMode("auto-approve", conv.id);
+    expect(await said()).toBe("mode=agent-full-access");
+    permissions.setMode("ask", conv.id);
+    expect(await said()).toBe("mode=agent");
+  }, 20_000);
+
+  it("finds the full-access mode by id or name", () => {
+    expect(fullAccessMode([{ id: "default" }, { id: "acceptEdits" }, { id: "plan" }, { id: "bypassPermissions" }])).toBe("bypassPermissions");
+    expect(fullAccessMode([{ id: "agent" }, { id: "agent-full-access" }])).toBe("agent-full-access");
+    expect(fullAccessMode([{ id: "x", name: "Full Access" }])).toBe("x");
+    expect(fullAccessMode([{ id: "ask" }, { id: "code" }])).toBeUndefined();
+  });
+
   it("turns a session into chat events: streaming text, thoughts, plan, tool rows; reads only in the project folder", async () => {
     const { store, conv, send } = setup();
     const r = await send("hello");
@@ -213,6 +290,7 @@ describe("generic ACP client", () => {
     const lines = readFileSync(join(dir, file!), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { dir: string; line: string });
     expect(lines[0]).toMatchObject({ dir: "out", line: expect.stringContaining('"method":"initialize"') });
     expect(lines.some((l) => l.dir === "in" && l.line.includes("agent_message_chunk"))).toBe(true);
+    for (const l of lines) expect(() => JSON.parse(l.line), l.line.slice(0, 80)).not.toThrow(); // whole messages, never chunks
     expect(existsSync(dir)).toBe(true);
   }, 20_000);
 });
@@ -296,7 +374,8 @@ describe("run guards for external agents (5.6)", () => {
   };
 
   it("idle before anything arrives: cancels the turn with session/cancel; the session keeps working", async () => {
-    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 300 });
+    // The limits of a model stream (idleFirstMs, idleNextMs) are not an external agent's.
+    const { store, conv, send } = setup(cfg(), {}, { agentIdleMs: 300, idleFirstMs: 20, idleNextMs: 20 });
     const r = await send("silent");
     expect(failure(store.events(conv.id), r.runId)).toMatchObject({ code: "stream_idle", retryable: true, message: expect.stringMatching(/Fake ACP sent nothing for 300 ms/) });
     // The agent answered the cancel, so the same session takes the next prompt.
@@ -304,29 +383,69 @@ describe("run guards for external agents (5.6)", () => {
     expect(ofRun(store.events(conv.id), again.runId).at(-1)!.type).toBe("run.finished");
   }, 20_000);
 
-  it("idle after the first update uses the second limit", async () => {
-    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 60_000, idleNextMs: 300 });
+  it("an agent that goes quiet with no action open is stopped, and the chat hears it is still working first", async () => {
+    const { store, bus, conv, send } = setup(cfg(), { statusEveryMs: 100 }, { agentIdleMs: 500 });
+    const status: AgentStatusPayload[] = [];
+    bus.subscribeAll((e) => e.type === "agent.status" && (e.payload as AgentStatusPayload).state === "working" && status.push(e.payload as AgentStatusPayload));
     const r = await send("wait");
     expect(failure(store.events(conv.id), r.runId).code).toBe("stream_idle");
     expect((last(ofRun(store.events(conv.id), r.runId), "message.created")!.payload as MessageCreatedPayload).text).toBe("Working");
+    // Quiet, no action: "working" with the time since the last update and no tool.
+    expect(status.length).toBeGreaterThan(0);
+    expect(status.every((s) => s.state === "working" && !s.tool && s.elapsedMs! >= 100)).toBe(true);
+    expect(store.events(conv.id).some((e) => e.type === "agent.status")).toBe(false); // ephemeral
   }, 20_000);
 
-  it("an action open longer than the tool limit fails with tool_timeout (idle waits while it runs) and its row is closed", async () => {
-    const { store, conv, send } = setup(cfg(), {}, { idleNextMs: 100, toolTimeoutMs: 500 });
+  it("an action that runs longer than the idle limit does not stop the run, and reports that it still runs", async () => {
+    const { store, bus, conv, send } = setup(cfg(), { statusEveryMs: 100 }, { agentIdleMs: 200, toolTimeoutMs: 100, revitToolTimeoutMs: 100 });
+    const status: AgentStatusPayload[] = [];
+    bus.subscribeAll((e) => e.type === "agent.status" && (e.payload as AgentStatusPayload).state === "working" && status.push(e.payload as AgentStatusPayload));
+    const r = await send("longtool 900");
+    const events = ofRun(store.events(conv.id), r.runId);
+    expect(events.at(-1)!.type).toBe("run.finished");
+    expect(last(events, "tool.result")!.payload).toMatchObject({ text: "Successfully installed ezdxf", isError: false });
+    expect((last(events, "tool.result")!.payload as ToolResultPayload).durationMs).toBeGreaterThanOrEqual(850);
+    const callId = (last(events, "tool.call")!.payload as ToolCallPayload).callId;
+    expect(status.length).toBeGreaterThanOrEqual(3);
+    expect(status[0]).toMatchObject({ agentId: "fake", state: "working", tool: { callId, name: "pip install ezdxf" } });
+    expect(status.at(-1)!.elapsedMs!).toBeGreaterThan(status[0]!.elapsedMs!);
+  }, 20_000);
+
+  it("the idle clock starts when the last open action ends", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { agentIdleMs: 400 });
+    const r = await send("longtool 600 quiet");
+    const events = ofRun(store.events(conv.id), r.runId);
+    expect(failure(store.events(conv.id), r.runId)).toMatchObject({ code: "stream_idle", message: expect.stringMatching(/sent nothing for 400 ms, with no action running/) });
+    const done = last(events, "tool.result")!; // the action ended by itself, not with the turn
+    expect(Date.parse(events.at(-1)!.ts) - Date.parse(done.ts)).toBeGreaterThanOrEqual(350);
+  }, 20_000);
+
+  it("an action open longer than the action limit fails with tool_timeout (idle waits while it runs) and its row is closed", async () => {
+    const { store, conv, send } = setup(cfg(), {}, { agentIdleMs: 100, agentToolTimeoutMs: 500, toolTimeoutMs: 50 });
     const r = await send("slowtool");
     const events = ofRun(store.events(conv.id), r.runId);
     expect(failure(store.events(conv.id), r.runId)).toMatchObject({ code: "tool_timeout", message: expect.stringMatching(/"Run the full model check" ran longer than 500 ms/) });
     expect(last(events, "tool.error")).toBeTruthy();
   }, 20_000);
 
+  it("waiting for the user's approval pauses the idle clock and the action's limit", async () => {
+    // Two approvals (the agent's request, then the write), each answered after 1 s: longer than both limits.
+    const { store, conv, send, root } = setup(cfg(), { answerAfterMs: 1000 }, { agentIdleMs: 500, agentToolTimeoutMs: 600 });
+    const r = await send("write");
+    const events = ofRun(store.events(conv.id), r.runId);
+    expect(events.at(-1)).toMatchObject({ type: "run.finished" });
+    expect(events.filter((e) => e.type === "permission.resolved")).toHaveLength(2);
+    expect(readFileSync(join(root, "report.md"), "utf8")).toContain("14 clashes");
+  }, 20_000);
+
   it("the wall clock stops a long turn with run_timeout", async () => {
-    const { store, conv, send } = setup(cfg(), {}, { idleFirstMs: 0, idleNextMs: 0, runTimeoutMs: 400 });
+    const { store, conv, send } = setup(cfg(), {}, { agentIdleMs: 0, runTimeoutMs: 400 });
     const r = await send("wait");
     expect(failure(store.events(conv.id), r.runId).code).toBe("run_timeout");
   }, 20_000);
 
   it("can turn the idle guard off for one agent", async () => {
-    const { store, conv, runner } = setup(cfg(), {}, { idleFirstMs: 100, disabledAccounts: ["fake"] });
+    const { store, conv, runner } = setup(cfg(), {}, { agentIdleMs: 100, disabledAccounts: ["fake"] });
     const r = runner.send({ conversationId: conv.id, agentId: "fake", text: "silent" });
     await new Promise((res) => setTimeout(res, 1500));
     runner.cancel(r.runId);

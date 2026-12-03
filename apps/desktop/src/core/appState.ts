@@ -1,4 +1,4 @@
-import type { DrawingRef, ImageAttachment } from "@t3lab/protocol";
+import type { DrawingRef, ImageAttachment, Project } from "@t3lab/protocol";
 import type { DraftAttachment } from "./composer";
 import { createContext, useContext } from "react";
 
@@ -16,7 +16,14 @@ export interface SkillDraft {
   projectId: string;
   body: string;
   truncated: boolean;
+  /** "Save this run as a skill": a name and description from the run's request. */
+  name?: string;
+  description?: string;
+  fromRun?: boolean;
 }
+
+/** What the project dialog opens on: the open project's settings (optionally at the folder), or a new project. */
+export type ProjectDialogRequest = { mode: "edit"; focus?: "folder" } | { mode: "new" };
 
 /**
  * State shared by views that the user moves between: the project, the open chat,
@@ -26,8 +33,16 @@ export interface SkillDraft {
 export interface AppState {
   view: View;
   setView(v: View): void;
+  /** The current project, picked in the project bar at the top of the app. Every view works on it. */
   projectId: string;
   setProjectId(id: string): void;
+  /** All projects, as the Core listed them last; `project` is the current one. */
+  projects: Project[];
+  project: Project | undefined;
+  /** Reads the project list again (after a change made elsewhere). */
+  refreshProjects(): Promise<void>;
+  /** Opens the project dialog: settings of the current project (at its folder field), or a new project. */
+  openProjectDialog(request?: ProjectDialogRequest): void;
   conversationId: string | undefined;
   setConversationId(id: string | undefined): void;
   draft: Draft;

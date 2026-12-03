@@ -1,4 +1,4 @@
-import type { BusEvent, Conversation, ConversationSearchHit, NewEvent, Project } from "@t3lab/protocol";
+import type { BusEvent, Conversation, ConversationSearchHit, HistoryHit, NewEvent, Project } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
@@ -60,6 +60,11 @@ export class Store {
     return next;
   }
 
+  /** Deletes a project. Knowledge bases and project memories go with it (foreign keys); its chats stay, with no project. */
+  deleteProject(id: string): boolean {
+    return Number(this.db.prepare("DELETE FROM project WHERE id = ?").run(id).changes) > 0;
+  }
+
   /* ── Conversations ── */
 
   createConversation(title = "New chat", projectId: string | null = null): Conversation {
@@ -93,6 +98,26 @@ export class Store {
          JOIN conversation c ON c.id = e.conversation_id
          WHERE chat_search MATCH ? AND c.project_id = ? AND json_type(e.payload_json, '$.messageId') = 'text'
          ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT 30`).all(match, projectId) as unknown as ConversationSearchHit[];
+  }
+
+  /**
+   * history_search for agents (5.4): messages of the project's chats (or of chats without a project
+   * when projectId is null) that match every word, best first, with a short snippet. The index holds
+   * user and assistant message text only: tool results and streaming deltas are never in it.
+   */
+  searchMessages(projectId: string | null, query: string, limit = 20, excludeConversationId?: string): HistoryHit[] {
+    const terms = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu);
+    if (!terms?.length) return [];
+    const match = terms.slice(0, 12).map((term) => `"${term}"`).join(" AND ");
+    return this.db.prepare(`SELECT c.id AS conversationId, c.title,
+           json_extract(e.payload_json, '$.messageId') AS messageId,
+           json_extract(e.payload_json, '$.role') AS role,
+           substr(snippet(chat_search, 0, '[', ']', '…', 24), 1, 500) AS snippet,
+           e.ts AS at
+         FROM chat_search JOIN event e ON e.rowid = chat_search.rowid
+         JOIN conversation c ON c.id = e.conversation_id
+         WHERE chat_search MATCH ? AND c.project_id IS ? AND c.id IS NOT ? AND json_type(e.payload_json, '$.messageId') = 'text'
+         ORDER BY rank, e.ts DESC, e.rowid DESC LIMIT ?`).all(match, projectId, excludeConversationId ?? null, Math.max(1, Math.min(limit, 50))) as unknown as HistoryHit[];
   }
 
   /** The composer draft for `key` (P4); null when there is none. */
@@ -149,6 +174,22 @@ export class Store {
       .prepare(`SELECT * FROM event WHERE type IN (${marks}) AND ts >= ? ORDER BY ts LIMIT ?`)
       .all(...types, sinceIso, limit) as unknown as EventRow[];
     return rows.map(toEvent);
+  }
+
+  /**
+   * The tools a project's chats called most in the last `days` (null: chats without a project), most
+   * used first. The harness's own tools are left out. Tools on demand load these first.
+   */
+  frequentTools(projectId: string | null, days = 30, limit = 10): string[] {
+    const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
+    const rows = this.db
+      .prepare(
+        `SELECT json_extract(e.payload_json, '$.toolId') AS tool, COUNT(*) AS n FROM event e JOIN conversation c ON c.id = e.conversation_id
+         WHERE e.type = 'tool.call' AND e.ts >= ? AND c.project_id IS ? AND tool IS NOT NULL AND substr(tool, 1, 9) <> 'harness__'
+         GROUP BY tool ORDER BY n DESC, tool LIMIT ?`,
+      )
+      .all(sinceIso, projectId, limit) as unknown as { tool: string; n: number }[];
+    return rows.map((r) => r.tool);
   }
 
   /** Every event of one run, in any chat (a delegated run's approvals live in the parent chat), oldest first. */

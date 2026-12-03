@@ -9,8 +9,25 @@ import type { RunSummary } from "./runSummary.js";
 /** Name of the Hub's MCP server in an ACP session/new. */
 export const HUB_SERVER_NAME = "t3lab-hub";
 
-/** The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: the rest). */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "group_chat", "handoff", "memory_search", "memory_save"] as const;
+/**
+ * The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: up to memory_save;
+ * learning: history_search over this project's past chats and skill_propose, which proposes a skill
+ * or a patch for the user to review).
+ */
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose"] as const;
+
+/** Snippets history_search returns at most. */
+export const HISTORY_SEARCH_LIMIT = 20;
+
+/** One hit of history_search: a message of a past chat of the run's project. */
+export interface HistoryHit {
+  conversationId: string;
+  title: string;
+  messageId: string;
+  role: "user" | "assistant";
+  snippet: string;
+  at: string;
+}
 export type HubToolName = (typeof HUB_TOOLS)[number];
 
 /** Defaults [ASSUMPTION — tune with real use]. */

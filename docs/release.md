@@ -6,6 +6,40 @@ summary: README "Download and update".
 
 ## In short
 
+> **Current path (owner decision, 2026-12-02): no GitHub Actions.** All workflows (`.github/workflows/*`,
+> `.github/actions/windows-build`) were removed. Releases are built and signed on the release PC with
+> `scripts/release-local.ps1`, then published as a **GitHub Release** with the installers attached, next to
+> the pull request ("Release from this PC" below). The sections further down that describe
+> `release.yml`, CI jobs and the self-hosted runner are kept as background; the release scripts they call
+> (`release-manifest.mjs`, `offline-pack.mjs`, `addins-bump.mjs`, …) still run by hand.
+
+## Release from this PC
+
+Needs, once: the build prerequisites ("Build without GitHub Actions" below), the code-signing
+certificate in `Cert:\CurrentUser\My` (`scripts/new-signing-certificate.ps1`, "Free signing" below, or a
+bought one), and the GitHub CLI signed in: `gh auth login --hostname github.com --git-protocol https --web`.
+
+1. Commit the change, push the branch (`git push -u origin <branch>`) and open its pull request.
+2. Run, from the repo folder:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\release-local.ps1 -CertificateThumbprint <thumbprint>
+   ```
+
+   It checks gh, a clean tree and that the commit is on GitHub, builds the signed NSIS installer and MSI
+   (`build-windows.ps1 -Msi`), copies them as `T3Lab-Harness-<version>-setup-win-x64.exe` and
+   `T3Lab-Harness-<version>-win-x64.msi` with `SHA256SUMS.txt` into `release-out\<tag>`, and creates the
+   GitHub Release `<tag>` on that commit, as a **pre-release** unless `-Stable`. The default tag is
+   `v<version>-local.<yyyyMMdd.HHmm>`; `-Tag` sets another, `-Replace` uploads over an existing release,
+   `-SkipBuild` reuses the last build. The notes are the CHANGELOG section of the version, else `[Unreleased]`.
+3. Link the release in the pull request.
+
+The repo is private: Release files download only for people signed in to GitHub with access to the
+repo. The in-app updater still reads `latest.json` from the web host (below); a local release does not
+change it.
+
+## Background: the earlier CI release path
+
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
 - A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the per-user installer, the
   portable zip and the offline pack,
@@ -278,6 +312,27 @@ were not verified.
 
 Both modes stay in the code; nothing changes until the secrets are set.
 
+#### Free signing: a self-signed certificate (company PCs only)
+
+No certificate that SmartScreen trusts is free for a private repository (the free programmes,
+such as SignPath Foundation, are for open-source projects). What is free and still useful:
+
+- **The updater key** (section 1) costs nothing and is what protects in-app updates.
+- **A self-signed code-signing certificate** for PCs your company manages.
+  `scripts/new-signing-certificate.ps1` makes one (RSA 3072, SHA-256, 3 years, "CN=T3Lab") in
+  `Cert:\CurrentUser\My`, exports the public `.cer` to `%USERPROFILE%\T3Lab-signing`, and prints
+  the thumbprint. `-Trust` trusts it on this PC (Trusted Root and Trusted Publishers of the current
+  user; Windows asks to confirm the root). `-ExportPfx` writes a password-protected `.pfx` for a
+  backup or for CI (`WINDOWS_CERTIFICATE`, mode (a)); never commit it.
+  Then `scripts/build-windows.ps1 -Msi -CertificateThumbprint <thumbprint>` signs the app exe, the
+  NSIS installer and uninstaller and the MSI, time-stamped, and checks each signature.
+
+  On a PC that has the `.cer` in **Trusted Root Certification Authorities** and **Trusted
+  Publishers** (Group Policy: Computer Configuration → Policies → Windows Settings → Security
+  Settings → Public Key Policies; or Intune), the files show "T3Lab" as a verified publisher and an
+  MSI deployment trusts them. **Everywhere else a self-signed signature counts as unknown**:
+  SmartScreen warns as for an unsigned file. For public downloads, use one of the two set-ups above.
+
 #### Pull requests stay unsigned
 
 CI on pull requests and pushes (`.github/workflows/ci.yml`, job "Windows installer and portable
@@ -416,7 +471,9 @@ before.
 (`dtolnay/rust-toolchain` runs bash steps and installs rustup if missing), the Visual Studio Build
 Tools with "Desktop development with C++". Node, pnpm and Rust are installed by the
 setup actions. For signed builds: signtool (Windows SDK), and for Azure Trusted Signing also .NET
-and the Azure CLI.
+and the Azure CLI. The actions in the workflows run on Node.js 24 (checkout v5, setup-node v6,
+pnpm/action-setup v6, upload-artifact v7, download-artifact v7, setup-uv v7): the runner must be
+version 2.327.1 or later. Runners update themselves unless that was turned off.
 
 **The PC is not a fresh machine.** The Windows build installs the app silently for the runner's
 user, smoke-tests it and uninstalls it; `release.yml` also installs the MSI for all users and writes

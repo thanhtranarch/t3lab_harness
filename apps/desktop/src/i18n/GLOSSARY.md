@@ -36,6 +36,8 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Allow / Deny | Cho phép / Từ chối |
 | Allow once / for this chat / always in this project | Cho phép một lần / trong chat này / Luôn cho phép trong dự án này |
 | Approval, approval needed | Phê duyệt, Cần phê duyệt |
+| Auto-approve (permission mode; never just "Auto", which is the model choice) | Tự duyệt |
+| Ask / Read-only (permission modes) | Hỏi / Chỉ đọc |
 | Save, Edit, Delete, Remove, Add | Lưu, Sửa, Xóa, Gỡ, Thêm |
 | Undo | Hoàn tác |
 | Install / Uninstall | Cài / Gỡ cài đặt ("Cài đặt" alone means Settings) |

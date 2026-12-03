@@ -3,7 +3,7 @@ import { handoffTarget, type ThreadTool } from "../core/thread";
 import { useT } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string } }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; alwaysAsk?: boolean }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const t = useT();
   const handoff = handoffTarget(tool);
   if (handoff) {
@@ -17,7 +17,7 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         <p id="perm-title" className="perm-title">{t.rich("chat.handoffText", { who: where ?? t("common.theAssistant"), agent: <b>{handoff.label}</b> })}</p>
         {handoff.note && <p className="t3-muted">{t("chat.note", { note: handoff.note })}</p>}
         <div className="perm-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.handOff")}</button>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")}>{t("chat.handOff")}</button>
           <span className="grow" />
           <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("chat.keepHere")}</button>
         </div>
@@ -36,11 +36,12 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")} autoFocus>{t("chat.allowOnce")}</button>
-        {/* Destructive and execute tools ask every time (9.3): nothing to remember. */}
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")}>{t("chat.allowOnce")}</button>
+        {/* No autoFocus: Enter in the composer must never approve a tool call. */}
+        {/* Destructive, execute, network and other always-ask calls ask every time (9.3): nothing to remember. */}
         {/* A remote caller's request (A2A) is answered once: nothing is remembered from it. */}
-        {offersRemember(tool.risk ?? "write") && !tool.remote && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
-        {offersRemember(tool.risk ?? "write") && !tool.remote && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
+        {offersRemember(tool.risk ?? "write", tool.alwaysAsk) && !tool.remote && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
+        {offersRemember(tool.risk ?? "write", tool.alwaysAsk) && !tool.remote && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("common.deny")}</button>
       </div>

@@ -30,6 +30,7 @@ export const EVENT_TYPES = [
   "tool.error",
   "permission.requested",
   "permission.resolved",
+  "permission.mode",
   "agent.handoff",
   "agent.status",
   "agent.delegated",
@@ -53,6 +54,9 @@ export const EVENT_TYPES = [
   "memory.write",
   "memory.proposed",
   "memory.rejected",
+  "skill.proposed",
+  "skill.resolved",
+  "learning.reviewed",
   "context.compacted",
   "plan.updated",
   "changeset.updated",
@@ -62,12 +66,15 @@ export const EVENT_TYPES = [
   "model.switched",
   "consent.requested",
   "consent.resolved",
+  "lease.wait",
+  "board.item",
+  "board.message",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
 
 /** Streaming events are sent to the UI but never stored. */
-export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta"]);
+export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta", "agent.status"]);
 
 export interface EventMeta {
   tokensIn?: number;
@@ -119,6 +126,24 @@ export interface MessageDeltaPayload {
   messageId: string;
   text: string;
 }
+/**
+ * What an external agent is doing when no text arrives (ephemeral). "starting" then "ready":
+ * its program and session start for this run (seconds). "working": sent again every few seconds
+ * while an action of the agent is still open, or while the agent has gone quiet.
+ */
+export interface AgentStatusPayload {
+  agentId: string;
+  state: "starting" | "ready" | "working" | "queued";
+  /** working: the open action that has run longest. Without one, the agent sends nothing. */
+  tool?: { callId: string; name: string };
+  /** working: how long that action has run, or how long the agent has been quiet. */
+  elapsedMs?: number;
+  /** queued: how many runs are ahead. */
+  ahead?: number;
+  /** queued: what holds the run back. */
+  reason?: "max_runs" | "agent_limit" | "account_limit" | "chat_busy";
+}
+
 export interface RunStartedPayload {
   /** The agent that runs this request. Older events have none: the native agent. */
   agentId?: string;

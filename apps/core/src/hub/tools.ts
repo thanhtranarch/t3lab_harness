@@ -1,10 +1,10 @@
 /**
  * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
  * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
- * memory_save. knowledge_search is the knowledge__search tool it already has. External
- * agents reach the same code through the Hub's MCP server.
+ * memory_save, and history_search. knowledge_search is the knowledge__search tool it already has, and
+ * skill_propose is skills__propose. External agents reach the same code through the Hub's MCP server.
  */
-import { HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
+import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
 import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
 import type { Hub } from "./hub.js";
@@ -164,6 +164,23 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     risk: "write",
     selfApproval: true,
   },
+  {
+    name: "history_search",
+    title: "Search past chats",
+    description:
+      "Search the messages of this project's earlier chats (the user's messages and the answers; tool results are not searched). " +
+      "Returns snippets with the chat id, title, message id and date, best first. Use it to find what was decided or done before. Read only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Words to look for; every word must appear" },
+        limit: { type: "integer", minimum: 1, maximum: HISTORY_SEARCH_LIMIT, description: "Most snippets to return (default 10)" },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    risk: "read",
+  },
 ];
 
 export class HubToolServer implements ToolServer {
@@ -177,7 +194,7 @@ export class HubToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, group chat, handoff, ask the user, memories (5.4)", toolCount: HUB_TOOL_DEFS.length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, group chat, handoff, ask the user, memories, past chats (5.4)", toolCount: HUB_TOOL_DEFS.length };
   }
 
   listTools(): ToolDef[] {

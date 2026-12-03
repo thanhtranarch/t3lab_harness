@@ -103,7 +103,7 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;
     for (const [m, p] of [
-      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto-writes" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto-approve" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
       ["checks.get", { projectId: "x" }], ["checks.set", { projectId: "x", checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }], ["report.export", { source: { kind: "changeset", id: "cs_X" }, format: "csv" }],
     ] as const) await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     // agents.* (2026-12-01): other apps (Claude Desktop, Codex, Antigravity) give the Harness agents tasks through `t3lab mcp`.
@@ -127,7 +127,7 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     // Allowed, and the set does not exist: not_found, not forbidden.
     await expect(dev.call("report.export", { source: { kind: "changeset", id: "cs_NOPE" }, format: "bcf" })).rejects.toMatchObject({ code: "not_found" });
     for (const [m, p] of [
-      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.updateRule", { id: "x", rule: RULE }], ["permissions.deleteRule", { id: "x" }], ["permissions.setMode", { mode: "auto-writes" }], ["permissions.explain", {}],
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.updateRule", { id: "x", rule: RULE }], ["permissions.deleteRule", { id: "x" }], ["permissions.setMode", { mode: "auto-approve" }], ["permissions.explain", {}],
       ["checks.set", { projectId: project.id, checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }],
     ] as const) await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     // The allow-lists: only checks.get and report.export are new, both under read.

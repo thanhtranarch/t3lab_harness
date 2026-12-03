@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NO_CAPS, withProviderDefaults, type ChatMessage, type ChatRequest, type ContentPart, type HealthResult, type ModelInfo, type ProviderAdapter, type ReasoningLevel, type StreamEvent } from "@t3lab/protocol";
-import { errorEvent, isAbort } from "./errors.js";
+import { errorEvent, isAbort, retryAfterMs, withRetryAfter } from "./errors.js";
 import { parseSse } from "./sse.js";
 
 /**
@@ -198,6 +198,8 @@ interface ApiError {
   status: number;
   message: string;
   reason?: string;
+  /** How long to wait: the Retry-After header, or the RetryInfo detail ("retryDelay": "30s"). */
+  retryAfterMs?: number;
 }
 
 /** Thrown by request helpers; turned into a StreamEvent or a health result. */
@@ -209,12 +211,15 @@ class GeminiHttpError extends Error {
 
 async function readError(res: Response): Promise<ApiError> {
   const text = await res.text().catch(() => "");
+  const header = retryAfterMs(res.headers);
   try {
-    const body = JSON.parse(text) as { error?: { message?: string; status?: string; details?: { reason?: string }[] } };
+    const body = JSON.parse(text) as { error?: { message?: string; status?: string; details?: { reason?: string; retryDelay?: string }[] } };
     const reason = body.error?.details?.find((d) => d.reason)?.reason ?? body.error?.status;
-    return { status: res.status, message: body.error?.message || res.statusText || `HTTP ${res.status}`, ...(reason ? { reason } : {}) };
+    const delay = /^(\d+(?:\.\d+)?)s$/.exec(body.error?.details?.find((d) => d.retryDelay)?.retryDelay ?? "")?.[1];
+    const wait = header ?? (delay ? Number(delay) * 1000 : undefined);
+    return { status: res.status, message: body.error?.message || res.statusText || `HTTP ${res.status}`, ...(reason ? { reason } : {}), ...(wait !== undefined ? { retryAfterMs: wait } : {}) };
   } catch {
-    return { status: res.status, message: text.slice(0, 500) || res.statusText || `HTTP ${res.status}` };
+    return { status: res.status, message: text.slice(0, 500) || res.statusText || `HTTP ${res.status}`, ...(header !== undefined ? { retryAfterMs: header } : {}) };
   }
 }
 
@@ -222,8 +227,8 @@ export function mapApiError(e: ApiError): StreamEvent {
   const badKey = e.status === 401 || e.status === 403 || e.reason === "API_KEY_INVALID" || (e.status === 400 && /api key/i.test(e.message));
   if (badKey) return errorEvent("auth", "The Gemini API key was rejected. Check it in Connections.", false);
   if (e.status === 404) return errorEvent("not_found", e.message, false);
-  if (e.status === 429) return errorEvent("rate_limit", "Rate limited by the Gemini API. Try again shortly.", true);
-  if (e.status >= 500) return errorEvent(`http_${e.status}`, e.message, true);
+  if (e.status === 429) return withRetryAfter(errorEvent("rate_limit", "Rate limited by the Gemini API. Try again shortly.", true), e.retryAfterMs);
+  if (e.status >= 500) return withRetryAfter(errorEvent(`http_${e.status}`, e.message, true), e.retryAfterMs);
   return errorEvent(`http_${e.status}`, e.message, false);
 }
 
@@ -487,6 +492,11 @@ export class GeminiAdapter implements ProviderAdapter {
     }
     if (finishReason === "MISSING_THOUGHT_SIGNATURE") {
       yield errorEvent("missing_thought_signature", finishMessage || "Gemini needs the thought signatures of earlier tool calls", false);
+      return;
+    }
+    // Every complete answer ends with a finishReason (or a blocked prompt): without one the stream was cut.
+    if (!finishReason && !blocked) {
+      yield errorEvent("stream_truncated", "The Gemini stream ended before the model finished.", true);
       return;
     }
     let reason: "stop" | "tool_calls" | "length" | "content_filter" = "stop";

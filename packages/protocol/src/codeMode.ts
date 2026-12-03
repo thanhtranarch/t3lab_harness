@@ -164,13 +164,15 @@ export function toolIndex(tools: readonly CodeTool[]): string {
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
 
-/** Ranks tools for a search: words in the name count most, then the description. */
-export function searchTools(tools: readonly CodeTool[], opts: { query?: string; server?: string; limit?: number }): string {
+/**
+ * Ranks tool specs for a search: words in the name count most, then the description. Only
+ * `server`'s tools when given; without words, every tool (of the server) in its order.
+ */
+export function rankTools<T extends { spec: ToolSpec }>(tools: readonly T[], opts: { query?: string; server?: string }): T[] {
   const server = opts.server?.trim().toLowerCase();
   const pool = server ? tools.filter((t) => splitToolId(t.spec.name).server.toLowerCase() === server) : [...tools];
   const q = words(opts.query ?? "");
-  if (!q.length && !server) return `No query: every server and its tools.\n${toolIndex(tools)}\nSearch again with words or a server to get signatures.`;
-  const scored = pool
+  return pool
     .map((t, i) => {
       const name = words(t.spec.name.replace(/__/g, " "));
       const desc = words(t.spec.description || "");
@@ -183,7 +185,15 @@ export function searchTools(tools: readonly CodeTool[], opts: { query?: string; 
       return { t, i, score };
     })
     .filter((x) => !q.length || x.score > 0)
-    .sort((a, b) => b.score - a.score || a.i - b.i);
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((x) => x.t);
+}
+
+/** Ranks tools for a search: words in the name count most, then the description. */
+export function searchTools(tools: readonly CodeTool[], opts: { query?: string; server?: string; limit?: number }): string {
+  const server = opts.server?.trim().toLowerCase();
+  if (!words(opts.query ?? "").length && !server) return `No query: every server and its tools.\n${toolIndex(tools)}\nSearch again with words or a server to get signatures.`;
+  const scored = rankTools(tools, opts).map((t) => ({ t }));
   const limit = Math.min(Math.max(1, opts.limit ?? CODE_SEARCH_DEFAULT), CODE_SEARCH_MAX);
   const out: string[] = [];
   let chars = 0;

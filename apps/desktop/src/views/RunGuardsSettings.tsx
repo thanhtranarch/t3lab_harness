@@ -2,6 +2,7 @@ import type { AgentDescriptor, GuardSettings, ProviderAccount } from "@t3lab/pro
 import { useEffect, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Lead } from "./Sections";
 
 /** A number field in seconds or minutes for a setting kept in milliseconds. 0 turns the guard off. */
 function MsField({ label, value, unit, onChange }: { label: string; value: number; unit: "s" | "min"; onChange: (ms: number) => void }) {
@@ -79,6 +80,8 @@ export function RunGuardsSettings() {
     { name: t("guards.idleNext"), rule: t("guards.idleNextRule"), control: <MsField label={t("guards.idleNext")} unit="s" value={draft.idleNextMs} onChange={(v) => set({ idleNextMs: v })} /> },
     { name: t("guards.toolTimeout"), rule: t("guards.toolTimeoutRule"), control: <MsField label={t("guards.toolTimeout")} unit="s" value={draft.toolTimeoutMs} onChange={(v) => set({ toolTimeoutMs: v })} /> },
     { name: t("guards.revitTimeout"), rule: t("guards.revitTimeoutRule"), control: <MsField label={t("guards.revitTimeout")} unit="s" value={draft.revitToolTimeoutMs} onChange={(v) => set({ revitToolTimeoutMs: v })} /> },
+    { name: t("guards.agentIdle"), rule: t("guards.agentIdleRule"), control: <MsField label={t("guards.agentIdle")} unit="min" value={draft.agentIdleMs} onChange={(v) => set({ agentIdleMs: v })} /> },
+    { name: t("guards.agentTool"), rule: t("guards.agentToolRule"), control: <MsField label={t("guards.agentTool")} unit="min" value={draft.agentToolTimeoutMs} onChange={(v) => set({ agentToolTimeoutMs: v })} /> },
     {
       name: t("guards.budget"),
       rule: t("guards.budgetRule"),
@@ -105,9 +108,7 @@ export function RunGuardsSettings() {
 
   return (
     <>
-      <p className="t3-muted lead">
-        {t("guards.lead")}
-      </p>
+      <Lead text={t("guards.lead")} />
       <table className="t3-table">
         <thead>
           <tr>

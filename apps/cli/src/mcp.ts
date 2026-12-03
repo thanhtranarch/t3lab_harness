@@ -11,7 +11,7 @@
  */
 import type { Readable, Writable } from "node:stream";
 import type { AgentDescriptor, ToolInfo } from "@t3lab/protocol";
-import { CoreUnreachable, connect, findEndpoint, type Rpc } from "./connect.js";
+import { CoreNotSent, CoreUnreachable, connect, findEndpoint, type Rpc } from "./connect.js";
 
 export interface McpIo {
   env: NodeJS.ProcessEnv;
@@ -21,6 +21,8 @@ export interface McpIo {
   /** Tests give a fake Core. */
   rpc?: () => Promise<Rpc>;
   version?: string;
+  /** Wait before the one retry after a lost connection (default 1000). */
+  retryMs?: number;
 }
 
 const PROTOCOL = "2025-06-18";
@@ -66,22 +68,53 @@ export function runMcp(io: McpIo): Promise<number> {
   let rpc: Rpc | undefined;
   let client = io.env.T3_MCP_CLIENT ?? "";
   const projectId = io.env.T3_PROJECT || undefined;
-  const core = async (): Promise<Rpc> => {
+  /** After a restart the Core has a new port and token: the discovery file has them, an env set by the app that started us does not. */
+  const freshEndpoint = () => {
+    try {
+      return findEndpoint({ ...io.env, T3_CORE_PORT: undefined, T3_CORE_TOKEN: undefined });
+    } catch {
+      return findEndpoint(io.env);
+    }
+  };
+  const core = async (fresh: boolean): Promise<Rpc> => {
     if (!rpc) {
-      rpc = await (io.rpc ?? (async () => connect(findEndpoint(io.env))))();
+      rpc = await (io.rpc ?? (async () => connect(fresh ? freshEndpoint() : findEndpoint(io.env))))();
     }
     return rpc;
   };
-  /** A call to the Core; a lost connection is opened again on the next call. */
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /**
+   * A call to the Core. A lost connection is opened again: when the Core cannot be reached, or the
+   * call was never sent on the closed connection, it is tried once more after a second with the
+   * endpoint read again. A call that was already sent when the connection closed is not repeated
+   * (a write might have run).
+   */
   const call = async <T>(f: (r: Rpc) => Promise<T>): Promise<T> => {
-    try {
-      return await f(await core());
-    } catch (err) {
-      if (err instanceof CoreUnreachable) {
-        rpc?.close();
+    for (let attempt = 0; ; attempt++) {
+      let r: Rpc;
+      try {
+        r = await core(attempt > 0);
+      } catch (err) {
         rpc = undefined;
+        if (err instanceof CoreUnreachable && attempt === 0) {
+          await wait(io.retryMs ?? 1000);
+          continue;
+        }
+        throw err;
       }
-      throw err;
+      try {
+        return await f(r);
+      } catch (err) {
+        if (err instanceof CoreUnreachable) {
+          r.close();
+          rpc = undefined;
+          if (err instanceof CoreNotSent && attempt === 0) {
+            await wait(io.retryMs ?? 1000);
+            continue;
+          }
+        }
+        throw err;
+      }
     }
   };
   const send = (m: unknown) => io.stdout.write(`${JSON.stringify(m)}\n`);

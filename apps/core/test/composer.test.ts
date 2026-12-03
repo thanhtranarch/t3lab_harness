@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { MAX_ATTACHMENT_CHARS, attachmentModelText, summarizeRun, type BusEvent, type MessageCreatedPayload, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -70,8 +71,9 @@ describe("mention resolution", () => {
     const { composer, project, root } = setup({ "a.txt": "a" });
     await expect(composer.resolve(project.id, { kind: "file", path: "../secret.txt" })).rejects.toThrow(/outside the project folder/);
     await expect(composer.resolve(project.id, { kind: "file", path: join(outside, "secret.txt") })).rejects.toThrow(/outside the project folder/);
-    symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
-    await expect(composer.resolve(project.id, { kind: "file", path: "link.txt" })).rejects.toThrow(/outside the project folder/);
+    // A directory junction needs no privilege on Windows (a file symlink needs Developer Mode or admin); the type is ignored elsewhere.
+    symlinkSync(outside, join(root, "linkdir"), "junction");
+    await expect(composer.resolve(project.id, { kind: "file", path: "linkdir/secret.txt" })).rejects.toThrow(/outside the project folder/);
   });
 
   it("cuts long text at the cap and says so; refuses binary and very large files", async () => {
@@ -184,7 +186,7 @@ describe("attachments in the context and the history", () => {
     const a = { kind: "file", format: "text", name: "brief.md", path: "Notes/brief.md", text: "L01", chars: 3, truncated: false, tokens: 20 } as const;
     const k = { kind: "knowledge", format: "reference", name: "fire.pdf", path: "Specs/fire.pdf", text: "Knowledge document", chars: 18, truncated: false, tokens: 20 } as const;
     const rich = attachmentBlocks([a, k], "/work/tower", true);
-    expect(rich[0]).toEqual({ type: "resource", resource: { uri: "file:///work/tower/Notes/brief.md", mimeType: "text/plain", text: "L01" } });
+    expect(rich[0]).toEqual({ type: "resource", resource: { uri: pathToFileURL(resolve("/work/tower", "Notes/brief.md")).href, mimeType: "text/plain", text: "L01" } });
     expect(rich[1]).toMatchObject({ type: "text" });
     expect(attachmentBlocks([a], "/work/tower", false)).toEqual([{ type: "text", text: attachmentModelText(a) }]);
   });
