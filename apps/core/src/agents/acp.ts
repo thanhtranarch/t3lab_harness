@@ -26,6 +26,7 @@ import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
 import type { AcpAgentConfig } from "./config.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.js";
+import type { AgentInstallTarget } from "./install.js";
 import type { AgentStateStore } from "./state.js";
 import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
@@ -199,9 +200,29 @@ export class AcpAgent implements AgentRuntime {
       enabled,
       ...(program ? { program } : {}),
       ...(this.opts.meta?.install ? { install: this.opts.meta.install } : {}),
+      ...(this.opts.meta?.installSteps?.length ? { installSteps: this.opts.meta.installSteps } : {}),
       ...(this.notice ? { notice: this.notice, noticeAccepted: this.noticeAccepted } : {}),
       ...(this.warning ? { warning: this.warning } : {}),
       ...(this.google ? { googleLogin: true } : {}),
+    };
+  }
+
+  /** What Install runs for this agent (known.ts), or undefined when it has no steps. */
+  installTarget(): AgentInstallTarget | undefined {
+    const steps = this.opts.meta?.installSteps;
+    if (!steps?.length) return undefined;
+    const env = () => ({ ...process.env, ...this.cfg.env });
+    return {
+      name: this.cfg.name,
+      steps,
+      found: (name) => {
+        const p = findProgram(name, env(), process.platform, { fresh: true });
+        return !!p && !this.opts.meta?.standIns?.test(p);
+      },
+      recheck: () => {
+        this.program(env(), true);
+        return this.descriptor;
+      },
     };
   }
 
@@ -449,7 +470,10 @@ class AcpSession implements AgentSession {
       if (m?.currentModeId && m.availableModes?.length) this.modes = { available: m.availableModes, initial: m.currentModeId, current: m.currentModeId };
     } catch (err) {
       // Stopped or timed out: nothing more is waited for from this process.
-      await this.close(cutShort ? 0 : CLOSE_GRACE_MS);
+      // A stop or a timeout answers at once; the process tree is ended in the background
+      // (taskkill can take a second or more on a busy PC).
+      if (cutShort) void this.close(0).catch(() => {});
+      else await this.close(CLOSE_GRACE_MS);
       throw new Error(describeError(this.cfg.name, err));
     } finally {
       clearTimeout(timer);

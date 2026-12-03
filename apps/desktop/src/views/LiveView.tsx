@@ -18,18 +18,25 @@ const fmtClock = (ms: number) => {
   return `${String(m).padStart(2, "0")}:${(s - m * 60).toFixed(1).padStart(4, "0")}`;
 };
 
-/** The tabs over the chat. */
-export function ChatTabs({ tab, onTab, replaying }: { tab: ChatTab; onTab: (t: ChatTab) => void; replaying: boolean }) {
+const TAB_ICON: Record<ChatTab, string> = { chat: "comment-discussion", graph: "type-hierarchy", sequence: "arrow-swap" };
+
+/** The tabs over the chat. `icons`: icon buttons (named in their tooltip), for the chats panel's head row. */
+export function ChatTabs({ tab, onTab, replaying, icons = false }: { tab: ChatTab; onTab: (t: ChatTab) => void; replaying: boolean; icons?: boolean }) {
   const t = useT();
   const tr = useT();
   return (
     <>
-      <Segmented className="chat-tabs" label={t("live.chatViews")}>
-        {(["chat", "graph", "sequence"] as const).map((v) => (
-          <button key={v} aria-pressed={tab === v} onClick={() => onTab(v)}>
-            {v === "chat" ? tr("app.railChat") : v === "graph" ? tr("live.graph") : tr("live.sequence")}
-          </button>
-        ))}
+      <Segmented className={`chat-tabs${icons ? " chat-tabs--icons" : ""}`} label={t("live.chatViews")}>
+        {(["chat", "graph", "sequence"] as const).map((v) => {
+          const name = v === "chat" ? tr("app.railChat") : v === "graph" ? tr("live.graph") : tr("live.sequence");
+          return icons ? (
+            <button key={v} type="button" aria-pressed={tab === v} aria-label={name} title={name} onClick={() => onTab(v)}>
+              <i className={`codicon codicon-${TAB_ICON[v]}`} aria-hidden="true" />
+            </button>
+          ) : (
+            <button key={v} aria-pressed={tab === v} onClick={() => onTab(v)}>{name}</button>
+          );
+        })}
       </Segmented>
       {replaying && <span className="t3-tag replay-tag">{tr("live.replay")}</span>}
     </>

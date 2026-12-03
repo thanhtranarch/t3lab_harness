@@ -1,4 +1,6 @@
-import { isLocalWhere, type AgentCheck, type AgentDescriptor, type ProcessAgentConfig } from "@t3lab/protocol";
+import { isLocalWhere, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
+import { canInstall } from "../core/agentInstall";
+import { AgentInstallDialog, InstallState } from "./AgentInstallDialog";
 import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
 import { inShell, keychain } from "../core/secrets";
@@ -60,9 +62,10 @@ export function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; on
 
 /**
  * One agent: name, state, its switch and Details (program, version check, delegation, edit or
- * remove). An agent that is not installed offers "How to install" instead of the switch.
+ * remove). An agent that is not installed offers Install (when T3Lab can run its steps) and
+ * "How to install" instead of the switch; while it installs, the row shows the step.
  */
-export function AgentRow({ a, open, focus, check, onOpen, onToggle, onCheck, onDelegatable, under, actions }: {
+export function AgentRow({ a, open, focus, check, job, onOpen, onToggle, onCheck, onDelegatable, onInstall, under, actions }: {
   a: AgentDescriptor;
   open: boolean;
   focus?: boolean;
@@ -71,6 +74,10 @@ export function AgentRow({ a, open, focus, check, onOpen, onToggle, onCheck, onD
   onToggle: () => void;
   onCheck: () => void;
   onDelegatable: () => void;
+  /** The agent's install job (Install dialog), for the step and the last log. */
+  job?: AgentInstallJob;
+  /** Opens the Install dialog for this agent. */
+  onInstall?: () => void;
   /** The notice or key form, right under the row. */
   under?: ReactNode;
   /** Edit, set key, remove. */
@@ -80,7 +87,7 @@ export function AgentRow({ a, open, focus, check, onOpen, onToggle, onCheck, onD
   const external = a.kind !== "native";
   const group = agentGroup(a);
   const on = isOn(a);
-  const state = group === "missing" ? <span className="t3-status t3-status--ring">{t("settings.notInstalled")}</span>
+  const state = group === "missing" ? (job ? <InstallState a={a} job={job} phase="finished" /> : <span className="t3-status t3-status--ring">{t("settings.notInstalled")}</span>)
     : <span className={`t3-status ${a.status === "ready" ? "t3-status--ok" : on ? "t3-status--warn" : "t3-status--ring"}`} title={a.detail}>
         {a.status === "ready" ? t("conn.ready") : a.managed ? t("policy.agentManaged") : on ? a.detail ?? t("agents.unavailable") : t("mcp.off")}
       </span>;
@@ -96,6 +103,9 @@ export function AgentRow({ a, open, focus, check, onOpen, onToggle, onCheck, onD
         {a.limited && <span className="t3-tag tag-limited" title={a.limited}>{t("agents.limited")}</span>}
       </span>
       <span className="conn-actions">
+        {group === "missing" && onInstall && canInstall(a) && (
+          <button type="button" className="t3-btn t3-btn--sm" disabled={job?.state === "running"} onClick={onInstall}>{t("common.install")}</button>
+        )}
         {group === "missing" && !on ? null : external && (
           <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("pick.switchFor", { name: a.name })}
             disabled={!!a.managed && !on} title={a.managed ? t("policy.agentManaged") : undefined} onClick={onToggle} />
@@ -123,9 +133,16 @@ export function AgentRow({ a, open, focus, check, onOpen, onToggle, onCheck, onD
           ) : external ? (
             <>
               {a.install && <p className="agent-install">{a.install}</p>}
-              <p className="t3-faint hint">{t("pick.installHint")}</p>
+              {!canInstall(a) && <p className="t3-faint hint">{t("pick.installHint")}</p>}
             </>
           ) : null}
+          {job && job.state !== "running" && (job.error || job.log.length > 0) && (
+            <div className="inst-log-box">
+              <span className="t3-label">{t("ainst.lastLog")}</span>
+              {job.error && <p className="hint err">{job.error}</p>}
+              {job.log.length > 0 && <pre className="t3-data inst-log">{job.log.slice(-12).join("\n")}</pre>}
+            </div>
+          )}
           {a.limited && <p className="t3-faint hint">{t("agents.processNote")}</p>}
           {check && <p className="t3-data t3-faint">{check === "checking" ? t("upd.checking") : check.version ?? check.error}</p>}
           {group !== "missing" && (
@@ -169,6 +186,9 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   const [focus, setFocus] = useState<string | undefined>(peekAgentFocus);
   const [focused, setFocused] = useState<string>();
   const active = useViewActive();
+  /** The agents the Install dialog is open for, and every agent's last install job. */
+  const [installing, setInstalling] = useState<AgentDescriptor[]>();
+  const [jobs, setJobs] = useState<Record<string, AgentInstallJob>>({});
 
   const removeRemote = async (a: AgentDescriptor) => {
     try {
@@ -241,10 +261,18 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
       {!agents && <p className="t3-faint hint" role="status">{t("common.loading")}</p>}
       {GROUPS.filter((g) => groups[g.id].length > 0).map((g) => (
         <section key={g.id} className="agent-group" aria-label={t(g.label)}>
-          <h3 className="t3-label conn-group">{t(g.label)}<span className="seg-count">{groups[g.id].length}</span></h3>
+          <div className="agent-group-head">
+            <h3 className="t3-label conn-group">{t(g.label)}<span className="seg-count">{groups[g.id].length}</span></h3>
+            {g.id === "missing" && groups.missing.filter(canInstall).length > 0 && (
+              <button type="button" className="t3-btn t3-btn--sm" title={t("ainst.installMissingTitle")} onClick={() => setInstalling(groups.missing.filter(canInstall))}>
+                {t("ainst.installMissing")}
+              </button>
+            )}
+          </div>
           <ul className="conn-list t3-card">
             {groups[g.id].map((a) => (
-              <AgentRow key={a.id} a={a} open={!!open[a.id]} focus={focused === a.id} check={checks[a.id]}
+              <AgentRow key={a.id} a={a} open={!!open[a.id]} focus={focused === a.id} check={checks[a.id]} {...(jobs[a.id] ? { job: jobs[a.id] } : {})}
+                onInstall={() => setInstalling([a])}
                 onOpen={() => setOpen((o) => ({ ...o, [a.id]: !o[a.id] }))}
                 onToggle={() => toggle(a)}
                 onCheck={() => check(a.id)}
@@ -274,6 +302,11 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           </ul>
         </section>
       ))}
+      {installing && (
+        <AgentInstallDialog agents={installing} onClose={() => setInstalling(undefined)}
+          onJob={(id, job) => setJobs((j) => ({ ...j, [id]: job }))}
+          onInstalled={replace} />
+      )}
       {procForm ? (
         <ProcessAgentForm key={procForm === "new" ? "new" : procForm.id} {...(procForm !== "new" ? { initial: procForm } : {})} onClose={() => setProcForm(undefined)}
           onSaved={(a) => {

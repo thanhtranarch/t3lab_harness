@@ -43,6 +43,7 @@ import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
+import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -750,6 +751,8 @@ export const RequestSchemas = {
   ...OpsRequestSchemas,
   /** MCP server health and restart (mcpHealth.ts). */
   ...McpHealthRequestSchemas,
+  /** Installing a known agent's CLI from fixed package names (agentInstall.ts). */
+  ...AgentInstallRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -799,7 +802,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults {
   "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

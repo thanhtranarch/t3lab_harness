@@ -4,6 +4,7 @@
  * session only does the turn, through a context that publishes its events and runs
  * tools with the same Permission Engine for every kind of agent.
  */
+import type { AgentInstallTarget } from "./install.js";
 import type { RunGuards } from "../orchestrator/guards.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
 import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, ModelPool, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
@@ -175,6 +176,8 @@ export interface AgentRuntime {
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
   /** Passive health check (external agents). */
   check?(): Promise<AgentCheck>;
+  /** Install's steps for this agent (known agents with package-manager steps). */
+  installTarget?(): AgentInstallTarget | undefined;
   /** One session per conversation; external agents keep their process and session here. */
   start(opts: AgentStartOptions): Promise<AgentSession>;
 }
