@@ -512,7 +512,7 @@ The AutoCAD add-in is [T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp
 
 ## Skills (`$` in the composer)
 
-A skill is a Markdown file with front matter (`name`, `description`, `arguments`, optional `agent`) in the project's `.t3lab/skills/` folder, in `<data>/skills/`, or one of three built-in BIM examples (Check sheet naming, Summarise spec section, QA a schedule). Type `$` in the composer to pick one; a skill with arguments opens a small form. The skill's instructions, with the arguments filled in, go with the message as a tagged `<attachment type="skill">` block through context assembly, so the Context Inspector shows it. The **Skills** view lists, creates, edits and deletes skills (built-in ones are copied to edit). A paired phone with the send scope can list and send skills, never edit them (`skills.save` / `.delete` are user only).
+A skill is a Markdown file with front matter (`name`, `description`, `arguments`, optional `agent`) in the project's `.t3lab/skills/` folder, in `<data>/skills/`, or built-in BIM examples (Check sheet naming, Summarise spec section, QA a schedule, Excel to Revit parameters, and more). Type `$` in the composer to pick one; a skill with arguments opens a small form. The skill's instructions, with the arguments filled in, go with the message as a tagged `<attachment type="skill">` block through context assembly, so the Context Inspector shows it. The **Skills** view lists, creates, edits and deletes skills (built-in ones are copied to edit). A paired phone with the send scope can list and send skills, never edit them (`skills.save` / `.delete` are user only).
 
 ## Phone and installable app
 

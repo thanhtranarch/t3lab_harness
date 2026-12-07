@@ -568,4 +568,28 @@ Make the door and window schedules and put both on one sheet.
 7. Offer a PDF of the new sheet. Export (revit.export_documents, format pdf) only if the user asks.
 8. Never use revit.send_code_to_revit. Never rename, move or delete an existing schedule or sheet.`,
   },
+  {
+    slug: "excel-to-revit-parameters",
+    text: `---
+name: "Excel to Revit parameters"
+description: "Compares a worksheet of parameter values with the model, shows only the differences, and writes them after you say yes."
+arguments:
+  - name: file
+    description: "Workbook path, relative to the project folder"
+  - name: sheet
+    description: "Sheet name"
+  - name: id_column
+    description: "Header of the column that holds the Revit element id"
+    default: "ElementId"
+---
+Put the parameter values of {{sheet}} in {{file}} into the Revit model, after the user has seen the differences.
+
+1. Read the header with excel.sheets (path {{file}}). Check that the sheet "{{sheet}}" exists and that its header row has the column "{{id_column}}". Every other header cell is a parameter name. When the sheet or the id column is missing, list what exists and stop.
+2. Read the rows with excel.read (path {{file}}, sheet {{sheet}}) in pages: read the whole sheet, and continue with offset until the last line says "0 more rows". Keep the Excel row number of each row. Empty cells mean "leave as is", never "clear".
+3. Read the current values in Revit, change nothing yet. Send the ids in groups of 50 to revit.get_element_info (element_ids; parameters true; include_type true when a name is not found on the instance). An id that does not return an element is unknown. A parameter that does not exist on an element, or that the tool shows as read-only, is read-only or missing for that row.
+4. Compare cell by cell. Numbers are in the units the tools use (mm, m2, m3, degrees): compare after the same unit and ignore text spacing and case only for yes/no values. Show two tables and nothing else. Table 1, the differences only: Excel row, element id, parameter, current value, new value (rows and cells that are equal are not listed; say how many were equal). Table 2, skipped: Excel row, element id, parameter, reason (unknown id, read-only parameter, parameter not found, empty id, a duplicate id with a different value).
+5. Stop and ask "Set N values on M elements?" (with the real numbers). Write nothing before the user says yes. revit.set_parameter has no preview (no dry_run, no preview_token), so this table is the review, and each write then still asks for approval as the user's mode says. Do not say that the changes are in a change set.
+6. After "yes", write with revit.set_parameter using changes [{element_id, parameter, value}], in batches of up to 100 changes. A batch is one Undo step in Revit. Elements that fail are listed by the tool: add them to the skipped table with the reason it gives. Do not retry a failed value with another form of the same value.
+7. Check: read the changed elements again with revit.get_element_info and answer with one line (set, unchanged, failed) and the final skipped table. Never edit the workbook, never use revit.send_code_to_revit, and never write a parameter that is not in the differences table.`,
+  },
 ];

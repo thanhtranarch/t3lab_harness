@@ -9,8 +9,8 @@ const REVIT_TOOLS = new Set(pinnedSnapshot("revit").map((t) => t.name));
 const skills = BUILTIN_SKILLS.map((b) => parseSkill(b.text, b.slug, "built-in"));
 
 describe("built-in skills against the pinned Revit add-in", () => {
-  it("has the eighteen built-in skills and parses them without warnings", () => {
-    expect(skills).toHaveLength(18);
+  it("has the nineteen built-in skills and parses them without warnings", () => {
+    expect(skills).toHaveLength(19);
     for (const s of skills) expect(s.warning, s.id).toBeUndefined();
   });
 
