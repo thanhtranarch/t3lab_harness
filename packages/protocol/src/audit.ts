@@ -64,6 +64,11 @@ const whoOf = (e: BusEvent): AuditWho => {
   const kind: ActorKind = e.from.kind;
   const out: AuditWho = { kind: kind === "user" || kind === "system" ? kind : "agent", id: e.from.id };
   if (e.from.label) out.label = e.from.label;
+  // A person's event (T25): "name (device)" when a paired device acted, else the Windows user.
+  // Events stored before `via` existed have none and keep the plain label.
+  const via = kind === "user" ? e.meta?.via : undefined;
+  if (via?.device?.name) out.label = `${via.device.name} (device)`;
+  else if (via?.osUser) out.label = via.osUser;
   return out;
 };
 

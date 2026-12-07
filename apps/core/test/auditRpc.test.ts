@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, type AuditListRow, type BusEvent, type ServerMessage } from "@t3lab/protocol";
+import { buildAuditLog, DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, type AuditListRow, type BusEvent, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -153,6 +153,23 @@ describe("audit.list and audit.export", () => {
     expect(text.split("\r\n")[0]).toBe("﻿Time,Chat,Run,Who kind,Who,Action,Tool,Risk,Target,Result,Detail");
     expect(text).toContain("tool_call");
     expect(text).toContain("approval_allowed");
+    ui.ws.close();
+  });
+
+  it("an answer at the PC names the Windows user; an event stored before `via` keeps its plain label (T25)", async () => {
+    const c = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    await ui.call("changeset.setSettings", { settings: { stageWrites: false } });
+    const { conv } = await runWithApprovedWrite(ui, "Tower B");
+    const resolved = c.store.events(conv).find((e) => e.type === "permission.resolved")!;
+    expect(resolved.meta?.via).not.toHaveProperty("device");
+    const { rows } = await list(ui);
+    const row = rows.find((r) => r.action === "approval_allowed" && r.conversationId === conv)!;
+    expect(row.who.label).toBe(resolved.meta?.via?.osUser ?? "You");
+    // buildAuditLog on the same event without `via`: the plain label.
+    const old = buildAuditLog([{ ...resolved, meta: undefined }]);
+    expect(old[0]!.who).toMatchObject({ kind: "user", label: "You" });
     ui.ws.close();
   });
 
