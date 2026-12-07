@@ -48,6 +48,59 @@ export const draftOf = (p: AgentPreset): Draft => ({
 
 const toggle = (xs: string[], x: string) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
 
+/**
+ * The provider account and model pickers (Builder → Agents, Builder → Disciplines). The models are
+ * the account's live list (provider.models), never a list in the code.
+ */
+export function AccountModelFields({ accountId, model, accounts, models, modelsError, onAccount, onModel }: {
+  accountId: string;
+  model: string;
+  accounts: ProviderAccount[];
+  models: ModelInfo[] | undefined;
+  modelsError?: string;
+  onAccount: (accountId: string) => void;
+  onModel: (model: string) => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      <label className="t3-field">
+        <span className="t3-label">{t("apreset.provider")}</span>
+        <select className="t3-select" value={accountId} onChange={(e) => onAccount(e.target.value)}>
+          <option value="">{t("apreset.chooseProvider")}</option>
+          {!accounts.some((a) => a.id === accountId) && accountId && <option value={accountId} disabled>{accountId}</option>}
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+        </select>
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("apreset.model")}</span>
+        {/* Models always come from the provider at run time, never from a list in the code. */}
+        <select className="t3-select" value={model} disabled={!accountId || !models?.length} onChange={(e) => onModel(e.target.value)}>
+          <option value="">{!accountId ? t("apreset.chooseProvider") : modelsError ? t("chat.notReachable") : !models ? t("chat.loadingModels") : models.length ? t("apreset.chooseModel") : t("apreset.noModels")}</option>
+          {model && models && !models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+          {models?.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}
+        </select>
+      </label>
+    </>
+  );
+}
+
+/** The live model list of one provider account; nothing is asked while `accountId` is empty or `enabled` is false. */
+export function useProviderModels(accountId: string, enabled = true): { models: ModelInfo[] | undefined; error?: string } {
+  const core = useCore();
+  const [models, setModels] = useState<ModelInfo[]>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    setModels(undefined);
+    setError(undefined);
+    if (!accountId || !enabled) return;
+    let current = true;
+    core.call("provider.models", { accountId }).then((m) => { if (current) setModels(m); }, (e: Error) => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [core, accountId, enabled]);
+  return { models, ...(error ? { error } : {}) };
+}
+
 /** Step 1: name, description, provider account, a model from that provider's live list, reasoning. */
 export function ModelStep({ draft, set, accounts, models, modelsError, lists = {} }: { draft: Draft; set: (p: Partial<Draft>) => void; accounts: ProviderAccount[]; models: ModelInfo[] | undefined; modelsError?: string; lists?: ModelLists }) {
   const t = useT();
@@ -83,23 +136,8 @@ export function ModelStep({ draft, set, accounts, models, modelsError, lists = {
       ) : (
       <>
       <div className="preset-row">
-        <label className="t3-field">
-          <span className="t3-label">{t("apreset.provider")}</span>
-          <select className="t3-select" value={draft.accountId} onChange={(e) => set({ accountId: e.target.value, model: "" })}>
-            <option value="">{t("apreset.chooseProvider")}</option>
-            {!accounts.some((a) => a.id === draft.accountId) && draft.accountId && <option value={draft.accountId} disabled>{draft.accountId}</option>}
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-          </select>
-        </label>
-        <label className="t3-field">
-          <span className="t3-label">{t("apreset.model")}</span>
-          {/* Models always come from the provider at run time, never from a list in the code. */}
-          <select className="t3-select" value={draft.model} disabled={!draft.accountId || !models?.length} onChange={(e) => set({ model: e.target.value })}>
-            <option value="">{!draft.accountId ? t("apreset.chooseProvider") : modelsError ? t("chat.notReachable") : !models ? t("chat.loadingModels") : models.length ? t("apreset.chooseModel") : t("apreset.noModels")}</option>
-            {draft.model && models && !models.some((m) => m.id === draft.model) && <option value={draft.model}>{draft.model}</option>}
-            {models?.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}
-          </select>
-        </label>
+        <AccountModelFields accountId={draft.accountId} model={draft.model} accounts={accounts} models={models} {...(modelsError ? { modelsError } : {})}
+          onAccount={(accountId) => set({ accountId, model: "" })} onModel={(model) => set({ model })} />
         {reasoningField}
       </div>
       {modelsError && <p className="hint err" role="alert">{modelsError}</p>}
@@ -294,8 +332,6 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
   const app = useAppState();
   const [draft, setDraft] = useState<Draft>(initial);
   const [step, setStep] = useState<WizardStep>("model");
-  const [models, setModels] = useState<ModelInfo[]>();
-  const [modelsError, setModelsError] = useState<string>();
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -313,14 +349,7 @@ function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accou
     core.call("project.list", {}).then((ps) => { setProjects(ps); setKbProject((cur) => cur || app.projectId || ps[0]?.id || ""); }).catch(() => {});
     core.call("improve.profile", {}).then((r) => setBaseMaxSteps(r.current?.profile.maxSteps)).catch(() => {});
   }, [core]);
-  useEffect(() => {
-    setModels(undefined);
-    setModelsError(undefined);
-    if (!draft.accountId || draft.modelMode !== "fixed") return;
-    let current = true;
-    core.call("provider.models", { accountId: draft.accountId }).then((m) => { if (current) setModels(m); }, (e: Error) => { if (current) setModelsError(e.message); });
-    return () => { current = false; };
-  }, [core, draft.accountId, draft.modelMode]);
+  const { models, error: modelsError } = useProviderModels(draft.accountId, draft.modelMode === "fixed");
   const lists = useModelLists(accounts, draft.modelMode === "auto");
   useEffect(() => {
     setBases(undefined);

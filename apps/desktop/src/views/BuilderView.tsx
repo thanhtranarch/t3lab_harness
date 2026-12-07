@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useCoreData } from "../core/coreData";
 import { useT } from "../i18n";
 import { AgentPresetsPanel } from "./AgentPresetsPanel";
+import { DisciplinesPanel } from "./DisciplinesPanel";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { UserToolsPanel } from "./UserToolsPanel";
 import { SkeletonRows } from "./ViewSkeleton";
 
-type Tab = "agents" | "tools" | "pipelines";
+type Tab = "agents" | "disciplines" | "tools" | "pipelines";
 
-/** Builder (11 screen 15): the agent wizard, tools the user makes (HTTP and script) and the pipeline editor. */
+/** Builder (11 screen 15): the agent wizard, the discipline profiles, tools the user makes (HTTP and script) and the pipeline editor. */
 export function BuilderView() {
   const t = useT();
   const [tab, setTab] = useState<Tab>("agents");
@@ -24,10 +25,12 @@ export function BuilderView() {
       <h1 className="t3-display">{t("app.railAgents")}</h1>
       <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railAgents")}>
         <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>{t("apreset.tabAgents")}</button>
+        <button role="tab" aria-selected={tab === "disciplines"} onClick={() => setTab("disciplines")}>{t("disciplines.tab")}</button>
         <button role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{t("utool.tabTools")}</button>
         <button role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>{t("apreset.tabPipelines")}</button>
       </div>
       {tab === "agents" && <AgentPresetsPanel />}
+      {tab === "disciplines" && <DisciplinesPanel />}
       {tab === "tools" && <UserToolsPanel />}
       {tab === "pipelines" && (
         <>
