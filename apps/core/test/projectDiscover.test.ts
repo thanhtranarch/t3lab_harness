@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { discoverProjects } from "../src/projects/discover.js";
+import { cleanRemote, discoverProjects } from "../src/projects/discover.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { ToolHost } from "../src/tools/host.js";
@@ -268,5 +268,16 @@ describe("project.discover over the API", () => {
     const cli = await open(`ws://${base}/ws?token=cli-token`);
     await expect(call(cli, "project.discover")).rejects.toMatchObject({ code: "forbidden" });
     for (const ws of [ui, phone, cli]) ws.close();
+  });
+});
+
+describe("cleanRemote", () => {
+  it("drops user names, passwords, tokens, queries and fragments; keeps scp-style URLs", () => {
+    expect(cleanRemote("https://user:secret@github.com/acme/tower.git")).toBe("https://github.com/acme/tower.git");
+    expect(cleanRemote("https://x-access-token:ghs_abc@github.com/acme/t.git")).toBe("https://github.com/acme/t.git");
+    expect(cleanRemote("https://dev.azure.com/acme/_git/t?access_token=abc#x")).toBe("https://dev.azure.com/acme/_git/t");
+    expect(cleanRemote("ssh://git@host:22/acme/t.git")).toBe("ssh://host:22/acme/t.git");
+    expect(cleanRemote("git@github.com:acme/t.git")).toBe("git@github.com:acme/t.git");
+    expect(cleanRemote("  //server/share/repo  ")).toBe("//server/share/repo");
   });
 });

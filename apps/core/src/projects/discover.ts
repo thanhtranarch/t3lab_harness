@@ -41,9 +41,14 @@ function isRoot(key: string): boolean {
   return key === "" || /^[a-z]:$/i.test(key);
 }
 
-/** The git URL without any user name, password or token (scp-style `git@host:path` is kept). */
+/**
+ * The git URL without any user name, password or token: the user-info part and any query or
+ * fragment of a URL with a scheme are dropped (scp-style `git@host:path` is kept).
+ */
 export function cleanRemote(url: string): string {
-  return url.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, "$1");
+  const u = url.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return u;
+  return u.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, "$1").replace(/[?#].*$/, "");
 }
 
 async function listDir(dir: string): Promise<Dirent[] | undefined> {
