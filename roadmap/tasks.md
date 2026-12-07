@@ -14,7 +14,7 @@ feature work, opus/fable = design-heavy.
 | T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
 | T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | 🟢 | `claude/bim-t06-docs-sync`, [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | 🟢 | `claude/bim-t07-discipline-schema`, [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | [B.7.3](b-task-cards.md) |
-| T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | 🟡 | `claude/bim-t08-discipline-store` | [B.7.3](b-task-cards.md) |
+| T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | 🟢 | `claude/bim-t08-discipline-store`, [#78](https://github.com/thanhtranarch/t3lab_harness/pull/78) | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |

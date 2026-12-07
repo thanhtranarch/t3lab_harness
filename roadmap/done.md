@@ -28,6 +28,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#75](https://github.com/thanhtranarch/t3lab_harness/pull/75) | T32 | Setting for tool rows in chat: all, only failed, none. |
 | [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | T16 | Issue owner, discipline, due date; `issues.update`, `issues.remove`; CSV and BCF export. |
 | [#77](https://github.com/thanhtranarch/t3lab_harness/pull/77) | A06 | Artifacts store, service, `artifacts` tool server (on #69). |
+| [#78](https://github.com/thanhtranarch/t3lab_harness/pull/78) | T08 | Discipline store, `disciplines.*` RPCs, make agents (on #64). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
