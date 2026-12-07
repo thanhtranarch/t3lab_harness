@@ -85,9 +85,8 @@ contains them. Each T3Lab Harness version pins one tested release of each in
 **Policy:** the existing `mcpCatalog` field also decides this. `"off"` turns the Install button off
 for both; a list allows only the ids it names: `t3lab-revit-mcp` (Revit), `t3lab-autocad` (AutoCAD).
 Check and Remove always work. The catalogue also lists `t3lab-sketchup` (SketchUp),
-`t3lab-archicad` (Archicad) and `t3lab-tekla` (Tekla Structures), marked "Not released yet": their repositories
-(`thanhtranarch/t3lab_mcp-sketchup`, `thanhtranarch/t3lab_mcp-archicad`, `thanhtranarch/t3lab_mcp-tekla`) have no release, so there
-is nothing to install; name them in the list now if they should be allowed once they ship.
+`t3lab-archicad` (Archicad) and `t3lab-tekla` (Tekla Structures); each row shows that server's own
+installer (no admin rights). Name them in the list to allow them.
 
 **Network:** the add-ins answer only on `127.0.0.1` (Revit 48910–48918, AutoCAD 48900–48908; the Tekla agent 48930–48938). The
 proxy and TLS notes of section 7 apply to the download.
