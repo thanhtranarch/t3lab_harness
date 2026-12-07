@@ -6,6 +6,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| 2930ef4 | S01 | The skill tool test reads the pinned Revit snapshot from `addins.lock.json`, so it passes with v1.1.1 and with v1.0.0 (main). |
+| 64fa896 | P05 | Display name, Runtime group (stored values never shown), "Used in 30 days"; 453 desktop tests. |
 | #52, #53 | T39 | Owner: all five T3Lab MCP released as v1.0.0; Revit and CAD MCP v1.0.0 pinned; SketchUp, Archicad and Tekla entries get install commands. Merged into PR #45 (8e872d3). |
 | (merge) | T57 | User guide started: `docs/user/README.md` (index) and `docs/user/welcome-page.md`, written from the code (every limit traced to its line). |
 | (merge) | T37 | `main` merged into this branch: #46 put Tekla (`t3lab-tekla`, planned bridge) in the MCP catalogue and the host drawing rule. |

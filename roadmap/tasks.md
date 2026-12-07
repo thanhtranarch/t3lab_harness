@@ -109,10 +109,10 @@ feature work, opus/fable = design-heavy.
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207, d7636c4) | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p03-providers` (383c977); P02+P03+P04 together: `claude/providers-list-detail` (a1b893a) | [H.6](h-providers.md) |
 | P04 | Agents section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p04-agents` (c099db2) | [H.6](h-providers.md) |
-| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🟡 | `claude/providers-p05` | [H.6](h-providers.md) |
-| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | ⬜ | — | [H.6](h-providers.md) |
+| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🔵 | `claude/providers-p05` (64fa896), in `claude/providers-list-detail` | [H.6](h-providers.md) |
+| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🟡 | `claude/providers-p06` | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | 🟢 Appendix I | PR #45 | [I.5](i-drawing-sets.md) |
-| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🔵 | `claude/bim-drawing-set-skills` (e4d0194) | [I.5](i-drawing-sets.md) |
+| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🔵 | `claude/bim-drawing-set-skills` (e4d0194, 2930ef4) | [I.5](i-drawing-sets.md) |
 | S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | QS2 | ⏸ QS2 | — | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |
