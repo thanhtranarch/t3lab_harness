@@ -41,6 +41,7 @@ export * from "./learning.js";
 export * from "./limits.js";
 export * from "./scanTables.js";
 export * from "./ops.js";
+export * from "./connSettings.js";
 export * from "./mcpHealth.js";
 export * from "./agentInstall.js";
 export * from "./pageReader.js";

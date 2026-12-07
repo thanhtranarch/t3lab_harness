@@ -181,6 +181,10 @@ const app = acp
       }
       return { stopReason: "end_turn" };
     }
+    if (text.includes("runtime env")) {
+      await say(JSON.stringify({ var: process.env.FAKE_RUNTIME_VAR ?? null }));
+      return { stopReason: "end_turn" };
+    }
     if (text.includes("what do you have")) {
       const blocks = params.prompt.filter((b) => b.type === "text").length;
       await say(JSON.stringify({ port: process.env.T3_CORE_PORT ?? null, token: process.env.T3_CORE_TOKEN ? "set" : null, mcp: s.mcp, guide: blocks > 1 && params.prompt[0].text.includes("t3lab") }));
