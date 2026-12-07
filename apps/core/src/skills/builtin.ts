@@ -201,4 +201,80 @@ arguments:
 4. Answer with a one-line summary and one table: Mark, sheet number, sheet name, problem. Sort by Mark.
 5. Do not change anything. If the user wants fixes, list them first; preview renames with revit.rename_elements (dry_run true) and make them only after the user agrees; each change asks for approval. Missing sheets are made only on the user's request with revit.create_sheets, which asks for approval.`,
   },
+  // Tekla Structures (catalogue MCP server t3lab-tekla). Read tools only: the tool-name guard in
+  // skills.test.ts checks them against test/fixtures/tekla/tekla-v1.0.0.tools_snapshot.json.
+  {
+    slug: "cns-tekla-part-data",
+    text: `---
+name: "CnS: Tekla part data"
+description: "Checks in Tekla Structures that every part has a profile, a material and a class."
+arguments:
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the model state with t3lab-tekla.get_status (open model, current phase). Read the parts with t3lab-tekla.query_objects (type part; phase {{phase}} unless it is all; detail summary). First call it with detail count to know the total, then page with offset / limit until every part is read.
+2. For parts whose profile, material or class is missing in the rows, read them again with t3lab-tekla.get_report_properties (properties ["PROFILE", "MATERIAL", "CLASS_ATTR", "NAME", "ASSEMBLY_POS"]; up to 200 ids per call) before you report them.
+3. Report: parts with an empty profile; parts with an empty or undefined material; parts with an empty class. Count the problems per name and per phase (t3lab-tekla.list_phases gives the phase names).
+4. Answer with a one-line summary and one table: part id, name, assembly mark, profile, material, class, problem. Group by problem.
+5. Do not change the model. Do not create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-assembly-marks",
+    text: `---
+name: "Prefab: Tekla assembly marks"
+description: "Checks in Tekla Structures that assemblies are numbered and that one assembly mark is not shared by different assemblies."
+arguments:
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the model state with t3lab-tekla.get_status. Read the assemblies with t3lab-tekla.query_objects (type assembly; phase {{phase}} unless it is all; detail summary). Page with offset / limit until every assembly is read.
+2. Read their marks with t3lab-tekla.get_report_properties (properties ["ASSEMBLY_POS", "ASSEMBLY_PREFIX", "PROFILE", "MATERIAL", "LENGTH", "WEIGHT"]; up to 200 ids per call).
+3. Numbering: an assembly whose ASSEMBLY_POS is empty or contains "?" is not numbered or its numbering is out of date. The tools cannot read Tekla's numbering status itself, so say that a clean result does not replace Tekla's own numbering check.
+4. Marks: in Tekla identical assemblies share a mark. Report a mark used by assemblies that differ in PROFILE, MATERIAL, LENGTH (more than 1 mm) or WEIGHT (more than 1 %), and list every assembly of that mark. Also report marks whose prefix does not match ASSEMBLY_PREFIX.
+5. Answer with a one-line summary and one table: assembly mark, assembly id, profile, material, length, weight, problem. Sort by mark.
+6. Do not change the model. Do not number, create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-uda-check",
+    text: `---
+name: "Prefab: Tekla user-defined attributes"
+description: "Checks in Tekla Structures that the required user-defined attributes are filled on parts or assemblies."
+arguments:
+  - name: attributes
+    description: "Required user-defined attribute names, separated by commas"
+    required: true
+  - name: object_type
+    description: "Objects to check: part or assembly"
+    default: "assembly"
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. The required attributes are: {{attributes}}. Read the objects with t3lab-tekla.query_objects (type {{object_type}}; phase {{phase}} unless it is all; detail summary). Page with offset / limit until every object is read.
+2. Read the attributes with t3lab-tekla.get_report_properties (properties: each required attribute, plus "ASSEMBLY_POS" and "NAME"; up to 200 ids per call). If an attribute name is unknown to the model (empty on every object), say so once instead of listing every object.
+3. Report each object where a required attribute is empty, blank or 0. Count the gaps per attribute.
+4. Answer with a one-line summary (objects read, objects with gaps) and one table: object id, assembly mark, name, missing attributes. Sort by assembly mark.
+5. Do not change the model. Do not set user properties, create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-drawing-set",
+    text: `---
+name: "Prefab: Tekla drawing set"
+description: "Checks in Tekla Structures that each assembly mark has one drawing and lists missing drawings."
+arguments:
+  - name: drawing_type
+    description: "Drawing type that holds one assembly mark"
+    default: "assembly"
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the assemblies with t3lab-tekla.query_objects (type assembly; phase {{phase}} unless it is all; detail summary; page with offset / limit until all are read) and their marks with t3lab-tekla.get_report_properties (properties ["ASSEMBLY_POS", "NAME"]; up to 200 ids per call). Keep each mark once.
+2. Read the drawings with t3lab-tekla.list_drawings. Raise limit until fewer rows come back than the limit. Keep the drawings of type {{drawing_type}} (Tekla can show the type as a letter, for example A for assembly).
+3. Match drawings to marks by the drawing mark. Report: marks with no drawing; marks with more than one drawing; drawings whose mark is no longer in the model; assemblies with no mark (numbering not run), which cannot be matched.
+4. Answer with a one-line summary (marks, drawings, missing) and one table: assembly mark, drawing name, drawing mark, problem. Sort by mark.
+5. Do not change the model. Do not create drawings, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants the missing drawings, list them so they can make them in Tekla Structures.`,
+  },
 ];
