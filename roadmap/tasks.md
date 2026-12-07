@@ -66,7 +66,7 @@ feature work, opus/fable = design-heavy.
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
 | R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟡 | `claude/revit-r01-preview-token (t3lab_mcp-revit)` | [Q3](decisions.md) |
-| T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟡 | `claude/bim-t60-eval-questions` | [Q6](decisions.md) |
+| T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟢 | `claude/bim-t60-eval-questions`, [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | [Q6](decisions.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
