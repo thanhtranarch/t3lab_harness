@@ -1,7 +1,8 @@
 import type { RunSummary } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { summaryRows } from "../core/runView";
+import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 
 const noop = () => {};
 const base = {
@@ -34,5 +35,24 @@ describe("Run summary under an answer", () => {
     const html = renderToStaticMarkup(<RunSummaryLine summary={{ ...base, status: "failed", endMessage: "The provider did not answer." }} onOpenRef={noop} />);
     expect(html).toContain("The provider did not answer.");
     expect(html).toContain('role="alert"');
+  });
+});
+
+describe("Run summary card: naming checks and discipline", () => {
+  it("shows the discipline badge and one Naming row with pass and fail counts", () => {
+    const s = { ...base, actor: { kind: "agent", id: "preset-disc-prefab", label: "Prefab" }, discipline: "prefab", naming: { passed: 37, failed: 3, checks: 2, notRun: 0 } } as unknown as RunSummary;
+    const html = renderToStaticMarkup(<RunSummaryCard summary={s} onOpenRef={noop} exportable={false} />);
+    expect(html).toContain(">Discipline</dt>");
+    expect(html).toContain(">PRE</span>");
+    expect(html).toContain(">Naming</dt>");
+    expect(html).toContain("37 pass / 3 fail");
+    expect(summaryRows({ ...s, naming: { passed: 0, failed: 0, checks: 1, notRun: 1 } }).find((r) => r.label === "Naming")?.value).toBe("0 pass / 0 fail, 1 check could not run");
+    expect(summaryRows({ ...s, discipline: "fire" }).find((r) => r.label === "Discipline")?.value).toBe("FIRE");
+  });
+
+  it("has no Naming or Discipline row when the run has neither", () => {
+    const html = renderToStaticMarkup(<RunSummaryCard summary={base} onOpenRef={noop} exportable={false} />);
+    expect(html).not.toContain(">Naming</dt>");
+    expect(html).not.toContain(">Discipline</dt>");
   });
 });

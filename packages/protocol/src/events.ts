@@ -163,6 +163,8 @@ export interface RunStartedPayload {
   autoModel?: boolean;
   /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat. */
   coordinator?: "pipeline" | "parallel" | "group";
+  /** The discipline profile id of the agent preset that runs (disciplines.ts), when it has one. */
+  discipline?: string;
 }
 export interface RunFinishedPayload {
   finishReason: string;

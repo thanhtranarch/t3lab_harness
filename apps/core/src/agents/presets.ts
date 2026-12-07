@@ -42,6 +42,8 @@ export class PresetAgent implements AgentRuntime {
   readonly fixedModel?: { accountId: string; model: string };
   /** Auto presets: the pool the model is picked from per message. */
   readonly autoPool?: ModelPool;
+  /** The discipline profile the preset was made from, if any. */
+  readonly discipline?: string;
   private readonly inner: NativeAgent;
 
   constructor(readonly preset: AgentPreset, private readonly deps: PresetAgentDeps) {
@@ -50,6 +52,7 @@ export class PresetAgent implements AgentRuntime {
     this.scope = { allowsTool: (t) => presetAllowsTool(tools, t), ...(kb ? { knowledgeBases: kb } : {}) };
     if (presetModelMode(preset) === "auto") this.autoPool = preset.pool;
     else this.fixedModel = { accountId: preset.accountId!, model: preset.model! };
+    if (preset.discipline) this.discipline = preset.discipline;
     this.inner = new NativeAgent(deps.providers, deps.tools, {
       settings: () => this.settings(),
       ...(this.fixedModel ? { fixedModel: this.fixedModel } : {}),
