@@ -22,7 +22,7 @@ feature work, opus/fable = design-heavy.
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟡 | `claude/bim-t16-issues-tasks` | [B.7.3](b-task-cards.md) |
+| T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟢 | `claude/bim-t16-issues-tasks`, [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | [B.7.3](b-task-cards.md) |
 | T17 | `issues.add` tool for agents | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T18 | Issues board view | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T19 | Excel export tool and report format | 2 | sonnet | T05 | 🟢 | `claude/bim-t19-excel-export`, [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | [B.7.3](b-task-cards.md) |

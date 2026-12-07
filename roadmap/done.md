@@ -26,6 +26,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | T30 | Eval baseline compare: `--baseline`, `--max-drop`, fails when a group drops. |
 | [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) | S05 | User guide for the seven drawing-set skills; README skill list; docs test (on #56). |
 | [#75](https://github.com/thanhtranarch/t3lab_harness/pull/75) | T32 | Setting for tool rows in chat: all, only failed, none. |
+| [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | T16 | Issue owner, discipline, due date; `issues.update`, `issues.remove`; CSV and BCF export. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
