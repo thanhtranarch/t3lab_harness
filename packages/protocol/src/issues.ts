@@ -44,4 +44,46 @@ export interface Issue {
   createdAt: string;
   /** Who made it, as the UI names them ("You", "Claude Sonnet"). */
   createdBy: string;
+  /**
+   * Task fields (issues as tasks). All optional: issues stored before they existed load as they
+   * are. `assignee` is free text (a name or an e-mail, at most ISSUE_ASSIGNEE_MAX characters),
+   * `discipline` a discipline profile id ("arc", "mep"), `dueDate` a calendar day `YYYY-MM-DD`.
+   */
+  assignee?: string;
+  discipline?: string;
+  dueDate?: string;
+  /** Last change made with issues.update (ISO time). */
+  updatedAt?: string;
+}
+
+export const ISSUE_ASSIGNEE_MAX = 120;
+export const ISSUE_TITLE_MAX = 300;
+export const ISSUE_DESCRIPTION_MAX = 20_000;
+export const ISSUE_LABEL_MAX = 100;
+export const ISSUE_LABELS_MAX = 50;
+/** The id pattern of a discipline profile (the same as the profile schema's `id`). */
+export const ISSUE_DISCIPLINE_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+/** True for a real calendar day written `YYYY-MM-DD` (2026-02-30 is false). */
+export function isIssueDueDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+
+/**
+ * What issues.update may change. A field left out stays as it is; `null` clears an optional
+ * field (assignee, discipline, due date).
+ */
+export interface IssuePatch {
+  title?: string;
+  description?: string;
+  status?: IssueStatus;
+  priority?: IssuePriority;
+  labels?: string[];
+  assignee?: string | null;
+  discipline?: string | null;
+  dueDate?: string | null;
 }

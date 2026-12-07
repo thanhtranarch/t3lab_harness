@@ -2244,6 +2244,14 @@ Same pattern with a .NET plug-in:
     external entities. Clash sets as JSON in `data/clashes/<project>/`; issues as JSON in
     `data/issues/<project>.json` in the shared `Issue` type (`packages/protocol/src/issues.ts`,
     BCF-shaped) that the issue export reads. No migration.
+  - **Issues as tasks:** an issue may also have an owner (`assignee`, free text up to 120
+    characters), a `discipline` (a discipline profile id) and a `dueDate` (`YYYY-MM-DD`), all
+    optional, so files written before them load as they are. `issues.update` changes only the
+    fields it is given (title, description, status, priority, labels, assignee, discipline, due
+    date; `null` or "" clears the last three) and stamps `updatedAt`; `issues.remove` deletes one.
+    Both are the desktop's only (never a paired device or the CLI token). The CSV export has
+    Assignee, Discipline and Due as its last columns; BCF writes `DueDate` (the day at 00:00 UTC)
+    and `AssignedTo` when set.
 
 #### PDF, CAD files and others
 

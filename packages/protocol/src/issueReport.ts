@@ -31,6 +31,10 @@ export interface IssueRow {
   line?: number;
   /** More elements of the same issue (a clash has two): extra BCF components. */
   more?: { elementId?: number; ifcGuid?: string }[];
+  /** Task fields of a stored issue (issues.ts): owner, discipline profile id, due day YYYY-MM-DD. */
+  assignee?: string;
+  discipline?: string;
+  dueDate?: string;
 }
 
 export interface IssueReport {
@@ -70,6 +74,9 @@ export function projectIssueRows(issues: readonly Issue[]): IssueRow[] {
       ...(first?.name ? { elementName: first.name } : {}),
       ...(i.labels.length ? { category: i.labels.join(", ") } : {}),
       ...(rest.length ? { more: rest.map((e) => ({ ...(e.elementId !== undefined ? { elementId: e.elementId } : {}), ...(e.guid ? { ifcGuid: e.guid } : {}) })) } : {}),
+      ...(i.assignee ? { assignee: i.assignee } : {}),
+      ...(i.discipline ? { discipline: i.discipline } : {}),
+      ...(i.dueDate ? { dueDate: i.dueDate } : {}),
     };
   });
 }
@@ -186,13 +193,13 @@ const csvCell = (v: unknown): string => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description"] as const;
+export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description", "Assignee", "Discipline", "Due"] as const;
 
 /** The issue list as CSV (UTF-8 with a BOM so Excel reads Vietnamese text, CRLF lines). */
 export function issuesCsv(r: IssueReport): string {
   const lines = [ISSUE_CSV_COLUMNS.map(csvCell).join(",")];
   r.issues.forEach((i, n) =>
-    lines.push([n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? "", i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? "", i.description].map(csvCell).join(",")),
+    lines.push([n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? "", i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? "", i.description, i.assignee ?? "", i.discipline ?? "", i.dueDate ?? ""].map(csvCell).join(",")),
   );
   return `﻿${lines.join("\r\n")}\r\n`;
 }
