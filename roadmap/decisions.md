@@ -51,6 +51,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1â€
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QM1 | Pin each T3Lab MCP to one release, or install the newest? | Install the **newest release** of each MCP repo (Revit, AutoCAD, SketchUp, Archicad, Tekla), tracked continuously; no fixed pin. Safety kept: GitHub's published SHA-256 digest, zip checks, the protocol handshake. `addins.lock.json` stays only as the offline / no-network fallback. Task T58 | 2026-12-07 |
 | QL1 | Sign in to T3Lab with a Google account? | No. The app stays local with no user accounts and no sign-in. Gemini keeps using an API key (no vendor sign-in, rules 1 and 9). Revisit only if a shared server (Q2) is chosen | 2026-12-07 |
 | Q3a | First releases of SketchUp, Archicad and Tekla MCP? | Released; all five T3Lab MCP are v1.0.0 (#52, #53). Q3 now asks only about review before apply | 2026-12-07 |
 | QW2 | Is T3Lab Harness open source or a commercial product? | Open source, opened when the product is finished (until then the repository stays private) | 2026-12-07 |

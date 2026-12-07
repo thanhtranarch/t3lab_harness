@@ -63,6 +63,7 @@ feature work, opus/fable = design-heavy.
 | T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
 | T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
+| T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟡 | `claude/mcp-latest-release` | [QM1](decisions.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | [E.8.2](e-artifacts.md) |
