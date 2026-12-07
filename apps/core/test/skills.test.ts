@@ -65,10 +65,10 @@ describe("SkillStore", () => {
     return { root, project, store };
   }
 
-  it("lists project, user and built-in skills, with 3 built-in BIM examples", () => {
+  it("lists project, user and built-in skills, with the built-in BIM skills", () => {
     const { store } = setup();
     const builtin = store.list().filter((s) => s.source === "built-in");
-    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule"]);
+    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule", "arc-door-fire-rating", "arc-room-data", "cns-structural-marks", "cns-level-grid-check", "mep-system-data", "mep-clash-triage", "prefab-assembly-marks", "prefab-shop-drawing-set"]);
     for (const b of builtin) expect(() => renderSkill(b, Object.fromEntries(b.arguments.map((a) => [a.name, "x"])))).not.toThrow();
     expect(renderSkill(builtin[0]!, {})).toContain("`^[A-Z]{1,2}-\\d{3}$`");
     expect(store.list("p1").map((s) => s.id).slice(0, 1)).toEqual(["project:door-check"]);
