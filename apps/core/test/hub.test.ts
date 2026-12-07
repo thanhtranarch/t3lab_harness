@@ -124,7 +124,9 @@ describe("Hub MCP server (5.4)", () => {
     const r2 = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
     const listed = answerOf(c, r2);
     expect(listed).toMatch(/^HUB: 2 agents can take a task/);
-    const ids = (JSON.parse(listed.slice(listed.indexOf("["))) as { id: string }[]).map((a) => a.id);
+    // The agent list is the first JSON array; the models a native agent can run on follow it.
+    const start = listed.indexOf("[");
+    const ids = (JSON.parse(listed.slice(start, listed.indexOf("\n]", start) + 2)) as { id: string }[]).map((a) => a.id);
     expect(ids).toEqual(["native", "fake2"]);
     // Recorded like every tool, with the agent as the caller.
     const call = evs(c, conv.id, "tool.call").find((e) => e.runId === r2)!;
