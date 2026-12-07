@@ -487,6 +487,7 @@ pub fn run() {
             diagnostics::diag_set_devtools,
             diagnostics::diag_open_devtools,
             diagnostics::diag_open_logs,
+            diagnostics::shell_open_folder,
             diagnostics::ui_log,
             updates::update_info,
             updates::update_set_daily,

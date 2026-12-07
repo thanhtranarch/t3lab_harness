@@ -4,6 +4,7 @@ import { whereLabel } from "../i18n/labels";
 import { useEffect, useMemo, useState } from "react";
 import { useCoreData } from "../core/coreData";
 import { useAppState } from "../core/appState";
+import { AuditLogPanel } from "./AuditLogPanel";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -300,6 +301,7 @@ export function SettingsView() {
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
+    { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "downloaded" ? { status: "warn" as const } : {}), render: about },
   ];
 

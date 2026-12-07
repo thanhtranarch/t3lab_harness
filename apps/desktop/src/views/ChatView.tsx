@@ -281,6 +281,19 @@ export function ChatView() {
     setCurrent(conversationId);
     void warmAgent(agentId, conversationId);
   };
+  // Settings → Audit log opens a chat at a run: once the run's messages are loaded, scroll to its answer.
+  const { chatFocus, clearChatFocus } = app;
+  useEffect(() => {
+    if (!chatFocus) return;
+    if (chatFocus.conversationId !== current) return clearChatFocus();
+    const ofRun = liveThread.messages.filter((m) => m.runId === chatFocus.runId);
+    const m = ofRun.find((x) => x.role === "assistant") ?? ofRun[0];
+    if (!m) return;
+    setHistoryTarget({ conversationId: current, messageId: m.id });
+    setReplay(null);
+    setTab("chat");
+    clearChatFocus();
+  }, [chatFocus, clearChatFocus, current, liveThread.messages]);
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);

@@ -1043,6 +1043,10 @@ body:has(.remote-pair) { overflow: auto; }
 .review > .review-diff { flex: 1 1 auto; }
 .review-export { padding-top: 6px; border-top: 0; }
 .export-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.audit-filters { display: flex; align-items: flex-end; gap: var(--t3-sp-4); flex-wrap: wrap; row-gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-4); }
+.audit-filters .audit-date { width: 150px; }
+.audit-exported { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.audit-table .audit-target { max-width: 260px; overflow-wrap: anywhere; }
 .export-row .t3-label { margin-right: 4px; }
 .run-sum .export-row { margin-top: var(--t3-sp-3); }
 .batch-detail > .export-row { margin-top: var(--t3-sp-4); }
