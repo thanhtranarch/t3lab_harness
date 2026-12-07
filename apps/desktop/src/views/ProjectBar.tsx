@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useT } from "../i18n";
+import { FolderMenu } from "./ProjectMenu";
 
 /** The last two parts of a path, for the title bar: `C:\Projects\Riverside\Docs` → `…\Riverside\Docs`. */
 export function shortPath(path: string): string {
@@ -12,7 +13,8 @@ export function shortPath(path: string): string {
 /**
  * The project in the title bar, right after the app name: "T3Lab Harness › General ▾ · …\Riverside".
  * The ▾ menu picks another project and holds New project and Project settings; the folder chip
- * opens the project dialog at the folder (or says "Choose folder…" when there is none).
+ * opens the folder menu (ProjectMenu.tsx: where it lives, open in a program, project scripts;
+ * "Choose folder…" when there is none).
  * Every view works on the project chosen here.
  */
 export function ProjectCrumb() {
@@ -21,6 +23,12 @@ export function ProjectCrumb() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  const [folderOpen, setFolderOpen] = useState(false);
+  const closeFolder = useCallback((focusChip = true) => {
+    setFolderOpen(false);
+    if (focusChip) chip.current?.focus();
+  }, []);
 
   // Click outside closes the menu; opening it puts the focus on the current project.
   useEffect(() => {
@@ -95,15 +103,17 @@ export function ProjectCrumb() {
       {project && (
         <>
           <span className="crumb-sep crumb-dot" aria-hidden="true" data-tauri-drag-region>·</span>
-          {project.rootFolder ? (
-            <button type="button" className="crumb-folder t3-data" title={t("project.folderTitle", { path: project.rootFolder })} onClick={() => openProjectDialog({ mode: "edit", focus: "folder" })}>
-              {shortPath(project.rootFolder)}
+          <span className="crumb-menu crumb-folder-menu">
+            <button ref={chip} type="button" className={project.rootFolder ? "crumb-folder t3-data" : "crumb-link"} aria-haspopup="menu" aria-expanded={folderOpen}
+              title={project.rootFolder ? t("project.folderTitle", { path: project.rootFolder }) : undefined}
+              onClick={() => setFolderOpen((o) => !o)} onKeyDown={(e) => { if (e.key === "ArrowDown") (e.preventDefault(), setFolderOpen(true)); }}>
+              {project.rootFolder ? shortPath(project.rootFolder) : t("project.chooseFolder")}
             </button>
-          ) : (
-            <button type="button" className="crumb-link" onClick={() => openProjectDialog({ mode: "edit", focus: "folder" })}>
-              {t("project.chooseFolder")}
-            </button>
-          )}
+            {folderOpen && (
+              <FolderMenu projectId={project.id} folder={project.rootFolder ?? null} anchor={chip} onClose={closeFolder}
+                onChangeFolder={() => (closeFolder(false), openProjectDialog({ mode: "edit", focus: "folder" }))} />
+            )}
+          </span>
         </>
       )}
     </nav>
