@@ -48,7 +48,7 @@ const read = (name: string, title: string, description: string, properties: Reco
 const doc = { revit_document: { type: "string", description: "Model to work in: title or path of an open model." } };
 const page = { limit: { type: "integer" }, offset: { type: "integer" } };
 
-/** The add-in's read tools the sample answers (names and annotations as in the pinned tools_snapshot.json). */
+/** The add-in's read tools the sample answers (names and annotations as in the known release's tools_snapshot.json). */
 export const SAMPLE_TOOLS: WireTool[] = [
   read("get_revit_context", "Revit context", "Start here. Revit version, open models, active view, levels and project info."),
   read("list_datums", "Levels and grids", "Levels (elevation_mm) and grids of a model.", doc),

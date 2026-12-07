@@ -150,7 +150,7 @@ export class HostToolServer implements ToolServer {
     const detail = this.lastError
       ? this.lastError
       : bad.length
-        ? `Update the ${app} add-in: version ${bad.map((i) => i.version || "unknown").join(", ")} is outside ${l.minVersion} – <${l.maxVersionExclusive}.`
+        ? `Update the ${app} add-in: ${bad.map((i) => `version ${i.version || "unknown"}, wire protocol ${i.protocol ?? 0}`).join("; ")} is not supported (this T3Lab Harness needs ${l.minVersion} or later, protocol ${l.minProtocol}–${l.maxProtocol}).`
         : n
           ? `Running: ${this.instances.map((i) => `${i.activeDocument ?? "no document"} (${app} ${i.hostVersion ?? ""}, port ${i.port})`).join(", ")}`
           : `Waiting for ${app} with the T3Lab ${app} add-in`;

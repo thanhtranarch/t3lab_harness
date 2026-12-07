@@ -1,12 +1,14 @@
 /**
- * Contract between T3Lab Harness and the pinned add-in releases (addins.lock.json): the tools the
- * Harness relies on exist in the release's tools_snapshot.json (copied under fixtures/addins, file
- * named after its tag), and every tool gets the read / write class the Harness expects. When a
- * newer release is pinned, this test shows what changed.
+ * Contract between T3Lab Harness and a known release of each add-in: the fallback in
+ * addins.lock.json. Install takes the newest GitHub release; these snapshots are a recent known
+ * release, not what users get. The tools the Harness relies on exist in that release's
+ * tools_snapshot.json (copied under fixtures/addins, file named after its tag), and every tool gets
+ * the read / write class the Harness expects. When the fallback moves to a newer release
+ * (scripts/addins-bump.mjs), this test shows what changed.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HOST_ADDIN_IDS, HOST_ADDIN_LOCK, HOST_ADDINS, compareVersions, hostAddinSupported, hostAddinUrl } from "@t3lab/protocol";
+import { HOST_ADDIN_IDS, HOST_ADDIN_LOCK, HOST_ADDINS, compareVersions, hostAddinProtocolSupported, hostAddinSupported, hostAddinUrl } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
 import { classifyHostTool, HostToolServer, type HostConnection } from "../src/hosts/tools.js";
 import { supportsPreview } from "../src/hosts/preview.js";
@@ -29,7 +31,7 @@ const READ: Record<string, string[]> = {
 describe("addins.lock.json", () => {
   for (const id of HOST_ADDIN_IDS) {
     const l = HOST_ADDIN_LOCK[id];
-    it(`${id}: pins an exact tag with a SHA-256, and its version is supported`, () => {
+    it(`${id}: the fallback is an exact tag with a SHA-256, and its version is supported`, () => {
       expect(l.repo).toBe(id === "revit" ? "thanhtranarch/t3lab_mcp-revit" : "thanhtranarch/t3lab_mcp-cad");
       expect(l.tag).toMatch(/^v\d+\.\d+\.\d+$/);
       expect(l.tag).toBe(`v${l.version}`);
@@ -40,7 +42,8 @@ describe("addins.lock.json", () => {
       expect(hostAddinSupported(l, l.version)).toBe(true);
       // Wire protocol 0 (before auth) and 1 (auth token).
       expect([l.minProtocol, l.maxProtocol]).toEqual([0, 1]);
-      expect(compareVersions(l.maxVersionExclusive, l.version)).toBe(1);
+      // No upper version bound: the wire protocol decides compatibility.
+      expect(Object.keys(l)).not.toContain("maxVersionExclusive");
       expect(existsSync(fileURLToPath(new URL(`./fixtures/addins/${l.snapshotFixture}`, import.meta.url)))).toBe(true);
       expect(l.snapshotFixture).toContain(l.tag);
     });
@@ -50,11 +53,22 @@ describe("addins.lock.json", () => {
     expect(compareVersions("1.10.0", "1.9.2")).toBe(1);
     expect(compareVersions("2.0", "2.0.0")).toBe(0);
     expect(hostAddinSupported(HOST_ADDIN_LOCK.revit, "mock")).toBe(false);
-    expect(hostAddinSupported(HOST_ADDIN_LOCK.revit, "2.0.0")).toBe(false);
+    expect(hostAddinSupported(HOST_ADDIN_LOCK.revit, "0.9.0")).toBe(false);
+    // A newer major version is judged by its wire protocol, not its number.
+    expect(hostAddinSupported(HOST_ADDIN_LOCK.revit, "2.0.0")).toBe(true);
+    expect(hostAddinProtocolSupported(HOST_ADDIN_LOCK.revit, 1)).toBe(true);
+    expect(hostAddinProtocolSupported(HOST_ADDIN_LOCK.revit, 2)).toBe(false);
+  });
+
+  it("says in its _comment that it is only the fallback and the snapshots are a known release", () => {
+    const comment = (JSON.parse(readFileSync(fileURLToPath(new URL("../../../packages/protocol/src/addins.lock.json", import.meta.url)), "utf8")) as { _comment: string })._comment;
+    expect(comment).toMatch(/newest GitHub release/);
+    expect(comment).toMatch(/only the fallback/);
+    expect(comment).toMatch(/not what users get/);
   });
 });
 
-describe("tool mapping against the pinned tools_snapshot.json", () => {
+describe("tool mapping against the known release's tools_snapshot.json", () => {
   for (const id of HOST_ADDIN_IDS) {
     const tools = pinnedSnapshot(id);
     it(`${id}: every tool the Harness uses exists`, () => {
@@ -74,7 +88,7 @@ describe("tool mapping against the pinned tools_snapshot.json", () => {
     });
   }
 
-  it("the evals' sample model answers tools of the pinned Revit release, with the same read class", () => {
+  it("the evals' sample model answers tools of the known Revit release, with the same read class", () => {
     const pinned = new Map(pinnedSnapshot("revit").map((t) => [t.name, t]));
     for (const t of SAMPLE_TOOLS) {
       expect(pinned.has(t.name), t.name).toBe(true);
@@ -86,14 +100,14 @@ describe("tool mapping against the pinned tools_snapshot.json", () => {
 /**
  * T3Lab Revit MCP 1.2.0 (unreleased): review before apply (its PROTOCOL.md section 11). The snapshot is
  * fixtures/addins/revit-v1.2.0.tools_snapshot.json, copied from the add-in repository's
- * bridge/tools_snapshot.json (its `_source` names the commit). It is not pinned: addins.lock.json still
- * installs v1.1.0, and the Harness uses the dry run only when the running add-in lists "dry_run".
+ * bridge/tools_snapshot.json (its `_source` names the commit). It is not the fallback in
+ * addins.lock.json, and the Harness uses the dry run only when the running add-in lists "dry_run".
  */
-describe("the Revit 1.2.0 snapshot (review before apply, not pinned yet)", () => {
+describe("the Revit 1.2.0 snapshot (review before apply, not the fallback)", () => {
   const file = fileURLToPath(new URL("./fixtures/addins/revit-v1.2.0.tools_snapshot.json", import.meta.url));
   const snap = JSON.parse(readFileSync(file, "utf8")) as { _source: string; tools: WireTool[] };
 
-  it("is a copy of the add-in's own snapshot, and the lock does not pin it", () => {
+  it("is a copy of the add-in's own snapshot, and the lock's fallback is not it", () => {
     expect(snap._source).toMatch(/thanhtranarch\/t3lab_mcp-revit bridge\/tools_snapshot\.json at commit [0-9a-f]{40}/);
     expect(HOST_ADDIN_LOCK.revit.snapshotFixture).not.toBe("revit-v1.2.0.tools_snapshot.json");
   });

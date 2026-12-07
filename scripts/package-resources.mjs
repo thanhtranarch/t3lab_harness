@@ -10,8 +10,9 @@
  *   resources/knowledge-py/   the knowledge worker's source, lock file and extras.json (sizes of the optional parts)
  *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
  *
- * The Revit and AutoCAD add-ins are not shipped: the app installs the release of their own repositories
- * pinned in packages/protocol/src/addins.lock.json, on the user's click (docs/architecture.md 6.7).
+ * The Revit and AutoCAD add-ins are not shipped: on the user's click the app installs the newest release
+ * of their own repositories, or the fallback in packages/protocol/src/addins.lock.json (offline, update
+ * checks off, no published digest, or a zip IT put in data/hosts/downloads/<tag>/) (docs/architecture.md 6.7).
  *
  * On Linux and macOS (--target linux-x64 or darwin-arm64) the build is the same without Windows-only parts;
  * the Core reports the Autodesk add-ins as "Windows only" there.

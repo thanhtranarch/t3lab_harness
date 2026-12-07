@@ -23,12 +23,16 @@ const CAD_FILES: ZipEntry[] = [
 ];
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
-const lockFor = (id: HostAddinId, zip: Buffer, version: string): HostAddinLock => ({ ...HOST_ADDIN_LOCK[id], tag: `v${version}`, version, sha256: sha(zip), size: zip.length, minVersion: "1.0.0", maxVersionExclusive: "2.0.0" });
+const lockFor = (id: HostAddinId, zip: Buffer, version: string): HostAddinLock => ({ ...HOST_ADDIN_LOCK[id], tag: `v${version}`, version, sha256: sha(zip), size: zip.length, minVersion: "1.0.0" });
 
-/** A redirecting GitHub: the asset URL answers with the zip from an https "CDN" address. */
+/**
+ * A redirecting GitHub whose releases API cannot be reached (so Install takes the fallback in the
+ * lock): the asset URL answers with the zip from an https "CDN" address.
+ */
 function fakeFetch(zip: Buffer, seen: string[]): typeof fetch {
   return (async (url: string | URL) => {
     seen.push(String(url));
+    if (String(url).startsWith("https://api.github.com/")) throw new Error("getaddrinfo ENOTFOUND api.github.com");
     const res = new Response(new Uint8Array(zip), { status: 200, headers: { "content-length": String(zip.length) } });
     Object.defineProperty(res, "url", { value: "https://release-assets.githubusercontent.com/x" });
     return res;
@@ -103,7 +107,7 @@ describe("zip checks", () => {
 });
 
 describe("one-click install of the add-ins", () => {
-  it("Revit: downloads the pinned tag, checks the SHA-256, runs install.ps1 -NoClients from the extracted release", async () => {
+  it("Revit without GitHub's API: downloads the fallback tag of the lock, checks the SHA-256, runs install.ps1 -NoClients from the extracted release", async () => {
     const s = setup();
     const before = await s.installer.statusOf("revit");
     expect(before).toMatchObject({ installed: null, canInstall: true, allowed: true, updateAvailable: false });
@@ -112,7 +116,8 @@ describe("one-click install of the add-ins", () => {
     expect(r.ok).toBe(true);
     expect(r.sha256).toBe(sha(s.zip));
     expect(r.restartHost).toBe(true);
-    expect(s.seen).toEqual([before.pinned.url]);
+    expect(s.seen).toEqual(["https://api.github.com/repos/thanhtranarch/t3lab_mcp-revit/releases/latest", before.pinned.url]);
+    expect(r.release).toEqual({ source: "fallback", tag: "v1.2.0", version: "1.2.0", sha256: sha(s.zip), reason: expect.stringMatching(/Could not ask GitHub for the newest Revit add-in: getaddrinfo ENOTFOUND/) });
     const run = s.runs[0]!;
     expect(run.cmd).toBe("powershell.exe");
     expect(run.args).toEqual(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(run.cwd!, "install.ps1"), "-NoClients"]);
@@ -120,7 +125,7 @@ describe("one-click install of the add-ins", () => {
     expect(existsSync(run.cwd!)).toBe(false); // the temporary folder is removed
     expect(r.status).toMatchObject({ installed: { version: "1.2.0" }, job: { action: "install", stage: "done" } });
     const log = readFileSync(join(s.root, "data", "hosts", "installs.jsonl"), "utf8");
-    expect(JSON.parse(log.trim())).toMatchObject({ id: "revit", action: "install", tag: "v1.2.0", sha256: sha(s.zip), ok: true });
+    expect(JSON.parse(log.trim())).toMatchObject({ id: "revit", action: "install", release: "fallback", tag: "v1.2.0", sha256: sha(s.zip), reason: expect.stringMatching(/ENOTFOUND/), ok: true });
   });
 
   it("connects the other AI apps only when asked", async () => {
@@ -129,9 +134,9 @@ describe("one-click install of the add-ins", () => {
     expect(s.runs[0]!.args).not.toContain("-NoClients");
   });
 
-  it("refuses a download whose SHA-256 is not the pinned one, and runs nothing", async () => {
+  it("refuses a fallback download whose SHA-256 is not the lock's, and runs nothing", async () => {
     const s = setup({ zipOverride: writeZip([...REVIT_FILES, { name: "T3LabRevitMCP/extra.txt", data: "tampered" }]) });
-    await expect(s.installer.install("revit")).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the [0-9a-f]{64} this version of T3Lab Harness was tested with.*published again under the same tag.*Nothing was installed. Update T3Lab Harness/);
+    await expect(s.installer.install("revit")).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the [0-9a-f]{64} in addins\.lock\.json \(the offline fallback\).*published again under the same tag.*Nothing was installed. Update T3Lab Harness/);
     expect(s.runs).toEqual([]);
     expect((await s.installer.statusOf("revit")).job).toMatchObject({ stage: "error" });
   });
@@ -146,13 +151,14 @@ describe("one-click install of the add-ins", () => {
     expect(v.runs).toEqual([]);
   });
 
-  it("uses a copy IT put in data/hosts/downloads/<tag> without the network", async () => {
+  it("uses the fallback copy IT put in data/hosts/downloads/<tag> without the network", async () => {
     const s = setup();
     const dir = join(s.root, "data", "hosts", "downloads", "v1.2.0");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "T3LabRevitMCP.zip"), s.zip);
     const r = await s.installer.install("revit");
     expect(r.ok).toBe(true);
+    expect(r.release).toMatchObject({ source: "fallback", tag: "v1.2.0", reason: expect.stringMatching(/offline install/) });
     expect(s.seen).toEqual([]);
   });
 
@@ -168,7 +174,7 @@ describe("one-click install of the add-ins", () => {
     await expect(l.installer.install("revit")).rejects.toThrow(/Windows only/);
   });
 
-  it("reports an update when a newer release is pinned, and an add-in outside the supported range", async () => {
+  it("reports an update when the fallback is newer than the installed add-in (no GitHub answer), and an unsupported add-in", async () => {
     const s = setup({ running: [{ port: 48910, version: "0.9.0", supported: false }] });
     mkdirSync(join(s.appData, "T3LabRevit"), { recursive: true });
     writeFileSync(join(s.appData, "T3LabRevit", "version.txt"), "1.1.0");
@@ -195,12 +201,18 @@ describe("one-click install of the add-ins", () => {
     expect(full.probed).toBeUndefined();
   });
 
-  describe("the newest release on GitHub", () => {
-    const newerZip = writeZip(REVIT_FILES.map((f) => (f.name.endsWith("manifest.json") ? { ...f, data: JSON.stringify({ name: "T3LabRevitMCP", version: "1.3.0" }) } : f)));
-    /** GitHub: the releases API answers JSON, an asset URL answers the zip. */
-    const github = (release: unknown, zip: Buffer, seen: string[]) => (async (url: string | URL, init?: RequestInit) => {
+  describe("the newest release on GitHub (the default)", () => {
+    const manifestZip = (version: string, extra: Record<string, unknown> = {}) =>
+      writeZip(REVIT_FILES.map((f) => (f.name.endsWith("manifest.json") ? { ...f, data: JSON.stringify({ name: "T3LabRevitMCP", version, ...extra }) } : f)));
+    const newerZip = manifestZip("1.3.0");
+    const API = "https://api.github.com/repos/thanhtranarch/t3lab_mcp-revit/releases/latest";
+    const release = (tag: string, zip: Buffer, digest: string | null = `sha256:${sha(zip)}`) => ({ tag_name: tag, assets: [{ name: "T3LabRevitMCP.zip", size: zip.length, digest }] });
+    /** GitHub: the releases API answers JSON; an asset URL answers the zip of its tag (the fallback's for any other tag). */
+    const github = (rel: unknown, zips: Record<string, Buffer>, fallback: Buffer, seen: string[]) => (async (url: string | URL, init?: RequestInit) => {
       seen.push(`${String(url)} ${JSON.stringify(init?.headers ?? {})}`);
-      if (String(url).startsWith("https://api.github.com/")) return new Response(JSON.stringify(release), { status: 200 });
+      if (String(url).startsWith("https://api.github.com/")) return new Response(JSON.stringify(rel), { status: 200 });
+      const tag = /\/download\/([^/]+)\//.exec(String(url))?.[1] ?? "";
+      const zip = zips[tag] ?? fallback;
       const res = new Response(new Uint8Array(zip), { status: 200, headers: { "content-length": String(zip.length) } });
       Object.defineProperty(res, "url", { value: "https://release-assets.githubusercontent.com/x" });
       return res;
@@ -210,48 +222,109 @@ describe("one-click install of the add-ins", () => {
       o.fetch = f;
       o.releaseCheckAllowed = () => allowed;
     };
+    const downloads = (seen: string[]) => seen.filter((u) => u.startsWith("https://github.com/")).map((u) => u.split(" ")[0]);
 
-    it("finds a newer release and installs it only against GitHub's SHA-256 digest", async () => {
+    it("installs the newest release by default, checked against GitHub's SHA-256 digest, and records it", async () => {
       const s = setup();
       const seen: string[] = [];
-      withFetch(s, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: `sha256:${sha(newerZip)}` }] }, newerZip, seen));
-      const [revit] = await s.installer.latest();
-      expect(revit).toMatchObject({ id: "revit", state: "checked", tag: "v1.3.0", version: "1.3.0", newer: true, inRange: true, digest: true });
-      expect(seen[0]).toContain("api.github.com/repos/thanhtranarch/t3lab_mcp-revit/releases/latest");
-      expect(seen[0]).toContain("T3Lab-Harness");
-      // Kept for an hour: no second call.
-      await s.installer.latest();
-      expect(seen.filter((u) => u.includes("api.github.com/repos/thanhtranarch/t3lab_mcp-revit"))).toHaveLength(1);
-      const r = await s.installer.install("revit", { release: "latest" });
+      withFetch(s, github(release("v1.3.0", newerZip), { "v1.3.0": newerZip }, s.zip, seen));
+      // No check before: Install asks GitHub itself.
+      const r = await s.installer.install("revit");
       expect(r.ok).toBe(true);
       expect(r.sha256).toBe(sha(newerZip));
-      expect(seen.some((u) => u.startsWith("https://github.com/thanhtranarch/t3lab_mcp-revit/releases/download/v1.3.0/T3LabRevitMCP.zip"))).toBe(true);
+      expect(r.release).toEqual({ source: "newest", tag: "v1.3.0", version: "1.3.0", sha256: sha(newerZip) });
+      expect(seen[0]).toContain(API);
+      expect(seen[0]).toContain("T3Lab-Harness");
+      expect(downloads(seen)).toEqual(["https://github.com/thanhtranarch/t3lab_mcp-revit/releases/download/v1.3.0/T3LabRevitMCP.zip"]);
+      const log = JSON.parse(readFileSync(join(s.root, "data", "hosts", "installs.jsonl"), "utf8").trim());
+      expect(log).toMatchObject({ id: "revit", action: "install", release: "newest", tag: "v1.3.0", version: "1.3.0", sha256: sha(newerZip), ok: true });
+      expect(log.reason).toBeUndefined();
+      expect(r.status.job?.message).toMatch(/Installed the newest release 1\.3\.0/);
     });
 
-    it("refuses a newer release whose digest is missing or does not match", async () => {
-      const s = setup();
-      withFetch(s, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: null }] }, newerZip, []));
-      expect((await s.installer.latest({ force: true }))[0]).toMatchObject({ newer: true, digest: false });
-      await expect(s.installer.install("revit", { release: "latest" })).rejects.toThrow(/no SHA-256/);
-      const t = setup();
-      withFetch(t, github({ tag_name: "v1.3.0", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: `sha256:${"0".repeat(64)}` }] }, newerZip, []));
-      await t.installer.latest();
-      await expect(t.installer.install("revit", { release: "latest" })).rejects.toThrow(/SHA-256/);
-    });
-
-    it("refuses a major version outside the supported range", async () => {
-      const s = setup();
-      withFetch(s, github({ tag_name: "v2.0.0", assets: [{ name: "T3LabRevitMCP.zip", size: 10, digest: `sha256:${"a".repeat(64)}` }] }, newerZip, []));
-      expect((await s.installer.latest())[0]).toMatchObject({ newer: true, inRange: false });
-      await expect(s.installer.install("revit", { release: "latest" })).rejects.toThrow(/outside the versions/);
-    });
-
-    it("asks nothing when the IT policy turns update checks off", async () => {
+    it("reports the newest release, an update when the installed add-in is older, and keeps the answer an hour", async () => {
       const s = setup();
       const seen: string[] = [];
-      withFetch(s, github({}, newerZip, seen), false);
+      withFetch(s, github(release("v1.3.0", newerZip), { "v1.3.0": newerZip }, s.zip, seen));
+      expect((await s.installer.latest())[0]).toMatchObject({ id: "revit", state: "checked", tag: "v1.3.0", version: "1.3.0", newer: false, digest: true });
+      mkdirSync(join(s.appData, "T3LabRevit"), { recursive: true });
+      writeFileSync(join(s.appData, "T3LabRevit", "version.txt"), "1.2.0"); // the fallback's version
+      expect((await s.installer.latest())[0]).toMatchObject({ newer: true });
+      const st = await s.installer.statusOf("revit");
+      expect(st).toMatchObject({ newest: { tag: "v1.3.0", version: "1.3.0" }, updateAvailable: true, pinned: { tag: "v1.2.0" } });
+      expect(seen.filter((u) => u.startsWith(API))).toHaveLength(1);
+      await s.installer.install("revit");
+      // The fake install.ps1 always writes the fallback's version; the real one writes the release's.
+      writeFileSync(join(s.appData, "T3LabRevit", "version.txt"), "1.3.0");
+      expect((await s.installer.statusOf("revit")).updateAvailable).toBe(false);
+      expect((await s.installer.latest())[0]).toMatchObject({ newer: false });
+      expect(seen.filter((u) => u.startsWith(API))).toHaveLength(1);
+    });
+
+    it("installs a new major version too: no version range, the wire protocol decides", async () => {
+      const s = setup();
+      const major = manifestZip("2.0.0", { protocol: 1 });
+      withFetch(s, github(release("v2.0.0", major), { "v2.0.0": major }, s.zip, []));
+      const r = await s.installer.install("revit");
+      expect(r.release).toMatchObject({ source: "newest", tag: "v2.0.0" });
+    });
+
+    it("refuses a release whose manifest declares a wire protocol this Harness does not speak, and runs nothing", async () => {
+      const s = setup();
+      const p2 = manifestZip("3.0.0", { protocol: 2 });
+      withFetch(s, github(release("v3.0.0", p2), { "v3.0.0": p2 }, s.zip, []));
+      await expect(s.installer.install("revit")).rejects.toThrow(/v3\.0\.0 speaks wire protocol 2; this T3Lab Harness speaks 0–1\. Update T3Lab Harness first\. Nothing was installed/);
+      expect(s.runs).toEqual([]);
+      expect((await s.installer.statusOf("revit")).job).toMatchObject({ stage: "error" });
+    });
+
+    it("falls back to the lock when GitHub publishes no digest; release \"latest\" refuses instead", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github(release("v1.3.0", newerZip, null), { "v1.3.0": newerZip }, s.zip, seen));
+      expect((await s.installer.latest({ force: true }))[0]).toMatchObject({ version: "1.3.0", digest: false });
+      expect((await s.installer.statusOf("revit")).newest).toBeUndefined();
+      await expect(s.installer.install("revit", { release: "latest" })).rejects.toThrow(/no SHA-256.*Nothing was installed/);
+      const r = await s.installer.install("revit");
+      expect(r.release).toMatchObject({ source: "fallback", tag: "v1.2.0", sha256: sha(s.zip), reason: expect.stringMatching(/no SHA-256/) });
+      expect(r.output).toMatch(/Installed the fallback release v1\.2\.0 \(addins\.lock\.json\): GitHub publishes no SHA-256/);
+      expect(downloads(seen)).toEqual(["https://github.com/thanhtranarch/t3lab_mcp-revit/releases/download/v1.2.0/T3LabRevitMCP.zip"]);
+      expect(JSON.parse(readFileSync(join(s.root, "data", "hosts", "installs.jsonl"), "utf8").trim())).toMatchObject({ release: "fallback", tag: "v1.2.0", sha256: sha(s.zip) });
+    });
+
+    it("refuses a newest release whose download does not match GitHub's digest (no fallback)", async () => {
+      const s = setup();
+      withFetch(s, github(release("v1.3.0", newerZip, `sha256:${"0".repeat(64)}`), { "v1.3.0": newerZip }, s.zip, []));
+      await expect(s.installer.install("revit")).rejects.toThrow(/has SHA-256 [0-9a-f]{64}, not the 0{64} GitHub publishes for it\. Nothing was installed/);
+      expect(s.runs).toEqual([]);
+    });
+
+    it("refuses an unsafe tag or asset name from GitHub, and installs the fallback", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github({ tag_name: "v1.3.0/../../x", assets: [{ name: "T3LabRevitMCP.zip", size: newerZip.length, digest: `sha256:${sha(newerZip)}` }] }, {}, s.zip, seen));
+      const r = await s.installer.install("revit");
+      expect(r.release?.source).toBe("fallback");
+      expect(downloads(seen)).toEqual(["https://github.com/thanhtranarch/t3lab_mcp-revit/releases/download/v1.2.0/T3LabRevitMCP.zip"]);
+    });
+
+    it("asks nothing when the IT policy turns update checks off, and installs the fallback", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github(release("v1.3.0", newerZip), { "v1.3.0": newerZip }, s.zip, seen), false);
       expect((await s.installer.latest())[0]).toMatchObject({ state: "off" });
-      expect(seen).toEqual([]);
+      const r = await s.installer.install("revit");
+      expect(r.release).toMatchObject({ source: "fallback", tag: "v1.2.0", reason: expect.stringMatching(/turned off by your organization/) });
+      expect(seen.filter((u) => u.startsWith("https://api.github.com/"))).toEqual([]);
+    });
+
+    it("release \"pinned\" installs the fallback even when a newer release is published", async () => {
+      const s = setup();
+      const seen: string[] = [];
+      withFetch(s, github(release("v1.3.0", newerZip), { "v1.3.0": newerZip }, s.zip, seen));
+      const r = await s.installer.install("revit", { release: "pinned" });
+      expect(r.release).toMatchObject({ source: "fallback", tag: "v1.2.0" });
+      expect(seen.filter((u) => u.startsWith("https://api.github.com/"))).toEqual([]);
     });
   });
 

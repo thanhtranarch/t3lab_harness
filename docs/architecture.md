@@ -1658,7 +1658,7 @@ Rules:
 
 **Built (2026-11-30): Revit change sets with the external add-in (review before apply).** Needs
 T3Lab Revit MCP **1.2.0 or later with the `dry_run` capability** (its `PROTOCOL.md` section 11; 1.2.0
-is not released yet, `addins.lock.json` still pins v1.1.0). With an older add-in, and for AutoCAD,
+was not released when this was built; Install takes the newest release, so a released 1.2.0 is picked up without a Harness update). With an older add-in, and for AutoCAD,
 writes stay direct: they ask first and are one Undo step each (6.7).
 
 - **When.** The add-in's `health` (with the token) lists `"dry_run"` in `capabilities`, and the tool's
@@ -1788,14 +1788,14 @@ the old `revit__` / `autocad__` match missed. Prior art and the recommended desi
 extension on the T3Lab wire, after zinin/sketchup-mcp2; a Python sidecar on the Archicad JSON API
 and Tapir rather than a C++ add-on) are in [roadmap/c-host-research.md](../roadmap/c-host-research.md) (C.1). When a release exists:
 give the entry its install command and licence, drop `planned`, and, for the one-click install,
-add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and AutoCAD.
+add the host to `HOST_ADDIN_IDS` and give it a fallback entry in `addins.lock.json` like Revit and AutoCAD.
 
 **[DECISION, 2026-12-07] Tekla Structures: a released T3Lab bridge.** `thanhtranarch/t3lab_mcp-tekla`
 (v1.0.0) is in the catalogue as `t3lab-tekla`; its install command runs `install.ps1` from the latest release; bridge
 `%APPDATA%\T3LabTekla\bridge.py`, and `t3lab-tekla` in `HOST_DRAWING_SERVERS`. Tekla's Open API works from
 outside the program, so nothing is installed inside Tekla: the bridge starts the T3Lab agent
 (`T3LabTekla.exe`, one build per Tekla version 2023–2026) beside the open model, on the T3Lab wire at
-127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` pins Revit MCP and CAD MCP v1.0.0.
+127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` holds Revit MCP and CAD MCP v1.0.0 as the offline fallback (Install takes the newest release, see 6.7).
 SketchUp and Archicad published v1.0.0 too, so their entries are no longer `planned`: their rows show
 each repository's `scripts/install.ps1`. No built-in entry is planned today.
 
@@ -1954,29 +1954,42 @@ flowchart LR
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
     UI["Connections → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
-  INS -->|"HTTPS, pinned tag,<br/>SHA-256 checked"| GH["GitHub release asset"]
+  INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
   EXT["External agents"] -->|"stdio MCP"| BR["the add-in's bridge.py"] --> AD
 ```
 
-- **Lock file:** `packages/protocol/src/addins.lock.json` pins, per host, the repository, release tag,
-  asset name, SHA-256 and size of the zip, its version, and the add-in versions this Harness supports
-  (`minVersion` … `maxVersionExclusive`). Install downloads exactly
-  `https://github.com/<repo>/releases/download/<tag>/<asset>`, never "latest". "Update available"
-  appears only when a newer Harness pins a newer tag. The SHA-256 is per tag: the add-in repositories
-  currently re-publish the zip under the same tag on every merge to main (`--clobber`), which changes
-  it; Install then refuses the file and tells the user to update Harness, and the bump workflow opens
-  a pull request with the new hash. They should publish only from tags. `.github/workflows/addins-bump.yml` (Ubuntu,
-  on a `repository_dispatch` "addin-released" from the add-in repos, weekly and by hand) moves the
-  lock to a newer release, copies its `tools_snapshot.json` to `apps/core/test/fixtures/addins/` and
-  opens a pull request; the add-in repos need a token secret with contents:write on this repo to send
-  the dispatch.
+- **[DECISION, 2026-12-07, the owner (QM1)] Install takes the newest release.** Each add-in
+  repository is tracked continuously: `hostAddins.install` asks
+  `https://api.github.com/repos/<repo>/releases/latest` (kept an hour; also asked when the panel opens
+  or Refresh is pressed, `hostAddins.latest`) and downloads that release by its exact tag,
+  `https://github.com/<repo>/releases/download/<tag>/<asset>`. GitHub must publish the asset's SHA-256
+  `digest`; the download must match it. There is no version range: compatibility is decided by the
+  wire protocol (`minProtocol` … `maxProtocol`), from the running add-in's `health` and from the
+  release's `manifest.json` `protocol` when it declares one (outside the range: refused, "update
+  T3Lab Harness first"). "Update available" means the installed add-in is older than the newest
+  release (or than the fallback when GitHub has not answered).
+- **Lock file (the fallback only):** `packages/protocol/src/addins.lock.json` holds, per host, a
+  recent known release: repository, tag, asset name, SHA-256 and size of the zip, its version,
+  `minVersion` (older add-ins: "update the add-in") and the wire protocols. Install takes it when
+  GitHub cannot be reached, when IT policy turns update checks off (`updates: "off"`), when GitHub
+  publishes no digest, or when IT put its zip in `data/hosts/downloads/<tag>/<asset>` (offline PCs).
+  `release: "pinned"` asks for it explicitly; `release: "latest"` asks for the newest only (no
+  fallback). The result and `data/hosts/installs.jsonl` record `newest` or `fallback`, the tag, the
+  SHA-256 and, for a fallback, why. The SHA-256 is per tag: a fallback re-published under the same
+  tag is refused until the lock is updated. `scripts/addins-bump.mjs` (the bump workflow, on a
+  `repository_dispatch` "addin-released", weekly and by hand) moves the fallback to a newer release,
+  copies its `tools_snapshot.json` to `apps/core/test/fixtures/addins/` and opens a pull request.
 - **Contract test:** `apps/core/test/hostContract.test.ts` checks the Harness's use of the add-ins
-  (tool names it calls, and the read / write class of every tool) against the pinned snapshot.
-- **Install (user action only):** `hostAddins.install` (UI token only). Size cap (the lock's size
-  + 5 %), SHA-256 must match the lock, zip checks before anything is written (`hosts/zip.ts`: expected
+  (tool names it calls, and the read / write class of every tool) against the fallback's snapshot: a
+  recent known release, not what users get. The running add-in's own `tools/list` is what the
+  Harness uses at run time.
+- **Install (user action only):** `hostAddins.install` (UI token only). HTTPS only, size cap (the
+  release's size + 5 %, at most 128 MB), SHA-256 must match GitHub's digest (newest) or the lock
+  (fallback), zip checks before anything is written (`hosts/zip.ts`: expected
   files, no `..`, absolute paths, drive letters, backslashes or symbolic links, entry and unpacked
-  size caps, CRC per entry), the manifest's version must be the lock's, then extraction into a new
+  size caps, CRC per entry), the manifest's version must be the release's, its `protocol` (when
+  declared) must be supported, then extraction into a new
   folder under `data/hosts/tmp` (removed afterwards). Revit: the release's own `install.ps1 -NoClients`
   runs non-interactively (`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass`, stdin
   closed); the user's tick "also connect my other AI apps" drops `-NoClients`. AutoCAD: the release has
@@ -1984,14 +1997,14 @@ flowchart LR
   bridge folder to `%APPDATA%\T3LabCAD` (plus `register_mcp.py` with the tick). **Check** runs
   `install.ps1 -Check` (AutoCAD: the files) and `health`; **Uninstall** runs `install.ps1 -Uninstall`
   (AutoCAD: removes the bundle and the bridge files). Every install is logged with its SHA-256 in
-  `data/hosts/installs.jsonl`. Offline PCs: a zip IT puts at `data/hosts/downloads/<tag>/<asset>` is
+  `data/hosts/installs.jsonl`. Offline PCs: the fallback zip IT puts at `data/hosts/downloads/<tag>/<asset>` is
   used when its SHA-256 matches, without the network. IT policy: the existing `mcpCatalog` allow list
   (`t3lab-revit-mcp`, `t3lab-autocad`) also governs these installs; no new policy field.
 - **Wire (`hosts/client.ts`):** one connection per request; `{"id","method","params"}` →
   `{"id","result"}` or `{"id","error":{code,message}}`; methods `health`, `tools/list`, `tools/call`
   (MCP-shaped results). The client probes the port range in parallel, keeps instances whose `health`
-  says `app: "T3LabRevit"` / `"T3LabCAD"`, refuses an add-in version outside the lock's range ("update
-  the add-in", nothing sent), needs `instance` (the port) when several windows run, and times out with
+  says `app: "T3LabRevit"` / `"T3LabCAD"`, refuses an add-in older than the lock's `minVersion` or
+  with a wire protocol outside `minProtocol` … `maxProtocol` ("update the add-in", nothing sent), needs `instance` (the port) when several windows run, and times out with
   "may still finish". Ports 48884–48894 (the T3Lab pyRevit extension) are never probed; 48920–48998
   are reserved. **Auth (wire protocol 1, Revit MCP 1.2.0 / CAD MCP 1.6.0):** the add-in writes a token
   (64 hex characters) to `%APPDATA%\T3LabRevit\auth_token` (`T3LabCAD\auth_token`); the Core only
@@ -2014,7 +2027,7 @@ flowchart LR
   Preview again; project checks run after Apply. `health` capabilities are read into
   `HostAddinInstance.capabilities`. The contract test also checks the 1.2.0 snapshot
   (`fixtures/addins/revit-v1.2.0.tools_snapshot.json`, copied from the add-in repository's
-  `bridge/tools_snapshot.json`; not pinned). The roll-back inside Revit is not verified until tested in Revit.
+  `bridge/tools_snapshot.json`; not the fallback). The roll-back inside Revit is not verified until tested in Revit.
 - **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
   ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).
 - **Not available any more** (the external add-ins have no equivalent yet), each kept working in a

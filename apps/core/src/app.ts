@@ -612,8 +612,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   hubListener = await startHubListener(hub, VERSION);
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
-  // One-click install of the external add-ins (6.7): only on the user's click, the release pinned in
-  // addins.lock.json, SHA-256 checked. IT policy: the catalogue allow list (mcpCatalog) names them.
+  // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
+  // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
   const hostAddins = new HostAddinInstaller({
     dir: memoryOnly ? join(tmpdir(), `t3-hosts-${process.pid}`) : join(cfg.dataDir, "hosts"),
     ...(opts.hosts?.installer ?? {}),
