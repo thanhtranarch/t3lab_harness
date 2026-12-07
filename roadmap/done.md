@@ -34,6 +34,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | D08, D09 | winget manifest script for the unsigned per-user installer; Store MSIX design (G.8). |
 | [#81](https://github.com/thanhtranarch/t3lab_harness/pull/81) | T31 | Labs switch hides A2A, publishing, group chat, router, vector map (nothing deleted). |
 | [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | T60 | 10 draft daily-work eval items (ARC, CnS, MEP, Prefab); local-model run guide. |
+| [#83](https://github.com/thanhtranarch/t3lab_harness/pull/83) | T26, T27 | Overlap warning before Apply; pure review guide for change sets. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
