@@ -81,10 +81,10 @@ feature work, opus/fable = design-heavy.
 | K04 | Review panel for every host | 3 | sonnet | K02 or K03 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | K05 | Audit rows for host change sets | 3 | sonnet | K01, T10 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | K06 | Contract tests and pins per host | 3 | haiku | K02, K03, host releases | ⬜ | — | [K](k-review-before-apply-hosts.md) |
-| AC01 | `t3lab_mcp-cad`: wire token, then `dry_run` / `preview_token` on transaction tools | 3 | opus/fable | R01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
-| SU01 | `t3lab_mcp-sketchup`: wire token, previews by `abort_operation`, bridge guard | 3 | opus/fable | R01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
-| AR01 | `t3lab_mcp-archicad`: previews through Tapir `ExecuteCommands` (≥ 2.2.0) | 3 | opus/fable | R01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
-| TK01 | `t3lab_mcp-tekla`: commit or discard on error, wire token, computed previews, bridge guard | 3 | opus/fable | R01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
+| AC01 | `t3lab_mcp-cad`: wire token, then `dry_run` / `preview_token` on transaction tools | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| SU01 | `t3lab_mcp-sketchup`: wire token, previews by `abort_operation`, bridge guard | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| AR01 | `t3lab_mcp-archicad`: previews through Tapir `ExecuteCommands` (≥ 2.2.0) | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| TK01 | `t3lab_mcp-tekla`: commit or discard on error, wire token, computed previews, bridge guard | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
@@ -116,13 +116,13 @@ feature work, opus/fable = design-heavy.
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
-| W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | 🟡 | agent running | [F.10.2](f-web-chats.md) |
 | W13 | Web connector: Gemini custom apps (pre-registered client id and secret made at the PC, setup steps, user guide page) | 1 | sonnet | W03, W06, W08 | ⬜ | — | [QW9](decisions.md), [F.2.3](f-web-chats.md) |
 | D01 | Signature audit of every shipped PE file | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
 | D02 | General `signCommand` signing mode | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
 | D03 | Choose the publisher and buy the OV certificate (owner) | 1 | owner | QD1, QD2, QD3 | ✖ dropped (QX1) | — | [G.6](g-deploy.md) |
 | D04 | First unsigned release, tested end to end on a clean PC (owner, release PC) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
-| D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | 🟡 | agent running | [G.6](g-deploy.md) |
 | D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ✖ merged into D14 | — | [G.6](g-deploy.md) |
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
