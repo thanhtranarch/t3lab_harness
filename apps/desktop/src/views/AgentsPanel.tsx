@@ -1,10 +1,13 @@
-import { isLocalWhere, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
+import { isLocalWhere, type PerfStats, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
 import { canInstall } from "../core/agentInstall";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
+import { RuntimeForm } from "./RuntimeForm";
+import { UsedBlock, usedFor, type Used } from "./UsedBlock";
 import { inShell, keychain } from "../core/secrets";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useViewActive, useViewShown } from "../core/viewActive";
 import type { CoreClient } from "../core/client";
@@ -82,7 +85,7 @@ export function AgentSwitch({ a, onToggle }: { a: AgentDescriptor; onToggle: () 
  * version"), the notice or key form when open, "Can be delegated to", the program (path, Install,
  * "How to install", the last install log) or the remote agent's facts, then Edit, Set key, Remove.
  */
-export function AgentDetail({ a, job, check, under, actions, onToggle, onCheck, onDelegatable, onInstall }: {
+export function AgentDetail({ a, job, check, under, actions, used, onRuntime, onOpenImprove, onToggle, onCheck, onDelegatable, onInstall }: {
   a: AgentDescriptor;
   check?: AgentCheck | "checking";
   /** The agent's install job (Install dialog), for the step and the last log. */
@@ -91,6 +94,11 @@ export function AgentDetail({ a, job, check, under, actions, onToggle, onCheck, 
   under?: ReactNode;
   /** Edit, set key, remove. */
   actions?: ReactNode;
+  /** Our own numbers for the last 30 days; nothing is shown without runs. */
+  used?: Used;
+  /** The Runtime group (program path and environment variables) shows for an external command agent when this is given. */
+  onRuntime?: (a: AgentDescriptor) => void;
+  onOpenImprove?: () => void;
   onToggle: () => void;
   onCheck: () => void;
   onDelegatable: () => void;
@@ -152,6 +160,7 @@ export function AgentDetail({ a, job, check, under, actions, onToggle, onCheck, 
           )}
         </div>
       ) : null}
+      {onRuntime && a.kind === "acp" && <RuntimeForm key={a.id} agent={a} onSaved={onRuntime} />}
       {job && job.state !== "running" && (job.error || job.log.length > 0) && (
         <div className="inst-log-box">
           <span className="t3-label">{t("ainst.lastLog")}</span>
@@ -159,6 +168,7 @@ export function AgentDetail({ a, job, check, under, actions, onToggle, onCheck, 
           {job.log.length > 0 && <pre className="t3-data inst-log">{job.log.slice(-12).join("\n")}</pre>}
         </div>
       )}
+      <UsedBlock used={used} {...(onOpenImprove ? { onOpenImprove } : {})} />
       {actions && <div className="conn-detail-actions">{actions}</div>}
     </div>
   );
@@ -199,6 +209,12 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   /** The agent the chat's picker asked for ("How to install", "Open in Connections"). */
   const [focus, setFocus] = useState<string | undefined>(peekAgentFocus);
   const active = useViewActive();
+  const app = useContext(AppStateContext);
+  /** Our own use numbers of the last 30 days (`perf.stats`), for the "Used in 30 days" block. */
+  const [stats, setStats] = useState<PerfStats>();
+  useEffect(() => {
+    if (active) void core.call("perf.stats", { days: 30 }).then(setStats, () => {});
+  }, [core, active]);
   /** The agents the Install dialog is open for, and every agent's last install job. */
   const [installing, setInstalling] = useState<AgentDescriptor[]>();
   const [jobs, setJobs] = useState<Record<string, AgentInstallJob>>({});
@@ -319,7 +335,8 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
         setAgents((xs) => xs?.map((x) => (x.id === a.id ? a : x)));
       }} />
   ) : current ? (
-    <AgentDetail a={current} check={checks[current.id]} {...(jobs[current.id] ? { job: jobs[current.id] } : {})}
+    <AgentDetail a={current} check={checks[current.id]} used={current.kind === "native" ? undefined : usedFor(stats?.models, [current.id])} onRuntime={replace}
+      {...(app ? { onOpenImprove: () => app.setView("improve") } : {})} {...(jobs[current.id] ? { job: jobs[current.id] } : {})}
       onInstall={() => setInstalling([current])}
       onToggle={() => toggle(current)}
       onCheck={() => void check(current.id)}
@@ -363,7 +380,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
       {!agents && <p className="t3-faint hint" role="status">{t("common.loading")}</p>}
       {agents && (
         <ListDetail label={t("conn.agents")} groups={listGroups} {...(selectedId ? { selected: selectedId } : {})}
-          onSelect={(id) => { if (id !== ADD_ID) { closeForms(); pick(id); } }} detail={detail}
+          onSelect={(id) => { if (id !== ADD_ID) { closeForms(); pick(id); } }} detail={detail} showDetail={adding || !!procForm}
           footer={
             <>
               <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setProcForm("new"); }}>{t("agents.addCmd")}</button>

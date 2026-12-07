@@ -14,6 +14,9 @@ export function StatusLine({ status }: { status: ConnStatus }) {
   );
 }
 
+/** `useLayoutEffect` in the browser, `useEffect` on the server, so static-markup renders print no warning. */
+export const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export interface ListDetailItem {
   id: string;
   title: string;
@@ -44,6 +47,8 @@ export interface ListDetailProps {
   footer?: ReactNode;
   /** Forces one pane (true) or two (false); by default the width of the component decides. */
   narrow?: boolean;
+  /** True while a caller has opened a form in the detail pane ("+ Add", Edit): in one pane, the detail shows at once. */
+  showDetail?: boolean;
 }
 
 /** One pane under this width of the section body, in px (Appendix H-9). */
@@ -92,7 +97,7 @@ export function moveFocus(index: number, count: number, key: string): number | u
  * the row buttons. In two panes the focus stays in the list on select; in one pane it moves to the
  * detail heading, and Back or Escape returns it to the row.
  */
-export function ListDetail({ label, groups, selected, onSelect, detail, footer, narrow: narrowProp }: ListDetailProps) {
+export function ListDetail({ label, groups, selected, onSelect, detail, footer, narrow: narrowProp, showDetail: openDetail }: ListDetailProps) {
   const t = useT();
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -103,7 +108,7 @@ export function ListDetail({ label, groups, selected, onSelect, detail, footer, 
   // What to focus after the next render: the heading (after a select) or the row (after Back).
   const focusNext = useRef<"heading" | "row">();
 
-  useLayoutEffect(() => {
+  useIsoLayoutEffect(() => {
     const el = root.current;
     if (!el || narrowProp !== undefined) return;
     const set = (w: number) => setMeasured(w > 0 && w < NARROW_BELOW);
@@ -124,6 +129,13 @@ export function ListDetail({ label, groups, selected, onSelect, detail, footer, 
     if (what === "heading") heading.current?.focus();
     else if (what === "row" && current) rowButton(root.current, current.id)?.focus();
   });
+
+  // A form opened by the caller shows its pane (one-pane mode) and takes the focus on the heading.
+  useEffect(() => {
+    if (!openDetail || !narrow) return;
+    setShowDetail(true);
+    focusNext.current = "heading";
+  }, [openDetail, narrow]);
 
   const select = (id: string) => {
     onSelect(id);

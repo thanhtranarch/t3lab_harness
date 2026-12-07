@@ -1844,3 +1844,11 @@ body:has(.remote-pair) { overflow: auto; }
 .ag-group { display: grid; gap: var(--t3-sp-3); min-width: 0; }
 .ag-group .agent-path { overflow-wrap: anywhere; }
 /* end P04 agents */
+
+/* P05 display name, runtime, use numbers */
+.dn-form { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.dn-form .t3-input { flex: 1; min-width: 10rem; }
+.rt-form .t3-field { display: grid; gap: var(--t3-sp-2); }
+.rt-env { display: grid; gap: var(--t3-sp-3); }
+.rt-var { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: var(--t3-sp-3); align-items: center; }
+.used-line { margin: 0; }

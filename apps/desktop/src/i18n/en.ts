@@ -3348,5 +3348,28 @@ export const en = {
     agAdd: "Add",
     agRemote: "Remote agent",
     // end P04 agents
+    // P05 display name, runtime, use
+    dispName: "Display name",
+    dispHint: "Shown in lists and in the chat. Reset goes back to the default name.",
+    dispReset: "Reset",
+    rtTitle: "Runtime",
+    rtHelp: "Passed to the agent's own program when it starts. The Harness never opens the folders they point to. Examples: CLAUDE_CONFIG_DIR, CODEX_HOME. Values are saved as plain text: do not put keys here.",
+    rtProgram: "Program path",
+    rtProgramFound: "Use the program found on this PC",
+    rtEnv: "Environment variables",
+    rtName: "Name",
+    rtValue: "Value",
+    rtKept: "Saved. Type to replace.",
+    rtAddVar: "Add a variable",
+    rtRemoveVar: "Remove {name}",
+    rtSaved: "Saved",
+    usedTitle: "Used in 30 days",
+    usedRuns: { one: "{count} run", other: "{count} runs" },
+    usedIn: "{n} in",
+    usedOut: "{n} out",
+    usedErrors: { one: "{count} error", other: "{count} errors" },
+    usedImprove: "See in Improve",
+    usedLimits: "For plan limits, see your plan in the vendor's own program.",
+    // end P05
   },
 };

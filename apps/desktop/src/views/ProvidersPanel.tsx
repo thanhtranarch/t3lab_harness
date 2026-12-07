@@ -1,15 +1,18 @@
 import { CLOUD_PROVIDER_KINDS, KEY_PROVIDER_KINDS, KEY_PROVIDERS, MAX_CONCURRENT_LIMIT, isLocalWhere, parseServerUrl, EMPTY_FALLBACK } from "@t3lab/protocol";
-import type { CloudProviderKind, FallbackSettings, HealthResult, KeyProviderKind, ModelInfo, ProviderAccount, QueueInfo, Results } from "@t3lab/protocol";
-import { useCallback, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import type { PerfStats, CloudProviderKind, FallbackSettings, HealthResult, KeyProviderKind, ModelInfo, ProviderAccount, QueueInfo, Results } from "@t3lab/protocol";
+import { useCallback, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { CoreClient } from "../core/client";
 import { usePolicy } from "../core/policy";
 import { inShell, keychain, serverKeyHint } from "../core/secrets";
+import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useViewActive } from "../core/viewActive";
 import { useT, t, type MessageKey } from "../i18n";
 import { whereLabel } from "../i18n/labels";
 import { BimEvalBadges } from "./BimEvalBadges";
 import { CloudProviderForm } from "./CloudProviderForm";
+import { DisplayName } from "./DisplayName";
+import { UsedBlock, ownModels, usedFor } from "./UsedBlock";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { KeyProviderDetail } from "./KeyProviders";
 import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
@@ -264,6 +267,8 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
   const [menu, setMenu] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
+  const app = useContext(AppStateContext);
+  const [stats, setStats] = useState<PerfStats>();
   const listText = (v: string[]) => (v.length ? v.join(", ") : t("policy.nothing"));
 
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
@@ -287,6 +292,11 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
     load();
     const timer = setInterval(load, 1500);
     return () => clearInterval(timer);
+  }, [core, active]);
+
+  // Our own use numbers of the last 30 days, for "Used in 30 days".
+  useEffect(() => {
+    if (active) void core.call("perf.stats", { days: 30 }).then(setStats, () => {});
   }, [core, active]);
 
   // "Checked just now" turns into "Checked 14:32" without a click.
@@ -327,7 +337,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
   const groups = providerGroups(accounts);
   const byId = (id: string) => accounts.find((a) => a.id === id);
   const status = (id: string, hasKey: boolean) => <StatusLine status={accountStatus(health[id], models[id]?.length, hasKey)} />;
-  const keyItems: ListDetailItem[] = groups.keys.map((kind) => ({ id: kind, title: KEY_PROVIDERS[kind].label, icon: "key", status: status(kind, !!byId(kind)) }));
+  const keyItems: ListDetailItem[] = groups.keys.map((kind) => ({ id: kind, title: byId(kind)?.label ?? KEY_PROVIDERS[kind].label, icon: "key", status: status(kind, !!byId(kind)) }));
   const serverItems: ListDetailItem[] = groups.servers.map((a) => ({ id: a.id, title: a.label, icon: "server", status: status(a.id, true) }));
   const cloudItems: ListDetailItem[] = groups.cloud.map((kind) => {
     const a = byId(kind);
@@ -365,6 +375,8 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
     <div className="prov-row"><dt className="t3-label">{label}</dt><dd>{value}</dd></div>
   );
 
+  const renamed = (r: ProviderAccount) => setAccounts((list) => list.map((x) => (x.id === r.id ? r : x)));
+
   const accountDetail = (a: ProviderAccount) => {
     const fb = fallback.accounts[a.id];
     const q = queues[a.id];
@@ -378,6 +390,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
               <button className="t3-btn t3-btn--sm prov-check" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
             </span>
           ))}
+          <DisplayName key={`${a.id}:${a.label}`} account={a} onRenamed={renamed} />
           {a.where && row(t("conn.runsOn"), <RunsOn a={a} />)}
           {row(t("prov.keyRow"), <span className="t3-muted">{signIn(a)}</span>)}
         </dl>
@@ -406,6 +419,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
             </div>
           )}
         </section>
+        <UsedBlock used={usedFor(stats?.models, ownModels(a.id, models))} {...(app ? { onOpenImprove: () => app.setView("improve") } : {})} />
       </>
     );
   };
@@ -500,7 +514,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
           <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>
         </span>
       </div>
-      <ListDetail label={t("conn.providers")} groups={listGroups} selected={selected} onSelect={select} detail={detail()} footer={footer} />
+      <ListDetail label={t("conn.providers")} groups={listGroups} selected={selected} onSelect={select} detail={detail()} footer={footer} showDetail={!!adding} />
       <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
       <BimEvalBadges />
     </>

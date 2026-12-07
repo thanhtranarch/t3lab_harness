@@ -3348,5 +3348,28 @@ export const vi: Catalogue = {
     agAdd: "Thêm",
     agRemote: "Agent từ xa",
     // end P04 agents
+    // P05 display name, runtime, use
+    dispName: "Tên hiển thị",
+    dispHint: "Hiện trong danh sách và trong chat. Đặt lại sẽ về tên mặc định.",
+    dispReset: "Đặt lại",
+    rtTitle: "Môi trường chạy",
+    rtHelp: "Được truyền cho chương trình của agent khi nó khởi động. Harness không bao giờ mở các thư mục mà chúng trỏ tới. Ví dụ: CLAUDE_CONFIG_DIR, CODEX_HOME. Giá trị được lưu dạng văn bản thường: đừng đặt key ở đây.",
+    rtProgram: "Đường dẫn chương trình",
+    rtProgramFound: "Dùng chương trình tìm thấy trên máy này",
+    rtEnv: "Biến môi trường",
+    rtName: "Tên",
+    rtValue: "Giá trị",
+    rtKept: "Đã lưu. Gõ để thay.",
+    rtAddVar: "Thêm biến",
+    rtRemoveVar: "Xóa {name}",
+    rtSaved: "Đã lưu",
+    usedTitle: "Đã dùng trong 30 ngày",
+    usedRuns: { other: "{count} lượt chạy" },
+    usedIn: "{n} vào",
+    usedOut: "{n} ra",
+    usedErrors: { other: "{count} lỗi" },
+    usedImprove: "Xem trong Cải thiện",
+    usedLimits: "Hạn mức gói: xem gói của bạn trong chương trình của nhà cung cấp.",
+    // end P05
   },
 };
