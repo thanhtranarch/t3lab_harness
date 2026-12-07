@@ -202,6 +202,58 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX skill_proposal_status ON skill_proposal(status, created_at);`,
+  // Web connector (roadmap/f-web-chats.md F.5.3): OAuth clients (DCR, or made at the PC with a
+  // secret of which only the SHA-256 is kept), the connections the user
+  // allowed at the PC, the SHA-256 of every token (never the token) and the audit (no arguments,
+  // no result text). Authorization codes and waiting sign-ins live in memory only.
+  `CREATE TABLE web_client (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     name TEXT,
+     redirect_uris_json TEXT NOT NULL,
+     secret_sha256 TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE web_grant (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     client_id TEXT NOT NULL REFERENCES web_client(id) ON DELETE CASCADE,
+     client_name TEXT,
+     redirect_host TEXT NOT NULL,
+     mode TEXT NOT NULL,
+     scope TEXT NOT NULL,
+     resource TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     activated_at TEXT,
+     last_used_at TEXT,
+     revoked_at TEXT,
+     revoked_reason TEXT
+   );
+   CREATE INDEX web_grant_client ON web_grant(client_id);
+   CREATE TABLE web_token (
+     token_sha256 TEXT PRIMARY KEY,
+     grant_id TEXT NOT NULL REFERENCES web_grant(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     used_at TEXT
+   );
+   CREATE INDEX web_token_grant ON web_token(grant_id);
+   CREATE TABLE web_audit (
+     id INTEGER PRIMARY KEY,
+     ts TEXT NOT NULL,
+     grant_id TEXT,
+     grant_name TEXT,
+     kind TEXT NOT NULL,
+     tool TEXT,
+     risk TEXT,
+     outcome TEXT NOT NULL,
+     duration_ms INTEGER,
+     chars INTEGER,
+     address TEXT NOT NULL
+   );
+   CREATE INDEX web_audit_ts ON web_audit(ts);
+   CREATE INDEX web_audit_grant ON web_audit(grant_id, ts);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
