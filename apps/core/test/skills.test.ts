@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ATTACHMENT_TAG, attachmentModelText, renderSkill, skillTrigger, type BusEvent, type MessageCreatedPayload, type ServerMessage, type Skill } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, BUILTIN_DISCIPLINES, disciplinePresetId, attachmentModelText, renderSkill, skillTrigger, type BusEvent, type MessageCreatedPayload, type ServerMessage, type Skill } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -68,7 +68,7 @@ describe("SkillStore", () => {
   it("lists project, user and built-in skills, with the built-in BIM skills", () => {
     const { store } = setup();
     const builtin = store.list().filter((s) => s.source === "built-in");
-    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule", "arc-door-fire-rating", "arc-room-data", "cns-structural-marks", "cns-level-grid-check", "mep-system-data", "mep-clash-triage", "prefab-assembly-marks", "prefab-shop-drawing-set"]);
+    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule", "arc-door-fire-rating", "arc-room-data", "cns-structural-marks", "cns-level-grid-check", "mep-system-data", "mep-clash-triage", "prefab-assembly-marks", "prefab-shop-drawing-set", "discipline-review"]);
     for (const b of builtin) expect(() => renderSkill(b, Object.fromEntries(b.arguments.map((a) => [a.name, "x"])))).not.toThrow();
     expect(renderSkill(builtin[0]!, {})).toContain("`^[A-Z]{1,2}-\\d{3}$`");
     expect(store.list("p1").map((s) => s.id).slice(0, 1)).toEqual(["project:door-check"]);
@@ -110,6 +110,42 @@ describe("SkillStore", () => {
     expect(() => store.save(draft, true)).toThrow(/shortcut already exists/);
     expect(readFileSync(join(project, ".t3lab", "skills", "door-check.md"), "utf8")).toBe(FILE);
     expect(store.save({ ...draft, slug: "review-schedule" }, true)).toMatchObject({ id: "project:review-schedule", body: draft.body });
+  });
+});
+
+describe("discipline-review built-in skill", () => {
+  const skill = () => new SkillStore({ userDir: join(tmpdir(), "t3-skills-none"), projectFolder: () => null }).list().find((s) => s.slug === "discipline-review")!;
+
+  it("is listed, with the four discipline ids and the active document as defaults", () => {
+    const s = skill();
+    expect(s.source).toBe("built-in");
+    expect(s.arguments.map((a) => [a.name, a.default])).toEqual([["disciplines", "arc,cns,mep,prefab"], ["scope", "the active Revit document"]]);
+    // The defaults are the built-in discipline profiles, and their agents are the preset ids the skill looks up.
+    expect(s.arguments[0]!.default!.split(",")).toEqual(BUILTIN_DISCIPLINES.map((d) => d.id));
+    expect(disciplinePresetId("arc")).toBe("preset-disc-arc");
+  });
+
+  it("renders the steps: agents_list, one subagents_run, issues.add with the discipline, and never a write tool", () => {
+    const text = renderSkill(skill(), {});
+    expect(text).toContain("arc,cns,mep,prefab");
+    expect(text).toContain("the active Revit document");
+    expect(text).toContain("agents_list");
+    expect(text).toContain("preset-disc-<id>");
+    expect(text).toContain("Builder > Disciplines");
+    expect(text.match(/subagents_run/g)).toHaveLength(1);
+    expect(text).toContain("Read only");
+    expect(text).toContain("element id, category, problem, suggested fix");
+    expect(text).toContain("issues.add");
+    expect(text).toContain("`discipline`");
+    expect(text).toContain("worst 3");
+    expect(text).toContain("Never call a write tool");
+    expect(text).not.toMatch(/\{\{/);
+  });
+
+  it("takes other disciplines and another scope", () => {
+    const text = renderSkill(skill(), { disciplines: "mep", scope: "Level 2 of the linked model" });
+    expect(text).toContain("for these disciplines: mep.");
+    expect(text).toContain("Level 2 of the linked model");
   });
 });
 
