@@ -23,14 +23,14 @@ feature work, opus/fable = design-heavy.
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟢 | `claude/bim-t16-issues-tasks`, [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | [B.7.3](b-task-cards.md) |
-| T17 | `issues.add` tool for agents | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T18 | Issues board view | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T17 | `issues.add` tool for agents | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
+| T18 | Issues board view | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
 | T19 | Excel export tool and report format | 2 | sonnet | T05 | 🟢 | `claude/bim-t19-excel-export`, [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | [B.7.3](b-task-cards.md) |
 | T20 | Skill "Excel → Revit parameters" | 2 | sonnet | T02 | 🟢 | `claude/bim-t20-excel-to-revit`, [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) (on #56) | [B.7.3](b-task-cards.md) |
 | T21 | XLSX and DOCX as chat attachments | 2 | sonnet | — | 🟡 | `claude/bim-t21-office-attachments` | [B.7.3](b-task-cards.md) |
-| T22 | Teams card builder (pure) | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T23 | Teams webhook sender and settings | 2 | sonnet | T22 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T24 | Teams in the UI | 2 | sonnet | T23 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T22 | Teams card builder (pure) | 2 | sonnet | T16 | 🟡 | `claude/bim-t22-t24-teams` | [B.7.3](b-task-cards.md) |
+| T23 | Teams webhook sender and settings | 2 | sonnet | T22 | 🟡 | `claude/bim-t22-t24-teams` | [B.7.3](b-task-cards.md) |
+| T24 | Teams in the UI | 2 | sonnet | T23 | 🟡 | `claude/bim-t22-t24-teams` | [B.7.3](b-task-cards.md) |
 | T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | 🟢 | `claude/bim-t25-who-on-events`, [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) (on #60) | [B.7.3](b-task-cards.md) |
 | T26 | Overlap of open change sets | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
 | T27 | Review guide for change sets (pure) | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
