@@ -265,3 +265,57 @@ export interface ChangeSetSettings {
 }
 
 export const DEFAULT_CHANGESET_SETTINGS: ChangeSetSettings = { stageWrites: true };
+
+/** Two open sets would change the same thing: the same element of one Revit model (or object of one AutoCAD drawing), or the same file. */
+export interface ChangeSetOverlap {
+  /** "element:revit:<document key>#<element id>", "element:autocad:<drawing key>#<handle or layer:name>" or "file:<path>". */
+  key: string;
+  kind: "element" | "file";
+  /** The sets that change it, in the order they were given; always two or more. */
+  setIds: string[];
+}
+
+/** One overlap of a set with other open sets, for the review panel: the chats of the other sets. */
+export interface ChangeSetOverlapInfo extends ChangeSetOverlap {
+  /** Chats of the other sets, each once (the set's own chat too when two of its own sets overlap). */
+  conversations: { id: string; title: string }[];
+}
+
+/** The error code of a changeset.apply refused because the set overlaps another open set (pass acceptOverlap: true to apply anyway). */
+export const CHANGESET_OVERLAP = "changeset_overlap";
+
+/** A file path as overlap keys compare it: forward slashes, no leading "./", no case (projects are on Windows). */
+const overlapPath = (p: string) => p.replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase();
+
+/** What one set would change on Apply: its items still pending and not left out. A created element is new, so it overlaps nothing. */
+function overlapKeys(cs: ChangeSet): Map<string, ChangeSetOverlap["kind"]> {
+  const keys = new Map<string, ChangeSetOverlap["kind"]>();
+  const doc = cs.document ? revitDocumentKey(cs.document) : "";
+  for (const i of cs.items) {
+    if (i.status !== "pending" || i.excluded) continue;
+    if (i.kind === "file") keys.set(`file:${overlapPath(i.path)}`, "file");
+    else if (i.kind === "revit") {
+      if (i.change !== "created") keys.set(`element:revit:${doc}#${i.elementId}`, "element");
+    } else keys.set(`element:autocad:${doc}#${i.op.kind === "renameLayer" ? "layer:" : ""}${i.target.toLowerCase()}`, "element");
+  }
+  return keys;
+}
+
+/**
+ * Where open change sets overlap (T26): the same Revit document and element id (or AutoCAD
+ * drawing and object), or the same file path. Pure. Give it the open sets of every chat of one
+ * project (file paths are relative to the project folder); sets that are not open are skipped.
+ * One entry per shared key, sorted by key, naming every set that changes it.
+ */
+export function changeSetOverlaps(sets: ChangeSet[]): ChangeSetOverlap[] {
+  const by = new Map<string, ChangeSetOverlap>();
+  for (const cs of sets) {
+    if (cs.state !== "open") continue;
+    for (const [key, kind] of overlapKeys(cs)) {
+      const o = by.get(key);
+      if (!o) by.set(key, { key, kind, setIds: [cs.id] });
+      else if (!o.setIds.includes(cs.id)) o.setIds.push(cs.id);
+    }
+  }
+  return [...by.values()].filter((o) => o.setIds.length > 1).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}

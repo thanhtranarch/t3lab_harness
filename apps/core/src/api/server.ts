@@ -1528,6 +1528,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.list":
         case "changeset.content":
         case "changeset.apply":
+        case "changeset.overlaps":
         case "changeset.discard":
         case "changeset.exclude":
         case "changeset.undo":
@@ -1537,7 +1538,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.setSettings":
         case "changeset.applyToCopy": {
           if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
-          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string };
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string; acceptOverlap?: boolean };
           try {
             switch (method) {
               case "changeset.list":
@@ -1545,7 +1546,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.content":
                 return d.changes.content(q.changeSetId, q.itemId);
               case "changeset.apply":
-                return await d.changes.apply(q.changeSetId);
+                return await d.changes.apply(q.changeSetId, { acceptOverlap: q.acceptOverlap === true });
+              case "changeset.overlaps":
+                return d.changes.overlaps(q.changeSetId);
               case "changeset.discard":
                 return await d.changes.discard(q.changeSetId);
               case "changeset.exclude":

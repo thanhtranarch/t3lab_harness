@@ -11,7 +11,7 @@ import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type Pa
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
-import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
+import type { ChangeItemContent, ChangeSet, ChangeSetOverlapInfo, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { ProjectDiscovery } from "./welcome.js";
@@ -475,8 +475,14 @@ export const RequestSchemas = {
   "changeset.list": z.object({ conversationId: z.string() }),
   /** Both sides of one item, for the diff. UI only. */
   "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
-  /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
-  "changeset.apply": z.object({ changeSetId: z.string(), clientRequestId: ClientRequestIdSchema }),
+  /**
+   * Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS.
+   * Refused with code changeset_overlap when another open set of the project changes the same element
+   * or file (T26), unless acceptOverlap is true.
+   */
+  "changeset.apply": z.object({ changeSetId: z.string(), acceptOverlap: z.boolean().optional(), clientRequestId: ClientRequestIdSchema }),
+  /** Where an open set overlaps other open sets of its project (same element or file), with their chats (T26). Reads only. */
+  "changeset.overlaps": z.object({ changeSetId: z.string() }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
   /** Leaves one staged item out of Apply, or puts it back. UI only. */
@@ -936,6 +942,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "changeset.list": ChangeSet[];
   "changeset.content": ChangeItemContent;
   "changeset.apply": ChangeSet;
+  "changeset.overlaps": ChangeSetOverlapInfo[];
   "changeset.discard": ChangeSet;
   "changeset.exclude": ChangeSet;
   "changeset.undo": ChangeSet;
@@ -1036,7 +1043,8 @@ export interface RpcRequest<M extends Method = Method> {
 }
 
 export interface RpcError {
-  code: "bad_request" | "not_found" | "unauthorized" | "forbidden" | "internal" | "unknown_method";
+  /** changeset_overlap: changeset.apply refused because another open set changes the same element or file (CHANGESET_OVERLAP). */
+  code: "bad_request" | "not_found" | "unauthorized" | "forbidden" | "internal" | "unknown_method" | "changeset_overlap";
   message: string;
 }
 

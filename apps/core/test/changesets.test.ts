@@ -242,6 +242,48 @@ describe("external agent writes: snapshot and undo (5.8)", () => {
 });
 
 describe("change set list helpers", () => {
+  it("overlap (T26): two chats of one project staged the same file; Apply is refused, then allowed with acceptOverlap", async () => {
+    const store = new Store(openDatabase(":memory:"));
+    const bus = new EventBus(store);
+    const root = mkdtempSync(join(tmpdir(), "t3-ov-"));
+    writeFileSync(join(root, "spec.txt"), "old\n");
+    const project = store.createProject("P", "", root);
+    const a = store.createConversation("Architecture", project.id);
+    const b = store.createConversation("Structure", project.id);
+    const other = store.createConversation("Elsewhere", store.createProject("Q", "", root).id);
+    const changes = new ChangeSets({
+      dir: null,
+      bus,
+      rootFor: () => root,
+      projectConversations: (id) => store.listConversations(store.getConversation(id)!.projectId!).map((c) => c.id),
+      conversationTitle: (id) => store.getConversation(id)?.title,
+    });
+    const agent = { kind: "agent", id: "x" } as const;
+    await changes.stage(a.id, "spec.txt", "from A\n", agent);
+    await changes.stage(a.id, "a-only.txt", "A\n", agent);
+    await changes.stage(b.id, "spec.txt", "from B\n", agent);
+    await changes.stage(other.id, "spec.txt", "other project\n", agent);
+    const setA = changes.open(a.id)!;
+    const setB = changes.open(b.id)!;
+
+    expect(changes.overlaps(setA.id)).toEqual([{ key: "file:spec.txt", kind: "file", setIds: [setA.id, setB.id], conversations: [{ id: b.id, title: "Structure" }] }]);
+    await expect(changes.apply(setA.id)).rejects.toMatchObject({ code: "changeset_overlap", message: expect.stringMatching(/also changes 1 file .*also changed in: "Structure".*Nothing was changed/) });
+    expect(readFileSync(join(root, "spec.txt"), "utf8")).toBe("old\n");
+    expect(changes.get(setA.id).state).toBe("open");
+
+    // Leaving the shared file out ends the overlap.
+    changes.exclude(setA.id, setA.items[0]!.id, true);
+    expect(changes.overlaps(setA.id)).toEqual([]);
+    changes.exclude(setA.id, setA.items[0]!.id, false);
+
+    const done = await changes.apply(setA.id, { acceptOverlap: true });
+    expect(done.state).toBe("applied");
+    expect(readFileSync(join(root, "spec.txt"), "utf8")).toBe("from A\n");
+    // A is no longer open, so B overlaps nothing (its own Apply then finds the file changed on disk).
+    expect(changes.overlaps(setB.id)).toEqual([]);
+    expect((await changes.apply(setB.id)).items.map((i) => i.status)).toEqual(["conflict"]);
+  });
+
   it("lists sets newest first", async () => {
     const { adapter } = scripted([() => callTool("w1", "files__write", { path: "a.txt", text: "A" })]);
     const { conv, changes, send } = setup({ adapter });

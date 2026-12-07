@@ -3,6 +3,7 @@ import { useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
+import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 
@@ -53,6 +54,8 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
   const applied = rows.filter((i) => i.status === "applied").length;
   const preview = changeSet.preview;
   const blocked = !!preview && (!preview.canApply || !!preview.stale);
+  const overlaps = useChangeSetOverlaps(changeSet);
+  const [asking, setAsking] = useState(false);
 
   const act = async (f: () => Promise<unknown>) => {
     setError(undefined);
@@ -66,7 +69,11 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
       setBusy(false);
     }
   };
-  const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
+  const apply = (acceptOverlap = false) => {
+    if (overlaps.length && !acceptOverlap) return setAsking(true);
+    setAsking(false);
+    return act(() => core.call("changeset.apply", { changeSetId: changeSet.id, ...(acceptOverlap ? { acceptOverlap } : {}) }));
+  };
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
   const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
   const exclude = (i: RevitChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
@@ -170,6 +177,7 @@ export function RevitChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeS
 
       {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
 
+      {open && <OverlapNote overlaps={overlaps} asking={asking} busy={busy} onApplyAnyway={() => void apply(true)} onCancel={() => setAsking(false)} />}
       {note && <p className="t3-muted hint review-err" role="status">{note}</p>}
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       <div className="perm-actions review-actions">

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
+import { OverlapNote } from "./ChangeSetOverlap";
 import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
 
 const row = (elementId: number, over: Partial<RevitChangeItem> = {}): RevitChangeItem => ({
@@ -57,5 +58,32 @@ describe("Revit change set review of a preview (dry_run of the external add-in)"
 
   it("says how many changes are shown when the add-in sent fewer than it counted", () => {
     expect(render(set(preview({ changesTotal: 6000 })))).toContain("2 of 6000 changes shown.");
+  });
+});
+
+describe("overlap with other open change sets (T26)", () => {
+  const overlaps = [
+    { key: "element:revit:path:a#1001", kind: "element" as const, setIds: ["cs_1", "cs_2"], conversations: [{ id: "c2", title: "Structure" }] },
+    { key: "element:revit:path:a#1002", kind: "element" as const, setIds: ["cs_1", "cs_2", "cs_3"], conversations: [{ id: "c2", title: "Structure" }, { id: "c3", title: "MEP" }] },
+  ];
+  const note = (asking: boolean, list = overlaps) => renderToStaticMarkup(<OverlapNote overlaps={list} asking={asking} busy={false} onApplyAnyway={() => {}} onCancel={() => {}} />);
+
+  it("names each other chat once and counts the shared elements", () => {
+    const html = note(false);
+    expect(html).toContain("Also changed in: Structure, MEP.");
+    expect(html).toContain("2 elements");
+    expect(html).not.toContain("Apply anyway");
+  });
+
+  it("asks before Apply: Apply anyway and Cancel", () => {
+    const html = note(true);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Apply anyway");
+    expect(html).toContain("Cancel");
+  });
+
+  it("shows nothing without an overlap, and the panel renders without one", () => {
+    expect(note(true, [])).toBe("");
+    expect(render(set(preview()))).not.toContain("Also changed in");
   });
 });

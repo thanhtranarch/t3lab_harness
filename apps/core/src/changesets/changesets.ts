@@ -30,7 +30,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
+  CHANGESET_OVERLAP,
   changeSetKey,
+  changeSetOverlaps,
+  type ChangeSetOverlapInfo,
   COPY_FOLDER,
   type CheckDef,
   DEFAULT_CHANGESET_SETTINGS,
@@ -90,7 +93,7 @@ interface Saved {
 
 /** A refused change set action, shown to the user as is. */
 export class ChangeSetError extends Error {
-  constructor(readonly code: "not_found" | "bad_request", message: string) {
+  constructor(readonly code: "not_found" | "bad_request" | typeof CHANGESET_OVERLAP, message: string) {
     super(message);
   }
 }
@@ -123,6 +126,10 @@ export interface ChangeSetsOptions {
   checks?: ChecksStore;
   /** The project of a conversation, for its checks. */
   projectFor?: (conversationId: string) => string | null;
+  /** Every chat of the project of a conversation, for overlaps between open sets (T26). Default: the chat alone. */
+  projectConversations?: (conversationId: string) => string[];
+  /** A chat's title, for "also changed in". Default: its id. */
+  conversationTitle?: (conversationId: string) => string | undefined;
 }
 
 /** A row of a Revit dry run (sets staged by the earlier in-repo add-in; tests make such sets). */
@@ -194,6 +201,35 @@ export class ChangeSets {
 
   get(id: string): ChangeSet {
     return this.saved(id).set;
+  }
+
+  /**
+   * Where an open set overlaps other open sets of its project (T26): the same Revit element or the
+   * same file, with the chats of the other sets. Empty for a set that is not open.
+   */
+  overlaps(changeSetId: string): ChangeSetOverlapInfo[] {
+    const set = this.get(changeSetId);
+    if (set.state !== "open") return [];
+    const chats = new Set([set.conversationId, ...(this.o.projectConversations?.(set.conversationId) ?? [])]);
+    const sets = [...chats].flatMap((c) => this.openSets(c));
+    const conv = new Map(sets.map((s) => [s.id, s.conversationId]));
+    return changeSetOverlaps(sets)
+      .filter((o) => o.setIds.includes(set.id))
+      .map((o) => {
+        const ids = [...new Set(o.setIds.filter((id) => id !== set.id).map((id) => conv.get(id)!))];
+        return { ...o, conversations: ids.map((id) => ({ id, title: this.o.conversationTitle?.(id) || id })) };
+      });
+  }
+
+  /** Refuses Apply when another open set changes the same element or file, so the user decides first. */
+  private refuseOverlap(set: ChangeSet): void {
+    const found = this.overlaps(set.id);
+    if (!found.length) return;
+    const titles = [...new Set(found.flatMap((o) => o.conversations.map((c) => `"${c.title}"`)))].join(", ");
+    const elements = found.filter((o) => o.kind === "element").length;
+    const files = found.length - elements;
+    const what = [elements ? `${elements} element${elements === 1 ? "" : "s"}` : "", files ? `${files} file${files === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    throw new ChangeSetError(CHANGESET_OVERLAP, `Another open change set also changes ${what} of this one (also changed in: ${titles}). Nothing was changed. Review both, then apply anyway or discard one.`);
   }
 
   /** The overlay for one tool call of a run. */
@@ -430,17 +466,21 @@ export class ChangeSets {
   /**
    * Writes the staged items that are not excluded. An item whose file changed on disk
    * since it was staged is refused (status conflict) and the others are still written.
+   * Refused as a whole (code changeset_overlap) when another open set of the project changes the
+   * same element or file, unless `acceptOverlap` (T26).
    */
-  apply(changeSetId: string): Promise<ChangeSet> {
-    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId));
+  apply(changeSetId: string, opts: { acceptOverlap?: boolean } = {}): Promise<ChangeSet> {
+    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId, opts.acceptOverlap === true));
   }
 
-  private async applyNow(changeSetId: string): Promise<ChangeSet> {
+  private async applyNow(changeSetId: string, acceptOverlap: boolean): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
-    if (set.target === "revit" && set.preview) return this.applyPreview(saved);
-    if (set.target === "revit" || set.target === "autocad") throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
+    const preview = set.target === "revit" && !!set.preview;
+    if (!preview && (set.target === "revit" || set.target === "autocad")) throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
+    if (!acceptOverlap) this.refuseOverlap(set);
+    if (preview) return this.applyPreview(saved);
     const root = this.root(set.conversationId);
     for (const item of set.items) {
       if (item.kind !== "file" || item.mode !== "staged" || item.status !== "pending") continue;
