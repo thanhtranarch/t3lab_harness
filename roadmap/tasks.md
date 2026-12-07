@@ -72,7 +72,7 @@ feature work, opus/fable = design-heavy.
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A04 | Artifacts: frame shell in the Core + WebView proof | Now | opus/fable | — | 🟡 (Windows proof later) | `claude/artifacts-a04-frame-shell` | [E.8.2](e-artifacts.md) |
 | A05 | Artifacts: frame theme values (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
-| A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | 🟡 | `claude/artifacts-a06-core` | [E.8.2](e-artifacts.md) |
+| A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | 🟢 | `claude/artifacts-a06-core`, [#77](https://github.com/thanhtranarch/t3lab_harness/pull/77) | [E.8.2](e-artifacts.md) |
 | A07 | Artifacts: RPC, route wiring and device scopes | Now | sonnet | A04, A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A08 | Artifacts: `ArtifactFrame` component | Now | sonnet | A01, A04, A05 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | ⬜ | — | [E.8.2](e-artifacts.md) |
