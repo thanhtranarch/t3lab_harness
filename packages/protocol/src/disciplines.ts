@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import { CheckDefSchema, type CheckDef } from "./checks.js";
-import type { AgentPresetInput } from "./agentPresets.js";
+import type { AgentPreset, AgentPresetInput } from "./agentPresets.js";
 
 export const DISCIPLINE_HOSTS = ["revit", "autocad", "sketchup", "archicad", "tekla"] as const;
 export type DisciplineHost = (typeof DISCIPLINE_HOSTS)[number];
@@ -153,4 +153,40 @@ export function disciplinePreset(profile: DisciplineProfile, opts: { accountId: 
     instructions: `${profile.instructions}${categories}`,
     tools: { mode: "all", servers: [], tools: [], readOnly: profile.readOnly },
   };
+}
+
+// ---- RPC (T08): the profiles in disciplines.json and "make agents" --------------------------
+
+/** At most this many profiles in disciplines.json. */
+export const MAX_DISCIPLINES = 50;
+
+const DisciplineId = DisciplineProfileSchema.shape.id;
+
+export const DisciplinesRequestSchemas = {
+  /** The profiles: disciplines.json, or the four built-in ones when there is no file. A paired device may read them. */
+  "disciplines.list": z.object({}),
+  /** Adds a profile or replaces the one with the same id. UI only. */
+  "disciplines.save": z.object({ profile: DisciplineProfileSchema }),
+  /** Removes a profile. Agents made from it stay. UI only. */
+  "disciplines.remove": z.object({ id: DisciplineId }),
+  /** Back to the four built-in profiles (disciplines.json is removed). UI only. */
+  "disciplines.reset": z.object({}),
+  /**
+   * Saves or updates the agent preset `preset-disc-<id>` of each profile, with this account and a
+   * model from the account's live list (the user picks it; never a list in the code). UI only.
+   */
+  "disciplines.makeAgents": z.object({
+    ids: z.array(DisciplineId).min(1).max(MAX_DISCIPLINES),
+    accountId: z.string().min(1).max(200),
+    model: z.string().min(1).max(300),
+  }),
+};
+
+export interface DisciplinesResults {
+  "disciplines.list": DisciplineProfile[];
+  "disciplines.save": DisciplineProfile;
+  "disciplines.remove": { ok: boolean };
+  "disciplines.reset": DisciplineProfile[];
+  /** The saved presets, in the order of `ids`. */
+  "disciplines.makeAgents": AgentPreset[];
 }
