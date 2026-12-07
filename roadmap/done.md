@@ -39,6 +39,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | T54, T55, T56 | Welcome page: Open sign-in page, Install all, `t3lab` on the user PATH. |
 | [#86](https://github.com/thanhtranarch/t3lab_harness/pull/86) | W03 | OAuth 2.1 server and grant store for the web connector; pre-registered clients for Gemini (on #66). |
 | [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | R01 | Review before apply (`dry_run` + `preview_token`) on 18 Revit write tools (compiled 2022–2027, not run in Revit). |
+| [#87](https://github.com/thanhtranarch/t3lab_harness/pull/87) | T34, T36 | Design notes J (scheduled checks with questions) and K (review before apply for AutoCAD, SketchUp, Archicad, Tekla). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
