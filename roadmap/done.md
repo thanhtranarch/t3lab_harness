@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| (merge) | T57 | User guide started: `docs/user/README.md` (index) and `docs/user/welcome-page.md`, written from the code (every limit traced to its line). |
 | (merge) | T37 | `main` merged into this branch: #46 put Tekla (`t3lab-tekla`, planned bridge) in the MCP catalogue and the host drawing rule. |
 | (this commit) | — | The roadmap is a folder: `roadmap/` with README, tasks, decisions, done and one file per appendix. `ROADMAP.md` only points here. |
 | (this commit) | T49, T51, T52, T53 | Designs merged as Appendices F (web connector, W01–W12), G (deploy without admin and warnings, D01–D10), H (providers as list and detail, P01–P06) and I (drawing-set skills, S01–S05). |

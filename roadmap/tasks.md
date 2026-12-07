@@ -59,6 +59,10 @@ feature work, opus/fable = design-heavy.
 | T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | 🟢 Appendix G | PR #45 | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | 🟢 Appendix H | PR #45 | [H](h-providers.md) |
+| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | PR #45 | [docs/user/README.md](../docs/user/README.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | [E.8.2](e-artifacts.md) |

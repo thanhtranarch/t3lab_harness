@@ -9,6 +9,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | # | Question | Blocks | Default if no answer |
 |---|---|---|---|
 | Q3 | When will Revit add-in **1.2.0** be released? And the first SketchUp and Archicad releases? | T12, T39; review before apply for Revit writes | — |
+| QU1 | Welcome page: import past Claude Code / Codex conversations (not only project folders)? It means reading their session files next to their sign-in files (vendor rule 2). | — (a future task) | No; projects only |
 | QS1 | Drawing sets: what is the office naming for view names and sheet numbers? (I.3) | S01 defaults | Defaults in I.3; every skill takes them as arguments |
 | QS2 | May we add section, interior elevation and callout creation to the Revit add-in (`t3lab_mcp-revit`), and in which release? | S02, S03 | Yes, in the release after 1.2.0 |
 | QW3 | Web connector: which public address first: Tailscale Funnel, own domain with Cloudflare Tunnel, or a company reverse proxy? | W01, W05 | Tailscale Funnel, plus the field "an address I have" |

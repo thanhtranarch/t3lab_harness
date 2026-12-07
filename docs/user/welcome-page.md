@@ -34,7 +34,7 @@ At the end of the list, **Any other ACP agent: add its command** and the **Add a
 
 This row is about the T3Lab add-ins for Revit and AutoCAD. They let the assistant read and change the open model. The row shows one of these states:
 
-- **Installed:** the programs and their versions, for example Revit 2.1.0.
+- **Installed:** the programs and the add-in version installed for each.
 - **The add-ins are not installed yet.**
 - **The add-ins run on Windows only.**
 

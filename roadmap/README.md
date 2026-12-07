@@ -27,6 +27,7 @@ Read this page first. Open another file only when you need it.
 | [f-web-chats.md](f-web-chats.md) | Appendix F — claude.ai and ChatGPT use the Harness as a connector, cards W01–W12 (F.10.2) |
 | [g-deploy.md](g-deploy.md) | Appendix G — install without admin and without download warnings, cards D01–D10 (G.6) |
 | [h-providers.md](h-providers.md) | Appendix H — provider management as list and detail, cards P01–P06 (H.6) |
+| [../docs/user/](../docs/user/README.md) | User guide (how to use the app, one page per feature) — not a plan |
 | [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
@@ -105,7 +106,7 @@ contract (B.4.4).
 |---|---|---|---|
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit |
 | Subagents (`subagents_run`) | 🟢 PR #45 | T41 | Owner review, then T13 |
-| Welcome screen, project menu | 🟢 PR #45 | T43–T47 | Owner test of the script commands on Windows |
+| Welcome screen, project menu | 🟢 PR #45 · user guide page written · ⬜ gaps vs T3 Code (D.3) | T43–T47, T54–T57 | Owner test on Windows; T54–T56 |
 | Drawing sets (overall, unit, toilet, staircase …) | 🟢 design (I) · 🔵 seven skills built | T53, S01–S05 | S01 as a PR stacked on #49; QS1, QS2 |
 | Disciplines (CnS, ARC, MEP, Prefab) | 🟢 skills #49, evals #50 · ⬜ profiles | T03, T04, T07–T09 | T07 |
 | Audit log | 🟢 model #47 · ⬜ RPC, view, export | T01, T10, T11, T25 | T10 after #47 merges |

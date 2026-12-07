@@ -73,3 +73,16 @@ tested in code only; a test on a real Windows PC is still needed.
 `apps/core/src/api/server.ts`, `apps/core/src/app.ts`; `apps/desktop/src/views/ProjectMenu.tsx`,
 `ProjectBar.tsx`, `app.css`, `i18n/en.ts`, `i18n/vi.ts`, `i18n/GLOSSARY.md`. Tests:
 `apps/core/test/projectMenu.test.ts`, `apps/desktop/src/views/ProjectMenu.test.tsx`.
+
+### D.3 Gaps against the T3 Code Welcome page (2026-12-07)
+
+Compared with T3 Code's user guide page "Welcome page". Our page is described for users in
+[docs/user/welcome-page.md](../docs/user/welcome-page.md). Vendor rules: `docs/architecture.md` 4.3.
+
+| T3 Code has | We have | Task | Vendor rules |
+|---|---|---|---|
+| Per agent **Set up**: Install → Sign in (**Open** opens the vendor's page) → paste the code | **Install** (commands shown first, live log); the sign-in step is shown for the user's own terminal | T54: an **Open sign-in page** button that only opens the vendor's own page in the browser | Opening the vendor page is allowed. Pasting a code into T3Lab would relay the vendor's sign-in (rule 1): not planned |
+| **Set up all** | One agent at a time | T55: **Install all** for the agents T3Lab can install (Install already takes a list); each notice is still read one by one (rule 5) | Allowed |
+| **Add to PATH** for its CLI | The `t3lab` CLI exists, but nothing on the Welcome page | T56: show whether `t3lab` is on PATH and offer **Add to PATH** (per user, no admin) | Allowed |
+| Import past conversations (30 days, 200 messages, 100 conversations per pass) | Projects only: folders and git remotes | QU1 first | Reading vendor session content sits next to their sign-in files (rule 2): only with a strict file allowlist, if at all |
+| **Start without an agent**, reopen from Settings, phone QR | Same (Settings → General; Wi-Fi or Tailscale, no hosted route) | — | — |
