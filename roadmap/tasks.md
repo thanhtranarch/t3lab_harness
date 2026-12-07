@@ -10,9 +10,9 @@ feature work, opus/fable = design-heavy.
 | T01 | Audit log model (pure) | 1 | sonnet | — | 🟢 | [#47](https://github.com/thanhtranarch/t3lab_harness/pull/47) | [B.7.3](b-task-cards.md) |
 | T02 | Excel read tool | 1 | sonnet | — | 🟢 | [#48](https://github.com/thanhtranarch/t3lab_harness/pull/48) | [B.7.3](b-task-cards.md) |
 | T03 | Built-in skills per discipline | 1 | sonnet | — | 🟢 | [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | [B.7.3](b-task-cards.md) |
-| T04 | Eval group "disciplines" | 1 | sonnet | — | 🟢 | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
-| T05 | XLSX writer (pure) | 1 | sonnet | — | 🟢 | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
-| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | ⏸ T01–T05 merged | — | [B.7.3](b-task-cards.md) |
+| T04 | Eval group "disciplines" | 1 | sonnet | — | ✅ | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
+| T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
+| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | ⏸ T01–T03 merged (T04, T05 merged) | — | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |

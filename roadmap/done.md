@@ -6,6 +6,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| #50 | T04 | Merged by the owner: eval group "disciplines" (+12 items, 90 in all). |
+| #51 | T05 | Merged by the owner: XLSX writer. |
 | d0c1a29 | P06 | Docs: architecture 4.4 and 5.5, README, GLOSSARY, CHANGELOG for the providers and agents pages. |
 | 2930ef4 | S01 | The skill tool test reads the pinned Revit snapshot from `addins.lock.json`, so it passes with v1.1.1 and with v1.0.0 (main). |
 | 64fa896 | P05 | Display name, Runtime group (stored values never shown), "Used in 30 days"; 453 desktop tests. |
