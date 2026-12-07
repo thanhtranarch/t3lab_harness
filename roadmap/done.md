@@ -18,6 +18,11 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) | T11 | Settings → Audit log: filters, export with "Open folder", click opens the chat (stacked on #60). |
 | [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | W02, W04 | Web connector protocol (sets, never-list, 39-tool cap, limits) and IT policy field `webConnector`. |
 | [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | D01, D02 | Signature audit of shipped PE files; general `signCommand` signing mode. |
+| [#68](https://github.com/thanhtranarch/t3lab_harness/pull/68) | T40 | Four read-only Tekla skills; Tekla MCP v1.0.0 tool snapshot as a contract-test fixture. |
+| [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | A01 | Artifacts protocol: types, limits, `applyReplace`, events, frame messages, file names. |
+| [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | W05 | Public address check, Funnel helpers (flags are assumptions until W01), self-test. |
+| [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | A02, A03, A05 | Safe Markdown (45 hostile inputs), CSV parser, frame theme from `tokens.css`. |
+| [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | T58 | Install the newest MCP release (GitHub digest); `addins.lock.json` only the offline fallback (QM1). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

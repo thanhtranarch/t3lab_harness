@@ -46,7 +46,7 @@ feature work, opus/fable = design-heavy.
 | T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
 | T38 | Research note: Tekla Open API | 1 | sonnet | — | ✅ Appendix C.2 | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [B.7.3](b-task-cards.md) |
 | T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ✅ released entries with install commands (no SHA pin; the lock covers Revit and AutoCAD only) | #53 | [B.7.3](b-task-cards.md) |
-| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | 🟡 (snapshot from the Tekla repo v1.0.0 as a test fixture; Tekla is a catalogue server, not a pinned add-in) | — | [B.7.3](b-task-cards.md) |
+| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | 🟢 | `claude/bim-t40-tekla-skills`, [#68](https://github.com/thanhtranarch/t3lab_harness/pull/68) | [B.7.3](b-task-cards.md) |
 | T41 | Hub tool `subagents_run` and its chat row | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | Appendix A.1, row "Subagents" |
 | T42 | Site: three check points under the hero | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | — |
 | T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.1](d-welcome-project-menu.md) |
@@ -63,12 +63,12 @@ feature work, opus/fable = design-heavy.
 | T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
 | T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
-| T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟡 | `claude/mcp-latest-release` | [QM1](decisions.md) |
-| A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | [E.8.2](e-artifacts.md) |
+| T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
+| A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
+| A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
+| A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A04 | Artifacts: frame shell in the Core + WebView proof | Now | opus/fable | — | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A05 | Artifacts: frame theme values (pure) | Now | haiku | — | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A05 | Artifacts: frame theme values (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A07 | Artifacts: RPC, route wiring and device scopes | Now | sonnet | A04, A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A08 | Artifacts: `ArtifactFrame` component | Now | sonnet | A01, A04, A05 | ⬜ | — | [E.8.2](e-artifacts.md) |
@@ -88,7 +88,7 @@ feature work, opus/fable = design-heavy.
 | W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
-| W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
