@@ -18,7 +18,7 @@ feature work, opus/fable = design-heavy.
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | 🟡 | `claude/bim-t09-t15-disciplines-ui` | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
-| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | ⏸ R01 release | — | [B.7.3](b-task-cards.md) |
+| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | 🟡 | `claude/bim-t12-review-before-apply` | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | 🟡 | `claude/bim-t09-t15-disciplines-ui` | [B.7.3](b-task-cards.md) |
@@ -65,7 +65,7 @@ feature work, opus/fable = design-heavy.
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
-| R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟡 | `claude/revit-r01-preview-token (t3lab_mcp-revit)` | [Q3](decisions.md) |
+| R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟢 (needs a Revit test + release) | `claude/revit-r01-preview-token`, [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | [Q3](decisions.md) |
 | T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟢 | `claude/bim-t60-eval-questions`, [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | [Q6](decisions.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
@@ -92,7 +92,7 @@ feature work, opus/fable = design-heavy.
 | W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | 🟢 | `claude/web-w03-oauth`, [#86](https://github.com/thanhtranarch/t3lab_harness/pull/86) | [F.10.2](f-web-chats.md) |
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
-| W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | 🟡 | `claude/web-w06-listener` | [F.10.2](f-web-chats.md) |
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
