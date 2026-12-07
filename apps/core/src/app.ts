@@ -165,6 +165,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
+  discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
   hubTools?: boolean;
   /** `t3lab hub` for external agents; null for none. Default: the CLI found by loadConfig. */
@@ -612,6 +614,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let server: RunningServer | undefined;
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
+    ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
