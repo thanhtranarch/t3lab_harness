@@ -130,6 +130,25 @@ const app = acp
       await say(`Answer from ${me}.`);
       return { stopReason: "end_turn" };
     }
+    if (/as subagent \d+ of \d+ through T3Lab Harness/.test(text)) {
+      // A subagent (subagents_run): its own task is the line after the first; "fail-<id>", "hold-<id>" and "sub-write" as above.
+      const task = text.split("\n")[1] ?? "";
+      if (task.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
+      if (task.includes(`hold-${me}`)) {
+        const stop = untilCancelled();
+        await say("Working");
+        await stop;
+        return { stopReason: "cancelled" };
+      }
+      if (task.includes("sub-write")) {
+        await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "sw", title: `Write ${me}.md`, kind: "edit", status: "pending", rawInput: { path: "shared.md" } });
+        await client.request(acp.methods.client.fs.writeTextFile, { sessionId: params.sessionId, path: join(s.cwd, "shared.md"), content: `# From ${me}\n` });
+        await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "sw", status: "completed" });
+      }
+      const others = text.includes("The other subagents work on") ? "others listed" : "alone";
+      await say(`Subagent ${me} did: ${task} (${others}).`);
+      return { stopReason: "end_turn" };
+    }
     if (/(?:^|\n)hub env\s*$/m.test(text)) {
       const cfg = s.servers.find((m) => m.name === "t3lab-hub");
       await say(JSON.stringify(cfg ?? null));

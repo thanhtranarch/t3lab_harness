@@ -1,4 +1,5 @@
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
+import { homedir, hostname } from "node:os";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -53,7 +54,9 @@ import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import type { UiSettingsStore } from "../ui/settings.js";
+import { ProjectMenuError, type ProjectMenu, type ProjectScriptStore } from "../projects/menu.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
+import { discoverProjects } from "../projects/discover.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
@@ -131,12 +134,16 @@ export interface ServerDeps {
   contextSettings?: ContextSettingsStore;
   /** UI language and the agent's answer language (12.2). UI token only. */
   uiSettings?: UiSettingsStore;
+  /** The project menu: open the folder in a program, project scripts. UI token only, never in CLI_METHODS. */
+  projectMenu?: { menu: ProjectMenu; scripts: ProjectScriptStore };
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
   /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
   devices?: DeviceStore;
   /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** Where "Find my projects" looks (project.discover): tests point it at fake history folders. */
+  discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The agent router (P1). */
   router?: RouterService;
   /** Auto model (the owner's request of 2026-11-30): pools, learning, stats. */
@@ -788,7 +795,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "core.info":
           return {
-            version: d.version, dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
+            version: d.version, hostName: hostname(), dataDir: d.dataDir, mcpConfigPath: d.mcpConfig?.path ?? "", ...(d.mcpConfig?.error ? { mcpConfigError: d.mcpConfig.error } : {}),
             agentsConfigPath: d.agentsConfig?.path ?? "", ...(d.agentsConfig?.error ? { agentsConfigError: d.agentsConfig.error } : {}),
             ...(d.servers?.file ? { accountsPath: d.servers.file } : {}), ...(d.servers?.loadError ? { accountsError: d.servers.loadError } : {}),
             cli: d.cli ?? { enabled: false },
@@ -806,6 +813,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "project.list":
           return d.store.listProjects();
+        case "project.discover":
+          return discoverProjects({ home: d.discover?.home ?? homedir(), env: d.discover?.env ?? process.env, platform: d.discover?.platform ?? process.platform, projects: d.store.listProjects() });
         case "project.create": {
           const q = p as unknown as { name: string; instructions?: string; rootFolder?: string; acceptFlagged?: boolean };
           instructionsOk(q.instructions, q.acceptFlagged);
@@ -827,6 +836,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           // Knowledge bases first, so their documents, chunks and vectors are dropped the way knowledge.delete does it.
           for (const b of d.kb.list(id)) d.kb.delete(b.id);
           d.store.deleteProject(id);
+          d.projectMenu?.scripts.dropProject(id);
           return { ok: true as const };
         }
         case "conversation.events": {
@@ -1874,6 +1884,33 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           const q = RequestSchemas["draft.save"].parse(raw);
           d.store.saveDraft(q.key, q.draft);
           return { ok: true };
+        }
+        case "project.openers":
+        case "project.openIn":
+        case "project.scripts":
+        case "project.saveScript":
+        case "project.removeScript":
+        case "project.runScript": {
+          const pm = d.projectMenu;
+          if (!pm) throw new RpcFailure("internal", "The project menu is not available");
+          // IT policy: "userTools": "off" turns project scripts off (listing and removing still work).
+          if (method === "project.saveScript" || method === "project.runScript") policy.require(policy.userTools());
+          try {
+            if (method === "project.openers") return pm.menu.openers();
+            if (method === "project.openIn") {
+              const q = RequestSchemas["project.openIn"].parse(raw);
+              return pm.menu.openIn(q.projectId, q.opener);
+            }
+            const q = RequestSchemas[method].parse(raw) as { projectId: string; id?: string; script?: ProjectScriptInput };
+            if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+            if (method === "project.scripts") return pm.scripts.list(q.projectId);
+            if (method === "project.saveScript") return pm.scripts.save(q.projectId, q.script!);
+            if (method === "project.removeScript") return pm.scripts.remove(q.projectId, q.id!);
+            return pm.menu.run(q.projectId, q.id!);
+          } catch (err) {
+            if (err instanceof ProjectMenuError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
         }
         case "ui.settings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");

@@ -12,6 +12,24 @@ const sum = { status: "finished", wallMs: 1200, turns: 1, tokensIn: 0, tokensOut
 const mem: Memory = { id: "mem1", projectId: "p1", kind: "fact", body: "Doors are 900 mm", status: "proposed", createdAt: "", updatedAt: "" };
 
 describe("Hub 2 in the chat reducer", () => {
+  it("subagents: a row under the tool call, each with its task, vendor and model; the end marks unstarted ones and the time", () => {
+    let s = emptyThread;
+    s = reduceThread(s, ev("subagents.started", { orchestrationId: "os", agents: [{ agentId: "claude-code", label: "Your Claude Code", vendor: "Anthropic", task: "check ARC sheets" }, { agentId: "codex", label: "Your Codex", vendor: "OpenAI", task: "check MEP" }, { agentId: "native", label: "Assistant · m1", vendor: "gemini", model: "m1", task: "check CnS" }], budgetShare: 2000, by: "agent", callId: "t9" }, { ts: "2026-12-07T08:00:00.000Z" }));
+    expect(s.messages).toHaveLength(0);
+    const o = orchestrationOfCall(s, "t9")!;
+    expect(o).toMatchObject({ kind: "subagents", status: "running", budgetShare: 2000, startedAt: Date.parse("2026-12-07T08:00:00.000Z") });
+    expect(o.parts.map((p) => [p.status, p.task, p.vendor])).toEqual([["waiting", "check ARC sheets", "Anthropic"], ["waiting", "check MEP", "OpenAI"], ["waiting", "check CnS", "gemini"]]);
+    expect(o.parts[2]!.model).toBe("m1");
+    s = reduceThread(s, ev("subagents.child", { orchestrationId: "os", index: 0, agentId: "claude-code", agentLabel: "Your Claude Code", childConversationId: "c0", childRunId: "r0", status: "running" }));
+    s = reduceThread(s, ev("subagents.child", { orchestrationId: "os", index: 0, agentId: "claude-code", agentLabel: "Your Claude Code", childConversationId: "c0", childRunId: "r0", status: "finished", text: "3 sheets lack a scale.", summary: sum, changeSetIds: ["cs0"] }));
+    s = reduceThread(s, ev("subagents.finished", { orchestrationId: "os", status: "cancelled", finished: 1, failed: 2, message: "The subagents were stopped." }, { ts: "2026-12-07T08:00:20.000Z" }));
+    const end = s.orchestrations.os!;
+    expect(end.status).toBe("cancelled");
+    expect(end.endedAt! - end.startedAt!).toBe(20_000);
+    expect(end.parts.map((p) => p.status)).toEqual(["finished", "cancelled", "cancelled"]);
+    expect(end.parts[0]).toMatchObject({ text: "3 sheets lack a scale.", changeSetIds: ["cs0"], childConversationId: "c0" });
+  });
+
   it("a parallel run: a card row, children with their change sets, the judge's choice and the discarded sets", () => {
     let s = emptyThread;
     s = reduceThread(s, ev("run.started", { agentId: "hub:parallel", coordinator: "parallel", accountId: "mock", model: "m" }));

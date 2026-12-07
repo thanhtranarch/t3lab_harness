@@ -24,6 +24,9 @@ import type {
   PipelineFinishedPayload,
   PipelineStartedPayload,
   PipelineStepPayload,
+  SubagentsChildPayload,
+  SubagentsFinishedPayload,
+  SubagentsStartedPayload,
   AgentDelegatedPayload,
   AgentReturnedPayload,
   DelegateSummary,
@@ -137,12 +140,19 @@ export interface ThreadPart {
   note?: string;
   /** Group chat turns: how the speaker was picked. */
   pick?: GroupPick;
+  /** Subagents: the subagent's own task, who makes it (for its avatar) and the model of a native one. */
+  task?: string;
+  vendor?: string;
+  model?: string;
 }
 
-/** A pipeline, a parallel + judge run or a group chat, as the chat shows it (Hub 2). */
+/** A pipeline, a parallel + judge run, a group chat (Hub 2) or the subagents of a run, as the chat shows it. */
 export interface ThreadOrchestration {
   id: string;
-  kind: "pipeline" | "parallel" | "group";
+  kind: "pipeline" | "parallel" | "group" | "subagents";
+  /** Subagents: when they were opened and when the last one ended (ms), for "Worked for". */
+  startedAt?: number;
+  endedAt?: number;
   /** Group chats: the moderator's name ("round-robin" when none), the turn limit and why it ended. */
   moderator?: string;
   maxTurns?: number;
@@ -317,10 +327,10 @@ export function runningGroup(state: ThreadState): ThreadOrchestration | undefine
   return Object.values(state.orchestrations).find((o) => o.kind === "group" && o.status === "running" && o.runId === run);
 }
 
-/** The pipeline or parallel run behind a tool row (pipeline_run, parallel_judge), if any. */
+/** The pipeline, parallel run, group chat or subagents behind a tool row (pipeline_run, parallel_judge, group_chat, subagents_run), if any. */
 export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
   const evs = Object.values(state.runEvents).flat();
-  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started" || e.type === "group.started") && (e.payload as { callId?: string }).callId === callId);
+  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started" || e.type === "group.started" || e.type === "subagents.started") && (e.payload as { callId?: string }).callId === callId);
   return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
 }
 
@@ -650,6 +660,35 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
           if (d) return { ...x, sets: "discarded" as const, note: d.note };
           return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
         }),
+      }));
+    }
+    case "subagents.started": {
+      const p = e.payload as SubagentsStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: "subagents", name: t("sub.title"), task: p.agents.map((a) => a.task).join("\n"), by: p.by, ...(e.runId ? { runId: e.runId } : {}), status: "running",
+        startedAt: Date.parse(e.ts) || Date.now(),
+        parts: p.agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "waiting", task: a.task, ...(a.vendor ? { vendor: a.vendor } : {}), ...(a.model ? { model: a.model } : {}) })),
+        ...(p.budgetShare !== undefined ? { budgetShare: p.budgetShare } : {}),
+      };
+      const messages = p.callId ? state.messages : [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })];
+      return { ...state, messages, orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "subagents.child": {
+      const p = e.payload as SubagentsChildPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o,
+        parts: o.parts.map((x) => (x.index === p.index ? {
+          ...x, status: p.status, childConversationId: p.childConversationId, childRunId: p.childRunId,
+          ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}), ...(p.changeSetIds ? { changeSetIds: p.changeSetIds } : {}),
+        } : x)),
+      }));
+    }
+    case "subagents.finished": {
+      const p = e.payload as SubagentsFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o, status: p.status, endedAt: Date.parse(e.ts) || Date.now(), ...(p.message ? { message: p.message } : {}),
+        parts: o.parts.map((x) => (x.status === "waiting" || x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : "failed" } : x)),
       }));
     }
     case "group.started": {

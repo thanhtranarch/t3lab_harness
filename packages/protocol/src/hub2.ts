@@ -4,7 +4,8 @@
  * (the same task to 2–4 agents, a judge picks one or merges), handoff inside a thread (the
  * chat goes on with another agent, which gets a budgeted summary), and the memory tools
  * (search, and proposals that wait for the user). Group chat (v2): 2–5 agents share one
- * conversation and a moderator (round-robin, or an agent) decides who speaks next.
+ * conversation and a moderator (round-robin, or an agent) decides who speaks next. Subagents:
+ * an agent opens 1–6 agents at once, each on its own task, and gets every answer back (no judge).
  */
 import { z } from "zod";
 import type { DelegateSummary } from "./hub.js";
@@ -37,6 +38,11 @@ export const HUB2_DEFAULTS = {
   groupSayChars: 4000,
   /** Messages from the user that may wait for the next turn of one group chat. */
   groupSayPending: 10,
+  /** Subagents of one subagents_run: each its own agent (or model) and task, all at once. */
+  subagentsMin: 1,
+  subagentsMax: 6,
+  /** Model ids per provider account that agents_list shows for native subagents. */
+  subagentModelsPerAccount: 12,
 } as const;
 
 /** A provider account and model (from the provider's live list) for native-agent children. */
@@ -215,6 +221,80 @@ export interface ParallelJudgedPayload {
   kept: { index: number; changeSetIds: string[]; childConversationId: string }[];
   /** Change sets discarded with a note (the other children's). */
   discarded: { index: number; changeSetIds: string[]; childConversationId: string; note: string }[];
+  message?: string;
+}
+
+/**
+ * One subagent of subagents_run: an agent from agents_list and its own task. A native agent may
+ * name a provider account and a model from agents_list's live model lists (else the delegate
+ * model rule applies, as for agent_delegate). The same agent may be opened more than once, on
+ * different tasks: every subagent works in a fresh chat of its own.
+ */
+export const SubagentSpecSchema = z.object({
+  agentId: z.string().min(1).max(100),
+  task: z.string().trim().min(1).max(8000),
+  model: ModelChoiceSchema.optional(),
+});
+export type SubagentSpec = z.infer<typeof SubagentSpecSchema>;
+
+/** A subagent as the chat shows it: the agent, who makes it (for the avatar), the model of a native one, and its task. */
+export interface SubagentInfo {
+  agentId: string;
+  label: string;
+  /** "Anthropic", "OpenAI"… for an external agent; the provider kind ("gemini") for a native one. */
+  vendor?: string;
+  /** The model of a native subagent. */
+  model?: string;
+  task: string;
+}
+
+/** The prompt of one subagent: its own task, and what the others do so it does not repeat their work. */
+export function subagentPrompt(o: { from: string; index: number; agents: { label: string; task: string }[]; context?: string }): string {
+  const me = o.agents[o.index]!;
+  const others = o.agents.filter((_, i) => i !== o.index);
+  return [
+    `Task from ${o.from}, given to you as subagent ${o.index + 1} of ${o.agents.length} through T3Lab Harness. The subagents work at the same time, each in its own chat:`,
+    me.task,
+    o.context?.trim() ? `\nContext:\n${o.context.trim()}` : "",
+    others.length ? `\nThe other subagents work on (do not repeat their work):\n${others.map((a) => `- ${a.label}: ${a.task.length > 200 ? `${a.task.slice(0, 199)}…` : a.task}`).join("\n")}` : "",
+    "\nAnswer with the result only. Your answer goes back to the agent that asked. Your file and Revit changes are staged in your own chat for the user's review; nothing is applied.",
+  ].filter(Boolean).join("\n");
+}
+
+/** subagents.started: an agent opened several subagents at once (subagents_run). */
+export interface SubagentsStartedPayload {
+  orchestrationId: string;
+  agents: SubagentInfo[];
+  /** Each subagent's share of the run's remaining token budget; missing when the run has no budget. */
+  budgetShare?: number;
+  by: "user" | "agent";
+  callId?: string;
+}
+
+/** subagents.child: one subagent started (running) or ended, with the change sets it staged in its own chat. */
+export interface SubagentsChildPayload {
+  orchestrationId: string;
+  index: number;
+  agentId: string;
+  agentLabel: string;
+  childConversationId: string;
+  childRunId: string;
+  status: OrchestrationStatus;
+  text?: string;
+  summary?: DelegateSummary;
+  /** Open change sets of the subagent's chat: its staged writes, apart from the others'. */
+  changeSetIds?: string[];
+}
+
+/**
+ * subagents.finished: every subagent ended. finished: at least one finished (the others are
+ * counted in `failed`). failed: none finished. cancelled: stopped.
+ */
+export interface SubagentsFinishedPayload {
+  orchestrationId: string;
+  status: OrchestrationStatus;
+  finished: number;
+  failed: number;
   message?: string;
 }
 

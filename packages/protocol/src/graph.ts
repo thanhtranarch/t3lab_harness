@@ -11,7 +11,7 @@
  */
 import type { Actor, BusEvent, MessageCreatedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineStartedPayload, PipelineStepPayload, SubagentsChildPayload, SubagentsStartedPayload } from "./hub2.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import type { ModelRequestPayload, ModelResponsePayload } from "./queue.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
@@ -135,6 +135,19 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
         childGroup.set(p.childRunId, id);
         break;
       }
+      case "subagents.started": {
+        const p = e.payload as SubagentsStartedPayload;
+        add({ id: `sub:${p.orchestrationId}`, kind: "parallel", label: "Subagents", parentId: e.runId ? `@${e.runId}` : "root", order: i });
+        if (e.runId) runOfOrch.set(p.orchestrationId, e.runId);
+        break;
+      }
+      case "subagents.child": {
+        const p = e.payload as SubagentsChildPayload;
+        const id = `sub:${p.orchestrationId}:${p.index}`;
+        add({ id, kind: "child", label: `Subagent ${p.index + 1}`, parentId: `sub:${p.orchestrationId}`, order: i });
+        childGroup.set(p.childRunId, id);
+        break;
+      }
       case "group.started": {
         const p = e.payload as GroupStartedPayload;
         add({ id: `grp:${p.orchestrationId}`, kind: "group", label: "Group chat", parentId: e.runId ? `@${e.runId}` : "root", order: i });
@@ -195,6 +208,14 @@ export function indexRuns(events: readonly BusEvent[]): RunIndex {
       if (!groups.has(parentId)) groups.set(parentId, { id: parentId, kind: "group", label: "Group chat", parentId: parent ? `@${parent.runId}` : "root", order: evs.indexOf(e) });
       groupId = o.kind === "moderator" ? `${parentId}:mod` : `${parentId}:${p.agentId ?? "native"}`;
       if (!groups.has(groupId)) groups.set(groupId, { id: groupId, kind: o.kind === "moderator" ? "moderator" : "member", label: o.kind === "moderator" ? "Moderator" : (e.to?.label ?? p.agentId ?? "Agent"), parentId, order: evs.indexOf(e) });
+    }
+    if (!groupId && p.orchestration?.kind === "subagent") {
+      // A subagent whose subagents.child has not arrived yet.
+      const o = p.orchestration;
+      const parentId = `sub:${o.id}`;
+      if (!groups.has(parentId)) groups.set(parentId, { id: parentId, kind: "parallel", label: "Subagents", parentId: parent ? `@${parent.runId}` : "root", order: evs.indexOf(e) });
+      groupId = `${parentId}:${o.index}`;
+      if (!groups.has(groupId)) groups.set(groupId, { id: groupId, kind: "child", label: `Subagent ${o.index + 1}`, parentId, order: evs.indexOf(e) });
     }
     if (!groupId && p.orchestration) {
       const o = p.orchestration;

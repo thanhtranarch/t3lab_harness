@@ -1359,7 +1359,10 @@ export function ChatView() {
               {m.toolCallIds?.filter((id) => !runSteps.grouped.has(id)).map((id) => thread.tools[id] && (thread.delegations[id]
                 ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
                 : orchestrationOfCall(thread, id)
-                  ? <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
+                  // Subagents are one compact row of their own ("4 subagents · 4 working"); the others keep their tool row above the card.
+                  ? orchestrationOfCall(thread, id)!.kind === "subagents"
+                    ? <OrchestrationCard key={id} o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
+                    : <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
                   // "Find tools" is the model looking up signatures: noise in the chat (it stays in Live graph and Sequence).
                   : thread.tools[id]!.toolId === CODE_SEARCH_TOOL ? null
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}

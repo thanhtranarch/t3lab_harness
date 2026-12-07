@@ -77,8 +77,11 @@ export class MockAdapter implements ProviderAdapter {
     const searchMem = /^search memories for\s+(.+)$/i.exec(typed);
     // Group chat (v2): "group chat a, b moderated by c: <task>" (without "moderated by": round-robin).
     const groupChat = /^group chat\s+([a-z0-9_,\s-]+?)(?:\s+moderated by\s+([a-z0-9_-]+))?:\s*(.+)$/i.exec(typed);
+    // Subagents: "open a, b as subagents: <task>" opens each agent on the task (a native one on "account/model" after "on").
+    const openSubagents = /^open\s+([a-z0-9_,\s-]+?)\s+as subagents(?:\s+on\s+([^\s/]+)\/(\S+))?:\s*(.+)$/i.exec(typed);
     const hub2 = runPipeline && tool("hub__pipeline_run") ? { name: "hub__pipeline_run", args: { pipelineId: runPipeline[1]!, task: runPipeline[2]!.trim() } }
       : askParallel && tool("hub__parallel_judge") ? { name: "hub__parallel_judge", args: { agentIds: askParallel[1]!.split(/[\s,]+/).filter(Boolean), judgeId: askParallel[2]!, task: askParallel[3]!.trim() } }
+      : openSubagents && tool("hub__subagents_run") ? { name: "hub__subagents_run", text: `Okay, opening ${openSubagents[1]!.split(/[\s,]+/).filter(Boolean).join(", ")}.`, args: { subagents: openSubagents[1]!.split(/[\s,]+/).filter(Boolean).map((agentId) => ({ agentId, task: openSubagents[4]!.trim(), ...(openSubagents[2] && agentId === "native" ? { model: { accountId: openSubagents[2], model: openSubagents[3]! } } : {}) })) } }
       : groupChat && tool("hub__group_chat") ? { name: "hub__group_chat", args: { agentIds: groupChat[1]!.split(/[\s,]+/).filter(Boolean), ...(groupChat[2] ? { moderator: groupChat[2] } : {}), task: groupChat[3]!.trim() } }
       : handOff && tool("hub__handoff") ? { name: "hub__handoff", args: { agentId: handOff[1]!, note: handOff[2]?.trim() ?? "Please continue." } }
       : rememberThat && tool("hub__memory_save") ? { name: "hub__memory_save", args: { kind: "fact", body: rememberThat[1]!.trim() } }
@@ -132,7 +135,7 @@ export class MockAdapter implements ProviderAdapter {
     if (plan) {
       const id = `mock_call_${Date.now()}`;
       yield { type: "start" };
-      yield { type: "text_delta", text: "I'll use a tool for that." };
+      yield { type: "text_delta", text: "text" in plan && plan.text ? plan.text : "I'll use a tool for that." };
       yield { type: "tool_call_start", id, name: plan.name };
       yield { type: "tool_call_end", id, args: plan.args };
       // Hub calls report usage like a real model, so run budgets see them (5.4).

@@ -6,7 +6,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 
 ## What is in it
 
-78 items in 8 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
+90 items in 9 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
 
 | File | Group | Items | What the model gets | How it is scored |
 |---|---|---|---|---|
@@ -18,6 +18,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 | `rfi.json` | RFI drafts | 8 | A drawing note that conflicts with a spec clause | Checklist: names the sheet, the clause, both values, asks a question |
 | `tool-use.json` | Tool use | 10 | A request and 3 of the Harness's real tool schemas (Revit, drawings) | The first tool call: right tool, right arguments. Nothing runs |
 | `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
+| `disciplines.json` | Disciplines | 12 | Element tables of one discipline each: ARC, CnS, MEP, Prefab (3 items each, 2 in Vietnamese) | Exact set of marks or ids, exact value, number within a tolerance |
 
 `set.json` holds the version and the system prompt every item is sent with. The prompt asks the
 model to end with a line `ANSWER: ...`; checks read the text after the last `ANSWER:` (or the whole

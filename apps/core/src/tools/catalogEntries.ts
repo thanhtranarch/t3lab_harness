@@ -2,9 +2,9 @@
  * MCP catalogue entries (docs/architecture.md 6.2). Plain data: one generic manager
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
- * - Bridge entries (T3Lab Revit MCP, T3Lab CAD MCP) are installed by their own installers;
- *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP and T3Lab Archicad MCP
- *   are bridge entries too, marked `planned` until their repositories publish a release.
+ * - Bridge entries (T3Lab Revit, CAD, SketchUp, Archicad and Tekla MCP) are installed by their own
+ *   installers; the app finds the bridge and a Python and connects. An entry whose repository has no
+ *   release yet is marked `planned` (none today).
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
  *   made by the bundled uv) or `npx` (an npm package installed by the bundled Node's npm). Each
  *   pins the exact version and a hash of the package (the wheel's sha256, or npm's sha512
@@ -205,16 +205,15 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     name: "T3Lab SketchUp MCP",
     publisher: "T3Lab",
     description: "Reads and edits the model open in SketchUp: entities, groups and components, tags, materials, scenes.",
-    needs: "SketchUp for Windows with the T3Lab SketchUp extension (supported versions come with its first release)",
+    needs: "SketchUp 2021–2026 for Windows with the T3Lab SketchUp extension",
     platforms: ["win32"],
     repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-sketchup",
     trust: "first-party",
     network: "localhost",
     runtime: { kind: "bridge" },
-    planned: true,
     install: {
-      command: "",
-      note: "Not released yet: thanhtranarch/t3lab_mcp-sketchup has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+      command: "powershell -ExecutionPolicy Bypass -File scripts/install.ps1",
+      note: "Run this in a copy of the repo (needs Python 3): it copies the extension into every SketchUp found, the bridge to %APPDATA%\\T3LabSketchUp and registers the server for the AI apps. Restart SketchUp. Or install T3LabSketchUp.rbz from the latest release with the Extension Manager.",
     },
     hostPart: "A Ruby extension (.rbz) inside SketchUp: Extensions → Extension Manager → Install Extension…, then restart SketchUp. It answers only on 127.0.0.1 and asks for the T3Lab token. While the .rbz is not signed, SketchUp loads it only if the Extension Manager's loading policy allows unsigned extensions.",
     bridge: ["T3LabSketchUp", "bridge.py"],
@@ -232,13 +231,32 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     trust: "first-party",
     network: "localhost",
     runtime: { kind: "bridge" },
-    planned: true,
     install: {
-      command: "",
-      note: "Not released yet: thanhtranarch/t3lab_mcp-archicad has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+      command: "powershell -ExecutionPolicy Bypass -File scripts/install.ps1",
+      note: "Run this in a copy of the repo (needs Python 3): it copies the bridge to %APPDATA%\\T3LabArchicad and registers the server for the AI apps. Install the Tapir add-on in Archicad yourself (see below).",
     },
     hostPart: "The Tapir add-on (MIT, one build per Archicad version) in Archicad: Options → Add-On Manager, then restart Archicad. The bridge talks to Archicad's JSON API, which answers only on 127.0.0.1 (port 19723 and up), without a sign-in: while Archicad runs, any program on this PC can use it.",
     bridge: ["T3LabArchicad", "bridge.py"],
+    python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
+  {
+    id: "t3lab-tekla",
+    name: "T3Lab Tekla MCP",
+    publisher: "T3Lab",
+    description: "Reads and edits the model open in Tekla Structures: parts, bolts, welds, grids, phases, user properties, reports and drawings list.",
+    needs: "Tekla Structures 2023–2026 for Windows and the T3Lab Tekla bridge with its agent",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-tekla",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    install: {
+      command: "irm https://github.com/thanhtranarch/t3lab_mcp-tekla/releases/latest/download/install.ps1 | iex",
+      note: "Run this in PowerShell: it downloads the latest release, copies the bridge and the agents to %APPDATA%\\T3LabTekla and registers the server for the AI apps. No Tekla restart needed.",
+    },
+    hostPart: "Nothing to install inside Tekla Structures: the Open API works from outside the program. The bridge starts the T3Lab agent (T3LabTekla.exe, one build per Tekla version) next to the open model; it answers only on 127.0.0.1 (ports 48930–48938) and exits when Tekla closes.",
+    bridge: ["T3LabTekla", "bridge.py"],
     python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
     args: ["-I", "{bridge}"],
   },
