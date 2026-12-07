@@ -1763,6 +1763,8 @@ add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and
 outside the program, so nothing is installed inside Tekla: the bridge starts the T3Lab agent
 (`T3LabTekla.exe`, one build per Tekla version 2023–2026) beside the open model, on the T3Lab wire at
 127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` pins Revit MCP and CAD MCP v1.0.0.
+SketchUp and Archicad published v1.0.0 too, so their entries are no longer `planned`: their rows show
+each repository's `scripts/install.ps1`. No built-in entry is planned today.
 
 **[DECISION, 2026-11-27] Built (v1): package entries, signing.** Package entries (runtime `uvx` or
 `npx`) are validated JSON (`CatalogFileSchema` in `catalogEntries.ts`), the built-in ones in
