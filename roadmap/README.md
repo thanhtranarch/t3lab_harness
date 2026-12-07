@@ -5,7 +5,7 @@ built, what the owner must decide, and what comes next. Other docs describe how 
 
 | | |
 |---|---|
-| Updated | 2026-12-07 |
+| Updated | 2026-12-07 (wave 5) |
 | Working branch | `claude/admiring-euler-cc4xux` (restarted from `main` after #45 merged) |
 | Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
 
@@ -128,12 +128,23 @@ contract (B.4.4).
 
 ## Next steps, in order
 
-1. **Owner test** of the welcome screen and project menu on Windows (D.2).
-2. **In draft PRs, waiting for review:** #55 (P01–P06), #56 (S01), #57 (T06), #58 (T20, on #56), #59 (T13), #60 (T10), #61 (T19), #62 (T25, on #60), #64 (T07), #65 (T11, on #60), #66 (W02, W04), #67 (D01, D02), #68 (T40), #69 (A01), #70 (W05), #71 (A02, A03, A05), #72 (T58).
-3. **Ready:** A04 (needs a Windows WebView run). Next after review: A06+ (artifacts service, after #69), W03/W06/W07 (after #66, #70), T11 is in #65.
-4. **After other tasks:** T15, T33 (after T08).
-5. **Owner items:** Q3 review before apply → T12; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
-   Q7 → T07; Q6 eval runs.
+Owner request (2026-12-07): **build every task in this roadmap, wave by wave, and keep this folder up to date.**
+Each wave starts the tasks whose inputs are done or in a PR (stacked on that PR's branch). Tasks that wait for an
+owner answer (⏸ Q…) or a Windows PC stay blocked and are listed below. Vercel builds are paused (T59).
+
+| Wave | Tasks | Status |
+|---|---|---|
+| 1–4 (done) | P01–P06, S01, T06, T07, T10, T11, T13, T19, T20, T25, T40, A01–A03, A05, W02, W04, W05, D01, D02, T58 | 🟢 draft PRs #55–#72 |
+| 5 (now) | T08, W03, A06, T16, T21, T26, T27, T30, T32, S05, T54–T56 | 🟡 being built |
+| 6 | T09, T15, T17, T18, T22, T29, T33, A07 (needs A04), A15, A19, A20, W06, T28 | ⬜ after wave 5 |
+| 7 | T14, T24, A08–A11, W07–W09, T34, T35, T36 design notes | ⬜ |
+| 8 | A12–A14, A16–A18, W11, W12, S04, D05, D10 | ⬜ |
+
+**Blocked — needs the owner:** Q3 → T12 (and W10 Revit writes); QS2 → S02 → S03; QW3, QW4 → W01; QW5 → W10;
+Q1 → T23; Q4 → T31; QD1–QD3 → D03 → D04, D06–D08; QD4 → D06, D09; QD5 → D08; Q6 → real eval runs;
+open-source release → T50.
+**Needs a Windows PC:** A04 WebView proof (code can be built here), owner tests of the welcome screen and
+project menu, `cargo test` for Rust changes in #65, #66 and later PRs.
 
 ## Phases
 
