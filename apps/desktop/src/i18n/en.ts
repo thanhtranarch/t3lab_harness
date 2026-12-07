@@ -3323,5 +3323,14 @@ export const en = {
     checking: "Checking…",
     installing: "Installing…",
     itOff: "Turned off by IT policy",
+    // P04 agents
+    agForThisPc: "These settings are for this PC: {name}",
+    agCheckAll: "Check all",
+    agCheckedNow: "Checked just now",
+    agCheckedAt: "Checked {time}",
+    agStatus: "Status",
+    agAdd: "Add",
+    agRemote: "Remote agent",
+    // end P04 agents
   },
 };

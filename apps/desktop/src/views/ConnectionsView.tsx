@@ -401,7 +401,7 @@ export function ConnectionsView() {
       <PolicyNote state={policy} show={!!pol?.externalAgents && pol.externalAgents !== "on"}>
         {pol?.externalAgents === "off" ? t("policy.agentsOff") : Array.isArray(pol?.externalAgents) ? t("policy.agentsOnly", { list: listText(pol.externalAgents) }) : null}
       </PolicyNote>
-      <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
+      <AgentsPanel {...(info?.hostName ? { hostName: info.hostName } : {})} {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
       <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
       <PublishAgentsPanel />
     </>

@@ -3323,5 +3323,14 @@ export const vi: Catalogue = {
     checking: "Đang kiểm tra…",
     installing: "Đang cài…",
     itOff: "Bị tắt theo chính sách IT",
+    // P04 agents
+    agForThisPc: "Các thiết lập này dành cho máy này: {name}",
+    agCheckAll: "Kiểm tra tất cả",
+    agCheckedNow: "Vừa kiểm tra",
+    agCheckedAt: "Đã kiểm tra lúc {time}",
+    agStatus: "Trạng thái",
+    agAdd: "Thêm",
+    agRemote: "Agent từ xa",
+    // end P04 agents
   },
 };
