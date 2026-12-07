@@ -6,6 +6,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| #45 | T38, T41–T49, T51–T53, T57 | Merged by the owner: subagents, site check points, welcome screen, project menu, the roadmap folder, designs E–I, user guide. |
+| #47, #48, #49 | T01, T02, T03 | Merged by the owner: audit log model, Excel read, eight discipline skills. |
 | #50 | T04 | Merged by the owner: eval group "disciplines" (+12 items, 90 in all). |
 | #51 | T05 | Merged by the owner: XLSX writer. |
 | d0c1a29 | P06 | Docs: architecture 4.4 and 5.5, README, GLOSSARY, CHANGELOG for the providers and agents pages. |
