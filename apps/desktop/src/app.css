@@ -1453,9 +1453,38 @@ body:has(.remote-pair) { overflow: auto; }
 .crumb-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-item-path { color: var(--t3-text-3); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18ch; }
 .crumb-pop-sep { height: 1px; margin: var(--t3-sp-2) 0; background: var(--t3-line); }
+/* The folder menu (views/ProjectMenu.tsx), under the folder chip. */
+.fmenu { width: 360px; max-width: min(360px, calc(100vw - 16px)); }
+.fmenu-where { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: var(--t3-sp-2) var(--t3-sp-3); min-width: 0; }
+.fmenu-where > .codicon { font-size: 14px; color: var(--t3-text-2); margin-top: 3px; flex: none; }
+.fmenu-where-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fmenu-host { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmenu-path { color: var(--t3-text-3); font-size: var(--t3-fs-sm); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fmenu-icon, .fmenu-chev { flex: none; width: 28px; height: 28px; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.fmenu-icon .codicon, .fmenu-chev .codicon { font-size: 14px; }
+.fmenu-icon:hover, .fmenu-chev:hover, .fmenu-icon:focus-visible, .fmenu-chev:focus-visible { background: var(--t3-surface-3); color: var(--t3-text); }
+.fmenu-icon:focus-visible, .fmenu-chev:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.fmenu-chev:disabled { color: var(--t3-text-3); cursor: default; background: none; }
+.fmenu-split { display: flex; align-items: center; gap: var(--t3-sp-1); }
+.fmenu-main { flex: 1; }
+.fmenu-openers { display: grid; margin: 0 0 0 var(--t3-sp-5); }
+.fmenu-head { padding: var(--t3-sp-1) var(--t3-sp-3); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+.fmenu-scripts { display: grid; max-height: 30vh; overflow: auto; }
+.fmenu-script { display: flex; align-items: center; min-width: 0; }
+.fmenu-script .crumb-item { flex: 1; }
+.fmenu-script-tools { display: flex; flex: none; opacity: 0; }
+.fmenu-script:hover .fmenu-script-tools, .fmenu-script:focus-within .fmenu-script-tools { opacity: 1; }
+.fmenu-hint { margin: 0; padding: var(--t3-sp-1) var(--t3-sp-3); font-size: var(--t3-fs-sm); }
+.fmenu-note { margin: var(--t3-sp-2) 0 0; padding: 0 var(--t3-sp-3); font-size: var(--t3-fs-sm); color: var(--t3-text-2); overflow-wrap: anywhere; }
+.fmenu-note--error { color: var(--t3-error); }
+.fmenu-form { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3); }
+.fmenu-field { display: grid; gap: var(--t3-sp-1); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.fmenu-field .t3-input { width: 100%; box-sizing: border-box; }
+.fmenu-form .fmenu-hint, .fmenu-form .fmenu-note { padding: 0; margin: 0; }
+.fmenu-form-actions { display: flex; gap: var(--t3-sp-2); }
 .no-folder .t3-btn .codicon, .cmenu-action .t3-btn .codicon { font-size: 14px; margin-right: 4px; }
 @media (max-width: 860px) {
-  .crumb-dot, .crumb-folder, .crumb-link { display: none; }
+  .crumb-dot, .crumb-folder-menu { display: none; }
 }
 
 /* The project bar (views/ProjectBar.tsx): the one project picker, under the title bar, over the views. */

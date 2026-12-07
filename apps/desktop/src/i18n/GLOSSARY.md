@@ -39,6 +39,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Auto-approve (permission mode; never just "Auto", which is the model choice) | Tự duyệt |
 | Ask / Read-only (permission modes) | Hỏi / Chỉ đọc |
 | Save, Edit, Delete, Remove, Add | Lưu, Sửa, Xóa, Gỡ, Thêm |
+| Project script (a command saved for a project, run by click in a terminal window) | script dự án ("script" kept in English, as in Revit and pyRevit talk) |
 | Undo | Hoàn tác |
 | Install / Uninstall | Cài / Gỡ cài đặt ("Cài đặt" alone means Settings) |
 | Settings | Cài đặt |
