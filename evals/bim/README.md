@@ -68,6 +68,38 @@ Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table
 Connections → Providers shows task score badges for complete, error-free runs of the current set
 version present in `results/` when the desktop app is built.
 
+## Compare with a baseline
+
+To prove that a change to a prompt, a skill or a tool's text did not make BIM answers worse, run
+the set before the change, keep that results file, then run it again after the change with the
+same model:
+
+```bash
+pnpm eval:bim --account ollama --model <model id> --baseline evals/bim/results/<earlier run>.json
+```
+
+After the run it prints one line per group, "now / before / change" in points (mean item score,
+0 to 100), the ids of items that passed before and fail now, and the ones that pass now. Only items
+both runs have are compared, so `--group`, `--item` and `--limit` runs compare fairly.
+
+- It refuses (exit code 2, before the run) a baseline of another set version or another model.
+- Exit code 1 when any group dropped by more than `--max-drop` points (default 5). Then look at
+  the items that passed before and fail now before you merge the change.
+- A local model can give a different reply to the same request. Run the baseline and the new run on
+  the same account and machine, and re-run a single dropped item with `--item` before you blame
+  the change.
+
+## Rules for items
+
+- An item comes from a real case: a wrong answer a user saw or a task that went wrong. Keep the
+  data synthetic (no client documents), but keep the shape of the case.
+- Add the item before the fix. Run it on the current build so the baseline shows it failing, then
+  make the fix and show it passing with `--baseline`.
+- Never loosen an item (its checks, tolerance or candidates) to make a model or a change pass. If
+  an item is wrong, fix it, raise `version` in `set.json` and say why in the commit.
+- Never copy a prompt or a skill's text into an item: the set sends the real tool schemas and its
+  own `system` prompt; what you test is the reply to the case.
+
 ## Change the set
 
 - Keep it synthetic, or use T3Lab's own non-confidential questions (architecture.md, open question 19).

@@ -460,3 +460,82 @@ export function resultsTable(set: BimSet, runs: BimRunFile[]): string {
   }
   return lines.join("\n");
 }
+
+// ---------------------------------------------------------------- baseline compare
+
+/** One group of a compare: mean item score now and before, over the items both runs have, in points (0..100). */
+export interface BimGroupDelta {
+  group: string;
+  title: string;
+  items: number;
+  now: number;
+  before: number;
+  /** now − before, in points. Negative is worse. */
+  change: number;
+}
+
+export type BimCompare =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      groups: BimGroupDelta[];
+      /** Item ids that scored 100 % before and less now (an error counts as a fail). */
+      newFails: string[];
+      /** Item ids that were below 100 % before and score 100 % now. */
+      newPasses: string[];
+      /** Groups whose score dropped by more than `maxDrop` points. */
+      dropped: string[];
+      /** Items in only one of the two runs: not compared. */
+      onlyNow: number;
+      onlyBefore: number;
+    };
+
+/**
+ * Compares a run with a baseline run of the same set version and the same model. Only items both
+ * runs have are compared, so a partial run (--group, --item, --limit) is compared fairly. A group
+ * drops when its score fell by more than `maxDrop` points (default 5).
+ */
+export function compareBimRuns(now: BimRunFile, before: BimRunFile, opts: { maxDrop?: number } = {}): BimCompare {
+  const maxDrop = opts.maxDrop ?? 5;
+  if (now.set.name !== before.set.name || now.set.version !== before.set.version) {
+    return { ok: false, reason: `different set versions: now ${now.set.name} v${now.set.version}, baseline ${before.set.name} v${before.set.version}` };
+  }
+  if (now.model !== before.model) return { ok: false, reason: `different models: now ${now.model}, baseline ${before.model}` };
+  const beforeById = new Map(before.results.map((r) => [r.id, r]));
+  const nowIds = new Set(now.results.map((r) => r.id));
+  const pairs = now.results.flatMap((r) => {
+    const b = beforeById.get(r.id);
+    return b ? [{ now: r, before: b }] : [];
+  });
+  const titles = new Map([...before.summary.groups, ...now.summary.groups].map((g) => [g.group, g.title]));
+  const order: string[] = [];
+  for (const p of pairs) if (!order.includes(p.now.group)) order.push(p.now.group);
+  const groups = order.map((group) => {
+    const ps = pairs.filter((p) => p.now.group === group);
+    const mean = (xs: number[]) => round((xs.reduce((s, x) => s + x, 0) / xs.length) * 100, 1);
+    const n = mean(ps.map((p) => p.now.score));
+    const b = mean(ps.map((p) => p.before.score));
+    return { group, title: titles.get(group) ?? group, items: ps.length, now: n, before: b, change: round(n - b, 1) };
+  });
+  return {
+    ok: true,
+    groups,
+    newFails: pairs.filter((p) => p.before.score === 1 && p.now.score < 1).map((p) => p.now.id),
+    newPasses: pairs.filter((p) => p.before.score < 1 && p.now.score === 1).map((p) => p.now.id),
+    dropped: groups.filter((g) => -g.change > maxDrop + 1e-9).map((g) => g.group),
+    onlyNow: now.results.length - pairs.length,
+    onlyBefore: before.results.filter((r) => !nowIds.has(r.id)).length,
+  };
+}
+
+/** The lines `pnpm eval:bim --baseline` prints: one per group "now / before / change", then the new fails. */
+export function compareLines(c: BimCompare, maxDrop = 5): string[] {
+  if (!c.ok) return [`Not compared: ${c.reason}.`];
+  const sign = (v: number) => (v > 0 ? `+${v}` : String(v));
+  const lines = [`Compared with the baseline (${c.groups.reduce((s, g) => s + g.items, 0)} items in both runs): now / before / change`];
+  for (const g of c.groups) lines.push(`  ${g.title.padEnd(28)} ${String(g.now).padStart(5)} / ${String(g.before).padStart(5)} / ${sign(g.change).padStart(6)} points${c.dropped.includes(g.group) ? `  DROPPED more than ${maxDrop}` : ""}`);
+  if (c.onlyNow || c.onlyBefore) lines.push(`  Not compared: ${c.onlyNow} item(s) only in this run, ${c.onlyBefore} only in the baseline.`);
+  lines.push(c.newFails.length ? `Passed before, fail now: ${c.newFails.join(", ")}` : "No item that passed before fails now.");
+  if (c.newPasses.length) lines.push(`Fail before, pass now: ${c.newPasses.join(", ")}`);
+  return lines;
+}
