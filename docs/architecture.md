@@ -660,6 +660,12 @@ One provider can have several accounts (for example "Anthropic – personal key"
 office key"). An account row stores only non-secret data (name, kind, base URL, a
 `secret_ref`). The secret itself is in the Credential Manager (section 9.1).
 
+- **Display name.** The user can rename an account (`provider.rename`). The name is kept in
+  `account-names.json` in the data folder, not in the account row. Save sets it; Reset goes back
+  to the default label. It changes nothing else: not the key, the models or the queue.
+- **Use in 30 days.** The account's pane shows runs, tokens in and out, and errors from
+  `perf.stats`. It shows no cost and no plan limit.
+
 ### 4.5 Local model servers: queue, remote server, fallback
 
 Ideas taken from M3 Code's "inference gateway" (review-t3code.md section 8). They matter for us
@@ -1279,6 +1285,16 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
 - **Quota errors have their own class** (`usage_limit`, with the reset time if the agent
   reports it), so the UI can say "your plan limit is reached" instead of "failed".
 - **Tests use replay fixtures** recorded from the real agent, plus a small fake ACP agent in CI.
+
+**Runtime settings (external ACP agents).** The user can set a program path and environment
+variables for an agent (`agents.setRuntime`). They are kept in `agents-state.json` in the data folder.
+
+- Variable names match `[A-Z_][A-Z0-9_]*`, up to 20 variables. `PATH`, `NODE_OPTIONS` and names
+  that start with `T3_` are refused. Values are plain text, so no keys here.
+- The IT policy must allow the agent when a program or variables are set.
+- The values are passed to the agent's own program when it starts. The Core never opens the
+  folders they point to and never writes a value to a log.
+- `agents.list` leaves the program and the variables out for phones and the CLI.
 
 **Built in v1: more ACP agents and the process (JSON) fallback [DECISION]:**
 
