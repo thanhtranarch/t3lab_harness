@@ -1720,7 +1720,7 @@ export const en = {
     keyShell: "Saved in the OS keychain (Windows Credential Manager) and given to the Core at start. It is never written to accounts.json, and the app cannot show it again.",
     keyBrowser: "Browser mode has no keychain: the key is kept in the Core's memory until it stops, and never written to disk. Add it again after a restart, or use the desktop app.",
     nModels: { one: "{count} model", other: "{count} models" },
-    designLead: "Let the assistant work in the model or drawing open in Revit, AutoCAD, SketchUp or Archicad.",
+    designLead: "Let the assistant work in the model or drawing open in Revit, AutoCAD, SketchUp, Archicad or Tekla Structures.",
     yourMcp: "Your own MCP servers",
   },
   guards: {

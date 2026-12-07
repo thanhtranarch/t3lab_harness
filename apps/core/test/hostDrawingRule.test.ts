@@ -10,8 +10,8 @@ describe("Host drawing rule in the Assistant's instructions", () => {
     expect(hostDrawingRule([])).toBe("");
   });
 
-  it("is added for the catalogue's T3Lab bridges too: Revit, AutoCAD, SketchUp and Archicad", () => {
-    for (const name of ["t3lab-revit-mcp__set_parameter", "t3lab-autocad__add_entities", "t3lab-sketchup__create_group", "t3lab-archicad__create_slabs"]) {
+  it("is added for the catalogue's T3Lab bridges too: Revit, AutoCAD, SketchUp, Archicad and Tekla", () => {
+    for (const name of ["t3lab-revit-mcp__set_parameter", "t3lab-autocad__add_entities", "t3lab-sketchup__create_group", "t3lab-archicad__create_slabs", "t3lab-tekla__create_beam"]) {
       expect(hostDrawingRule([{ name: "files__read" }, { name }])).toBe(HOST_DRAWING_RULE);
     }
     expect(hostDrawingRule([{ name: "some-sketchup-server__eval" }])).toBe("");
