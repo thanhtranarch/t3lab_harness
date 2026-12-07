@@ -32,6 +32,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#79](https://github.com/thanhtranarch/t3lab_harness/pull/79) | T21 | XLSX and DOCX as chat attachments (drop or `@`), cut to the model limits. |
 | [t3lab_mcp-revit#8](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/8) | S02 | `create_view` makes sections, interior elevations, callouts (compiled for Revit 2022–2027, not run in Revit). |
 | [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | D08, D09 | winget manifest script for the unsigned per-user installer; Store MSIX design (G.8). |
+| [#81](https://github.com/thanhtranarch/t3lab_harness/pull/81) | T31 | Labs switch hides A2A, publishing, group chat, router, vector map (nothing deleted). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
