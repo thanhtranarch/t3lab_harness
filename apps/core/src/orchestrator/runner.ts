@@ -1056,10 +1056,10 @@ export class Runner {
       // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
-            undoWrite: async (path: string, text: string) => {
+            undoWrite: async (path: string, text: string | Buffer) => {
               const item = await changes.writeWithUndo(writeTo, path, text, model, base.runId);
               const set = changes.open(writeTo);
-              return { text: `Wrote ${text.length} characters to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
+              return { text: `Wrote ${text.length} ${typeof text === "string" ? "characters" : "bytes"} to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
             },
           }
         : {});

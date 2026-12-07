@@ -1720,7 +1720,16 @@ writes stay direct: they ask first and are one Undo step each (6.7).
   their runs. Events saved before this field was added still use timestamp-based attribution.
 - **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
   change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
-  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
+  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF, BCF 2.1 or XLSX.
+  **XLSX:** written with the Core's own writer (`reports/xlsx.ts`, T05): sheet "Issues" has the CSV
+  columns (ids and line numbers as numbers), sheet "Summary" the counts by status and by discipline
+  (an issue row has no discipline field, so its category or label is used; "(none)" when empty).
+  The assistant's Excel tools (`apps/core/src/tools/excel.ts`) read with `excel.sheets` and
+  `excel.read` (risk read) and write with `excel.export` (risk write, `staged`): `path` must end in
+  `.xlsx` and be inside the project folder, `sheets` is a list of {name, header, rows}, at most 20
+  sheets and 50,000 data rows in all. Like `files.write` it is staged in the chat's change set and
+  nothing is written before Apply; the change set keeps the workbook as bytes (the diff shows "not
+  text"), and Undo of an auto-approved write works as for text files.
   **PDF decision:** written in the Core without a package (A4 landscape table) rather than HTML
   printed by the webview, so the same file comes from the desktop, a phone and the tests without a
   print dialog. **[DECISION, 2026-11-27] Built:** the text is set in Noto Sans Regular and Bold
@@ -2716,7 +2725,7 @@ confidence:
    tables) show each table with the page crop (pdf.js in the UI) beside the grid; cells below 80%
    confidence get the `--t3-warn` tint (not error), AI-corrected cells an `AI` tag with the OCR text
    and reason in the tooltip. The user edits a cell, accepts, rejects or exports CSV (with a BOM
-   so Excel reads Vietnamese; no XLSX writer is in the dependencies, so no XLSX). Chunks:
+   so Excel reads Vietnamese; this export stays CSV). Chunks:
    accepted tables and drafts at or above the threshold (default 0.9) become table chunks after
    the text-layer tables (`range` "table K", K counted through the document, text tables first;
    heading "Table K (p. N, scanned, OCR + AI)"); drafts below it only when "search drafts too" is

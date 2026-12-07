@@ -63,7 +63,7 @@ export interface CallContext {
    * An auto-approved write (9.3): write the text through the chat's change set, which keeps the old
    * text so the user can Undo it. Path relative to the project folder.
    */
-  undoWrite?: (path: string, text: string) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
+  undoWrite?: (path: string, text: string | Buffer) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
 }
 
 /** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */
@@ -74,7 +74,7 @@ export interface HostPreviewStaging {
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */
 export interface Staging {
   /** Puts the new text in the change set; returns a line for the model. */
-  stage(path: string, text: string): Promise<string>;
+  stage(path: string, text: string | Buffer): Promise<string>;
   /** The staged text of a file, if a write to it is waiting for review. */
   read(path: string): string | undefined;
   /** Staged files, for listings. */
