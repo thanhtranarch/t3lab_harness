@@ -2681,6 +2681,7 @@ export const vi: Catalogue = {
     lineRemoteOff: "Điện thoại và thiết bị khác: tắt (không ghép nối, không Wi-Fi listener, không Tailscale)",
     lineLanOff: "Wi-Fi / LAN listener: tắt",
     linePublishOff: "Chia sẻ agent (A2A): tắt",
+    lineWebOff: "Chat trên web (web connector): tắt",
     lineAgentsOff: "Agent bên ngoài: tắt",
     lineAgentsOnly: "Agent bên ngoài: chỉ {list}",
     lineCliOff: "Truy cập t3lab CLI: tắt",

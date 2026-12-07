@@ -1,7 +1,9 @@
 [
   { "name": "empty object", "text": "{}", "locked": false, "updates": "on" },
-  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"userTools\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\",\"a2aPublish\":\"off\",\"teamSync\":\"follow\",\"teamFolder\":\"\\\\\\\\srv\\\\bim\\\\T3Lab team\"}", "locked": false, "updates": "stable" },
+  { "name": "every field", "text": "{\"version\":1,\"contact\":\"IT helpdesk, ext. 1234\",\"maxMode\":\"ask\",\"remoteClients\":\"off\",\"lanListener\":\"off\",\"externalAgents\":[\"codex\"],\"cliAccess\":\"off\",\"extensions\":\"off\",\"userTools\":\"off\",\"mcpCatalog\":[\"t3lab-revit-mcp\"],\"cloudProviders\":[\"anthropic\",\"azure\"],\"cloudFallback\":\"off\",\"updates\":\"stable\",\"a2aPublish\":\"off\",\"webConnector\":\"off\",\"teamSync\":\"follow\",\"teamFolder\":\"\\\\\\\\srv\\\\bim\\\\T3Lab team\"}", "locked": false, "updates": "stable" },
   { "name": "a2aPublish not on/off", "text": "{\"a2aPublish\":true}", "locked": true, "updates": "off" },
+  { "name": "webConnector off", "text": "{\"webConnector\":\"off\"}", "locked": false, "updates": "on" },
+  { "name": "webConnector not on/off", "text": "{\"webConnector\":\"disabled\"}", "locked": true, "updates": "off" },
   { "name": "updates off", "text": "{\"updates\":\"off\"}", "locked": false, "updates": "off" },
   { "name": "updates beta", "text": "{\"updates\":\"beta\"}", "locked": false, "updates": "beta" },
   { "name": "updates on", "text": "{\"updates\":\"on\"}", "locked": false, "updates": "on" },

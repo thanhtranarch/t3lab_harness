@@ -2680,6 +2680,7 @@ export const en = {
     lineRemoteOff: "Phones and other devices: off (no pairing, no Wi-Fi listener, no Tailscale)",
     lineLanOff: "Wi-Fi / LAN listener: off",
     linePublishOff: "Publishing agents (A2A): off",
+    lineWebOff: "Web chats (web connector): off",
     lineAgentsOff: "External agents: off",
     lineAgentsOnly: "External agents: only {list}",
     lineCliOff: "t3lab CLI access: off",

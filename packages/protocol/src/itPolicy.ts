@@ -49,6 +49,9 @@ export const ItPolicySchema = z
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
     /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
     a2aPublish: OnOffSchema.optional(),
+    /** "off": no web connector (Connections → Web chats): the listener never opens, the switch is
+        refused, stored connections are refused, the app never starts a tunnel for it. */
+    webConnector: OnOffSchema.optional(),
     /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
     proxy: ProxySettingsSchema.optional(),
     /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
@@ -80,6 +83,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cloudFallback: "off",
   updates: "off",
   a2aPublish: "off",
+  webConnector: "off",
   teamSync: "off",
 });
 
@@ -137,6 +141,8 @@ export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== 
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
 /** Publishing Harness agents over A2A (9.8). */
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
+/** The web connector (Connections → Web chats). Not tied to remoteClients: they are different doors. */
+export const policyAllowsWebConnector = (p: ItPolicy): boolean => p.webConnector !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
