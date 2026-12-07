@@ -116,4 +116,4 @@ keep Python / recipe tools first, dotnet ALC later.
 | P5 BIM UI blocks | Done: elements, sheets, table, steps. Open: diagrams, telling external agents the format | `packages/protocol/src/uiBlocks.ts`, `apps/desktop/src/views/UiBlocks.tsx` |
 | P6 hot reload | Skills already reload: they are read from disk on every use. Python / recipe tools in Revit wait for the host runtime (plugins-and-addins.md phase B), which needs Revit on Windows to build and test | — |
 
-The roadmap rows are in ROADMAP.md, Appendix A (status table A.1 and v2 in A.5).
+The roadmap rows are in roadmap/a-product-status.md (Appendix A: status table A.1 and v2 in A.5).

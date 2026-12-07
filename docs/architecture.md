@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | Draft v0.2 (the first MVP code exists; see [ROADMAP.md](../ROADMAP.md) for what is done) |
+| Status | Draft v0.2 (the first MVP code exists; see [roadmap/](../roadmap/README.md) for what is done) |
 | Date | 2026-11-26 |
 | Audience | Owner, developers, UI designer |
 | Scope | Desktop app for Windows first; macOS (Apple silicon) and Linux (x86_64) builds without the Autodesk desktop add-ins |
 
 **How to read this document.** Sections 1–3 give the big picture. Sections 4–10 describe each
-subsystem. Section 11 is for the UI designer. Section 12 is the repo layout, section 13 the risks; the plan and status are in [ROADMAP.md](../ROADMAP.md).
+subsystem. Section 11 is for the UI designer. Section 12 is the repo layout, section 13 the risks; the plan and status are in [roadmap/](../roadmap/README.md).
 
 **See also:** [plugins-and-addins.md](plugins-and-addins.md) — design for the plugin and skill
 system (skills, commands, agents, hooks, MCP servers, sharing, signing, marketplace) and for the
@@ -21,7 +21,7 @@ for the changes in 4.1, 4.3, 4.5, 4.6, 5.5, 5.6, 5.8, 9.6, 9.7, 11, 12.2 and 13.
 
 [review-openmausbot.md](review-openmausbot.md) — review of OpenMausBot (a multi-agent desktop app)
 of 2026-12-02: teams of agents with a lead, a live team map, an inbox, @agent and Auto inside a
-team, importing Claude Code subagents. Planned in [ROADMAP.md](../ROADMAP.md) Appendix A.6; not started.
+team, importing Claude Code subagents. Planned in [roadmap/a-product-status.md](../roadmap/a-product-status.md) (A.6); not started.
 
 Labels used in the text:
 
@@ -1786,7 +1786,7 @@ write). The host drawing rule (`HOST_DRAWING_RULE`, `isHostDrawingTool` in
 tool ids (`t3lab-revit-mcp__*`, `t3lab-autocad__*`, `t3lab-sketchup__*`, `t3lab-archicad__*`), which
 the old `revit__` / `autocad__` match missed. Prior art and the recommended design (an own Ruby
 extension on the T3Lab wire, after zinin/sketchup-mcp2; a Python sidecar on the Archicad JSON API
-and Tapir rather than a C++ add-on) are in [ROADMAP.md](../ROADMAP.md) Appendix C.1. When a release exists:
+and Tapir rather than a C++ add-on) are in [roadmap/c-host-research.md](../roadmap/c-host-research.md) (C.1). When a release exists:
 give the entry its install command and licence, drop `planned`, and, for the one-click install,
 add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and AutoCAD.
 
@@ -3614,8 +3614,8 @@ JSON Schema, which the C# and Python sides use for checks.
 
 ### 12.2 Roadmap
 
-Moved to [ROADMAP.md](../ROADMAP.md) on 2026-12-07. That file is the only place for status, plans
-and tasks. The status table that was here is its Appendix A.1, the steps 1–18 are A.2, the MVP, v1
+Moved to [roadmap/](../roadmap/README.md) on 2026-12-07. That folder is the only place for status, plans
+and tasks. The status table that was here is Appendix A.1 (`roadmap/a-product-status.md`), the steps 1–18 are A.2, the MVP, v1
 and v2 scope are A.3–A.5, and "Later — agent teams" is A.6. References in this document and in code
 comments to "12.2" or to a step number mean those parts.
 

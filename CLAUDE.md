@@ -16,5 +16,6 @@
 - Never hard-code model ids; list models from each provider at run time.
 
 ## Plans and status
-- `ROADMAP.md` is the only file for plans, status and tasks. Update its rows when a task changes state.
-- Do not add a new plan, design or research file under `docs/`: add an appendix to `ROADMAP.md`.
+- The folder `roadmap/` is the only place for plans, status and tasks. Start at `roadmap/README.md`.
+- When a task changes state, edit only its row in `roadmap/tasks.md` (and add a row to `roadmap/done.md` when it is pushed or merged). Search for an id instead of reading whole files.
+- Do not add a new plan, design or research file under `docs/`: add a letter file to `roadmap/` (e.g. `j-<topic>.md`) and a row in the Files table of `roadmap/README.md`.

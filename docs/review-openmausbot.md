@@ -116,4 +116,4 @@ Later: share teams and presets through team sync (a new team item kind), and the
 | P5 @agent and Auto in a team | Not started | — |
 | P6 settings groups and search | Not started | — |
 
-The roadmap rows are in ROADMAP.md, Appendix A.6 ("Later — agent teams").
+The roadmap rows are in roadmap/a-product-status.md, A.6 ("Later — agent teams").

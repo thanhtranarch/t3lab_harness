@@ -1,0 +1,145 @@
+# T3Lab Harness — Roadmap
+
+**This folder is the only place for plans and progress.** It says what is done, what is being
+built, what the owner must decide, and what comes next. Other docs describe how the product works.
+
+| | |
+|---|---|
+| Updated | 2026-12-07 |
+| Working branch | `claude/admiring-euler-cc4xux`, draft PR [thanhtranarch/t3lab_harness#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) |
+| Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
+
+## Files
+
+Read this page first. Open another file only when you need it.
+
+| File | What is in it |
+|---|---|
+| [tasks.md](tasks.md) | Every task in one table: status, branch / PR, where its card is |
+| [decisions.md](decisions.md) | Questions for the owner: open (most urgent first) and answered |
+| [done.md](done.md) | Done log, newest first |
+| [a-product-status.md](a-product-status.md) | Appendix A — product status up to 2026-11-30, the first 18 steps, MVP / v1 / v2 scope |
+| [b-bim-focus.md](b-bim-focus.md) | Appendix B — BIM focus plan, task rules (B.7.1), owner questions Q1–Q8 (B.9) |
+| [b-task-cards.md](b-task-cards.md) | Appendix B.7.3 — task cards T01–T40 |
+| [c-host-research.md](c-host-research.md) | Appendix C — SketchUp and Archicad (C.1), Tekla (C.2) |
+| [d-welcome-project-menu.md](d-welcome-project-menu.md) | Appendix D — welcome screen and project menu (T43–T47) |
+| [e-artifacts.md](e-artifacts.md) | Appendix E — artifacts as in Claude, cards A01–A20 (E.8.2) |
+| [f-web-chats.md](f-web-chats.md) | Appendix F — claude.ai and ChatGPT use the Harness as a connector, cards W01–W12 (F.10.2) |
+| [g-deploy.md](g-deploy.md) | Appendix G — install without admin and without download warnings, cards D01–D10 (G.6) |
+| [h-providers.md](h-providers.md) | Appendix H — provider management as list and detail, cards P01–P06 (H.6) |
+| [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
+
+"Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
+
+## Rules (keep each update small)
+
+- **A task changes state:** edit its one row in [tasks.md](tasks.md); add one row to
+  [done.md](done.md) when it is pushed or merged. Edit the area row below only if the area changes.
+- **The owner answers a question:** move its row to "Answered" in [decisions.md](decisions.md).
+- **New plan, design or research:** a new letter file here (`j-<topic>.md`) and one row in the
+  Files table. Never a plan file under `docs/`.
+- **Find, don't read everything:** search for an id (`grep -n "T07" roadmap/*.md`) and read only
+  that card.
+- These stay where they are, because they describe the product, not the plan:
+  [docs/architecture.md](../docs/architecture.md), [docs/plugins-and-addins.md](../docs/plugins-and-addins.md),
+  [docs/it-deployment.md](../docs/it-deployment.md), [docs/release.md](../docs/release.md),
+  [README.md](../README.md), [DESIGN.md](../DESIGN.md). The dated reviews (`docs/review-*.md`)
+  are background.
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Done and merged into `main` |
+| 🟢 | Done, in a draft PR (waits for the owner's review) |
+| 🔵 | Built and tested on a local branch, not pushed yet |
+| 🟡 | Being built or written now |
+| ⏸ | Blocked: waits for what the row names |
+| ⬜ | Not started |
+| ❄ | Frozen: kept in the code, no new work |
+
+## Tóm tắt (tiếng Việt)
+
+- **Mục tiêu:** T3Lab Harness là **một cổng (gateway)** cho 4 nhóm **CnS, ARC, MEP, Prefab**: dùng
+  chung skills, phê duyệt (approval) và nhật ký (audit log); nối tới Revit, AutoCAD, Tekla,
+  SketchUp, Archicad, PDF + Excel, Teams + tasks.
+- **Trên `main`:** sản phẩm nền (release 0.2.0). Chi tiết: Phụ lục A.
+- **Draft PR #45:** subagents, check point trên site, welcome screen, project menu, và toàn bộ kế
+  hoạch (folder `roadmap/` này).
+- **Wave 1 đã thành 5 draft PR:** audit log model #47, đọc Excel #48, 8 skill theo bộ môn #49, eval
+  "disciplines" #50, ghi XLSX #51.
+- **Bộ skill làm bộ bản vẽ (mới, Phụ lục I):** overall, unit (căn hộ), toilet, staircase, enlarged
+  plan theo tên phòng, ceiling (RCP), door/window schedule. Lập bảng kế hoạch trước, chỉ tạo
+  view/sheet khi người dùng đồng ý. Đang build (S01). Section và mặt đứng nội thất cần thêm tool
+  vào add-in Revit (S02, chờ QS2).
+- **Web chats:** owner chọn **(a) connector**: claude.ai / ChatGPT gọi tool của Harness qua remote
+  MCP. Thiết kế xong (Phụ lục F), 12 task W01–W12; W01 cần tài khoản thật của owner (QW3, QW4).
+- **Deploy không cần admin, không bị cảnh báo:** đã không cần admin (installer per-user). Hết cảnh
+  báo SmartScreen cần chữ ký OV + uy tín theo thời gian; Microsoft Store là kênh duy nhất không cảnh
+  báo ngay từ đầu (Phụ lục G, D01–D10, QD1–QD5).
+- **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01, P02 đang
+  build.
+- **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
+- **Owner cần quyết:** xem [decisions.md](decisions.md) (gấp nhất: Q3, QS1, QS2, QW3, QW4, QP1–QP5,
+  QD1–QD5).
+
+## Goal
+
+```text
+        CnS        ARC        MEP        Prefab          (the four teams)
+          \          \        /          /
+     ┌──────────────────────────────────────────────┐
+     │  T3Lab Harness — one gateway                 │
+     │  shared skills · approval · audit log        │
+     └──────────────────────────────────────────────┘
+          /       /       |        \          \
+   Revit  AutoCAD  Tekla  SketchUp  Archicad   PDF + Excel   Teams + tasks
+```
+
+One Harness runs on each PC, next to Revit. The teams share skills, checks and discipline profiles
+through the Team sync folder (assumption; question Q2). Every program joins through the same host
+contract (B.4.4).
+
+## Status at a glance
+
+| Area | Status | Tasks | Next |
+|---|---|---|---|
+| Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit |
+| Subagents (`subagents_run`) | 🟢 PR #45 | T41 | Owner review, then T13 |
+| Welcome screen, project menu | 🟢 PR #45 | T43–T47 | Owner test of the script commands on Windows |
+| Drawing sets (overall, unit, toilet, staircase …) | 🟢 design (I) · 🟡 skills | T53, S01–S05 | S01 PR; QS1, QS2 |
+| Disciplines (CnS, ARC, MEP, Prefab) | 🟢 skills #49, evals #50 · ⬜ profiles | T03, T04, T07–T09 | T07 |
+| Audit log | 🟢 model #47 · ⬜ RPC, view, export | T01, T10, T11, T25 | T10 after #47 merges |
+| Excel | 🟢 read #48, XLSX writer #51 · ⬜ export tool, attachments | T02, T05, T19–T21 | T19, T20 after merge |
+| Approval | ✅ engine · ⏸ Revit writes need add-in 1.2.0 | T12, T13, T26–T28 | Q3 |
+| Revit | ✅ add-in 1.1.1 pinned · ⏸ 1.2.0 | T12, S02 | Q3, QS2 |
+| AutoCAD | ✅ plug-in 1.6.0 pinned · ⬜ review before apply | T36, L5 | — |
+| Tekla | 🟢 research (C.2) · ⏸ repository | T37, T38, T40 | Q7, Q8 |
+| SketchUp, Archicad | ⏸ "not released yet" entries; research done (C.1) | T39 | Q3 |
+| PDF | ✅ | — | Revision compare (later) |
+| Teams + tasks | ⬜ | T16–T18, T22–T24 | Q1 |
+| Evals | ✅ 78 items · 🟢 +12 discipline items #50 · ⏸ no real runs yet | T04, T30, T35 | Q6 |
+| Artifacts (as in Claude) | 🟢 design (E) · ⬜ build | T48, A01–A20 | QA1–QA6, then A01–A05 |
+| Web chats as a connector (claude.ai, ChatGPT) | ✅ API keys · 🟢 connector design (F) · ⬜ build | T49, W01–W12, T50 | W01 with the owner (QW3, QW4); W02, W04, W05 |
+| Install without admin, no download warning | ✅ per-user installer · 🟢 plan (G) · ⬜ signing | T51, D01–D10 | D01, D02; QD1–QD5 |
+| Provider management: list and detail | 🟢 design (H) · 🟡 P01, P02 | T52, P01–P06 | P03, P04 after P01 |
+| Product site | 🟢 check points in PR #45 · ❄ otherwise | T42 | — |
+
+## Next steps, in order
+
+1. **Owner review** of the five wave-1 PRs (#47–#51) and PR #45; owner test of the welcome screen
+   and project menu on Windows (D.2).
+2. **Being built:** S01 drawing-set skills (stacked on #49), P01 and P02 providers.
+3. **Ready to start (no owner input needed):** W02, W04, W05 (web connector), D01, D02 (signing),
+   A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema).
+4. **After merges:** T06 docs sync (after #47–#51); T10 → T11 (after #47); P03, P04 (after P01);
+   T13, T15, T25, T33 (after PR #45).
+5. **Owner items:** Q3 releases → T12, T39; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
+   Q7, Q8 → T37; Q6 eval runs.
+
+## Phases
+
+| Phase | Until | Goal | Done when (details in B.6) | Status |
+|---|---|---|---|---|
+| Now | 2026-12 | First run and project tools: welcome screen, project menu, artifacts phase 1, provider pages, drawing-set skills; plans for web chats and signed installs | T43–T47 in PR #45 (done); T49, T51, T52, T53 written (done); artifacts phase 1; P01–P06; S01 | 🟡 |
+| 1 | 2026-12-21 | "The gateway can show its work": audit log, Excel read and write, discipline profiles and skills, discipline evals, docs in line with the code; web connector read-only | (a) one day's audit log as CSV with every Revit write and its approval; (b) "read `doors.xlsx` …" works in a chat; (c) `pnpm eval:bim --check` passes with 90 items; (d) 2 real rows in `RESULTS.md` | 🟢 wave 1 in PRs |
+| 2 | 2027-01-18 | "Four teams, one model, one task list": one agent per discipline, issues as tasks, Excel and Teams out, review guide, Labs switch, Tekla in the catalogue, signed releases | `/discipline-review` gives one issue list with a discipline on each row; 10 issues assigned, exported and posted in under 5 minutes; Revit 1.2.0 pinned and tested | ⬜ |
+| 3 | later | "The gateway works while you sleep": scheduled checks that wait for answers, scenario evals, BCF import, project file, review before apply for AutoCAD, SketchUp, Archicad and Tekla | A nightly check leaves questions in one list by morning | ⬜ |
