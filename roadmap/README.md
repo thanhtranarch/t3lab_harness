@@ -68,7 +68,7 @@ Read this page first. Open another file only when you need it.
   "disciplines" #50, ghi XLSX #51.
 - **Bộ skill làm bộ bản vẽ (mới, Phụ lục I):** overall, unit (căn hộ), toilet, staircase, enlarged
   plan theo tên phòng, ceiling (RCP), door/window schedule. Lập bảng kế hoạch trước, chỉ tạo
-  view/sheet khi người dùng đồng ý. Đang build (S01). Section và mặt đứng nội thất cần thêm tool
+  view/sheet khi người dùng đồng ý. Đã build xong 7 skill trên branch local (S01), chờ push thành PR. Section và mặt đứng nội thất cần thêm tool
   vào add-in Revit (S02, chờ QS2).
 - **Web chats:** owner chọn **(a) connector**: claude.ai / ChatGPT gọi tool của Harness qua remote
   MCP. Thiết kế xong (Phụ lục F), 12 task W01–W12; W01 cần tài khoản thật của owner (QW3, QW4).
@@ -105,7 +105,7 @@ contract (B.4.4).
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit |
 | Subagents (`subagents_run`) | 🟢 PR #45 | T41 | Owner review, then T13 |
 | Welcome screen, project menu | 🟢 PR #45 | T43–T47 | Owner test of the script commands on Windows |
-| Drawing sets (overall, unit, toilet, staircase …) | 🟢 design (I) · 🟡 skills | T53, S01–S05 | S01 PR; QS1, QS2 |
+| Drawing sets (overall, unit, toilet, staircase …) | 🟢 design (I) · 🔵 seven skills built | T53, S01–S05 | S01 as a PR stacked on #49; QS1, QS2 |
 | Disciplines (CnS, ARC, MEP, Prefab) | 🟢 skills #49, evals #50 · ⬜ profiles | T03, T04, T07–T09 | T07 |
 | Audit log | 🟢 model #47 · ⬜ RPC, view, export | T01, T10, T11, T25 | T10 after #47 merges |
 | Excel | 🟢 read #48, XLSX writer #51 · ⬜ export tool, attachments | T02, T05, T19–T21 | T19, T20 after merge |
@@ -127,7 +127,7 @@ contract (B.4.4).
 
 1. **Owner review** of the five wave-1 PRs (#47–#51) and PR #45; owner test of the welcome screen
    and project menu on Windows (D.2).
-2. **Being built:** S01 drawing-set skills (stacked on #49), P01 and P02 providers.
+2. **Built, not pushed:** S01 drawing-set skills (`claude/bim-drawing-set-skills`, on top of #49). **Being built:** P01, P02 providers.
 3. **Ready to start (no owner input needed):** W02, W04, W05 (web connector), D01, D02 (signing),
    A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema).
 4. **After merges:** T06 docs sync (after #47–#51); T10 → T11 (after #47); P03, P04 (after P01);

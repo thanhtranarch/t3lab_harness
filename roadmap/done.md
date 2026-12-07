@@ -31,6 +31,7 @@ Checks after the merge of T44, T46 and T47: typecheck passes; desktop 403 tests,
 | T03 | `claude/bim-t03-discipline-skills`, [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | 9a835f4 | Eight built-in BIM skills for ARC, CnS, MEP and Prefab. |
 | T04 | `claude/bim-t04-discipline-evals`, [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | ed58fba | `evals/bim/disciplines.json`: 12 items; eval set version 2 (90 items in 9 groups). |
 | T05 | `claude/bim-t05-xlsx-writer`, [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | ac20a09 | `apps/core/src/reports/xlsx.ts`: `writeXlsx` (several sheets, bold header, numbers as numbers). |
+| S01 | `claude/bim-drawing-set-skills` (on top of T03) | e4d0194 | Seven drawing-set skills in `builtin.ts` (overall, ceiling, unit, toilet, staircase, enlarged, door and window schedules) and `skillTools.test.ts` (every `revit.` tool exists in the pinned add-in; every `{{argument}}` is declared). Skill tests: 47 pass. |
 | T38 | `claude/bim-t38-tekla-research` | ff59154 | Tekla research. Its text is now Appendix C.2, so this branch needs no PR. |
 | T48 | `claude/artifacts-design` | 732e464 | Artifacts design. Its text is now Appendix E, so this branch needs no PR. |
 
