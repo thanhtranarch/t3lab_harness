@@ -1,11 +1,11 @@
-import { readFileSync } from "node:fs";
 import { SKILL_PLACEHOLDER, renderSkill } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_SKILLS } from "../src/skills/builtin.js";
+import { pinnedSnapshot } from "../src/hosts/snapshot.js";
 import { parseSkill } from "../src/skills/skills.js";
 
-const snapshot = JSON.parse(readFileSync(new URL("./fixtures/addins/revit-v1.1.1.tools_snapshot.json", import.meta.url), "utf8")) as { tools: { name: string }[] };
-const REVIT_TOOLS = new Set(snapshot.tools.map((t) => t.name));
+// The pinned release's snapshot (addins.lock.json names the fixture), so a new pin needs no edit here.
+const REVIT_TOOLS = new Set(pinnedSnapshot("revit").map((t) => t.name));
 const skills = BUILTIN_SKILLS.map((b) => parseSkill(b.text, b.slug, "built-in"));
 
 describe("built-in skills against the pinned Revit add-in", () => {
