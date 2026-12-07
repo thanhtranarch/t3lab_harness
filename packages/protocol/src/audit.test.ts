@@ -107,4 +107,46 @@ describe("auditCsv", () => {
     const csv = auditCsv(buildAuditLog(r.out));
     expect(csv).toContain(`"Bản vẽ/Tầng 1, mặt bằng.rvt"`);
   });
+
+  it("artifact events give artifact rows in place of the create or update call; the text is never in a row", () => {
+    const r = recorder();
+    const art = (version: number, title = "Door schedule") => ({ artifactId: "art_00000000000000000000000001", title, type: "csv", version, bytes: 24, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    r.add(0, "tool.call", { callId: "a", toolId: "artifacts__create", server: "artifacts", name: "create", args: { title: "Door schedule", type: "csv", text: "SECRET TEXT" }, risk: "write" });
+    r.out.push({ ...r.out.at(-1)!, id: "ev-art1", seq: 99, ts: new Date(T0 + 10).toISOString(), type: "artifact.created", payload: art(1), causedBy: r.out.at(-1)!.id });
+    r.result(20, "a");
+    // A refused update (a bad patch) made no version: it stays a tool_failed row.
+    r.add(30, "tool.call", { callId: "b", toolId: "artifacts__update", server: "artifacts", name: "update", args: { id: "art_00000000000000000000000001", replace: [{ old: "x", new: "y" }] }, risk: "write" });
+    r.result(40, "b", true);
+    r.add(50, "artifact.deleted", art(1), USER);
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => [x.action, x.result])).toEqual([["artifact_created", "ok"], ["tool_failed", "error"], ["artifact_deleted", "ok"]]);
+    expect(rows[0]).toMatchObject({ tool: "create", risk: "write", target: "Door schedule", detail: "art_00000000000000000000000001 v1, csv, 24 bytes", who: { kind: "agent", id: "mock:test-model" } });
+    expect(rows[2]).toMatchObject({ who: { kind: "user", id: "local" }, target: "Door schedule" });
+    expect(rows[2]!.tool).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain("SECRET TEXT");
+  });
+
+  it("an update without a recorded call still gives an artifact_updated row", () => {
+    const r = recorder();
+    r.add(0, "artifact.updated", { artifactId: "art_00000000000000000000000001", title: "Report", type: "markdown", version: 3, bytes: 5, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    expect(buildAuditLog(r.out)).toEqual([expect.objectContaining({ action: "artifact_updated", result: "ok", detail: "art_00000000000000000000000001 v3, markdown, 5 bytes" })]);
+  });
+
+  it("an export that ran is artifact_exported with its file; a denied or failed one is not", () => {
+    const r = recorder();
+    const exp = (at: number, callId: string) =>
+      r.add(at, "tool.call", { callId, toolId: "artifacts__export", server: "artifacts", name: "export", args: { id: "art_00000000000000000000000001", path: "reports/door-schedule.csv" }, risk: "write", staged: true });
+    exp(0, "a");
+    r.result(10, "a");
+    exp(20, "b");
+    r.resolve(30, "b", "deny");
+    r.result(31, "b", true);
+    exp(40, "c");
+    r.result(50, "c", true);
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => x.action)).toEqual(["artifact_exported", "tool_call", "approval_denied", "tool_failed"]);
+    expect(rows[0]).toMatchObject({ target: "reports/door-schedule.csv", result: "ok", detail: "art_00000000000000000000000001; staged in a change set" });
+    expect(rows[1]!.result).toBe("denied");
+    expect(auditCsv(rows)).toContain("artifact_exported");
+  });
 });

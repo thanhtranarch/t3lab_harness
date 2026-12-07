@@ -566,6 +566,10 @@ export const en = {
     exportIssues: "Export issues",
     exportIssuesOf: "Export issues: {name}",
     filesWord: "files",
+    artifacts: "Artifacts ({count})",
+    artifactCreated: "created",
+    artifactUpdated: "updated",
+    artifactDeleted: "deleted",
   },
   changeBars: {
     revitIn: "Revit changes in {name}",

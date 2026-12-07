@@ -3,6 +3,7 @@
  * to what, and with whose approval. Like `summarizeRun`, the Core and the UI can both call it.
  * Tool output is never copied into a row.
  */
+import type { ArtifactEventPayload } from "./artifacts.js";
 import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
@@ -21,7 +22,11 @@ export type AuditAction =
   | "consent_given"
   | "consent_refused"
   | "delegated"
-  | "question_answered";
+  | "question_answered"
+  | "artifact_created"
+  | "artifact_updated"
+  | "artifact_deleted"
+  | "artifact_exported";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system";
@@ -50,6 +55,15 @@ export interface AuditOptions {
 }
 
 const DETAIL_MAX = 200;
+
+/** The artifacts tool that writes an artifact to a file (roadmap/e-artifacts.md 4.4, task A17). */
+const ARTIFACT_EXPORT_TOOL = "artifacts__export";
+
+const ARTIFACT_ACTIONS = {
+  "artifact.created": "artifact_created",
+  "artifact.updated": "artifact_updated",
+  "artifact.deleted": "artifact_deleted",
+} as const satisfies Record<string, AuditAction>;
 
 const clip = (s: string, max = DETAIL_MAX): string => {
   const t = s.replace(/\s+/g, " ").trim();
@@ -83,16 +97,28 @@ function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | 
   return out;
 }
 
+/** The artifact id a call names in its arguments, if any. */
+function artifactIdOf(args: unknown): string | undefined {
+  const id = args && typeof args === "object" ? (args as Record<string, unknown>).id : undefined;
+  return typeof id === "string" && id ? id : undefined;
+}
+
 /** Audit rows for the events of one or more chats, in time order. */
 export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): AuditRow[] {
   const calls = new Map<string, ToolCallPayload>();
+  /** The same calls by their tool.call event id (what an artifact event's causedBy names). */
+  const callEvents = new Map<string, ToolCallPayload>();
   const results = new Map<string, ToolResultPayload>();
   const denied = new Set<string>();
   const consents = new Map<string, ConsentRequestedPayload>();
+  /** tool.call events an artifact event names as its cause: the artifact row says it better. */
+  const artifactCalls = new Set<string>();
   for (const e of events) {
+    if (e.type in ARTIFACT_ACTIONS && e.causedBy) artifactCalls.add(e.causedBy);
     if (e.type === "tool.call") {
       const p = e.payload as ToolCallPayload;
       calls.set(p.callId, p);
+      callEvents.set(e.id, p);
     } else if (e.type === "tool.result" || e.type === "tool.error") {
       const p = e.payload as ToolResultPayload;
       if (!results.has(p.callId)) results.set(p.callId, p);
@@ -113,9 +139,17 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
       case "tool.call": {
         const p = e.payload as ToolCallPayload;
         if (p.risk === "read" && !opts.includeReads) break;
+        // An artifact create or update that made a version: its artifact row stands for it.
+        if (artifactCalls.has(e.id)) break;
         const res = results.get(p.callId);
         const wasDenied = denied.has(p.callId);
         const failed = !wasDenied && !!res?.isError;
+        // An export that ran (A17): one artifact_exported row with the file it wrote.
+        if (p.toolId === ARTIFACT_EXPORT_TOOL && res && !failed && !wasDenied) {
+          const parts = [artifactIdOf(p.args), p.staged ? "staged in a change set" : undefined].filter(Boolean);
+          add(row(e, { action: "artifact_exported", tool: p.name, risk: p.risk, target: argTarget(p.args), result: "ok", detail: parts.length ? clip(parts.join("; ")) : undefined }), i);
+          break;
+        }
         const parts: string[] = [];
         if (p.permission?.reason) parts.push(p.permission.reason);
         if (p.staged) parts.push("staged in a change set");
@@ -180,6 +214,24 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
       case "agent.delegated": {
         const p = e.payload as AgentDelegatedPayload;
         add(row(e, { action: "delegated", result: "ok", detail: clip(`to ${p.agentLabel}: ${p.task}`) }), i);
+        break;
+      }
+      case "artifact.created":
+      case "artifact.updated":
+      case "artifact.deleted": {
+        const p = e.payload as ArtifactEventPayload;
+        const call = e.causedBy ? callEvents.get(e.causedBy) : undefined;
+        add(
+          row(e, {
+            action: ARTIFACT_ACTIONS[e.type],
+            tool: call?.name,
+            risk: call?.risk,
+            target: clip(p.title),
+            result: "ok",
+            detail: clip(`${p.artifactId} v${p.version}, ${p.type}, ${p.bytes} bytes`),
+          }),
+          i,
+        );
         break;
       }
       case "question.answered": {

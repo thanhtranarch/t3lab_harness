@@ -2,6 +2,7 @@
  * Run summary and timeline (docs/architecture.md 12.2 step 14): a pure function of the
  * events of one run, so the Core and the UI compute the same card from the store.
  */
+import type { ArtifactEventPayload, ArtifactType } from "./artifacts.js";
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
 import type { CheckResult } from "./checks.js";
 import type { DrawingRef } from "./drawings.js";
@@ -136,6 +137,20 @@ export interface RunSummary {
   switches: RunModelSwitch[];
   /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
   autoApproved: RunAutoApproval[];
+  /** Artifacts this run made or changed (roadmap/e-artifacts.md 4.2), in order: the "Artifacts (N)" row. */
+  artifacts: RunArtifact[];
+}
+
+/**
+ * One artifact this run touched, with its state after the run: the latest title and version the run
+ * wrote, and what the run did to it (created wins over updated; deleted wins over both).
+ */
+export interface RunArtifact {
+  id: string;
+  title: string;
+  type: ArtifactType;
+  version: number;
+  action: "created" | "updated" | "deleted";
 }
 
 /** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
@@ -307,6 +322,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fallbacks: RunFallback[] = [];
   const switches: RunModelSwitch[] = [];
   const autoApproved = new Map<string, RunAutoApproval>();
+  const artifacts = new Map<string, RunArtifact>();
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -666,6 +682,15 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
         break;
       }
+      case "artifact.created":
+      case "artifact.updated":
+      case "artifact.deleted": {
+        const p = e.payload as ArtifactEventPayload;
+        const action = e.type === "artifact.created" ? "created" : e.type === "artifact.updated" ? "updated" : "deleted";
+        const prev = artifacts.get(p.artifactId)?.action;
+        artifacts.set(p.artifactId, { id: p.artifactId, title: p.title, type: p.type, version: p.version, action: action === "deleted" ? action : prev ?? action });
+        break;
+      }
       case "knowledge.result": {
         addSources("knowledge", (e.payload as { refs?: DrawingRef[] }).refs);
         break;
@@ -821,6 +846,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     fallbacks,
     switches,
     autoApproved: [...autoApproved.values()],
+    artifacts: [...artifacts.values()],
   };
 }
 
