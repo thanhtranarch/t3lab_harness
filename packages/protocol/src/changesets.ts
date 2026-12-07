@@ -1,13 +1,13 @@
 /**
  * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
  * applies or discards. A conversation has at most one open file set, at most one open
- * legacy Revit set per Revit document, and one Revit set per previewed tool call of the
+ * legacy Revit set per Revit document, and one host set per previewed tool call of the
  * external add-in (see changeSetKey and RevitPreview).
  */
 import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
 
-export type ChangeSetTarget = "files" | "revit" | "autocad";
+export type ChangeSetTarget = "files" | "revit" | "autocad" | "sketchup" | "archicad" | "tekla";
 /** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
 export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
 
@@ -140,29 +140,73 @@ export interface AutocadChangeItem {
   updatedAt: string;
 }
 
-export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem;
+/**
+ * One row of a change set for a host that is not Revit (AutoCAD over the wire, SketchUp, Archicad,
+ * Tekla), from the host's dry run. `objectId` is the host's text id: an AutoCAD handle, a SketchUp
+ * persistent id, an Archicad GUID or a Tekla id. Statuses are those of AutocadChangeItem.
+ */
+export interface HostChangeItem {
+  id: string;
+  kind: "host";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  objectId: string;
+  /** Tekla GUID or Revit-style UniqueId, when the host sent one. */
+  uniqueId?: string;
+  category: string | null;
+  elementName: string | null;
+  /** The host's field name, e.g. a property or attribute; "exists" and "modified" as for Revit. */
+  parameter: string;
+  change?: "created" | "deleted" | "modified";
+  unit?: string;
+  before: string | null;
+  after: string | null;
+  beforeRaw: RevitRawValue;
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem | HostChangeItem;
 
 /** A host warning the previewed (or applied) change raises: Revit dismisses it on apply. */
 export interface RevitPreviewWarning {
   message: string;
   elementIds: number[];
+  /** Text ids of the objects (non-Revit hosts). */
+  objectIds?: string[];
 }
 
 /** What would fail (preview) or failed (apply): one element and field, or the whole call (elementId null). */
 export interface RevitPreviewError {
   elementId: number | null;
+  /** Text id of the object (non-Revit hosts). */
+  objectId?: string;
   field: string | null;
   message: string;
 }
 
+/** executed: the host ran the tool and rolled it back. computed: it worked the change out from current values without running it. */
+export type HostPreviewFidelity = "executed" | "computed";
+
+/** What the host read back after Apply (K.3 rule 10). A missing verify reads as not_checked. */
+export interface HostVerify {
+  checked: number;
+  matched: number;
+  mismatched: { id: string; field: string; expected: unknown; actual: unknown }[];
+  outcome: "verified" | "partial" | "not_checked";
+}
+
 /**
- * A Revit set made from one dry run of the external add-in (T3Lab Revit MCP >= 1.2.0 with the
- * `dry_run` capability; its PROTOCOL.md section 11). The add-in ran the tool in a transaction it
+ * A set made from one dry run of an external host add-in (for Revit: T3Lab Revit MCP >= 1.2.0 with
+ * the `dry_run` capability; its PROTOCOL.md section 11). The add-in ran the tool in a transaction it
  * rolled back; Apply calls the same tool with the same arguments and `preview_token`, and the
  * add-in runs it once, as one Undo step, only when the model has not changed since the preview.
  * A token applies the whole call: rows cannot be left out one by one.
  */
-export interface RevitPreview {
+export interface HostPreview {
   /** The add-in's tool, e.g. "set_parameter". */
   tool: string;
   /** The arguments exactly as the dry run sent them, without dry_run and preview_token. */
@@ -181,7 +225,20 @@ export interface RevitPreview {
   previewedAt: string;
   /** The last Apply was refused because the model or the arguments changed since (stale_preview): preview again. */
   stale?: boolean;
+  /** Absent on sets stored before hosts other than Revit: read as "executed". */
+  fidelity?: HostPreviewFidelity;
+  /** The text in the program's undo list, as the host named it (the change set's undoName is set after Apply). */
+  undoName?: string;
+  /** Read back after Apply. */
+  verify?: HostVerify;
+  /** How the host is reached: its own wire (Revit, AutoCAD) or an MCP server. Absent: "wire". */
+  via?: "wire" | "mcp";
+  /** The MCP server id when via is "mcp". */
+  server?: string;
 }
+
+/** The earlier name, kept so stored sets and callers still load. */
+export type RevitPreview = HostPreview;
 
 /** The Revit document a "revit" change set is for. */
 export interface RevitDocumentRef {
@@ -231,7 +288,7 @@ export interface ChangeSet {
   /** Set for target "revit". */
   document?: RevitDocumentRef;
   /** A Revit set made from one dry run of the external add-in: what Apply sends back. */
-  preview?: RevitPreview;
+  preview?: HostPreview;
   /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
   undoName?: string;
   /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */

@@ -10,7 +10,7 @@
  *
  * These helpers read those answers and turn the change list into change set rows.
  */
-import type { HostAddinInstance, RevitChangeItem, RevitDocumentRef, RevitPreviewError, RevitPreviewWarning } from "@t3lab/protocol";
+import type { HostAddinInstance, HostPreviewFidelity, HostVerify, RevitChangeItem, RevitDocumentRef, RevitPreviewError, RevitPreviewWarning } from "@t3lab/protocol";
 import { resultText, type WireCallResult, type WireTool } from "./client.js";
 
 /** The health capability of an add-in that previews and applies by token. */
@@ -38,7 +38,10 @@ export function withoutPreviewArgs(args: Record<string, unknown>): Record<string
 
 /** One entry of `changes`. */
 export interface WireChange {
+  /** Revit element id; 0 when the row has a text id (objectId). */
   elementId: number;
+  /** Text id of a host that is not Revit: an AutoCAD handle, an Archicad GUID, a SketchUp or Tekla id. */
+  objectId?: string;
   uniqueId?: string;
   category?: string | null;
   name?: string | null;
@@ -56,6 +59,8 @@ export interface ParsedPreview {
   effects?: { created: number; modified: number; deleted: number };
   canApply: boolean;
   token: string | null;
+  /** A missing preview_fidelity reads as "executed" (the Revit add-in before K.3). */
+  fidelity: HostPreviewFidelity;
 }
 
 export interface ParsedApply {
@@ -64,6 +69,10 @@ export interface ParsedApply {
   changes: WireChange[];
   warnings: RevitPreviewWarning[];
   errors: RevitPreviewError[];
+  /** The text the program's undo list shows (undo_name), when the host sent it. */
+  undoName?: string;
+  /** A missing verify reads as outcome "not_checked". */
+  verify: HostVerify;
 }
 
 /** The error_code of a refusal (isError result with JSON text), if any. */
@@ -80,6 +89,20 @@ export function refusalCode(r: WireCallResult): string | undefined {
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : null);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
+/** A text id: a non-empty string, or a number (an id sent as a number by a host that is not Revit). */
+const textId = (v: unknown): string | undefined => (typeof v === "string" && v ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : undefined);
+
+/**
+ * The id of a row: elementId (Revit) as a number, else `id` (or a non-numeric elementId) as text.
+ * Text ids are kept as they are: "1A2B" and "007" are not numbers.
+ */
+function idOf(o: Record<string, unknown>): { elementId: number; objectId?: string } {
+  const n = num(o.elementId);
+  if (n !== null) return { elementId: n };
+  const t = textId(o.id) ?? textId(o.elementId);
+  return t ? { elementId: 0, objectId: t } : { elementId: 0 };
+}
+
 function changesOf(v: unknown): WireChange[] {
   if (!Array.isArray(v)) return [];
   const out: WireChange[] = [];
@@ -91,7 +114,7 @@ function changesOf(v: unknown): WireChange[] {
     const uniqueId = str(o.uniqueId);
     const unit = str(o.unit);
     out.push({
-      elementId: num(o.elementId) ?? 0,
+      ...idOf(o),
       ...(uniqueId ? { uniqueId } : {}),
       category: typeof o.category === "string" ? o.category : null,
       name: typeof o.name === "string" ? o.name : null,
@@ -112,7 +135,9 @@ function warningsOf(v: unknown): RevitPreviewWarning[] {
     const o = w as Record<string, unknown>;
     const message = str(o.message);
     if (!message) return [];
-    return [{ message, elementIds: Array.isArray(o.elementIds) ? o.elementIds.map(num).filter((n): n is number => n !== null) : [] }];
+    const ids = Array.isArray(o.ids) ? o.ids : Array.isArray(o.objectIds) ? o.objectIds : [];
+    const objectIds = ids.map(textId).filter((t): t is string => t !== undefined);
+    return [{ message, elementIds: Array.isArray(o.elementIds) ? o.elementIds.map(num).filter((n): n is number => n !== null) : [], ...(objectIds.length ? { objectIds } : {}) }];
   });
 }
 
@@ -124,7 +149,8 @@ function errorsOf(v: unknown): RevitPreviewError[] {
     const o = e as Record<string, unknown>;
     const message = str(o.message);
     if (!message) return [];
-    return [{ elementId: num(o.elementId), field: str(o.field) ?? null, message }];
+    const { objectId } = idOf(o);
+    return [{ elementId: objectId ? null : num(o.elementId), ...(objectId ? { objectId } : {}), field: str(o.field) ?? null, message }];
   });
 }
 
@@ -156,13 +182,32 @@ export function parsePreview(r: WireCallResult): ParsedPreview {
     ...(effects ? { effects } : {}),
     canApply: j.can_apply === true && token !== null,
     token,
+    fidelity: j.preview_fidelity === "computed" ? "computed" : "executed",
   };
+}
+
+const NOT_CHECKED: HostVerify = { checked: 0, matched: 0, mismatched: [], outcome: "not_checked" };
+
+/** The verify block of an apply (K.3 rule 10). Anything that is not a well-formed block reads as not_checked. */
+export function parseVerify(v: unknown): HostVerify {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { ...NOT_CHECKED };
+  const o = v as Record<string, unknown>;
+  if (o.outcome !== "verified" && o.outcome !== "partial" && o.outcome !== "not_checked") return { ...NOT_CHECKED };
+  const mismatched = (Array.isArray(o.mismatched) ? o.mismatched : []).slice(0, 200).flatMap((m) => {
+    if (!m || typeof m !== "object") return [];
+    const r = m as Record<string, unknown>;
+    const id = textId(r.id) ?? textId(r.elementId);
+    const field = str(r.field);
+    return id && field ? [{ id, field, expected: r.expected, actual: r.actual }] : [];
+  });
+  return { checked: num(o.checked) ?? 0, matched: num(o.matched) ?? 0, mismatched, outcome: o.outcome };
 }
 
 /** The answer of an apply by token. */
 export function parseApply(r: WireCallResult): ParsedApply {
   const j = json(r);
-  return { confirmed: j.applied_preview === true, changes: changesOf(j.changes), warnings: warningsOf(j.warnings), errors: errorsOf(j.errors) };
+  const undoName = str(j.undo_name);
+  return { confirmed: j.applied_preview === true, changes: changesOf(j.changes), warnings: warningsOf(j.warnings), errors: errorsOf(j.errors), ...(undoName ? { undoName } : {}), verify: parseVerify(j.verify) };
 }
 
 /** A value as the review table shows it: text as is, numbers with their unit, anything else as JSON. */
@@ -175,7 +220,10 @@ export function formatValue(v: unknown, unit?: string): string | null {
 }
 
 /** The fields of a change set row a preview entry gives (the store adds id, status and so on). */
-export type PreviewRow = Pick<RevitChangeItem, "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings"> & Partial<Pick<RevitChangeItem, "uniqueId" | "change" | "unit">>;
+export type PreviewRow = Pick<RevitChangeItem, "elementId" | "category" | "elementName" | "parameter" | "before" | "after" | "beforeRaw" | "warnings"> & Partial<Pick<RevitChangeItem, "uniqueId" | "change" | "unit">> & {
+    /** Text id of a host that is not Revit; elementId is 0 then. */
+    objectId?: string;
+  };
 
 /** Rows for the change set: one per element and field; created and deleted elements are kept as rows. */
 export function previewRows(changes: readonly WireChange[], warnings: readonly RevitPreviewWarning[] = []): PreviewRow[] {
@@ -189,7 +237,8 @@ export function previewRows(changes: readonly WireChange[], warnings: readonly R
       before: formatValue(c.before, c.unit),
       after: formatValue(c.after, c.unit),
       beforeRaw: typeof c.before === "string" || typeof c.before === "number" ? c.before : null,
-      warnings: warnings.filter((w) => w.elementIds.includes(c.elementId)).map((w) => w.message),
+      warnings: warnings.filter((w) => (c.objectId ? w.objectIds?.includes(c.objectId) : w.elementIds.includes(c.elementId))).map((w) => w.message),
+      ...(c.objectId ? { objectId: c.objectId } : {}),
       ...(c.uniqueId ? { uniqueId: c.uniqueId } : {}),
       ...(change ? { change } : {}),
       ...(c.unit ? { unit: c.unit } : {}),
