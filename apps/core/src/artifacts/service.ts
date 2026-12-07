@@ -142,18 +142,30 @@ export class ArtifactService {
     return this.store.list(conversationId);
   }
 
-  /** Sets deletedAt and empties the text of every version; publishes artifact.deleted. A user action. */
+  /**
+   * Sets deletedAt, empties the text of every version and removes the text from the stored events
+   * of its tool calls (scrub.ts), all in one transaction; then publishes artifact.deleted. A user
+   * action. Deleting an artifact that is already deleted removes the text again from events stored
+   * since (nothing changes when there are none), then fails with "deleted".
+   */
   remove(id: string, who: ArtifactWho, conversationId: string | null = null): Artifact {
-    const { artifact, version } = this.store.tx(() => {
+    type Done = { already: Artifact; scrubbed: number } | { artifact: Artifact; version: ArtifactVersionInfo | undefined };
+    const done = this.store.tx((): Done => {
       const cur = this.visible(id, conversationId);
-      if (cur.deletedAt) throw new ArtifactError(`${cur.id} is already deleted.`, "deleted");
+      if (cur.deletedAt) return { already: cur, scrubbed: this.store.scrubEvents(cur.id, cur.conversationId) };
       const latest = this.store.versions(cur.id).at(-1);
       const at = this.now().toISOString();
       this.store.markDeleted(cur.id, at);
+      this.store.scrubEvents(cur.id, cur.conversationId);
       return { artifact: { ...cur, deletedAt: at, updatedAt: at }, version: latest };
     });
-    if (version) this.publish("artifact.deleted", artifact, version, who);
-    return artifact;
+    if ("already" in done) {
+      if (done.scrubbed) this.store.checkpoint();
+      throw new ArtifactError(`${done.already.id} is already deleted.`, "deleted");
+    }
+    this.store.checkpoint();
+    if (done.version) this.publish("artifact.deleted", done.artifact, done.version, who);
+    return done.artifact;
   }
 
   /** The artifact, if it exists and (when a chat is given) belongs to that chat. */

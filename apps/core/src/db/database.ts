@@ -241,7 +241,8 @@ export function openDatabase(dataDir: string | ":memory:"): Db {
     path = join(dataDir, "harness.db");
   }
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  // secure_delete: freed space is zeroed, so text a delete removed (an artifact, a chat) does not stay in the file.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   migrate(db);
   return db;
 }

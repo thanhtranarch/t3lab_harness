@@ -2,8 +2,11 @@
  * SQLite rows of artifacts (roadmap/e-artifacts.md 4.1): `artifact` and `artifact_version`.
  * Plain reads and writes; the rules (limits, patch, credential check, events) are in service.ts.
  */
-import type { Actor, Artifact, ArtifactType, ArtifactVersionInfo } from "@t3lab/protocol";
+import type {
+  Actor, Artifact, ArtifactEventPayload, ArtifactType, ArtifactVersionInfo, EventMeta, MessageCreatedPayload, PermissionRequestedPayload, ToolCallPayload, ToolResultPayload,
+} from "@t3lab/protocol";
 import type { Db } from "../db/database.js";
+import { ARTIFACT_SERVER, artifactToolName, redactCallPayload, redactMessagePayload, redactReadResult } from "./scrub.js";
 
 interface ArtifactRow {
   id: string; conversation_id: string; project_id: string | null; title: string; type: string; language: string | null;
@@ -134,4 +137,108 @@ export class ArtifactStore {
     this.db.prepare("UPDATE artifact SET deleted_at = ?, updated_at = ? WHERE id = ?").run(at, at, id);
     this.db.prepare("UPDATE artifact_version SET text = '' WHERE artifact_id = ?").run(id);
   }
+
+  /**
+   * Rewrites the stored events of the artifact's tool calls without its text (scrub.ts). Call it
+   * inside tx() with markDeleted, so both happen or neither does. Returns how many events changed;
+   * 0 on a second pass.
+   */
+  scrubEvents(artifactId: string, conversationId: string): number {
+    const q = (sql: string, ...params: (string | null)[]) => this.db.prepare(sql).all(...params) as unknown as RawEventRow[];
+    const own = q(
+      "SELECT id, run_id, caused_by, type, payload_json, meta_json FROM event WHERE conversation_id = ? AND type IN ('tool.call', 'artifact.created', 'artifact.updated') ORDER BY seq",
+      conversationId,
+    );
+    // The version each create / update call made: from the artifact events (they outlive pruned
+    // versions), and from the version rows that are left.
+    const made = new Map<string, number>();
+    for (const r of own) {
+      if (r.type === "tool.call" || !r.caused_by) continue;
+      const p = JSON.parse(r.payload_json) as ArtifactEventPayload;
+      if (p.artifactId === artifactId) made.set(r.caused_by, p.version);
+    }
+    const kept = this.db.prepare("SELECT version, event_id FROM artifact_version WHERE artifact_id = ? AND event_id IS NOT NULL").all(artifactId) as unknown as { version: number; event_id: string }[];
+    for (const v of kept) if (!made.has(v.event_id)) made.set(v.event_id, v.version);
+
+    interface Call { eventId: string; runId: string | null; callId: string; name: string; label: string }
+    const calls: Call[] = [];
+    let changed = 0;
+    for (const r of own) {
+      if (r.type !== "tool.call") continue;
+      const p = JSON.parse(r.payload_json) as ToolCallPayload;
+      const name = p.server === ARTIFACT_SERVER ? p.name : artifactToolName(p.toolId);
+      const mine = name === "create" ? made.has(r.id) : (name === "update" || name === "read") && isRecord(p.args) && p.args.id === artifactId;
+      if (!mine) continue;
+      const v = made.get(r.id);
+      const call: Call = { eventId: r.id, runId: r.run_id, callId: p.callId, name: name!, label: v ? `${artifactId} v${v}` : artifactId };
+      calls.push(call);
+      const next = redactCallPayload(p, call.label);
+      if (next) changed += this.rewrite(r, next);
+    }
+    if (!calls.length) return changed;
+
+    const byEvent = new Map(calls.map((c) => [c.eventId, c]));
+    const runs = [...new Set(calls.flatMap((c) => (c.runId ? [c.runId] : [])))];
+    const inList = (n: number) => Array.from({ length: n }, () => "?").join(", ");
+    const related: RawEventRow[] = [];
+    const seen = new Set<string>();
+    const add = (rows: RawEventRow[]) => rows.forEach((r) => !seen.has(r.id) && (seen.add(r.id), related.push(r)));
+    // Results and approval requests point at the tool.call with causedBy. A delegated run asks in the
+    // parent chat, so approval requests are also looked up by run.
+    const ids = [...byEvent.keys()];
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      add(q(`SELECT id, run_id, caused_by, type, payload_json, meta_json FROM event WHERE conversation_id = ? AND caused_by IN (${inList(part.length)}) AND type IN ('tool.result', 'tool.error', 'permission.requested')`, conversationId, ...part));
+    }
+    for (let i = 0; i < runs.length; i += 500) {
+      const part = runs.slice(i, i + 500);
+      add(q(`SELECT id, run_id, caused_by, type, payload_json, meta_json FROM event WHERE run_id IN (${inList(part.length)}) AND type IN ('permission.requested', 'message.created')`, ...part));
+    }
+    for (const r of related) {
+      if (r.type === "message.created") {
+        let p = JSON.parse(r.payload_json) as MessageCreatedPayload;
+        if (p.role !== "assistant" || !p.toolCalls?.length) continue;
+        let edited = false;
+        for (const c of calls) {
+          if (c.runId !== r.run_id) continue;
+          const next = redactMessagePayload(p, c.callId, c.label);
+          if (next) [p, edited] = [next, true];
+        }
+        if (edited) changed += this.rewrite(r, p);
+        continue;
+      }
+      const c = r.caused_by ? byEvent.get(r.caused_by) : undefined;
+      if (!c) continue;
+      if (r.type === "permission.requested") {
+        const next = redactCallPayload(JSON.parse(r.payload_json) as PermissionRequestedPayload, c.label);
+        if (next) changed += this.rewrite(r, next);
+      } else if (c.name === "read") {
+        const next = redactReadResult(JSON.parse(r.payload_json) as ToolResultPayload);
+        if (next) changed += this.rewrite(r, next);
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Writes what is still in the write-ahead log into the database file and empties the log, so text
+   * removed by a delete is not left in it. With secure_delete on (database.ts) the freed space in the
+   * database file is zeroed. Best effort: a checkpoint cannot finish while another reader holds the log.
+   */
+  checkpoint(): void {
+    try {
+      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      /* the next checkpoint writes it */
+    }
+  }
+
+  private rewrite(r: RawEventRow, payload: unknown): number {
+    const meta = { ...(r.meta_json ? (JSON.parse(r.meta_json) as EventMeta) : {}), redacted: true };
+    return Number(this.db.prepare("UPDATE event SET payload_json = ?, meta_json = ? WHERE id = ?").run(JSON.stringify(payload), JSON.stringify(meta), r.id).changes);
+  }
 }
+
+interface RawEventRow { id: string; run_id: string | null; caused_by: string | null; type: string; payload_json: string; meta_json: string | null }
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
