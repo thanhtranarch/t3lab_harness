@@ -21,6 +21,7 @@ details. Open an appendix only when you work on that task.
 | Appendix D | Welcome screen and project menu (T43–T47) |
 | Appendix E | Artifacts: design and task cards A01–A20 (E.8.2), questions QA1–QA6 |
 | Appendix F | Web chats without their apps: what the vendor terms allow, the connector design (T49) |
+| Appendix H | Provider management: list and detail (T52) — being written |
 | Appendix G | Install without admin and without download warnings: what T3 Code does, signing options, plan (T51) — being written |
 
 | Mark | Meaning |
@@ -75,6 +76,10 @@ details. Open an appendix only when you work on that task.
   open source (T50).
 - **Cài không cần quyền admin, tải từ web không bị cảnh báo (yêu cầu mới, Phụ lục G):** đang
   nghiên cứu cách T3 Code deploy và các cách ký code (code signing) cho SmartScreen (T51).
+- **Quản lý provider kiểu danh sách + chi tiết (yêu cầu mới, Phụ lục H):** danh sách bên trái
+  (trạng thái, công tắc bật/tắt), chi tiết bên phải (trạng thái, tên hiển thị, cài đặt runtime).
+  Đang thiết kế (T52). Không lấy "Usage access" (đọc thông tin đăng nhập của vendor, bị cấm) và
+  không dùng logo vendor.
 - **Owner cần quyết (mục 4):** push Wave 1 thành 5 draft PR? Khi nào release Revit add-in 1.2.0?
   "Teams + tasks" nghĩa là gì? Mỗi nhóm dùng phần mềm nào? Có tạo repo Tekla không? Artifacts
   QA1–QA6. Web chats QW1 (connector hay model) và QW2 (open source hay thương mại).
@@ -104,6 +109,7 @@ same host contract (Appendix B.4.4).
 
 | Area | Status | Tasks | Next |
 |---|---|---|---|
+| Provider management: list and detail | 🟡 design | T52 | Appendix H |
 | Install without admin, no download warning | ✅ per-user installer · ⬜ code signing · 🟡 plan | T51 | Appendix G |
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit; code signing |
 | Subagents (`subagents_run`) | 🟢 PR #45 | T41 | Owner review, then T13 |
@@ -278,6 +284,7 @@ mechanical, sonnet = normal feature work, opus/fable = design-heavy.
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | 🟡 | `claude/web-chats-design` | F |
 | T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | QW2, OpenAI registration | ⏸ QW2 | — | F |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | 🟡 | `claude/deploy-plan` | G |
+| T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | 🟡 | `claude/providers-design` | H |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | E.8.2 |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | E.8.2 |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | E.8.2 |
