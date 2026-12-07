@@ -30,6 +30,7 @@ Read this page first. Open another file only when you need it.
 | [../docs/user/](../docs/user/README.md) | User guide (how to use the app, one page per feature) — not a plan |
 | [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
 | [j-scheduled-checks.md](j-scheduled-checks.md) | Appendix J — scheduled model checks that leave questions in one list (T34), cards J01–J08 (J.6) |
+| [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
