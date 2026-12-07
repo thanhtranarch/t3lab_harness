@@ -5,6 +5,7 @@ A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawi
 - [roadmap/](roadmap/README.md): the one place for status, plans and tasks (what is done, what is next, what the owner must decide)
 - [docs/architecture.md](docs/architecture.md): stack, processes, protocols
 - [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
+- [docs/user/README.md](docs/user/README.md): the user guide, starting with the Welcome page
 - [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
 - [docs/release.md](docs/release.md): versions, releases built on the release PC (`scripts/release-local.ps1`, no GitHub Actions), hosting and updates; [CHANGELOG.md](CHANGELOG.md)
 
