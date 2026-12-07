@@ -37,14 +37,12 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
     }
   });
 
-  it("pins SketchUp, Archicad and Tekla to their own repositories, marked planned until a release exists", () => {
+  it("pins SketchUp and Archicad to their own repositories, marked planned until a release exists", () => {
     const sketchup = T3LAB_CATALOG.find((e) => e.id === "t3lab-sketchup")!;
     const archicad = T3LAB_CATALOG.find((e) => e.id === "t3lab-archicad")!;
-    const tekla = T3LAB_CATALOG.find((e) => e.id === "t3lab-tekla")!;
     expect(sketchup.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-sketchup");
     expect(archicad.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-archicad");
-    expect(tekla.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-tekla");
-    for (const e of [sketchup, archicad, tekla]) {
+    for (const e of [sketchup, archicad]) {
       expect(e.planned, e.id).toBe(true);
       // Nothing to run yet: no install command, and no licence claimed for a repository without one.
       expect(e.install.command, e.id).toBe("");
@@ -60,8 +58,15 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
     expect(archicad.hostPart).toMatch(/Add-On Manager/);
     expect(sketchup.bridge[0]).toBe("T3LabSketchUp");
     expect(archicad.bridge[0]).toBe("T3LabArchicad");
-    // Tekla's Open API works from outside the program: nothing to install in Tekla, the bridge starts the agent.
+  });
+
+  it("Tekla is released: installs from its latest release, nothing inside Tekla, the bridge starts the agent", () => {
+    const tekla = T3LAB_CATALOG.find((e) => e.id === "t3lab-tekla")!;
+    expect(tekla.planned).toBeUndefined();
+    expect(tekla.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-tekla");
+    expect(tekla.install.command).toMatch(/t3lab_mcp-tekla\/releases\/latest\/download\/install\.ps1/);
     expect(tekla.hostPart).toMatch(/T3LabTekla\.exe/);
+    expect(tekla.hostPart).toMatch(/127\.0\.0\.1/);
     expect(tekla.bridge[0]).toBe("T3LabTekla");
   });
 
@@ -79,10 +84,10 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
   it("shows planned entries as not released, with what is coming and nothing to install", async () => {
     const pc = fakePc();
     const c = new McpCatalog({ tools: new ToolHost(), file: null, env: pc.env, platform: "win32" });
-    for (const id of ["t3lab-sketchup", "t3lab-archicad", "t3lab-tekla"]) {
+    for (const id of ["t3lab-sketchup", "t3lab-archicad"]) {
       const item = byId(c.list(), id);
       expect(item, id).toMatchObject({ runtime: "bridge", planned: true, installCommand: "", state: "not-installed", trust: "first-party", network: "localhost" });
-      expect(item.detail, id).toMatch(/Not released yet: thanhtranarch\/t3lab_mcp-(sketchup|archicad|tekla) has no release/);
+      expect(item.detail, id).toMatch(/Not released yet: thanhtranarch\/t3lab_mcp-(sketchup|archicad) has no release/);
       expect(item.hostPart, id).toBeTruthy();
       await expect(c.connect(id), id).rejects.toThrow(/Not released yet/);
       await expect(c.install(id), id).rejects.toThrow(/own installer/);

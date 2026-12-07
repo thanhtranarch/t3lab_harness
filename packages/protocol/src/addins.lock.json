@@ -16,16 +16,16 @@
     },
     "autocad": {
       "repo": "thanhtranarch/t3lab_mcp-cad",
-      "tag": "v1.6.0",
+      "tag": "v1.0.0",
       "asset": "T3LabCAD.zip",
-      "sha256": "231702881e74be767842bc40994a9ceef8f16d3c6eeb766d953f601d63bd619d",
-      "size": 606515,
-      "version": "1.6.0",
-      "minVersion": "1.5.0",
+      "sha256": "357900a2cd5c12ec7c55703d7aeceecbe800a47648eed267d2d97e522e6ecee4",
+      "size": 632652,
+      "version": "1.0.0",
+      "minVersion": "1.0.0",
       "maxVersionExclusive": "2.0.0",
       "minProtocol": 0,
       "maxProtocol": 1,
-      "snapshotFixture": "autocad-v1.6.0.tools_snapshot.json"
+      "snapshotFixture": "autocad-v1.0.0.tools_snapshot.json"
     }
   }
 }

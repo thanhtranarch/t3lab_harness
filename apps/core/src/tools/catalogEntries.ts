@@ -3,7 +3,7 @@
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
  * - Bridge entries (T3Lab Revit MCP, T3Lab CAD MCP) are installed by their own installers;
- *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP, T3Lab Archicad MCP and T3Lab Tekla MCP
+ *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP and T3Lab Archicad MCP
  *   are bridge entries too, marked `planned` until their repositories publish a release.
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
  *   made by the bundled uv) or `npx` (an npm package installed by the bundled Node's npm). Each
@@ -253,10 +253,9 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     trust: "first-party",
     network: "localhost",
     runtime: { kind: "bridge" },
-    planned: true,
     install: {
-      command: "",
-      note: "Not released yet: thanhtranarch/t3lab_mcp-tekla has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+      command: "irm https://github.com/thanhtranarch/t3lab_mcp-tekla/releases/latest/download/install.ps1 | iex",
+      note: "Run this in PowerShell: it downloads the latest release, copies the bridge and the agents to %APPDATA%\\T3LabTekla and registers the server for the AI apps. No Tekla restart needed.",
     },
     hostPart: "Nothing to install inside Tekla Structures: the Open API works from outside the program. The bridge starts the T3Lab agent (T3LabTekla.exe, one build per Tekla version) next to the open model; it answers only on 127.0.0.1 (ports 48930–48938) and exits when Tekla closes.",
     bridge: ["T3LabTekla", "bridge.py"],
