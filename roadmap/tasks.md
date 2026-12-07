@@ -36,8 +36,8 @@ feature work, opus/fable = design-heavy.
 | T27 | Review guide for change sets (pure) | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
 | T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T29 | Discipline check packs in project checks | 2 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T30 | Eval baseline compare | 2 | sonnet | — | 🟡 | `claude/bim-t30-eval-baseline` | [B.7.3](b-task-cards.md) |
-| T31 | Labs switch for non-BIM screens | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T30 | Eval baseline compare | 2 | sonnet | — | 🟢 | `claude/bim-t30-eval-baseline`, [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | [B.7.3](b-task-cards.md) |
+| T31 | Labs switch for non-BIM screens | 2 | sonnet | — | 🟡 | `claude/bim-t31-labs-switch` | [B.7.3](b-task-cards.md) |
 | T32 | Tool rows in chat: all / failed / none | 2 | sonnet | — | 🟡 | `claude/bim-t32-tool-rows` | [B.7.3](b-task-cards.md) |
 | T33 | Run summary: naming checks and discipline | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -65,8 +65,8 @@ feature work, opus/fable = design-heavy.
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
-| R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | ⬜ | — | [Q3](decisions.md) |
-| T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | ⬜ | — | [Q6](decisions.md) |
+| R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟡 | `claude/revit-r01-preview-token (t3lab_mcp-revit)` | [Q3](decisions.md) |
+| T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟡 | `claude/bim-t60-eval-questions` | [Q6](decisions.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
@@ -106,8 +106,8 @@ feature work, opus/fable = design-heavy.
 | D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
 | D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ⬜ | — | [G.6](g-deploy.md) |
-| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
-| D09 | Design: Store MSIX package | 3 | opus/fable | — | ⬜ | — | [G.6](g-deploy.md) |
+| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟡 | `claude/deploy-d08-d09-free-channels` | [G.6](g-deploy.md) |
+| D09 | Design: Store MSIX package | 3 | opus/fable | — | 🟡 | `claude/deploy-d08-d09-free-channels` | [G.6](g-deploy.md) |
 | D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D09 | ⬜ | — | [G.6](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
@@ -117,7 +117,7 @@ feature work, opus/fable = design-heavy.
 | P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | ✅ Appendix I | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [I.5](i-drawing-sets.md) |
 | S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🟢 | `claude/bim-drawing-set-skills`, [#56](https://github.com/thanhtranarch/t3lab_harness/pull/56) | [I.5](i-drawing-sets.md) |
-| S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | — | ⬜ | — | [I.5](i-drawing-sets.md) |
+| S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | — | 🟡 | `claude/revit-s02-sections (t3lab_mcp-revit)` | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | 🟡 | `claude/bim-s05-drawing-sets-docs` | [I.5](i-drawing-sets.md) |
