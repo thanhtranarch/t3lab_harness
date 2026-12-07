@@ -74,9 +74,8 @@ Read this page first. Open another file only when you need it.
   vào add-in Revit (S02, chờ QS2).
 - **Web chats:** owner chọn **(a) connector**: claude.ai / ChatGPT gọi tool của Harness qua remote
   MCP. Thiết kế xong (Phụ lục F), 12 task W01–W12; W01 cần tài khoản thật của owner (QW3, QW4).
-- **Deploy không cần admin, không bị cảnh báo:** đã không cần admin (installer per-user). Hết cảnh
-  báo SmartScreen cần chữ ký OV + uy tín theo thời gian; Microsoft Store là kênh duy nhất không cảnh
-  báo ngay từ đầu (Phụ lục G, D01–D10, ~~QD1–QD5~~ → QX1).
+- **Deploy không cần admin:** installer per-user. Không ký code, không chi tiền (QX1), nên bản tải về vẫn
+  có cảnh báo SmartScreen. Kênh miễn phí không cảnh báo: MSIX qua Microsoft Store (D09), winget (D08). Phụ lục G.
 - **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P06 đã
   xong và test trên branch local `claude/providers-list-detail`, chờ owner đồng ý push thành PR.
 - **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
