@@ -89,7 +89,7 @@ feature work, opus/fable = design-heavy.
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | 🟡 | `claude/artifacts-a20-delete-scrub` | [E.8.2](e-artifacts.md) |
 | W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | owner accounts (QW3, QW4 answered) | ⏸ owner accounts | — | [F.10.2](f-web-chats.md) |
 | W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
-| W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | 🟡 | `claude/web-w03-oauth` | [F.10.2](f-web-chats.md) |
+| W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | 🟢 | `claude/web-w03-oauth`, [#86](https://github.com/thanhtranarch/t3lab_harness/pull/86) | [F.10.2](f-web-chats.md) |
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | ⬜ | — | [F.10.2](f-web-chats.md) |
