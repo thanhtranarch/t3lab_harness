@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEVICE_NEVER_METHODS, deviceMayCall, type AgentDescriptor, type MessageCreatedPayload, type ProviderAccount, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_NEVER_METHODS, POLICY_OFF_MESSAGE, deviceMayCall, type AgentDescriptor, type MessageCreatedPayload, type ProviderAccount, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpAgent } from "../src/agents/acp.js";
@@ -201,6 +201,28 @@ describe("over the API", () => {
       });
     return { ws, send, open: new Promise<void>((resolve, reject) => { ws.once("open", () => resolve()); ws.once("error", reject); }) };
   }
+
+  it("the IT policy: an agent it does not allow cannot get a program or variables, and the state file stays as it was; clearing is allowed", async () => {
+    const dir = tmp();
+    const stateFile = join(dir, "agents-state.json");
+    const state = new AgentStateStore(stateFile);
+    state.setRuntime("fake", { env: { OLD_VAR: "1" } });
+    const before = readFileSync(stateFile, "utf8");
+    const agents = new AgentRegistry().add(new AcpAgent(cfg(), { clientVersion: "t", state, meta: { source: "config" } }));
+    core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers: registry(), agents, policy: { externalAgents: ["other"] } });
+    const ui = connect(`ws://127.0.0.1:${core.port}/ws?token=ui-token`);
+    await ui.open;
+    try {
+      await expect(ui.send("agents.setRuntime", { id: "fake", program: "/opt/x" })).rejects.toMatchObject({ code: "forbidden", message: POLICY_OFF_MESSAGE });
+      await expect(ui.send("agents.setRuntime", { id: "fake", env: { A: "1" } })).rejects.toMatchObject({ code: "forbidden", message: POLICY_OFF_MESSAGE });
+      expect(readFileSync(stateFile, "utf8")).toBe(before);
+      expect(await ui.send("agents.setRuntime", { id: "fake" })).toMatchObject({ id: "fake" });
+      expect(state.runtime("fake")).toBeUndefined();
+      expect(JSON.parse(readFileSync(stateFile, "utf8")).runtime).toEqual({});
+    } finally {
+      ui.ws.close();
+    }
+  }, 30_000);
 
   it("the desktop renames an account and sets an agent's runtime; the CLI token and its agents.list see neither", async () => {
     const providers = registry();

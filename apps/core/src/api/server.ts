@@ -723,6 +723,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
       }
       if (isConnSettingsRpc(method)) {
+        // Setting a program or variables needs the agent to be allowed by the IT policy (as turning it on does); clearing stays allowed.
+        if (method === "agents.setRuntime") {
+          const q = p as unknown as { id: string; program?: string; env?: Record<string, string> };
+          if (q.program?.trim() || Object.keys(q.env ?? {}).length) policy.require(policy.agent(q.id));
+        }
         try {
           return connSettingsRpc({ providers: d.providers, agents: d.runner.agents }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
