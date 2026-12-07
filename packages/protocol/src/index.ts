@@ -60,3 +60,4 @@ export * from "./network.js";
 export * from "./team.js";
 export * from "./welcome.js";
 export * from "./projectMenu.js";
+export * from "./artifacts.js";
