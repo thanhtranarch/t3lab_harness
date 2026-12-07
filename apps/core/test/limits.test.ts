@@ -21,6 +21,7 @@ import { openDatabase } from "../src/db/database.js";
 import { Store } from "../src/bus/store.js";
 import { DrawingIndex } from "../src/drawings/index.js";
 import { KnowledgeService } from "../src/knowledge/service.js";
+import { makeDocx, makeXlsx } from "./fixtures/makeOffice.js";
 import { makePdf } from "./fixtures/makePdf.js";
 
 type SdkModel = Anthropic.Models.ModelInfo;
@@ -196,6 +197,37 @@ describe("composer limits from the model", () => {
     const up = await composer.pdfUpload("Up.pdf", Buffer.from(pdf).toString("base64"), lim);
     expect(up.ref).toMatchObject({ kind: "text", origin: "pdf", blob: a.native!.blob });
     expect(up.attachment.native?.blob).toBe(a.native!.blob);
+  });
+
+  it("cuts an Excel workbook after whole rows with a note, and a Word file at the per-file limit", async () => {
+    const rows = Array.from({ length: 300 }, (_, i) => [`D-${String(i + 1).padStart(3, "0")}`, "Single swing", 900 + i]);
+    const xlsx = makeXlsx([{ name: "Doors", rows: [["Mark", "Type", "Width"], ...rows] }, { name: "Notes", rows: [["Note"], ["Check fire rating"]] }]);
+    const docx = makeDocx([{ style: "Heading1", text: "Fire strategy" }, ...Array.from({ length: 200 }, (_, i) => ({ text: `Clause ${i + 1}: doors in fire walls shall be self-closing.` }))]);
+    const { composer, project } = setup({ "Schedules/Doors.xlsx": xlsx, "Specs/Fire.docx": docx });
+    const a = await composer.resolve(project.id, { kind: "file", path: "Schedules/Doors.xlsx" }, undefined, small);
+    expect(a).toMatchObject({ kind: "file", format: "xlsx", truncated: true, limitTokens: 1000 });
+    expect(a.text.length).toBeLessThanOrEqual(4000);
+    // Cut at a row end: the last line is a whole table row.
+    expect(a.text.split("\n").pop()).toMatch(/^\| D-\d{3} \| Single swing \| \d+ \|$/);
+    const kept = a.text.split("\n").filter((l) => /^\| D-/.test(l)).length;
+    expect(a.note).toBe(`Cut to fit the model: only the first ${kept} of 301 rows are given (each sheet heading says how many it has). If the workbook is in the project folder, read the rest with the Excel read tool.`);
+    expect(attachmentModelText(a)).toContain('type="excel workbook"');
+    // A large window gives the whole workbook, both sheets.
+    const whole = await composer.resolve(project.id, { kind: "file", path: "Schedules/Doors.xlsx" }, undefined, { ...small, perFileTokens: 50_000, totalTokens: 90_000, window: 200_000 });
+    expect(whole.truncated).toBe(false);
+    expect(whole.text).toContain('## Sheet "Notes" (1 row)');
+    expect(whole.text).toContain("| D-300 | Single swing | 1199 |");
+
+    const d = await composer.resolve(project.id, { kind: "file", path: "Specs/Fire.docx" }, undefined, small);
+    expect(d).toMatchObject({ format: "docx", truncated: true, limitTokens: 1000 });
+    expect(d.text).toHaveLength(4000);
+    expect(d.text.startsWith("# Fire strategy\n\nClause 1: doors")).toBe(true);
+    expect(attachmentModelText(d)).toMatch(/type="word document"[\s\S]*\(Cut at 4,000 of [\d,]+ characters\./);
+    // From disk: the reference keeps the whole text, so the cut is made again on send for the chosen model.
+    const up = await composer.officeUpload("Doors.xlsx", xlsx.toString("base64"), small);
+    expect(up.ref).toMatchObject({ kind: "text", origin: "xlsx", size: xlsx.length });
+    expect(up.ref.kind === "text" && up.ref.text).toBe(whole.text);
+    expect(up.attachment).toMatchObject({ kind: "text", format: "xlsx", origin: "xlsx", truncated: true, note: a.note });
   });
 });
 
