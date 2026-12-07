@@ -48,8 +48,8 @@ class ReferenceModel implements ProviderAdapter {
 }
 
 describe("the BIM eval set (evals/bim)", () => {
-  it("has 8 task groups of about 10 items, and is valid: every reference passes, an empty reply fails", () => {
-    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese"]);
+  it("has 9 task groups of about 10 items, and is valid: every reference passes, an empty reply fails", () => {
+    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines"]);
     for (const g of set.groups) expect(g.items.length).toBeGreaterThanOrEqual(8);
     expect(validateBimSet(set, new Set(specs.map((s) => s.name)))).toEqual([]);
   });
@@ -73,7 +73,7 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(results.every((r) => r.ttftMs !== undefined && r.outputTokens === 40)).toBe(true);
     const summary = summarizeBim(set, results);
     expect(summary).toMatchObject({ items: items.length, passed: items.length, score: 1, errors: 0 });
-    expect(summary.groups).toHaveLength(8);
+    expect(summary.groups).toHaveLength(9);
     // Tool items send tools; the others send none.
     expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(set.groups.find((g) => g.group === "tool-use")!.items.length);
 
@@ -91,7 +91,7 @@ describe("the BIM eval set (evals/bim)", () => {
     };
     const table = resultsTable(set, [run]);
     expect(table.split("\n")).toHaveLength(3);
-    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (78/78) |");
+    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (90/90) |");
   });
 
   it("reports an error as score 0 and keeps going", async () => {
