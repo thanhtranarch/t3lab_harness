@@ -54,7 +54,18 @@ export const AgentInstallRequestSchemas = {
   "agents.installCancel": z.object({ id }),
   /** UI only. Where npm and uv are, or null. */
   "agents.installTools": z.object({}).passthrough(),
+  /**
+   * UI only. Opens the agent's own sign-in page (`signInUrl`, a fixed address in the Core's list of
+   * known agents) in the system browser. It only opens the page: nothing is read, copied or signed in.
+   */
+  "agents.openSignIn": z.object({ id }),
 };
+
+/** agents.openSignIn: the page, and whether a browser was started (if not, the UI shows the address). */
+export interface AgentSignInOpen {
+  url: string;
+  opened: boolean;
+}
 
 export interface AgentInstallResults {
   "agents.install": AgentInstallJob;
@@ -62,4 +73,5 @@ export interface AgentInstallResults {
   "agents.installStatus": AgentInstallJob | null;
   "agents.installCancel": AgentInstallJob | null;
   "agents.installTools": AgentInstallTools;
+  "agents.openSignIn": AgentSignInOpen;
 }

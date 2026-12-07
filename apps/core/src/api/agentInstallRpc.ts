@@ -1,13 +1,15 @@
 /**
  * Install for known agents (agents.install, agents.installStatus, agents.installCancel,
  * agents.installTools). The UI starts one install and polls its status; installing every
- * missing agent is the UI starting them one after another.
+ * missing agent is the UI starting them one after another. agents.openSignIn opens the agent's
+ * own sign-in page in the system browser, and nothing else (docs/architecture.md 4.3 B rules 1-3).
  */
 import type { RpcError } from "@t3lab/protocol";
 import { InstallError, type AgentInstallService } from "../agents/install.js";
 import type { AgentRegistry } from "../agents/runtime.js";
+import { openInBrowser } from "../aps/auth.js";
 
-const METHODS = new Set(["agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools"]);
+const METHODS = new Set(["agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn"]);
 export const isAgentInstallRpc = (m: string) => METHODS.has(m);
 
 export class AgentInstallRpcError extends Error {
@@ -19,9 +21,31 @@ export class AgentInstallRpcError extends Error {
 export interface AgentInstallDeps {
   agentInstall?: AgentInstallService;
   agents: AgentRegistry;
+  /** Opens a page in the system browser (tests pass a fake). */
+  openUrl?: (url: string) => boolean;
+}
+
+/** Only an https page is opened: never a file, a custom scheme or an address with a user name. */
+export function safeSignInUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function agentInstallRpc(d: AgentInstallDeps, method: string, p: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+  if (method === "agents.openSignIn") {
+    const id = String(p.id ?? "");
+    const a = d.agents.descriptor(id);
+    if (!a) throw new AgentInstallRpcError("not_found", `Unknown agent: ${id}`);
+    const url = safeSignInUrl(a.signInUrl);
+    if (!url) throw new AgentInstallRpcError("bad_request", `${a.name} has no sign-in page to open`);
+    // Opens the vendor's page and returns. The Core never reads, copies or relays what happens there.
+    return { url, opened: (d.openUrl ?? openInBrowser)(url) };
+  }
   const svc = d.agentInstall;
   if (!svc) throw new AgentInstallRpcError("internal", "not available");
   if (method === "agents.installTools") return svc.tools();

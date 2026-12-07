@@ -46,6 +46,7 @@ import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
+import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -759,6 +760,8 @@ export const RequestSchemas = {
   ...AgentInstallRequestSchemas,
   /** The project menu: open the folder in a program, project scripts (projectMenu.ts). */
   ...ProjectMenuRequestSchemas,
+  /** The `t3lab` CLI on PATH, and Add to PATH for the current user (cliPath.ts). */
+  ...CliPathRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -808,7 +811,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, CliPathResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

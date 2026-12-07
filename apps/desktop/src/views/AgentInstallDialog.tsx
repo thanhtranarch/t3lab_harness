@@ -79,8 +79,10 @@ export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescr
   );
 }
 
-export function AgentInstallDialog({ agents, onClose, onJob, onInstalled }: {
+export function AgentInstallDialog({ agents, stopOnError, onClose, onJob, onInstalled }: {
   agents: AgentDescriptor[];
+  /** Install all: the first agent that fails or is cancelled stops the rest (they show "Not started"). */
+  stopOnError?: boolean;
   onClose: () => void;
   /** Every job update, for the rows behind the dialog. */
   onJob?: (id: string, job: AgentInstallJob) => void;
@@ -115,7 +117,7 @@ export function AgentInstallDialog({ agents, onClose, onJob, onInstalled }: {
       setLogFor(id);
       onJob?.(id, job);
       if (job.state !== "running" && job.agent) onInstalled?.(job.agent);
-    });
+    }, { stopOnError: !!stopOnError });
     run.current = r;
     void r.done.finally(() => {
       run.current = undefined;
@@ -149,6 +151,7 @@ export function AgentInstallDialog({ agents, onClose, onJob, onInstalled }: {
         </div>
         <div className="proj-dialog-foot">
           {phase === "finished" && <span className="t3-muted">{t("ainst.summary", { ok: Object.values(jobs).filter((j) => j.state === "done").length, count: ready.length })}</span>}
+          {phase === "finished" && stopOnError && Object.values(jobs).some((j) => j.state === "failed") && Object.keys(jobs).length < ready.length && <span className="t3-muted">{t("ainst.stopped")}</span>}
           <span className="grow" />
           {phase === "ready" && (
             <>

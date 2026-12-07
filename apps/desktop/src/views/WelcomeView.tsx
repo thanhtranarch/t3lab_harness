@@ -1,4 +1,4 @@
-import type { AgentDescriptor, HostAddinStatus, PairingCode, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
+import type { AgentDescriptor, CliPathStatus, HostAddinStatus, PairingCode, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -7,7 +7,7 @@ import { useViewActive, useViewShown } from "../core/viewActive";
 import { useT } from "../i18n";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { requestAgentFocus } from "./agentGroups";
-import { AgentsRow, BimRow, DiscoveryList, PhoneSteps, Row, ScanLine, WelcomeFooter, WelcomeHead, addFolders, canStart, needsNotice, startsChecked, type FolderState } from "./WelcomeParts";
+import { AgentsRow, BimRow, CliRow, DiscoveryList, PhoneSteps, Row, ScanLine, WelcomeFooter, WelcomeHead, addFolders, canStart, needsNotice, startsChecked, type FolderState, type SignInState } from "./WelcomeParts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -78,6 +78,33 @@ function ProjectsRow() {
       )}
     </Row>
   );
+}
+
+/** The `t3lab` CLI on PATH, and Add to PATH for the current user (Windows, no admin). */
+function CliPathRow() {
+  const core = useCore();
+  const policy = usePolicy();
+  const [status, setStatus] = useState<CliPathStatus>();
+  const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);
+  const [error, setError] = useState<string>();
+  const load = useCallback(() => void core.call("cli.pathStatus", {}).then(setStatus, () => {}), [core]);
+  useEffect(load, [load]);
+  // Back from Settings (a policy or CLI change): read it again.
+  useViewShown(load);
+  const add = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setStatus(await core.call("cli.addToPath", {}));
+      setAdded(true);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <CliRow status={status} policy={policy} busy={busy} added={added} {...(error ? { error } : {})} onAdd={() => void add()} />;
 }
 
 function PhoneRow() {
@@ -180,7 +207,8 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
   const [asking, setAsking] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [installing, setInstalling] = useState<AgentDescriptor[]>();
+  const [installing, setInstalling] = useState<{ agents: AgentDescriptor[]; all: boolean }>();
+  const [signIns, setSignIns] = useState<Record<string, SignInState>>({});
 
   const load = useCallback(() => {
     void core.call("agents.list", {}).then(setAgents, () => setAgents((a) => a ?? []));
@@ -205,6 +233,13 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     setBusyId(a.id);
     core.call("agents.setEnabled", { id: a.id, enabled: true }).then(replace, (e: unknown) => setError(a.id, message(e))).finally(() => setBusyId(undefined));
   };
+  // Opens the vendor's own sign-in page in the system browser. Nothing comes back but whether it opened.
+  const openSignIn = (a: AgentDescriptor) => {
+    core.call("agents.openSignIn", { id: a.id }).then(
+      (r) => setSignIns((s) => ({ ...s, [a.id]: { opened: r.opened, url: r.url } })),
+      (e: unknown) => setSignIns((s) => ({ ...s, [a.id]: { error: message(e) } })),
+    );
+  };
   const openAgents = (id?: string) => {
     if (id) requestAgentFocus(id);
     openSection(setView, "connections", "agents");
@@ -224,11 +259,13 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         <WelcomeHead {...(hostName ? { hostName } : {})} />
 
         <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
-          {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors}
+          {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}
           onAddModel={() => setView("models")} onDetails={openAgents} onTurnOn={turnOn}
           onTurnedOn={(a) => { replace(a); setAsking(undefined); }} onCancelAsk={() => setAsking(undefined)}
-          onInstall={(a) => setInstalling([a])} onSetUp={openAgents} onAddCommand={() => openAgents()} />
+          onInstall={(a) => setInstalling({ agents: [a], all: false })} onInstallAll={(list) => setInstalling({ agents: list, all: true })}
+          onSetUp={openAgents} onSignIn={openSignIn} onAddCommand={() => openAgents()} />
         <BimRow hosts={hosts} onSetUp={() => openSection(setView, "connections", "addins")} />
+        <CliPathRow />
         <ProjectsRow />
         <PhoneRow />
       </div>
@@ -236,7 +273,7 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
       <WelcomeFooter ready={ready} onStart={() => void finish()} onSkip={() => void finish()} />
 
       {installing && (
-        <AgentInstallDialog agents={installing} onClose={() => setInstalling(undefined)} onInstalled={replace} />
+        <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} />
       )}
     </main>
   );
