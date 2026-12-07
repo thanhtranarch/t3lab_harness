@@ -21,6 +21,7 @@ details. Open an appendix only when you work on that task.
 | Appendix D | Welcome screen and project menu (T43–T47) |
 | Appendix E | Artifacts: design and task cards A01–A20 (E.8.2), questions QA1–QA6 |
 | Appendix F | Web chats without their apps: what the vendor terms allow, the connector design (T49) |
+| Appendix G | Install without admin and without download warnings: what T3 Code does, signing options, plan (T51) — being written |
 
 | Mark | Meaning |
 |---|---|
@@ -58,10 +59,11 @@ details. Open an appendix only when you work on that task.
   Phụ lục A.
 - **Đã xong, đang ở draft PR #45:** `subagents_run` (mở nhiều agent cùng lúc), 3 check point trên
   site, kế hoạch BIM (nay là Phụ lục B), phần Core của màn hình chào ("Find my projects"), kiểu dữ
-  liệu của project menu, nghiên cứu Tekla (Phụ lục C.2).
+  liệu của project menu, nghiên cứu Tekla (Phụ lục C.2), **màn hình chào (welcome screen) đầy
+  đủ** (T43, T44) và **project menu** (tên PC, mở thư mục bằng File Explorer / VS Code / terminal,
+  project scripts) (T45–T47).
 - **Đã build và test trên branch local (chưa push):** Wave 1 — audit log model (T01), đọc Excel
-  (T02), 8 skill theo bộ môn (T03), nhóm eval "disciplines" (T04), ghi XLSX (T05); giao diện màn
-  hình chào (T44); project menu Core và UI (T46, T47).
+  (T02), 8 skill theo bộ môn (T03), nhóm eval "disciplines" (T04), ghi XLSX (T05).
 - **Artifacts giống Claude:** thiết kế xong (T48, Phụ lục E): 6 loại (markdown, code, csv, svg,
   mermaid, html), chạy trong frame cách ly (sandbox), 20 task A01–A20. Chờ owner trả lời QA1–QA6
   rồi build wave A (A01–A05).
@@ -71,11 +73,13 @@ details. Open an appendix only when you work on that task.
   (remote MCP) cho claude.ai và ChatGPT: chat trên web bằng gói của mình, web gọi tool Revit/PDF/Excel
   của Harness — đang thiết kế (T49); (3) "Sign in with ChatGPT" chính thức của OpenAI — chờ quyết định
   open source (T50).
+- **Cài không cần quyền admin, tải từ web không bị cảnh báo (yêu cầu mới, Phụ lục G):** đang
+  nghiên cứu cách T3 Code deploy và các cách ký code (code signing) cho SmartScreen (T51).
 - **Owner cần quyết (mục 4):** push Wave 1 thành 5 draft PR? Khi nào release Revit add-in 1.2.0?
   "Teams + tasks" nghĩa là gì? Mỗi nhóm dùng phần mềm nào? Có tạo repo Tekla không? Artifacts
   QA1–QA6. Web chats QW1 (connector hay model) và QW2 (open source hay thương mại).
-- **Làm tiếp (mục 5):** merge T44, T46, T47 vào PR #45 → Artifacts wave A → thiết kế web chats
-  (T49) → Wave 1 PR → giai đoạn 1.
+- **Làm tiếp (mục 5):** Artifacts wave A → thiết kế web chats (T49) và deploy (T51) → Wave 1 PR →
+  giai đoạn 1.
 
 ## 1. Goal
 
@@ -100,10 +104,11 @@ same host contract (Appendix B.4.4).
 
 | Area | Status | Tasks | Next |
 |---|---|---|---|
+| Install without admin, no download warning | ✅ per-user installer · ⬜ code signing · 🟡 plan | T51 | Appendix G |
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit; code signing |
 | Subagents (`subagents_run`) | 🟢 PR #45 | T41 | Owner review, then T13 |
-| Welcome screen (first run) | 🟢 Core in PR #45 · 🔵 UI | T43, T44 | Merge T44 into PR #45 |
-| Project menu (PC name, Open in, project scripts) | 🟢 types in PR #45 · 🔵 Core and UI | T45–T47 | Merge T46, T47 into PR #45 |
+| Welcome screen (first run) | 🟢 PR #45 | T43, T44 | Owner review |
+| Project menu (PC name, Open in, project scripts) | 🟢 PR #45 | T45–T47 | Owner test of the script commands on a real Windows PC |
 | Artifacts (as in Claude) | 🟢 design (Appendix E) · ⬜ build | T48, A01–A20 | QA1–QA6, then wave A (A01–A05) |
 | Disciplines (CnS, ARC, MEP, Prefab) | 🔵 skills and evals · ⬜ profiles | T03, T04, T07–T09 | Decision D1, then T07 |
 | Approval | ✅ engine · ⏸ Revit writes need add-in 1.2.0 | T12, T13, T26–T28 | Q3 |
@@ -125,7 +130,8 @@ same host contract (Appendix B.4.4).
 
 | Commit | Task | What |
 |---|---|---|
-| — | T48 | One roadmap: this file. `docs/plan-bim-focus.md`, `docs/sketchup-archicad.md`, `docs/architecture.md` §12.2, the Tekla note (T38) and the artifacts design (T48) moved into it. |
+| a45f0f3, 206424d, de19e53 | T44, T46, T47 | Merged: welcome screen UI (d08c52e), project menu Core (abc5bcd) and UI (45fa92f). The UI now checks the Core's exact policy message. |
+| 5f02fc1 | T48 | One roadmap: this file. `docs/plan-bim-focus.md`, `docs/sketchup-archicad.md`, `docs/architecture.md` §12.2, the Tekla note (T38) and the artifacts design (T48) moved into it. |
 | ac6b3c5 | T43 | `cleanRemote` also drops the query and fragment of a git remote URL (no tokens in "Find my projects"). |
 | 1189289, a9fc2f2 | T43 | `project.discover` ("Find my projects"): reads the Claude Code and Codex session history on this PC for project folders and their git remote only, within fixed limits. |
 | 0c579f8 | T45 | Project menu protocol types: openers (File Explorer, VS Code, terminal), project scripts, limits and rules. |
@@ -135,7 +141,7 @@ same host contract (Appendix B.4.4).
 | 5a7c5b4 | T42 | Site: three check points under the hero. |
 | 4b83b18 | T41 | Hub tool `subagents_run`: 1–6 agents at once, each on its own task, in fresh child chats with isolated writes; compact row in the chat. |
 
-Tests run for these: `projectDiscover`, `uiLanguage` and `devices` pass (40 tests); typecheck passes.
+Checks after the merge of T44, T46 and T47: typecheck passes; desktop 403 tests, protocol 252 tests and the related Core tests (`projectMenu`, `projectDiscover`, `uiLanguage`, `devices`, `v1Scopes`, `hub`: 91) pass.
 
 ### 3.2 2026-12-07 — built on local branches, not pushed
 
@@ -148,9 +154,6 @@ Tests run for these: `projectDiscover`, `uiLanguage` and `devices` pass (40 test
 | T05 | `claude/bim-t05-xlsx-writer` | ac20a09 | `apps/core/src/reports/xlsx.ts`: `writeXlsx` (several sheets, bold header, numbers as numbers). |
 | T38 | `claude/bim-t38-tekla-research` | ff59154 | Tekla research. Its text is now Appendix C.2, so this branch needs no PR. |
 | T48 | `claude/artifacts-design` | 732e464 | Artifacts design. Its text is now Appendix E, so this branch needs no PR. |
-| T44 | `claude/welcome-ui` | d08c52e | Welcome screen UI (Appendix D.1): agents, BIM programs, Find my projects, phone pairing, Start; reopen from Settings → General; English and Vietnamese. 24 new tests. |
-| T46 | `claude/project-menu-core` | abc5bcd | Project menu Core (Appendix D.2): open the project folder in File Explorer, VS Code or a terminal; project scripts in `project-scripts.json`, run in a new terminal window; `userTools` policy. 18 new tests. |
-| T47 | `claude/project-menu-ui` | 45fa92f | Project menu UI (Appendix D.2): the folder chip in the title bar opens the menu. 18 new tests. |
 
 Wave 1 (T01–T05, T38) was merged together on a test branch and checked: typecheck passes; the
 eval check says "90 items in 9 groups"; protocol 261 tests pass; Core 1008 pass. The only failures
@@ -195,13 +198,12 @@ Most urgent first. Full text of Q1–Q8: Appendix B.9.
 
 ## 5. Next steps, in order
 
-1. **Merge T44, T46, T47** into the working branch: review, run the checks, take a screenshot of
-   the welcome screen, push to PR #45. Check that the UI's "policy off" message matches the
-   Core's error text.
+1. **Owner test** of the welcome screen and the project menu on a real Windows PC (the script
+   commands with Windows Terminal and with Command Prompt, Appendix D.2).
 2. **Artifacts wave A** (Appendix E.8.3): A01–A05 share no file. A04 starts with a spike in a real
    WebView2; if the spike fails, A04 stops and asks. Best after QA1–QA6.
-3. **T49 web chats design** (fable, running): connector route for claude.ai and ChatGPT, then build
-   tasks W01…
+3. **T49 web chats design** and **T51 deploy plan** (fable, running): then build tasks W01… and
+   D01…
 4. **After D1:** push T01–T05 as draft PRs; then T06 (haiku): set T01–T05 to ✅ here, add their
    CHANGELOG lines, and fix the four stale points of Appendix B.3.
 5. **Phase 1, can start now:** T07 (discipline schema) → T08 → T09.
@@ -213,7 +215,7 @@ Most urgent first. Full text of Q1–Q8: Appendix B.9.
 
 | Phase | Until | Goal | Done when (details in Appendix B.6) | Status |
 |---|---|---|---|---|
-| Now | 2026-12 | First run and project tools: welcome screen, project menu, artifacts phase 1 | T43–T47 merged; artifacts phase 1 done (Appendix E.7) | 🟡 |
+| Now | 2026-12 | First run and project tools: welcome screen, project menu, artifacts phase 1; plans for web chats and signed installs | T43–T47 in PR #45 (done); artifacts phase 1 done (Appendix E.7); T49 and T51 written | 🟡 |
 | 1 | 2026-12-21 | "The gateway can show its work": audit log, Excel read and write, discipline profiles and skills, discipline evals, docs in line with the code, Tekla research | (a) one day's audit log as CSV with every Revit write and its approval; (b) "read `doors.xlsx` …" works in a chat; (c) `pnpm eval:bim --check` passes with 90 items; (d) 2 real rows in `RESULTS.md` | 🔵 wave 1 built |
 | 2 | 2027-01-18 | "Four teams, one model, one task list": one agent per discipline, issues as tasks, Excel and Teams out, review guide, Labs switch, Tekla in the catalogue | `/discipline-review` gives one issue list with a discipline on each row; 10 issues assigned, exported and posted in under 5 minutes; Revit 1.2.0 pinned and tested | ⬜ |
 | 3 | later | "The gateway works while you sleep": scheduled checks that wait for answers, scenario evals, BCF import, project file, review before apply for AutoCAD, SketchUp, Archicad and Tekla | A nightly check leaves questions in one list by morning | ⬜ |
@@ -268,13 +270,14 @@ mechanical, sonnet = normal feature work, opus/fable = design-heavy.
 | T41 | Hub tool `subagents_run` and its chat row | — | — | — | 🟢 | PR #45 | Appendix A.1, row "Subagents" |
 | T42 | Site: three check points under the hero | — | — | — | 🟢 | PR #45 | — |
 | T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | 🟢 | PR #45 | D.1 |
-| T44 | Welcome screen: UI | Now | sonnet | T43 | 🔵 | `claude/welcome-ui` | D.1 |
+| T44 | Welcome screen: UI | Now | sonnet | T43 | 🟢 | PR #45 | D.1 |
 | T45 | Project menu: protocol types | Now | — | — | 🟢 | PR #45 | D.2 |
-| T46 | Project menu: Core RPCs | Now | sonnet | T45 | 🔵 | `claude/project-menu-core` | D.2 |
-| T47 | Project menu: UI | Now | sonnet | T45 | 🔵 | `claude/project-menu-ui` | D.2 |
+| T46 | Project menu: Core RPCs | Now | sonnet | T45 | 🟢 | PR #45 | D.2 |
+| T47 | Project menu: UI | Now | sonnet | T45 | 🟢 | PR #45 | D.2 |
 | T48 | Artifacts: design and task list | Now | fable | — | 🟢 Appendix E | PR #45 | E |
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | 🟡 | `claude/web-chats-design` | F |
 | T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | QW2, OpenAI registration | ⏸ QW2 | — | F |
+| T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | 🟡 | `claude/deploy-plan` | G |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | E.8.2 |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | E.8.2 |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | E.8.2 |

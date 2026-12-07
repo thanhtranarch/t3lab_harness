@@ -1,4 +1,4 @@
-import { policyAllowsUserTools, PROJECT_SCRIPT_LIMITS, type ProjectOpener, type ProjectOpenerId, type ProjectScript } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, policyAllowsUserTools, PROJECT_SCRIPT_LIMITS, type ProjectOpener, type ProjectOpenerId, type ProjectScript } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
@@ -220,7 +220,8 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
   const scriptsOff = policyOff || (policy ? !policyAllowsUserTools(policy.policy) : false);
   const fail = useCallback((e: unknown) => {
     const text = messageOf(e);
-    if (/polic/i.test(text)) setPolicyOff(true);
+    // The Core refuses saving and running scripts with this exact text when the IT policy turns them off.
+    if (text.includes(POLICY_OFF_MESSAGE)) setPolicyOff(true);
     return text;
   }, []);
 
