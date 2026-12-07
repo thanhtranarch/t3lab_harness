@@ -14,7 +14,7 @@ feature work, opus/fable = design-heavy.
 | T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
 | T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | 🟢 | `claude/bim-t06-docs-sync`, [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | 🟢 | `claude/bim-t07-discipline-schema`, [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | [B.7.3](b-task-cards.md) |
-| T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | 🟡 | `claude/bim-t08-discipline-store` | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
@@ -22,7 +22,7 @@ feature work, opus/fable = design-heavy.
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟡 | `claude/bim-t16-issues-tasks` | [B.7.3](b-task-cards.md) |
 | T17 | `issues.add` tool for agents | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T18 | Issues board view | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T19 | Excel export tool and report format | 2 | sonnet | T05 | 🟢 | `claude/bim-t19-excel-export`, [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | [B.7.3](b-task-cards.md) |
@@ -32,8 +32,8 @@ feature work, opus/fable = design-heavy.
 | T23 | Teams webhook sender and settings | 2 | sonnet | T22, Q1 | ⏸ Q1 | — | [B.7.3](b-task-cards.md) |
 | T24 | Teams in the UI | 2 | sonnet | T23 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | 🟢 | `claude/bim-t25-who-on-events`, [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) (on #60) | [B.7.3](b-task-cards.md) |
-| T26 | Overlap of open change sets | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T27 | Review guide for change sets (pure) | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T26 | Overlap of open change sets | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
+| T27 | Review guide for change sets (pure) | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
 | T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T29 | Discipline check packs in project checks | 2 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T30 | Eval baseline compare | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -59,9 +59,9 @@ feature work, opus/fable = design-heavy.
 | T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
-| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
-| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
-| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
+| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
+| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
@@ -70,7 +70,7 @@ feature work, opus/fable = design-heavy.
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A04 | Artifacts: frame shell in the Core + WebView proof | Now | opus/fable | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A05 | Artifacts: frame theme values (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
-| A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | 🟡 | `claude/artifacts-a06-core` | [E.8.2](e-artifacts.md) |
 | A07 | Artifacts: RPC, route wiring and device scopes | Now | sonnet | A04, A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A08 | Artifacts: `ArtifactFrame` component | Now | sonnet | A01, A04, A05 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | ⬜ | — | [E.8.2](e-artifacts.md) |
@@ -87,7 +87,7 @@ feature work, opus/fable = design-heavy.
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | QW3, QW4 | ⏸ QW3, QW4 | — | [F.10.2](f-web-chats.md) |
 | W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
-| W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | 🟡 | `claude/web-w03-oauth` | [F.10.2](f-web-chats.md) |
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | ⬜ | — | [F.10.2](f-web-chats.md) |
