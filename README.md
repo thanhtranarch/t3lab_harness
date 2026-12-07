@@ -467,7 +467,7 @@ Put MCP servers in `mcp.json` in the data folder (`%LOCALAPPDATA%\T3Lab\Harness\
 
 A tool runs without asking only if the server marks it `readOnlyHint` or you list it in `trustedReadTools`. Every other tool asks first: allow once, allow for this chat, or deny.
 
-## T3Lab MCP servers (Revit, AutoCAD, SketchUp, Archicad)
+## T3Lab MCP servers (Revit, AutoCAD, SketchUp, Archicad, Tekla)
 
 Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small built-in catalogue (`apps/core/src/tools/catalogEntries.ts`, data only):
 
@@ -477,8 +477,9 @@ Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small bui
 | T3Lab CAD MCP ([t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad)) | `t3lab-autocad` | AutoCAD / Civil 3D 2022–2027 with its add-in | `%APPDATA%\T3LabCAD\bridge.py` |
 | T3Lab SketchUp MCP ([t3lab_mcp-sketchup](https://github.com/thanhtranarch/t3lab_mcp-sketchup)), **not released yet** | `t3lab-sketchup` | SketchUp for Windows with the T3Lab SketchUp extension (`.rbz`, Extension Manager) | `%APPDATA%\T3LabSketchUp\bridge.py` |
 | T3Lab Archicad MCP ([t3lab_mcp-archicad](https://github.com/thanhtranarch/t3lab_mcp-archicad)), **not released yet** | `t3lab-archicad` | Archicad for Windows with the Tapir add-on (Add-On Manager) and the T3Lab bridge | `%APPDATA%\T3LabArchicad\bridge.py` |
+| T3Lab Tekla MCP ([t3lab_mcp-tekla](https://github.com/thanhtranarch/t3lab_mcp-tekla)), **not released yet** | `t3lab-tekla` | Tekla Structures 2023–2026; nothing inside Tekla: the bridge starts the T3Lab agent (`T3LabTekla.exe`) beside it | `%APPDATA%\T3LabTekla\bridge.py` |
 
-SketchUp and Archicad are listed as **Not released yet**: their repositories have no release, so the row shows what is coming (the bridge, and the part inside the program, which the user installs there) and no install command. A development build of the bridge in that folder, or one chosen with "Bridge elsewhere", still connects. Their tools follow the same rules as Revit and AutoCAD: read tools run at once, tools that change the open model wait for approval, and agents draw in the open model, never by writing SKP or PLN files. Research and the plan for the two repositories: [docs/sketchup-archicad.md](docs/sketchup-archicad.md).
+SketchUp, Archicad and Tekla are listed as **Not released yet**: their repositories have no release, so the row shows what is coming (the bridge, and the part inside the program, which the user installs there) and no install command. A development build of the bridge in that folder, or one chosen with "Bridge elsewhere", still connects. Their tools follow the same rules as Revit and AutoCAD: read tools run at once, tools that change the open model wait for approval, and agents draw in the open model, never by writing SKP, PLN or Tekla model files. Research and the plan for the two repositories: [docs/sketchup-archicad.md](docs/sketchup-archicad.md).
 
 - **Install** in Connections → Revit and AutoCAD add-ins (the pinned release, SHA-256 checked), or with each server's own installer; the row shows the command from its README with a Copy button. The native assistant does not need this entry: the Core talks to the add-ins directly. Connect it here to give external agents the add-in's own `bridge.py`.
 - **Detection is passive:** it looks for the bridge file and a Python (the Revit add-in's embedded `%APPDATA%\T3LabRevit\python\python.exe` first; then `py -3`, `python`, `python3` on PATH, Store aliases last) and runs nothing. States: Not installed, Ready to connect, Connected (with tool count), Error; on Linux and macOS, Windows only.

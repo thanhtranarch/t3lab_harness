@@ -3,7 +3,7 @@
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
  * - Bridge entries (T3Lab Revit MCP, T3Lab CAD MCP) are installed by their own installers;
- *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP and T3Lab Archicad MCP
+ *   the app finds the bridge and a Python and connects. T3Lab SketchUp MCP, T3Lab Archicad MCP and T3Lab Tekla MCP
  *   are bridge entries too, marked `planned` until their repositories publish a release.
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
  *   made by the bundled uv) or `npx` (an npm package installed by the bundled Node's npm). Each
@@ -239,6 +239,27 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     },
     hostPart: "The Tapir add-on (MIT, one build per Archicad version) in Archicad: Options → Add-On Manager, then restart Archicad. The bridge talks to Archicad's JSON API, which answers only on 127.0.0.1 (port 19723 and up), without a sign-in: while Archicad runs, any program on this PC can use it.",
     bridge: ["T3LabArchicad", "bridge.py"],
+    python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
+  {
+    id: "t3lab-tekla",
+    name: "T3Lab Tekla MCP",
+    publisher: "T3Lab",
+    description: "Reads and edits the model open in Tekla Structures: parts, bolts, welds, grids, phases, user properties, reports and drawings list.",
+    needs: "Tekla Structures 2023–2026 for Windows and the T3Lab Tekla bridge with its agent",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-tekla",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    planned: true,
+    install: {
+      command: "",
+      note: "Not released yet: thanhtranarch/t3lab_mcp-tekla has no release. When it has one, this entry gets its install command and the one-click install, like Revit and AutoCAD.",
+    },
+    hostPart: "Nothing to install inside Tekla Structures: the Open API works from outside the program. The bridge starts the T3Lab agent (T3LabTekla.exe, one build per Tekla version) next to the open model; it answers only on 127.0.0.1 (ports 48930–48938) and exits when Tekla closes.",
+    bridge: ["T3LabTekla", "bridge.py"],
     python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
     args: ["-I", "{bridge}"],
   },

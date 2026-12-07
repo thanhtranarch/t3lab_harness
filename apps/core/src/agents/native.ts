@@ -183,7 +183,7 @@ export function limitToolResults(messages: ChatMessage[], max: number): ChatMess
 }
 
 /**
- * The host drawing rule, when the run has tools that act on an open Revit, AutoCAD, SketchUp or
+ * The host drawing rule, when the run has tools that act on an open Revit, AutoCAD, SketchUp,
  * Archicad (the add-ins' servers and the catalogue's T3Lab bridges); "" otherwise.
  */
 export function hostDrawingRule(specs: { name: string }[]): string {

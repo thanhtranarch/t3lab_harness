@@ -1757,6 +1757,13 @@ and Tapir rather than a C++ add-on) are in `docs/sketchup-archicad.md`. When a r
 give the entry its install command and licence, drop `planned`, and, for the one-click install,
 add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and AutoCAD.
 
+**[DECISION, 2026-12-07] Tekla Structures: a third planned T3Lab bridge.** `thanhtranarch/t3lab_mcp-tekla`
+follows the same plan as SketchUp and Archicad: catalogue entry `t3lab-tekla`, `planned: true`, bridge
+`%APPDATA%\T3LabTekla\bridge.py`, and `t3lab-tekla` in `HOST_DRAWING_SERVERS`. Tekla's Open API works from
+outside the program, so nothing is installed inside Tekla: the bridge starts the T3Lab agent
+(`T3LabTekla.exe`, one build per Tekla version 2023–2026) beside the open model, on the T3Lab wire at
+127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0.
+
 **[DECISION, 2026-11-27] Built (v1): package entries, signing.** Package entries (runtime `uvx` or
 `npx`) are validated JSON (`CatalogFileSchema` in `catalogEntries.ts`), the built-in ones in
 `apps/core/src/tools/catalog/builtin.json`: Filesystem (`@modelcontextprotocol/server-filesystem`
