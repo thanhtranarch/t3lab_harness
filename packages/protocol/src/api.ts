@@ -14,6 +14,7 @@ import type { BusEvent } from "./events.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import { UiSettingsSchema, type UiSettings } from "./ui.js";
+import type { ProjectDiscovery } from "./welcome.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
@@ -162,6 +163,8 @@ export const RequestSchemas = {
   "project.update": z.object({ id: z.string(), name: z.string().min(1).max(120).optional(), instructions: z.string().max(20_000).optional(), rootFolder: z.string().max(1000).nullable().optional(), acceptFlagged: z.boolean().optional() }),
   /** Deletes a project with its knowledge bases and project memories; its chats stay, without a project. The last project cannot be deleted. Files on disk are not touched. */
   "project.delete": z.object({ id: z.string().min(1).max(100) }),
+  /** Welcome screen: the folders named in this PC's Claude Code and Codex session history, with their git remotes (welcome.ts). Reads only; adds nothing. */
+  "project.discover": z.object({}),
   "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
@@ -803,7 +806,7 @@ export interface ProviderAccount {
 }
 
 export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults {
-  "core.info": { version: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
+  "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
   "fallback.forget": { ok: boolean };
@@ -827,6 +830,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "project.create": Project;
   "project.update": Project;
   "project.delete": { ok: true };
+  "project.discover": ProjectDiscovery;
   "conversation.events": BusEvent[];
   "events.subscribe": { ok: true; replayed: number };
   "events.unsubscribe": { ok: true };

@@ -481,7 +481,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
   const toolHost = tools;
   // UI language and the agent's answer language (12.2), in ui.json; memory only in tests.
-  const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"));
+  const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"), () => store.listConversations().length > 0);
   // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
