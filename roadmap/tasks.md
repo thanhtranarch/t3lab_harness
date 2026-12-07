@@ -107,8 +107,8 @@ feature work, opus/fable = design-heavy.
 | D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
 | D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ⬜ | — | [G.6](g-deploy.md) |
-| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟡 | `claude/deploy-d08-d09-free-channels` | [G.6](g-deploy.md) |
-| D09 | Design: Store MSIX package | 3 | opus/fable | — | 🟡 | `claude/deploy-d08-d09-free-channels` | [G.6](g-deploy.md) |
+| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
+| D09 | Design: Store MSIX package | 3 | opus/fable | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
 | D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D09 | ⬜ | — | [G.6](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
