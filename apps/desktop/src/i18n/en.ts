@@ -3318,4 +3318,10 @@ export const en = {
     showAgain: "Show the welcome screen",
     showAgainHint: "Opens the first-run page again: agents, projects and phone pairing.",
   },
+  prov: {
+    back: "Back",
+    checking: "Checking…",
+    installing: "Installing…",
+    itOff: "Turned off by IT policy",
+  },
 };

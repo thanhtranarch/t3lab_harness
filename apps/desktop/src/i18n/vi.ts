@@ -3318,4 +3318,10 @@ export const vi: Catalogue = {
     showAgain: "Hiện màn hình chào mừng",
     showAgainHint: "Mở lại trang lần đầu: agent, dự án và ghép đôi điện thoại.",
   },
+  prov: {
+    back: "Quay lại",
+    checking: "Đang kiểm tra…",
+    installing: "Đang cài…",
+    itOff: "Bị tắt theo chính sách IT",
+  },
 };

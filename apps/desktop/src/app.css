@@ -1791,3 +1791,25 @@ body:has(.remote-pair) { overflow: auto; }
   .welcome-folder { grid-template-columns: minmax(0, 1fr); }
   .welcome-folder-meta { justify-content: flex-start; max-width: none; }
 }
+
+/* ListDetail: list + detail of Connections → Providers and → Agents (roadmap/h-providers.md H-8, H-9). */
+.ld { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--t3-sp-6); align-items: start; }
+.ld--narrow { grid-template-columns: minmax(0, 1fr); }
+.ld [hidden] { display: none; }
+.ld-list { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ld-group { display: grid; gap: var(--t3-sp-2); }
+.ld-group ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ld-row { display: flex; align-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-sm); }
+.ld-row:hover { background: var(--t3-surface-2); }
+.ld-row:has(.ld-main[aria-current="true"]) { background: var(--t3-surface-3); }
+.ld-main { display: flex; align-items: center; gap: var(--t3-sp-4); flex: 1; min-width: 0; padding: 6px 8px; border: 0; background: none; color: var(--t3-text); text-align: left; cursor: pointer; border-radius: var(--t3-r-sm); }
+.ld-main:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.ld-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
+.ld-text { display: grid; min-width: 0; }
+.ld-title, .ld-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-end { flex: none; padding-right: 8px; }
+.ld-footer { display: flex; gap: var(--t3-sp-3); }
+.ld-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
+.ld-detail-title { margin: 0; font-size: var(--t3-fs-md); font-weight: 600; }
+.ld-detail-title:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; border-radius: var(--t3-r-xs); }
+.ld-back { justify-self: start; }
