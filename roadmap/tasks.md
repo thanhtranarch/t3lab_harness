@@ -59,9 +59,9 @@ feature work, opus/fable = design-heavy.
 | T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
-| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
-| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
-| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | 🟡 | `claude/welcome-t54-t56` | [D.3](d-welcome-project-menu.md) |
+| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | 🟢 | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | [D.3](d-welcome-project-menu.md) |
+| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | 🟢 | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | [D.3](d-welcome-project-menu.md) |
+| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | 🟢 | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | [D.3](d-welcome-project-menu.md) |
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |

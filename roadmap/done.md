@@ -36,6 +36,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | T60 | 10 draft daily-work eval items (ARC, CnS, MEP, Prefab); local-model run guide. |
 | [#83](https://github.com/thanhtranarch/t3lab_harness/pull/83) | T26, T27 | Overlap warning before Apply; pure review guide for change sets. |
 | [#84](https://github.com/thanhtranarch/t3lab_harness/pull/84) | A04 | Artifact frame shell, CSP and headers; Chromium sandbox checks; WebView2 steps in the PR (on #69). |
+| [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | T54, T55, T56 | Welcome page: Open sign-in page, Install all, `t3lab` on the user PATH. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
