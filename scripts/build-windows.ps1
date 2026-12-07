@@ -28,6 +28,14 @@
   then checked with Get-AuthenticodeSignature. scripts/new-signing-certificate.ps1 makes a free
   self-signed certificate for testing and for PCs your company manages (docs/release.md).
 
+.PARAMETER SignCommand
+  Authenticode-sign the build with any signing tool your certificate authority gives you (cloud signing,
+  a token tool): its command line, with %1 where the file goes. It becomes Tauri's signCommand (through
+  scripts/signing.mjs, mode "command"), which signs the same files as -CertificateThumbprint. The tool
+  reads its own credentials from its own environment variables; never put a password or key in the
+  command. Cannot be combined with -CertificateThumbprint. The check after the build accepts any valid
+  signer and prints its subject.
+
 .PARAMETER TimestampUrl
   The RFC 3161 time-stamp server used with -CertificateThumbprint. Default http://timestamp.digicert.com.
 
@@ -52,6 +60,8 @@
 .EXAMPLE
   pwsh -File scripts/build-windows.ps1 -Msi -CertificateThumbprint 0123456789ABCDEF0123456789ABCDEF01234567
 .EXAMPLE
+  pwsh -File scripts/build-windows.ps1 -Msi -SignCommand '"C:\Program Files\Vendor\signer.exe" sign --file %1'
+.EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Msi
 #>
 [CmdletBinding()]
@@ -59,6 +69,7 @@ param(
   [switch]$Portable,
   [switch]$Msi,
   [string]$CertificateThumbprint = "",
+  [string]$SignCommand = "",
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$UpdateUrl = $env:T3LAB_UPDATE_URL,
   [switch]$NoUpdater
@@ -152,7 +163,26 @@ if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
 
 # Optional Authenticode signing with a certificate in the user's store (no .pfx file, no password here).
 $SignConfig = $null
-if ($CertificateThumbprint) {
+$SignMode = $null
+if ($CertificateThumbprint -and $SignCommand) {
+  Write-Bad "-SignCommand and -CertificateThumbprint cannot be used together. Pass one of them."
+}
+elseif ($SignCommand) {
+  # scripts/signing.mjs splits the command and writes Tauri's signCommand overlay (tested in
+  # scripts/test/signing.test.mjs). The command is not printed: only the tool reads its credentials.
+  if ($SignCommand -notmatch "%1") { Write-Bad "-SignCommand has no %1 (where the file goes), for example: -SignCommand 'mytool sign --file %1'." }
+  elseif ($nodeVersion) {
+    $SignConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-signing-$PID.conf.json"
+    $env:T3LAB_SIGN_COMMAND = $SignCommand
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $signOut = & node (Join-Path $Repo "scripts\signing.mjs") config --out $SignConfig 2>&1; $signCode = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $saved; Remove-Item Env:\T3LAB_SIGN_COMMAND -ErrorAction SilentlyContinue }
+    if ($signCode -ne 0) { Write-Bad "-SignCommand: $((@($signOut) -join ' ').Trim())"; $SignConfig = $null }
+    else { $SignMode = "command"; Write-Ok "Signing with -SignCommand (Tauri signCommand); the check after the build prints the signer" }
+  }
+}
+elseif ($CertificateThumbprint) {
   $thumb = ($CertificateThumbprint -replace "\s", "").ToUpperInvariant()
   if ($thumb -notmatch "^[0-9A-F]{40}$") { Write-Bad "-CertificateThumbprint must be the 40 hex characters of the certificate's SHA-1 thumbprint." }
   else {
@@ -165,6 +195,7 @@ if ($CertificateThumbprint) {
       $SignConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-signing-$PID.conf.json"
       $overlay = @{ bundle = @{ windows = @{ certificateThumbprint = $thumb; digestAlgorithm = "sha256"; timestampUrl = $TimestampUrl; tsp = $true } } }
       [System.IO.File]::WriteAllText($SignConfig, ($overlay | ConvertTo-Json -Depth 5))
+      $SignMode = "thumbprint"
       Write-Ok "Signing with $($cert.Subject) ($thumb), valid until $($cert.NotAfter.ToString('yyyy-MM-dd')), time stamp $TimestampUrl"
     }
   }
@@ -278,8 +309,15 @@ if ($SignConfig) {
   foreach ($f in $signed) {
     $sig = Get-AuthenticodeSignature -FilePath $f
     if ($sig.Status -eq "NotSigned" -or -not $sig.SignerCertificate) { throw "$f is not signed." }
-    if ($sig.SignerCertificate.Thumbprint -ne $thumb) { throw "$f is signed by $($sig.SignerCertificate.Thumbprint), not $thumb." }
     $ts = if ($sig.TimeStamperCertificate) { "time-stamped" } else { "NOT time-stamped" }
+    $subject = $sig.SignerCertificate.Subject
+    if ($SignMode -eq "command") {
+      # No thumbprint to compare: any valid signer is accepted, and its subject is printed.
+      if ($sig.Status -ne "Valid") { throw "$f is signed by $subject but its signature is $($sig.Status), not Valid." }
+      Write-Ok "$(Split-Path $f -Leaf): Valid, $ts, signer $subject"
+      continue
+    }
+    if ($sig.SignerCertificate.Thumbprint -ne $thumb) { throw "$f is signed by $($sig.SignerCertificate.Thumbprint), not $thumb." }
     if ($sig.Status -eq "Valid") { Write-Ok "$(Split-Path $f -Leaf): Valid, $ts" }
     else { Write-Note "$(Split-Path $f -Leaf): signed and $ts, status $($sig.Status) (a self-signed certificate is not trusted until it is in Trusted Root and Trusted Publishers)" }
   }

@@ -226,13 +226,13 @@ public URL of the folder.
 
 Without signing secrets the build works and is **unsigned**: the workflow summary says
 "unsigned: SmartScreen will warn", the download page tells users how to get past the warning, and
-nothing else changes. With one of the two set-ups below, CI signs, before anything is packaged:
+nothing else changes. With one of the three set-ups below, CI signs, before anything is packaged:
 
 - the app exe, the NSIS uninstaller and the NSIS installer (by Tauri, from the config that
   `scripts/signing.mjs config` writes);
 
 and then checks with `Get-AuthenticodeSignature` that each one is `Valid`, or fails. The bundled
-Node and uv keep their own vendor signatures. Set **one** of the two; both, or half of one, fails the
+Node and uv keep their own vendor signatures. Set **one** of the three; two, or half of one, fails the
 build at the start (`scripts/signing.mjs mode`, tests in `scripts/test/signing.test.mjs`).
 **Never commit a certificate** (`*.pfx` and `*.p12` are in `.gitignore`).
 
@@ -277,6 +277,16 @@ MIT, published 2026-10-18) and Tauri runs it through `bundle.windows.signCommand
 notation: `artifact-signing-cli -e <endpoint> -a <account> -c <profile> -d "T3Lab Harness" %1`.
 The tool needs .NET, the Azure CLI and signtool, which the `windows-latest` runner has.
 
+**(c) Any signing command** (a CA's cloud signing tool or token tool): `T3LAB_SIGN_COMMAND` is the
+tool's command line with `%1` where the file goes, for example
+`"C:\Program Files\Vendor\signer.exe" sign --file %1` (double quotes group a word). It becomes
+Tauri's `bundle.windows.signCommand` in object form (`cmd` and `args`, `%1` kept), and
+`scripts/signing.mjs sign` runs it once per extra file. A command without `%1`, or set together with
+(a) or (b), fails at the start. On the release PC: `scripts/build-windows.ps1 -SignCommand "<command
+with %1>"` (not together with `-CertificateThumbprint`); the check after the build accepts any valid
+signer and prints its subject. The tool reads its own credentials from its own environment
+variables: never put a password or key in the command (the script does not print it).
+
 **Checked against Tauri's guide (v2.tauri.app/distribute/sign/windows, 2026-11-27):** the keys
 `certificateThumbprint`, `digestAlgorithm`, `timestampUrl`; the PFX import into
 `Cert:\CurrentUser\My` with `certutil -decode` and `Import-PfxCertificate`; `signCommand` with `%1`
@@ -312,9 +322,8 @@ were not verified.
    - as a **PFX** you can export (mode (a)); few CAs still issue exportable keys, so ask before you
      buy; or
    - with the key in the **CA's cloud HSM** (or your own cloud HSM / key vault) and used through
-     signtool with the vendor's signing tool or KSP. This repo does not have a ready-made mode for a
-     specific vendor: add its tool to the Windows job and point Tauri's `signCommand` at it the same
-     way mode (b) does.
+     signtool with the vendor's signing tool or KSP: mode (c), `T3LAB_SIGN_COMMAND` or
+     `build-windows.ps1 -SignCommand`, runs that tool with no new code.
 3. EV gives no SmartScreen advantage since 2024 (see below); pick OV unless a customer asks for EV.
 
 Both modes stay in the code; nothing changes until the secrets are set.
@@ -338,7 +347,7 @@ such as SignPath Foundation, are for open-source projects). What is free and sti
   Publishers** (Group Policy: Computer Configuration → Policies → Windows Settings → Security
   Settings → Public Key Policies; or Intune), the files show "T3Lab" as a verified publisher and an
   MSI deployment trusts them. **Everywhere else a self-signed signature counts as unknown**:
-  SmartScreen warns as for an unsigned file. For public downloads, use one of the two set-ups above.
+  SmartScreen warns as for an unsigned file. For public downloads, use one of the three set-ups above.
 
 #### Pull requests stay unsigned
 

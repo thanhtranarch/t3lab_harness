@@ -2,12 +2,13 @@
 /**
  * Authenticode signing steps for the Windows build (docs/release.md "Code signing").
  *
- *   node scripts/signing.mjs mode                     unsigned | pfx | trusted-signing (also to GITHUB_OUTPUT); fails when half set
+ *   node scripts/signing.mjs mode                     unsigned | pfx | trusted-signing | command (also to GITHUB_OUTPUT); fails when half set
  *   node scripts/signing.mjs config --out <file>      the `tauri build --config` overlay (no file when unsigned)
  *   node scripts/signing.mjs sign <file>…             signs other files the same way, before packaging
  *   node scripts/signing.mjs summary                  one line for the workflow summary
  *
- * Reads the secrets from the environment (see scripts/signing-lib.mjs). Never prints them.
+ * Reads the secrets from the environment (see scripts/signing-lib.mjs). Never prints them, nor the
+ * signing command (T3LAB_SIGN_COMMAND).
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
@@ -45,10 +46,10 @@ try {
       signtool = existsSync(bin) ? pickSigntool(bin, readdirSync(bin)) : undefined;
       if (!signtool) fail(`signtool.exe not found under ${bin} (install the Windows SDK)`);
     }
-    const c = signFilesCommand(mode, process.env, rest, signtool);
-    if (!c) console.log(`Unsigned build: ${rest.length} file(s) left unsigned.`);
+    const cmds = signFilesCommand(mode, process.env, rest, signtool);
+    if (!cmds) console.log(`Unsigned build: ${rest.length} file(s) left unsigned.`);
     else {
-      execFileSync(c.cmd, c.args, { stdio: "inherit" });
+      for (const c of cmds) execFileSync(c.cmd, c.args, { stdio: "inherit" });
       console.log(`Signed ${rest.length} file(s) (${mode}).`);
     }
   } else if (cmd === "summary") {

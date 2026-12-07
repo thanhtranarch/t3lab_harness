@@ -38,6 +38,13 @@ describe("scripts/build-windows.ps1", () => {
     assert.ok(script.includes("Get-AuthenticodeSignature"));
   });
 
+  it("-SignCommand signs through signing.mjs (Tauri signCommand), not with -CertificateThumbprint, and accepts any valid signer", () => {
+    for (const s of ['[string]$SignCommand = ""', "if ($CertificateThumbprint -and $SignCommand)", '$SignCommand -notmatch "%1"', "$env:T3LAB_SIGN_COMMAND = $SignCommand", '"scripts\\signing.mjs") config --out $SignConfig', "Remove-Item Env:\\T3LAB_SIGN_COMMAND", 'if ($SignMode -eq "command")', "signer $subject"]) {
+      assert.ok(script.includes(s), `-SignCommand lacks ${s}`);
+    }
+    assert.ok(!linesWith(script, "Write-").some((l) => l.includes("$SignCommand\"") || /Write-(Ok|Host|Note)[^\n]*\$SignCommand/.test(l)), "the signing command is never printed");
+  });
+
   it("runs the build commands in order", () => {
     const commands = [
       "pnpm install --frozen-lockfile",
