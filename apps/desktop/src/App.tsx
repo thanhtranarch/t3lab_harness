@@ -17,6 +17,8 @@ import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
 import { ProjectCrumb } from "./views/ProjectBar";
 import { ProjectDialog } from "./views/ProjectDialog";
+import { WelcomeView } from "./views/WelcomeView";
+import { ViewActiveContext } from "./core/viewActive";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 const VIEWS = {
@@ -79,6 +81,8 @@ export function App() {
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [skillDraft, setSkillDraft] = useState<SkillDraft>();
   const [drawing, setDrawing] = useState<DrawingRef>();
+  // The welcome screen (first run) shows in the chat's place until Start: `undefined` while the Core has not said.
+  const [welcomeDone, setWelcomeDone] = useState<boolean>();
   // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
   useEffect(() => {
     const u = updates();
@@ -90,8 +94,11 @@ export function App() {
   useEffect(() => {
     let active = true;
     void client?.call("ui.settings", {}).then((s) => {
-      if (active) return setLanguagePref(s.language);
-    }).catch(() => {});
+      if (!active) return;
+      // A Core (or the demo) that does not say counts as done: only a Core that says "not yet" shows the welcome screen.
+      setWelcomeDone(s.welcomeDone ?? true);
+      return setLanguagePref(s.language);
+    }).catch(() => { if (active) setWelcomeDone(true); });
     return () => { active = false; };
   }, [client]);
 
@@ -176,16 +183,25 @@ export function App() {
   }, [projects, projectId, switchProject]);
   const project = projects.find((p) => p.id === projectId);
   const openProjectDialog = useCallback((request: ProjectDialogRequest = { mode: "edit" }) => setProjectDialog(request), []);
+  const showWelcome = useCallback(() => {
+    void client?.call("ui.setSettings", { settings: { welcomeDone: false } }).catch(() => {});
+    setWelcomeDone(false);
+    setView("chat");
+  }, [client]);
+  const closeWelcome = useCallback(() => {
+    setWelcomeDone(true);
+    setView("chat");
+  }, []);
   const appState = useMemo<AppState>(
     () => ({
-      view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog,
+      view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
       conversationId, setConversationId, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
   );
 
   return (
-    <div className="app" data-view={view}>
+    <div className="app" data-view={view} data-welcome={welcomeDone === true ? undefined : "open"}>
       {/* Also the window's title bar on Windows: empty space drags the window, a double click maximises. */}
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-start" data-tauri-drag-region>
@@ -236,6 +252,16 @@ export function App() {
             <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
               <ChatView />
             </div>
+            {/* The welcome screen takes the chat's place (the rail and title bar stay) until Start. A rail
+                click still switches view; coming back to the chat shows it again. It stays mounted while
+                another view shows, so a search for projects or a pairing code is still there on return. */}
+            {welcomeDone === false && (
+              <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
+                <ViewActiveContext.Provider value={view === "chat"}>
+                  <WelcomeView onDone={closeWelcome} />
+                </ViewActiveContext.Provider>
+              </div>
+            )}
             {/* The other views likewise, once visited. Their code is loaded at idle, so the fallback
                 (a placeholder the size of a view) shows only when one opens in the first moments. */}
             <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />

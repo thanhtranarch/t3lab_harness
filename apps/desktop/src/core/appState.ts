@@ -43,6 +43,8 @@ export interface AppState {
   refreshProjects(): Promise<void>;
   /** Opens the project dialog: settings of the current project (at its folder field), or a new project. */
   openProjectDialog(request?: ProjectDialogRequest): void;
+  /** Shows the welcome screen (first run) again, in the chat's place, until Start. */
+  showWelcome(): void;
   conversationId: string | undefined;
   setConversationId(id: string | undefined): void;
   draft: Draft;
