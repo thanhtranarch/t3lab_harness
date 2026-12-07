@@ -8,6 +8,9 @@ import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
+import { ArtifactService } from "./artifacts/service.js";
+import { ArtifactStore } from "./artifacts/store.js";
+import { ArtifactsServer } from "./tools/artifacts.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
@@ -142,6 +145,8 @@ export interface Core {
   skillProposals: SkillProposals;
   /** The post-run learning review (7.6), off by default. */
   learning: LearningReview;
+  /** Artifacts of the chats (roadmap/e-artifacts.md). */
+  artifacts: ArtifactService;
   close(): Promise<void>;
 }
 
@@ -181,6 +186,8 @@ export interface CoreOptions {
   apsTools?: boolean;
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
+  /** Add the artifacts tools to tools the test passed (they are always added to the built-in tools). */
+  artifactTools?: boolean;
   /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
   userTools?: boolean;
   /** Project menu (tests): the platform, environment, program check and spawner, so no real program starts. */
@@ -219,6 +226,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   masker.add(cfg.token);
   masker.add(cfg.cliToken);
   const bus = new EventBus(store, masker);
+  const artifacts = new ArtifactService(new ArtifactStore(db), bus);
   // Proxy and TLS (Settings → Network, or the policy's proxy) before anything can send a request.
   const memoryOnlyNet = !!opts.db || cfg.dataDir === ":memory:";
   const network = new NetworkService({
@@ -296,6 +304,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let hub: Hub | undefined;
   let runnerRef: Runner | undefined;
   if ((builtTools || opts.hubTools) && !tools.has("hub")) tools.add(new HubToolServer(() => hub, () => runnerRef));
+  // Artifacts (roadmap/e-artifacts.md 3.1): the author of a version is the actor of the call's tool.call event.
+  if ((builtTools || opts.artifactTools) && !tools.has("artifacts"))
+    tools.add(new ArtifactsServer(artifacts, (ctx) => (ctx.runId && ctx.callEventId ? store.runEvents(ctx.runId).find((e) => e.id === ctx.callEventId)?.from : undefined)));
   // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
   const catalog = new McpCatalog({
     tools,
@@ -749,6 +760,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     team,
     skillProposals,
     learning,
+    artifacts,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
