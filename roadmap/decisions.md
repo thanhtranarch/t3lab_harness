@@ -8,7 +8,8 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 | # | Question | Blocks | Default if no answer |
 |---|---|---|---|
-| Q3 | When will Revit add-in **1.2.0** be released? And the first SketchUp and Archicad releases? | T12, T39; review before apply for Revit writes | — |
+| Q3 | When will a Revit MCP release with **review before apply** come out (`preview_token` on write tools)? v1.0.0, pinned on `main`, has only report-only `dry_run` on 7 tools. | T12; review before apply for Revit writes | — |
+| QU1 | Welcome page: import past Claude Code / Codex conversations (not only project folders)? It means reading their session files next to their sign-in files (vendor rule 2). | — (a future task) | No; projects only |
 | QS1 | Drawing sets: what is the office naming for view names and sheet numbers? (I.3) | S01 defaults | Defaults in I.3; every skill takes them as arguments |
 | QS2 | May we add section, interior elevation and callout creation to the Revit add-in (`t3lab_mcp-revit`), and in which release? | S02, S03 | Yes, in the release after 1.2.0 |
 | QW3 | Web connector: which public address first: Tailscale Funnel, own domain with Cloudflare Tunnel, or a company reverse proxy? | W01, W05 | Tailscale Funnel, plus the field "an address I have" |
@@ -23,8 +24,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | QD4 | List the app in the Microsoft Store? | D06, D07, D09 | Yes: EXE listing first; MSIX only if D09 says go |
 | QD5 | May the installer be listed in winget (public) while the repository is private? | D08 | Yes, after the first signed release |
 | Q1 | "Teams + tasks": is a Microsoft Teams channel webhook enough at first? Where do tasks live? | T22–T24 | Webhook posts; tasks are Harness issues with Excel and BCF export |
-| Q7 | Which programs does each team use, which versions, which first? | T07 (`hosts`), T37 | ARC → Revit, Archicad, SketchUp, AutoCAD; CnS → Revit, Tekla, AutoCAD; MEP → Revit, AutoCAD; Prefab → Tekla, Revit, AutoCAD |
-| Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla` (the owner creates it)? | T37, T40 | — |
+| Q7 | Which programs does each team use, which versions, which first? | T07 (`hosts`) | ARC → Revit, Archicad, SketchUp, AutoCAD; CnS → Revit, Tekla, AutoCAD; MEP → Revit, AutoCAD; Prefab → Tekla, Revit, AutoCAD |
 | QA1 | Artifacts: may `html` artifacts run model-written JavaScript inside the sandbox? | A04, A08 | Yes, with a Settings switch |
 | QA2 | Artifacts: should the tools ask before making an artifact? | A06 | No, in every mode; a deny rule still works |
 | QA3 | Artifacts: is Mermaid worth about 3 MB more in the installer? | A11 | Yes, loaded only when a diagram is shown |
@@ -35,7 +35,6 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | Q4 | Agree with the freeze list (A2A, group chat, router screen, vector map behind "Labs")? | T31 | Freeze as in B.4.3 |
 | Q5 | Are the four disciplines right? Which Revit categories and parameters does each team own? | T07, T29 | Our guesses |
 | Q6 | Can you run `pnpm eval:bim` on one cloud and one local model, and add 10 real questions? | Phase 1 measure (d) | — |
-| QW2 | Is T3Lab Harness open source or a commercial product? (open since 2026-12-02; you lean to open source) | T50 only (not the connector) | Open source |
 | QW5 | May a website ever propose changes, or read-only for good? | W10 | Read-only now; writes later, Ask only |
 | QW6 | May a paired phone approve a website's write? (A new connection is always allowed at the PC only) | W10 | Yes |
 | QW7 | Web connector: which tool sets are on at first? | W02 | Knowledge, drawings/PDF, Excel, issues on; project files and Revit read off |
@@ -46,11 +45,14 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | QP6 | Per-project provider settings (the "for project … on PC …" line)? | — | Later, with L3; now a caption with the PC name |
 | QD6 | Also a PowerShell one-line install for the desktop app? | — | No; winget covers it |
 | QD7 | Is there a group legal entity in a country that Artifact Signing accepts? | G option A | No. If yes, use Artifact Signing (about US$120 a year) instead of OV |
-| QD8 | If QW2 ends as open source: apply to SignPath Foundation? | G option I | No for now |
+| QD8 | When the repository opens: apply to SignPath Foundation (free signing for open source)? | G option I | Decide at the open-source release |
 
 ## Answered
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| Q3a | First releases of SketchUp, Archicad and Tekla MCP? | Released; all five T3Lab MCP are v1.0.0 (#52, #53). Q3 now asks only about review before apply | 2026-12-07 |
+| QW2 | Is T3Lab Harness open source or a commercial product? | Open source, opened when the product is finished (until then the repository stays private) | 2026-12-07 |
+| Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla`? | Yes: the repository exists; its catalogue entry (T37) is on `main` through #46 | 2026-12-07 |
 | D1 | Push the five wave-1 code branches (T01–T05) as five draft PRs? | Yes: PRs #47–#51 | 2026-12-07 |
 | QW1 | Web chats: (a) chat on claude.ai / chatgpt.com and let the site use the Harness tools (connector), or (b) pick those plans as a model inside the Harness? | (a) connector. Design in Appendix F; build W01–W12 | 2026-12-07 |

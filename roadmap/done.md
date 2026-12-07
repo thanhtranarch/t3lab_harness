@@ -6,6 +6,16 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| #45 | T38, T41–T49, T51–T53, T57 | Merged by the owner: subagents, site check points, welcome screen, project menu, the roadmap folder, designs E–I, user guide. |
+| #47, #48, #49 | T01, T02, T03 | Merged by the owner: audit log model, Excel read, eight discipline skills. |
+| #50 | T04 | Merged by the owner: eval group "disciplines" (+12 items, 90 in all). |
+| #51 | T05 | Merged by the owner: XLSX writer. |
+| d0c1a29 | P06 | Docs: architecture 4.4 and 5.5, README, GLOSSARY, CHANGELOG for the providers and agents pages. |
+| 2930ef4 | S01 | The skill tool test reads the pinned Revit snapshot from `addins.lock.json`, so it passes with v1.1.1 and with v1.0.0 (main). |
+| 64fa896 | P05 | Display name, Runtime group (stored values never shown), "Used in 30 days"; 453 desktop tests. |
+| #52, #53 | T39 | Owner: all five T3Lab MCP released as v1.0.0; Revit and CAD MCP v1.0.0 pinned; SketchUp, Archicad and Tekla entries get install commands. Merged into PR #45 (8e872d3). |
+| (merge) | T57 | User guide started: `docs/user/README.md` (index) and `docs/user/welcome-page.md`, written from the code (every limit traced to its line). |
+| (merge) | T37 | `main` merged into this branch: #46 put Tekla (`t3lab-tekla`, planned bridge) in the MCP catalogue and the host drawing rule. |
 | (this commit) | — | The roadmap is a folder: `roadmap/` with README, tasks, decisions, done and one file per appendix. `ROADMAP.md` only points here. |
 | (this commit) | T49, T51, T52, T53 | Designs merged as Appendices F (web connector, W01–W12), G (deploy without admin and warnings, D01–D10), H (providers as list and detail, P01–P06) and I (drawing-set skills, S01–S05). |
 | a45f0f3, 206424d, de19e53 | T44, T46, T47 | Merged: welcome screen UI (d08c52e), project menu Core (abc5bcd) and UI (45fa92f). The UI now checks the Core's exact policy message. |
@@ -30,6 +40,7 @@ Checks after the merge of T44, T46 and T47: typecheck passes; desktop 403 tests,
 | T03 | `claude/bim-t03-discipline-skills`, [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | 9a835f4 | Eight built-in BIM skills for ARC, CnS, MEP and Prefab. |
 | T04 | `claude/bim-t04-discipline-evals`, [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | ed58fba | `evals/bim/disciplines.json`: 12 items; eval set version 2 (90 items in 9 groups). |
 | T05 | `claude/bim-t05-xlsx-writer`, [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | ac20a09 | `apps/core/src/reports/xlsx.ts`: `writeXlsx` (several sheets, bold header, numbers as numbers). |
+| S01 | `claude/bim-drawing-set-skills` (on top of T03) | e4d0194 | Seven drawing-set skills in `builtin.ts` (overall, ceiling, unit, toilet, staircase, enlarged, door and window schedules) and `skillTools.test.ts` (every `revit.` tool exists in the pinned add-in; every `{{argument}}` is declared). Skill tests: 47 pass. |
 | T38 | `claude/bim-t38-tekla-research` | ff59154 | Tekla research. Its text is now Appendix C.2, so this branch needs no PR. |
 | T48 | `claude/artifacts-design` | 732e464 | Artifacts design. Its text is now Appendix E, so this branch needs no PR. |
 

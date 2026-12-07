@@ -64,15 +64,17 @@ const entry = (over: Partial<McpCatalogItem>): McpCatalogItem => ({
 }) as McpCatalogItem;
 
 describe("Design apps beyond Revit and AutoCAD", () => {
-  it("list the T3Lab bridges that are not an add-in (SketchUp, Archicad), never package servers", () => {
+  it("list the T3Lab bridges that are not an add-in (SketchUp, Archicad, Tekla), never package servers", () => {
     const items = [
       entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-revit" }),
       entry({}),
       entry({ id: "t3lab-archicad", name: "T3Lab Archicad MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-archicad" }),
+      entry({ id: "t3lab-tekla", name: "T3Lab Tekla MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-tekla" }),
       entry({ id: "git", name: "Git", publisher: "MCP", runtime: "uvx", repoUrl: "https://github.com/modelcontextprotocol/servers" }),
     ];
-    expect(designAppEntries(items, [host({})]).map((x) => x.id)).toEqual(["t3lab-sketchup", "t3lab-archicad"]);
+    expect(designAppEntries(items, [host({})]).map((x) => x.id)).toEqual(["t3lab-sketchup", "t3lab-archicad", "t3lab-tekla"]);
     expect(appName("T3Lab Archicad MCP")).toBe("Archicad");
+    expect(appName("T3Lab Tekla MCP")).toBe("Tekla");
   });
 
   it("say plainly when a server is not released yet, in the same row as Revit", () => {

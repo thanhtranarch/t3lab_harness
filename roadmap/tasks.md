@@ -7,19 +7,19 @@ feature work, opus/fable = design-heavy.
 
 | Id | Title | Phase | Tier | Depends on | Status | Branch / PR | Card |
 |---|---|---|---|---|---|---|---|
-| T01 | Audit log model (pure) | 1 | sonnet | — | 🟢 | [#47](https://github.com/thanhtranarch/t3lab_harness/pull/47) | [B.7.3](b-task-cards.md) |
-| T02 | Excel read tool | 1 | sonnet | — | 🟢 | [#48](https://github.com/thanhtranarch/t3lab_harness/pull/48) | [B.7.3](b-task-cards.md) |
-| T03 | Built-in skills per discipline | 1 | sonnet | — | 🟢 | [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | [B.7.3](b-task-cards.md) |
-| T04 | Eval group "disciplines" | 1 | sonnet | — | 🟢 | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
-| T05 | XLSX writer (pure) | 1 | sonnet | — | 🟢 | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
-| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | ⏸ T01–T05 merged | — | [B.7.3](b-task-cards.md) |
+| T01 | Audit log model (pure) | 1 | sonnet | — | ✅ | [#47](https://github.com/thanhtranarch/t3lab_harness/pull/47) | [B.7.3](b-task-cards.md) |
+| T02 | Excel read tool | 1 | sonnet | — | ✅ | [#48](https://github.com/thanhtranarch/t3lab_harness/pull/48) | [B.7.3](b-task-cards.md) |
+| T03 | Built-in skills per discipline | 1 | sonnet | — | ✅ | [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | [B.7.3](b-task-cards.md) |
+| T04 | Eval group "disciplines" | 1 | sonnet | — | ✅ | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
+| T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
+| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | ⬜ ready | — | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T12 | Pin Revit add-in 1.2.0 | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
-| T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | ⏸ SUB | — | [B.7.3](b-task-cards.md) |
+| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
+| T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | ⬜ ready | — | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -43,22 +43,26 @@ feature work, opus/fable = design-heavy.
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T35 | Scenario eval harness on the fake Revit add-in | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T36 | Design: review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla | 3 | opus/fable | T38 (done) | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | Q7, Q8 | ⏸ Q7, Q8 | — | [B.7.3](b-task-cards.md) |
-| T38 | Research note: Tekla Open API | 1 | sonnet | — | 🟢 Appendix C.2 | PR #45 | [B.7.3](b-task-cards.md) |
-| T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
-| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⏸ Q8 | — | [B.7.3](b-task-cards.md) |
-| T41 | Hub tool `subagents_run` and its chat row | — | — | — | 🟢 | PR #45 | Appendix A.1, row "Subagents" |
-| T42 | Site: three check points under the hero | — | — | — | 🟢 | PR #45 | — |
-| T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | 🟢 | PR #45 | [D.1](d-welcome-project-menu.md) |
-| T44 | Welcome screen: UI | Now | sonnet | T43 | 🟢 | PR #45 | [D.1](d-welcome-project-menu.md) |
-| T45 | Project menu: protocol types | Now | — | — | 🟢 | PR #45 | [D.2](d-welcome-project-menu.md) |
-| T46 | Project menu: Core RPCs | Now | sonnet | T45 | 🟢 | PR #45 | [D.2](d-welcome-project-menu.md) |
-| T47 | Project menu: UI | Now | sonnet | T45 | 🟢 | PR #45 | [D.2](d-welcome-project-menu.md) |
-| T48 | Artifacts: design and task list | Now | fable | — | 🟢 Appendix E | PR #45 | [E](e-artifacts.md) |
-| T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | 🟢 Appendix F | PR #45 | [F](f-web-chats.md) |
-| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | QW2, OpenAI registration | ⏸ QW2 | — | [F](f-web-chats.md) |
-| T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | 🟢 Appendix G | PR #45 | [G](g-deploy.md) |
-| T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | 🟢 Appendix H | PR #45 | [H](h-providers.md) |
+| T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
+| T38 | Research note: Tekla Open API | 1 | sonnet | — | ✅ Appendix C.2 | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [B.7.3](b-task-cards.md) |
+| T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ✅ released entries with install commands (no SHA pin; the lock covers Revit and AutoCAD only) | #53 | [B.7.3](b-task-cards.md) |
+| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⬜ ready (Tekla MCP released, #52) | — | [B.7.3](b-task-cards.md) |
+| T41 | Hub tool `subagents_run` and its chat row | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | Appendix A.1, row "Subagents" |
+| T42 | Site: three check points under the hero | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | — |
+| T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.1](d-welcome-project-menu.md) |
+| T44 | Welcome screen: UI | Now | sonnet | T43 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.1](d-welcome-project-menu.md) |
+| T45 | Project menu: protocol types | Now | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
+| T46 | Project menu: Core RPCs | Now | sonnet | T45 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
+| T47 | Project menu: UI | Now | sonnet | T45 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
+| T48 | Artifacts: design and task list | Now | fable | — | ✅ Appendix E | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [E](e-artifacts.md) |
+| T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | ✅ Appendix F | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [F](f-web-chats.md) |
+| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
+| T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
+| T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
+| T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T55 | Welcome page: **Install all** for the agents T3Lab can install | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T56 | Welcome page: `t3lab` CLI on PATH, **Add to PATH** per user | Now | sonnet | — | ⬜ | — | [D.3](d-welcome-project-menu.md) |
+| T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | ⬜ | — | [E.8.2](e-artifacts.md) |
@@ -101,14 +105,14 @@ feature work, opus/fable = design-heavy.
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | D04, QD5 | ⏸ QD5 | — | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
 | D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
-| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | ⬜ | — | [H.6](h-providers.md) |
-| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | ⬜ | — | [H.6](h-providers.md) |
-| P03 | Providers section: list and detail | Now | sonnet | P01 | ⬜ | — | [H.6](h-providers.md) |
-| P04 | Agents section: list and detail | Now | sonnet | P01 | ⬜ | — | [H.6](h-providers.md) |
-| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | ⬜ | — | [H.6](h-providers.md) |
-| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | ⬜ | — | [H.6](h-providers.md) |
-| T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | 🟢 Appendix I | PR #45 | [I.5](i-drawing-sets.md) |
-| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🟡 | `claude/bim-drawing-set-skills` | [I.5](i-drawing-sets.md) |
+| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🔵 | `claude/providers-p01-list-detail` (88d52ee) | [H.6](h-providers.md) |
+| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207, d7636c4) | [H.6](h-providers.md) |
+| P03 | Providers section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p03-providers` (383c977); P02+P03+P04 together: `claude/providers-list-detail` (a1b893a) | [H.6](h-providers.md) |
+| P04 | Agents section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p04-agents` (c099db2) | [H.6](h-providers.md) |
+| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🔵 | `claude/providers-p05` (64fa896), in `claude/providers-list-detail` | [H.6](h-providers.md) |
+| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🔵 | `claude/providers-p06` (d0c1a29), in `claude/providers-list-detail` | [H.6](h-providers.md) |
+| T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | ✅ Appendix I | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [I.5](i-drawing-sets.md) |
+| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🔵 | `claude/bim-drawing-set-skills` (e4d0194, 2930ef4), up to date with `main` (8bd7c6b) | [I.5](i-drawing-sets.md) |
 | S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | QS2 | ⏸ QS2 | — | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |

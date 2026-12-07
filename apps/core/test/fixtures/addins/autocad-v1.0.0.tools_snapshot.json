@@ -3263,6 +3263,148 @@
     "destructiveHint": false,
     "openWorldHint": false
    }
+  },
+  {
+   "name": "entity_data",
+   "title": "Read / write data on entities or the drawing",
+   "description": "Key / value data stored inside the drawing (survives save, invisible on screen). target=entities (handles) or drawing. action=get (keys, or all), set (values {key: any JSON}: writes or overwrites), delete (keys, or all with all=true). xdata=APPNAME works on that application's xdata instead (get / set values [text or numbers] / delete); the app is registered if missing. One undo step.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "get",
+       "set",
+       "delete"
+      ],
+      "description": "What to do"
+     },
+     "target": {
+      "type": "string",
+      "enum": [
+       "entities",
+       "drawing"
+      ],
+      "description": "Where (default entities when handles are given, else drawing)"
+     },
+     "handles": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Entity handles (hex strings from query_entities)"
+     },
+     "keys": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "get / delete: these keys (default all)"
+     },
+     "values": {
+      "type": "object",
+      "description": "set: key -> value (text, number, true/false, list or object)"
+     },
+     "all": {
+      "type": "boolean",
+      "description": "delete: every key"
+     },
+     "xdata": {
+      "type": "string",
+      "description": "Work on the xdata of this registered application instead"
+     },
+     "list": {
+      "type": "array",
+      "items": {},
+      "description": "xdata set: the values, text or numbers"
+     },
+     "autocad_document": {
+      "type": "string",
+      "description": "Drawing to work in: name or path of an open drawing, or of one opened in the background (open_document background=true). Default: the active drawing. It does not switch the drawing the user sees"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   },
+   "annotations": {
+    "title": "Read / write data on entities or the drawing",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "drawing_properties",
+   "title": "Drawing properties (DWGPROPS)",
+   "description": "The drawing's own properties, as in DWGPROPS. action=get; set (title, subject, author, keywords, comments, last_saved_by, hyperlink_base, and custom {name: text}: adds or overwrites); delete (custom: names).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "get",
+       "set",
+       "delete"
+      ],
+      "description": "What to do"
+     },
+     "title": {
+      "type": "string",
+      "description": "Title"
+     },
+     "subject": {
+      "type": "string",
+      "description": "Subject"
+     },
+     "author": {
+      "type": "string",
+      "description": "Author"
+     },
+     "keywords": {
+      "type": "string",
+      "description": "Keywords"
+     },
+     "comments": {
+      "type": "string",
+      "description": "Comments"
+     },
+     "last_saved_by": {
+      "type": "string",
+      "description": "Last saved by"
+     },
+     "hyperlink_base": {
+      "type": "string",
+      "description": "Hyperlink base"
+     },
+     "custom": {
+      "type": "object",
+      "description": "set: custom property name -> text"
+     },
+     "names": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "delete: custom property names"
+     },
+     "autocad_document": {
+      "type": "string",
+      "description": "Drawing to work in: name or path of an open drawing, or of one opened in the background (open_document background=true). Default: the active drawing. It does not switch the drawing the user sees"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   },
+   "annotations": {
+    "title": "Drawing properties (DWGPROPS)",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
   }
  ]
 }

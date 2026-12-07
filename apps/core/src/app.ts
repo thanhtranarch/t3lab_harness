@@ -22,6 +22,7 @@ import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { AgentInstallService } from "./agents/install.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
+import { ExcelServer } from "./tools/excel.js";
 import { PdfServer } from "./tools/pdf.js";
 import { SkillsToolServer } from "./tools/skillsTool.js";
 import { ToolHost } from "./tools/host.js";
@@ -365,6 +366,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new PdfServer());
+    tools.add(new ExcelServer());
     tools.add(new DrawingsServer(drawings, { reader: pageReader, projectOf: (root) => store.listProjects().find((p) => p.rootFolder === root)?.id }));
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
