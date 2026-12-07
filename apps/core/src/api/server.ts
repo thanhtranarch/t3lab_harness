@@ -1,4 +1,4 @@
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
@@ -55,6 +55,7 @@ import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import type { UiSettingsStore } from "../ui/settings.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
+import { discoverProjects } from "../projects/discover.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
@@ -138,6 +139,8 @@ export interface ServerDeps {
   devices?: DeviceStore;
   /** The phone routes: LAN listener and Tailscale. Management is for the UI token only. */
   remote?: { settings: RemoteSettingsStore; exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** Where "Find my projects" looks (project.discover): tests point it at fake history folders. */
+  discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The agent router (P1). */
   router?: RouterService;
   /** Auto model (the owner's request of 2026-11-30): pools, learning, stats. */
@@ -807,6 +810,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "project.list":
           return d.store.listProjects();
+        case "project.discover":
+          return discoverProjects({ home: d.discover?.home ?? homedir(), env: d.discover?.env ?? process.env, platform: d.discover?.platform ?? process.platform, projects: d.store.listProjects() });
         case "project.create": {
           const q = p as unknown as { name: string; instructions?: string; rootFolder?: string; acceptFlagged?: boolean };
           instructionsOk(q.instructions, q.acceptFlagged);
