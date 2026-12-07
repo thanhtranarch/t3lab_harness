@@ -58,12 +58,12 @@ export interface McpCatalogItem {
   installCommand: string;
   installNote?: string;
   /**
-   * T3Lab's own server whose repository has no release yet (SketchUp, Archicad): nothing to install,
+   * T3Lab's own server whose repository has no release yet (SketchUp, Archicad, Tekla): nothing to install,
    * `installNote` says what is coming. A bridge put in place by hand (a development build) still connects.
    */
   planned?: boolean;
   /**
-   * The part that runs inside the host program (a SketchUp extension, an Archicad add-on), and how
+   * The part that runs inside the host program (a SketchUp extension, an Archicad add-on; none for Tekla, whose agent runs beside it), and how
    * it gets installed: its own step, done by the user in the host program, never by this app.
    */
   hostPart?: string;

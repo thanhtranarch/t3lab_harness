@@ -43,10 +43,10 @@ feature work, opus/fable = design-heavy.
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T35 | Scenario eval harness on the fake Revit add-in | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T36 | Design: review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla | 3 | opus/fable | T38 (done) | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | Q7, Q8 | ⏸ Q7, Q8 | — | [B.7.3](b-task-cards.md) |
+| T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
 | T38 | Research note: Tekla Open API | 1 | sonnet | — | 🟢 Appendix C.2 | PR #45 | [B.7.3](b-task-cards.md) |
 | T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
-| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⏸ Q8 | — | [B.7.3](b-task-cards.md) |
+| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⏸ Tekla release | — | [B.7.3](b-task-cards.md) |
 | T41 | Hub tool `subagents_run` and its chat row | — | — | — | 🟢 | PR #45 | Appendix A.1, row "Subagents" |
 | T42 | Site: three check points under the hero | — | — | — | 🟢 | PR #45 | — |
 | T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | 🟢 | PR #45 | [D.1](d-welcome-project-menu.md) |

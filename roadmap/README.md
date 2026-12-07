@@ -112,7 +112,7 @@ contract (B.4.4).
 | Approval | ✅ engine · ⏸ Revit writes need add-in 1.2.0 | T12, T13, T26–T28 | Q3 |
 | Revit | ✅ add-in 1.1.1 pinned · ⏸ 1.2.0 | T12, S02 | Q3, QS2 |
 | AutoCAD | ✅ plug-in 1.6.0 pinned · ⬜ review before apply | T36, L5 | — |
-| Tekla | 🟢 research (C.2) · ⏸ repository | T37, T38, T40 | Q7, Q8 |
+| Tekla | ✅ catalogue entry "not released yet" (#46) · 🟢 research (C.2) · ⏸ first release | T37, T38, T40 | A Tekla release, then T40 |
 | SketchUp, Archicad | ⏸ "not released yet" entries; research done (C.1) | T39 | Q3 |
 | PDF | ✅ | — | Revision compare (later) |
 | Teams + tasks | ⬜ | T16–T18, T22–T24 | Q1 |
@@ -133,7 +133,7 @@ contract (B.4.4).
 4. **After merges:** T06 docs sync (after #47–#51); T10 → T11 (after #47); P03, P04 (after P01);
    T13, T15, T25, T33 (after PR #45).
 5. **Owner items:** Q3 releases → T12, T39; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
-   Q7, Q8 → T37; Q6 eval runs.
+   Q7 → T07; Q6 eval runs; a first Tekla release → T40.
 
 ## Phases
 

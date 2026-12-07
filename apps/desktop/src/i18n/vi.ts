@@ -1734,7 +1734,7 @@ export const vi: Catalogue = {
     keyShell: "Lưu trong keychain của hệ điều hành (Windows Credential Manager) và đưa cho Core khi khởi động. Nó không bao giờ được ghi vào accounts.json, và ứng dụng không thể hiện lại nó.",
     keyBrowser: "Chế độ trình duyệt không có keychain: khóa được giữ trong bộ nhớ của Core tới khi nó dừng, và không bao giờ ghi ra đĩa. Hãy thêm lại sau khi khởi động lại, hoặc dùng ứng dụng desktop.",
     nModels: { other: "{count} model" },
-    designLead: "Cho trợ lý làm việc trong mô hình hoặc bản vẽ đang mở ở Revit, AutoCAD, SketchUp hoặc Archicad.",
+    designLead: "Cho trợ lý làm việc trong mô hình hoặc bản vẽ đang mở ở Revit, AutoCAD, SketchUp, Archicad hoặc Tekla Structures.",
     yourMcp: "MCP server của bạn",
   },
   guards: {

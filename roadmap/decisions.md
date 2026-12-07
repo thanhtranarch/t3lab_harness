@@ -23,8 +23,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | QD4 | List the app in the Microsoft Store? | D06, D07, D09 | Yes: EXE listing first; MSIX only if D09 says go |
 | QD5 | May the installer be listed in winget (public) while the repository is private? | D08 | Yes, after the first signed release |
 | Q1 | "Teams + tasks": is a Microsoft Teams channel webhook enough at first? Where do tasks live? | T22–T24 | Webhook posts; tasks are Harness issues with Excel and BCF export |
-| Q7 | Which programs does each team use, which versions, which first? | T07 (`hosts`), T37 | ARC → Revit, Archicad, SketchUp, AutoCAD; CnS → Revit, Tekla, AutoCAD; MEP → Revit, AutoCAD; Prefab → Tekla, Revit, AutoCAD |
-| Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla` (the owner creates it)? | T37, T40 | — |
+| Q7 | Which programs does each team use, which versions, which first? | T07 (`hosts`) | ARC → Revit, Archicad, SketchUp, AutoCAD; CnS → Revit, Tekla, AutoCAD; MEP → Revit, AutoCAD; Prefab → Tekla, Revit, AutoCAD |
 | QA1 | Artifacts: may `html` artifacts run model-written JavaScript inside the sandbox? | A04, A08 | Yes, with a Settings switch |
 | QA2 | Artifacts: should the tools ask before making an artifact? | A06 | No, in every mode; a deny rule still works |
 | QA3 | Artifacts: is Mermaid worth about 3 MB more in the installer? | A11 | Yes, loaded only when a diagram is shown |
@@ -52,5 +51,6 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla`? | Yes: the repository exists; its catalogue entry (T37) is on `main` through #46 | 2026-12-07 |
 | D1 | Push the five wave-1 code branches (T01–T05) as five draft PRs? | Yes: PRs #47–#51 | 2026-12-07 |
 | QW1 | Web chats: (a) chat on claude.ai / chatgpt.com and let the site use the Harness tools (connector), or (b) pick those plans as a model inside the Harness? | (a) connector. Design in Appendix F; build W01–W12 | 2026-12-07 |

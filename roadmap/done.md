@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| (merge) | T37 | `main` merged into this branch: #46 put Tekla (`t3lab-tekla`, planned bridge) in the MCP catalogue and the host drawing rule. |
 | (this commit) | — | The roadmap is a folder: `roadmap/` with README, tasks, decisions, done and one file per appendix. `ROADMAP.md` only points here. |
 | (this commit) | T49, T51, T52, T53 | Designs merged as Appendices F (web connector, W01–W12), G (deploy without admin and warnings, D01–D10), H (providers as list and detail, P01–P06) and I (drawing-set skills, S01–S05). |
 | a45f0f3, 206424d, de19e53 | T44, T46, T47 | Merged: welcome screen UI (d08c52e), project menu Core (abc5bcd) and UI (45fa92f). The UI now checks the Core's exact policy message. |
