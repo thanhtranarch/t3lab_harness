@@ -28,6 +28,8 @@ export interface SlashCommand {
   needsArg?: boolean;
   /** The description, translated; the command keyword stays the same in every language. */
   summary: MessageKey;
+  /** Shown only when Settings → Labs is on (roadmap B.4.3). */
+  labs?: boolean;
 }
 
 export const COMMANDS: readonly SlashCommand[] = [
@@ -38,11 +40,16 @@ export const COMMANDS: readonly SlashCommand[] = [
   { name: "context", summary: "composer.cmdContext" },
   { name: "pipeline", arg: "<task>", summary: "composer.cmdPipeline" },
   { name: "parallel", arg: "<task>", summary: "composer.cmdParallel" },
-  { name: "group", arg: "<task>", summary: "composer.cmdGroup" },
+  { name: "group", arg: "<task>", summary: "composer.cmdGroup", labs: true },
   { name: "handoff", summary: "composer.cmdHandoff" },
   { name: "stop", summary: "composer.cmdStop" },
   { name: "help", summary: "composer.cmdHelp" },
 ];
+
+const BIM_COMMANDS = COMMANDS.filter((c) => !c.labs);
+
+/** The commands the composer offers: without the Labs ones (group chat) while Labs is off. */
+export const commandsFor = (labs: boolean): readonly SlashCommand[] => (labs ? COMMANDS : BIM_COMMANDS);
 
 export type Trigger =
   | { kind: "slash"; query: string; start: number; end: number }

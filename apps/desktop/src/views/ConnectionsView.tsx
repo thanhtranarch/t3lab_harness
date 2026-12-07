@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BimEvalBadges } from "./BimEvalBadges";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
+import { useLabs } from "../core/labs";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
@@ -206,6 +207,8 @@ function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n
 export function ConnectionsView() {
   const t = useT();
   const core = useCore();
+  /** Settings → Labs: A2A (remote agents, Publish agents) shows only when it is on. */
+  const labs = useLabs();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [health, setHealth] = useState<Record<string, HealthResult | "checking">>({});
   const [models, setModels] = useState<Record<string, ModelInfo[]>>({});
@@ -402,8 +405,12 @@ export function ConnectionsView() {
         {pol?.externalAgents === "off" ? t("policy.agentsOff") : Array.isArray(pol?.externalAgents) ? t("policy.agentsOnly", { list: listText(pol.externalAgents) }) : null}
       </PolicyNote>
       <AgentsPanel {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
-      <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
-      <PublishAgentsPanel />
+      {labs && (
+        <>
+          <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
+          <PublishAgentsPanel />
+        </>
+      )}
     </>
   );
 
@@ -469,7 +476,7 @@ export function ConnectionsView() {
   );
 
   const installed = (hosts ?? []).filter((h) => h.installed);
-  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready").length;
+  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready" && (labs || a.kind !== "remote")).length;
   const connectedApps = apps_?.filter((a) => a.connected).length;
   const mcpServers = servers.filter((s) => s.kind !== "builtin");
   const mcpReady = mcpServers.filter((s) => s.status === "ready").length;

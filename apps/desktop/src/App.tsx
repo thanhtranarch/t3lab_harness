@@ -3,6 +3,7 @@ import { LogoMark } from "./views/Brand";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
+import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
@@ -101,6 +102,13 @@ export function App() {
     }).catch(() => { if (active) setWelcomeDone(true); });
     return () => { active = false; };
   }, [client]);
+
+  // Settings → Labs: the first start of this version decides the default once (on when the
+  // install already used A2A, group chat or the router), from what the Core already keeps.
+  useEffect(() => {
+    if (!client || state !== "open") return;
+    void settleLabs(client).catch(() => {});
+  }, [client, state]);
 
   // Once the Core is there and the app is idle: the code of every view and panel, and the local
   // lists the views open with, so the first visit of a view shows its content in its first frame.

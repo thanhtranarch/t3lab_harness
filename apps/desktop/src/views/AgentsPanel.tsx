@@ -11,6 +11,7 @@ import type { CoreClient } from "../core/client";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Lead } from "./Sections";
+import { useLabs } from "../core/labs";
 import { AGENT_FOCUS_EVENT, agentGroup, clearAgentFocus, groupAgents, peekAgentFocus, type AgentGroup } from "./agentGroups";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
@@ -179,6 +180,8 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   /** The command agent form: "new", or the config being edited. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
   const [remoteForm, setRemoteForm] = useState(false);
+  /** Settings → Labs: remote (A2A) agents show, and can be added, only when it is on. They stay saved and keep working. */
+  const labs = useLabs();
   /** The remote agent whose key is being set, and the typed key. */
   const [keyFor, setKeyFor] = useState<AgentDescriptor>();
   const [keyText, setKeyText] = useState("");
@@ -252,7 +255,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
     }
   };
 
-  const groups = groupAgents(agents ?? []);
+  const groups = groupAgents((agents ?? []).filter((a) => labs || a.kind !== "remote"));
   return (
     <>
       <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
@@ -313,7 +316,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
             setProcForm(undefined);
             setAgents((xs) => (xs?.some((x) => x.id === a.id) ? xs.map((x) => (x.id === a.id ? a : x)) : [...(xs ?? []), a]));
           }} />
-      ) : remoteForm ? (
+      ) : remoteForm && labs ? (
         <RemoteAgentForm onClose={() => setRemoteForm(false)}
           onSaved={(a, warning) => {
             setRemoteForm(false);
@@ -322,8 +325,8 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
           }} />
       ) : (
         <div className="add-server">
-          <button className="t3-btn t3-btn--sm" onClick={() => setProcForm("new")}>{t("agents.addCmd")}</button>{" "}
-          <button className="t3-btn t3-btn--sm" onClick={() => setRemoteForm(true)}>{t("remote.add")}</button>
+          <button className="t3-btn t3-btn--sm" onClick={() => setProcForm("new")}>{t("agents.addCmd")}</button>{labs && " "}
+          {labs && <button className="t3-btn t3-btn--sm" onClick={() => setRemoteForm(true)}>{t("remote.add")}</button>}
         </div>
       )}
     </>

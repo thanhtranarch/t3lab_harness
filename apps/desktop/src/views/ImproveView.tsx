@@ -2,6 +2,7 @@ import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, Model
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
+import { useLabs } from "../core/labs";
 import { Lead } from "./Sections";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
@@ -229,7 +230,10 @@ function PerfTables({ stats }: { stats: PerfStats }) {
 export function ImproveView() {
   const t = useT();
   const core = useCore();
-  const [tab, setTab] = useState<"tune" | "evals" | "router" | "use">("tune");
+  const [picked, setTab] = useState<"tune" | "evals" | "router" | "use">("tune");
+  /** Settings → Labs: the Router tab shows only when it is on. The routing table still applies. */
+  const labs = useLabs();
+  const tab = picked === "router" && !labs ? "tune" : picked;
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [profile, setProfile] = useState<{ current: ProfileVersion | null; history: ProfileVersion[] }>();
   const [cases, setCases] = useState<EvalCase[]>([]);
@@ -281,7 +285,7 @@ export function ImproveView() {
       <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railImprove")}>
         <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
         <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
-        <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>
+        {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
         <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
       </div>
       {error && <div className="run-error notice" role="alert">{error}</div>}

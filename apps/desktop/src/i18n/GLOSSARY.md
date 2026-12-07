@@ -18,6 +18,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | pipeline | Common; "đường ống" would read as plumbing |
 | token, prompt, embedding, chunk, vector, rerank (as "xếp hạng lại" in sentences), OCR, PCA, UMAP | Technical terms people search for |
 | MCP, ACP, CLI, Hub, harness, Core | Protocol and component names |
+| Labs | The name of the Settings page for advanced features, as in other apps |
 | sheet, view, family, workset, level, workshared, central, detached | Revit's own words, as Vietnamese Revit users say them |
 | clash | As in Navisworks Clash Detective |
 | issue | As in BCF and ACC Issues |
