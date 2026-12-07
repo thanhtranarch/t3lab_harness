@@ -6,7 +6,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 ## Open, most urgent first
 
-None. On 2026-12-07 the owner answered QX1 and gave Claude full authority on the rest (see Answered).
+None. On 2026-12-07 the owner answered QX1 and QW9, and gave Claude full authority on the rest, including approving its own questions and permissions while it finishes the roadmap (see Answered).
 
 ## Answered
 
@@ -44,7 +44,7 @@ None. On 2026-12-07 the owner answered QX1 and gave Claude full authority on the
 | QW6 | May a paired phone approve a website's write? (A new connection is always allowed at the PC only) | Default: Yes (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QW7 | Web connector: which tool sets are on at first? | Default: Knowledge, drawings/PDF, Excel, issues on; project files and Revit read off (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QW8 | Web connector: daily data limit per connection | Default: 2,000,000 characters (decided by Claude under the owner's full delegation) | 2026-12-07 |
-| QW9 | Gemini: wait, or work on it now? | Default: Wait; keep the API key route (decided by Claude under the owner's full delegation) | 2026-12-07 |
+| QW9 | Gemini: wait, or work on it now? | **Work on it now (owner, 2026-12-07).** The web connector supports Gemini custom apps: pre-registered client credentials made at the PC (Gemini asks for them by hand when there is no DCR), besides DCR for Claude and ChatGPT. Task W13. Still no Google sign-in (rules 1 and 9); the Gemini API key route stays | 2026-12-07 |
 | QW10 | Web connector: name in the UI | Default: "Web chats" / "Chat trên web" (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QP2 | Should a model account have an on/off switch too (keep the key, hide it from the model picker)? | Default: Not now (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QP6 | Per-project provider settings (the "for project … on PC …" line)? | Default: Later, with L3; now a caption with the PC name (decided by Claude under the owner's full delegation) | 2026-12-07 |
