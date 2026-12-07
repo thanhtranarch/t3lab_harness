@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { auditCsv, buildAuditLog } from "./audit.js";
+import type { ChangeSet } from "./changesets.js";
+import type { Actor, BusEvent, EventType } from "./events.js";
+import type { ToolRisk } from "./tools.js";
+
+const USER: Actor = { kind: "user", id: "local", label: "You" };
+const MODEL: Actor = { kind: "model", id: "mock:test-model", label: "test-model" };
+const T0 = Date.parse("2026-12-01T09:00:00.000Z");
+
+function recorder() {
+  const out: BusEvent[] = [];
+  let seq = 0;
+  const add = (at: number, type: EventType, payload: unknown, from: Actor = MODEL) => {
+    out.push({ id: String(++seq), seq, ts: new Date(T0 + at).toISOString(), conversationId: "c1", runId: "r1", type, payload, from });
+  };
+  const call = (at: number, callId: string, risk: ToolRisk, args: unknown = {}, name = "revit_set_parameter") =>
+    add(at, "tool.call", { callId, toolId: `revit:${name}`, server: "revit", name, args, risk });
+  const result = (at: number, callId: string, isError = false, text = "SECRET OUTPUT") =>
+    add(at, isError ? "tool.error" : "tool.result", { callId, toolId: "x", text, isError, durationMs: 40 });
+  const resolve = (at: number, callId: string, decision: string) => add(at, "permission.resolved", { requestId: `q-${callId}`, callId, decision }, USER);
+  return { out, add, call, result, resolve };
+}
+
+describe("buildAuditLog", () => {
+  it("gives two rows, in time order, for a write call with approval", () => {
+    const r = recorder();
+    r.call(0, "a", "write", { documentTitle: "Tower.rvt" });
+    r.resolve(2000, "a", "allow_once");
+    r.result(3000, "a");
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => x.action)).toEqual(["tool_call", "approval_allowed"]);
+    expect(rows[0]).toMatchObject({ result: "ok", tool: "revit_set_parameter", risk: "write", target: "Tower.rvt", who: { kind: "agent", id: "mock:test-model" } });
+    expect(rows[1]).toMatchObject({ result: "ok", who: { kind: "user", id: "local" } });
+    expect(rows[0]!.ts <= rows[1]!.ts).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain("SECRET OUTPUT");
+  });
+
+  it("marks a denied call as denied on both rows", () => {
+    const r = recorder();
+    r.call(0, "a", "destructive");
+    r.resolve(1000, "a", "deny");
+    r.result(1100, "a", true);
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => [x.action, x.result])).toEqual([["tool_call", "denied"], ["approval_denied", "denied"]]);
+  });
+
+  it("marks a failed call as tool_failed with result error", () => {
+    const r = recorder();
+    r.call(0, "a", "write");
+    r.result(500, "a", true);
+    const rows = buildAuditLog(r.out);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: "tool_failed", result: "error" });
+  });
+
+  it("leaves out read calls unless includeReads is set", () => {
+    const r = recorder();
+    r.call(0, "a", "read", {}, "revit_get_elements");
+    r.result(100, "a");
+    expect(buildAuditLog(r.out)).toEqual([]);
+    expect(buildAuditLog(r.out, { includeReads: true }).map((x) => x.action)).toEqual(["tool_call"]);
+  });
+
+  it("covers mode, change set, consent, delegation and question events", () => {
+    const r = recorder();
+    r.add(0, "permission.mode", { mode: "auto-approve", previous: "ask", by: "user", reason: "User picked it" }, USER);
+    const cs = { id: "cs1", conversationId: "c1", target: "revit", state: "applied", items: [{}, {}], document: { title: "Tower", path: "C:\\p\\Tower.rvt" }, createdAt: "", updatedAt: "" } as unknown as ChangeSet;
+    r.add(10, "changeset.applied", { changeSet: cs }, USER);
+    r.add(20, "changeset.discarded", { changeSet: { ...cs, state: "discarded" } }, USER);
+    r.add(30, "consent.resolved", { consentId: "k", decision: "deny" }, USER);
+    r.add(40, "consent.resolved", { consentId: "k2", decision: "allow_chat" }, USER);
+    r.add(50, "agent.delegated", { delegationId: "d", callId: "a", agentId: "mep", agentLabel: "MEP", task: "Check ducts", childConversationId: "c2", childRunId: "r2", depth: 1 });
+    r.add(60, "question.answered", { questionId: "q", status: "answered", answer: "Rename" }, USER);
+    r.add(70, "question.answered", { questionId: "q2", status: "timeout" }, USER);
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => x.action)).toEqual(["mode_changed", "changeset_applied", "changeset_discarded", "consent_refused", "consent_given", "delegated", "question_answered"]);
+    expect(rows[1]).toMatchObject({ target: "Tower.rvt", result: "ok" });
+    expect(rows[3]!.result).toBe("denied");
+  });
+
+  it("keeps rows within 200 characters of detail", () => {
+    const r = recorder();
+    r.add(0, "agent.delegated", { delegationId: "d", callId: "a", agentId: "x", agentLabel: "X", task: "t".repeat(500), childConversationId: "c2", childRunId: "r2", depth: 1 });
+    expect(buildAuditLog(r.out)[0]!.detail!.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe("auditCsv", () => {
+  it("starts with a BOM, uses CRLF and a header row", () => {
+    const csv = auditCsv([]);
+    expect(csv.startsWith("﻿Time,")).toBe(true);
+    expect(csv.endsWith("\r\n")).toBe(true);
+  });
+
+  it("guards a cell that starts with =", () => {
+    const r = recorder();
+    r.call(0, "a", "write", { path: "=HYPERLINK(\"x\")" });
+    const csv = auditCsv(buildAuditLog(r.out));
+    expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(csv).not.toMatch(/,=HYPERLINK/);
+  });
+
+  it("keeps Vietnamese text", () => {
+    const r = recorder();
+    r.call(0, "a", "write", { path: "Bản vẽ/Tầng 1, mặt bằng.rvt" });
+    const csv = auditCsv(buildAuditLog(r.out));
+    expect(csv).toContain(`"Bản vẽ/Tầng 1, mặt bằng.rvt"`);
+  });
+});
