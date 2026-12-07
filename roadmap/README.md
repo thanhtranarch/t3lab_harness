@@ -129,9 +129,8 @@ contract (B.4.4).
 ## Next steps, in order
 
 1. **Owner test** of the welcome screen and project menu on Windows (D.2).
-2. **In draft PRs, waiting for review:** #55 (P01–P06), #56 (S01), #57 (T06), #58 (T20, on #56), #59 (T13), #60 (T10), #61 (T19), #62 (T25, on #60).
-3. **Ready to start (no owner input needed):** W02, W04, W05 (web connector), D01, D02 (signing),
-   A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema), T40 (Tekla skills), T11 (after #60).
+2. **In draft PRs, waiting for review:** #55 (P01–P06), #56 (S01), #57 (T06), #58 (T20, on #56), #59 (T13), #60 (T10), #61 (T19), #62 (T25, on #60), #64 (T07), #65 (T11, on #60), #66 (W02, W04), #67 (D01, D02).
+3. **In progress:** W05, A01, A02, A03, A05, T40. **Ready:** A04 (needs a Windows WebView run).
 4. **After other tasks:** T15, T33 (after T08).
 5. **Owner items:** Q3 review before apply → T12; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
    Q7 → T07; Q6 eval runs.

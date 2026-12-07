@@ -13,11 +13,11 @@ feature work, opus/fable = design-heavy.
 | T04 | Eval group "disciplines" | 1 | sonnet | — | ✅ | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
 | T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
 | T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | 🟢 | `claude/bim-t06-docs-sync`, [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | [B.7.3](b-task-cards.md) |
-| T07 | Discipline profile schema | 1 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T07 | Discipline profile schema | 1 | sonnet | — | 🟢 | `claude/bim-t07-discipline-schema`, [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | [B.7.3](b-task-cards.md) |
 | T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
-| T11 | Audit log view and CSV export | 1 | sonnet | T10 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
 | T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -46,7 +46,7 @@ feature work, opus/fable = design-heavy.
 | T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
 | T38 | Research note: Tekla Open API | 1 | sonnet | — | ✅ Appendix C.2 | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [B.7.3](b-task-cards.md) |
 | T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ✅ released entries with install commands (no SHA pin; the lock covers Revit and AutoCAD only) | #53 | [B.7.3](b-task-cards.md) |
-| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⬜ ready (Tekla MCP released, #52) | — | [B.7.3](b-task-cards.md) |
+| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | 🟡 (snapshot from the Tekla repo v1.0.0 as a test fixture; Tekla is a catalogue server, not a pinned add-in) | — | [B.7.3](b-task-cards.md) |
 | T41 | Hub tool `subagents_run` and its chat row | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | Appendix A.1, row "Subagents" |
 | T42 | Site: three check points under the hero | — | — | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | — |
 | T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.1](d-welcome-project-menu.md) |
@@ -84,9 +84,9 @@ feature work, opus/fable = design-heavy.
 | A19 | Artifacts: run summary and audit rows | 2 | sonnet | A06, T01 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | QW3, QW4 | ⏸ QW3, QW4 | — | [F.10.2](f-web-chats.md) |
-| W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | ⬜ | — | [F.10.2](f-web-chats.md) |
-| W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ⬜ | — | [F.10.2](f-web-chats.md) |
@@ -95,8 +95,8 @@ feature work, opus/fable = design-heavy.
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09, QW5 (Revit writes: T12) | ⏸ QW5 | — | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | ⬜ | — | [F.10.2](f-web-chats.md) |
-| D01 | Signature audit of every shipped PE file | 1 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
-| D02 | General `signCommand` signing mode | 1 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D01 | Signature audit of every shipped PE file | 1 | sonnet | — | 🟢 | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
+| D02 | General `signCommand` signing mode | 1 | sonnet | — | 🟢 | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
 | D03 | Choose the publisher and buy the OV certificate (owner) | 1 | owner | QD1, QD2, QD3 | ⏸ QD1–QD3 | — | [G.6](g-deploy.md) |
 | D04 | First signed release, tested end to end (owner, release PC) | 2 | sonnet | D01, D02, D03 | ⬜ | — | [G.6](g-deploy.md) |
 | D05 | Download page: publisher, what you will see, channels | 2 | sonnet | D04 | ⬜ | — | [G.6](g-deploy.md) |

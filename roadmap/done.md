@@ -14,6 +14,10 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | T10 | `audit.list` and `audit.export` (CSV in `reports/`); UI only, not for devices or the CLI. |
 | [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | T19 | XLSX issue reports and the `excel.export` tool; the change set keeps binary files. |
 | [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) | T25 | `EventMeta.via` (device, Windows user, PC name); phones never get the Windows user or PC name (stacked on #60). |
+| [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | T07 | Discipline profile schema; four built-in profiles (ARC, CNS, MEP, PRE) as data. |
+| [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) | T11 | Settings → Audit log: filters, export with "Open folder", click opens the chat (stacked on #60). |
+| [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | W02, W04 | Web connector protocol (sets, never-list, 39-tool cap, limits) and IT policy field `webConnector`. |
+| [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | D01, D02 | Signature audit of shipped PE files; general `signCommand` signing mode. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
