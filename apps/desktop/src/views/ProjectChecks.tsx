@@ -1,4 +1,4 @@
-import { CHECK_KIND_LABEL, type CheckDef, type CheckKind } from "@t3lab/protocol";
+import { CHECK_KIND_LABEL, type CheckDef, type CheckKind, type DisciplineProfile } from "@t3lab/protocol";
 import { useState } from "react";
 import { checkKindLabel } from "../i18n/labels";
 import { useT, t } from "../i18n";
@@ -53,15 +53,70 @@ export function checkOf(d: Draft, id: string): CheckDef | undefined {
   }
 }
 
+/** At most this many checks in a project (ChecksSchema, checks.json). */
+const MAX_CHECKS = 100;
+/** A check id is at most this long (CheckDefSchema). */
+const MAX_ID = 60;
+
+/** A discipline's checks with their ids prefixed by the discipline id ("mep-sheet-numbers"), once. */
+export function disciplineChecks(p: DisciplineProfile): CheckDef[] {
+  const prefix = `${p.id}-`;
+  return p.checks.map((c) => ({ ...c, id: (c.id.startsWith(prefix) ? c.id : `${prefix}${c.id}`).slice(0, MAX_ID) }));
+}
+
+/**
+ * The project's checks with a discipline's checks added at the end. A check whose id is already in
+ * the list is not added again, so adding the same discipline twice gives its checks once. Stops at
+ * the project's limit; `skipped` counts what did not fit.
+ */
+export function addDisciplineChecks(checks: CheckDef[], p: DisciplineProfile): { checks: CheckDef[]; added: number; skipped: number } {
+  const ids = new Set(checks.map((c) => c.id));
+  const fresh = disciplineChecks(p).filter((c) => !ids.has(c.id));
+  const room = Math.max(0, MAX_CHECKS - checks.length);
+  const add = fresh.slice(0, room);
+  return { checks: add.length ? [...checks, ...add] : checks, added: add.length, skipped: fresh.length - add.length };
+}
+
+/** "Add checks of a discipline": a list from disciplines.list and one button; a note says what it did. */
+export function DisciplineChecksPicker({ checks, disciplines, onChange }: { checks: CheckDef[]; disciplines: DisciplineProfile[]; onChange: (checks: CheckDef[]) => void }) {
+  const t = useT();
+  const withChecks = disciplines.filter((p) => p.checks.length > 0);
+  const [id, setId] = useState(withChecks[0]?.id ?? "");
+  const [note, setNote] = useState<string>();
+  if (!withChecks.length) return null;
+  const picked = withChecks.find((p) => p.id === id) ?? withChecks[0]!;
+  const add = () => {
+    const r = addDisciplineChecks(checks, picked);
+    const parts = [r.added ? t("checks.discAdded", { count: r.added, code: picked.code }) : t("checks.discAlready", { code: picked.code })];
+    if (r.skipped) parts.push(t("checks.discFull", { count: r.skipped }));
+    setNote(parts.join(" "));
+    if (r.added) onChange(r.checks);
+  };
+  return (
+    <div className="proj-check-disc">
+      <span className="t3-label">{t("checks.discTitle")}</span>
+      <div className="proj-check-disc-row">
+        <select className="t3-select" aria-label={t("checks.discPick")} value={picked.id} onChange={(e) => { setId(e.target.value); setNote(undefined); }}>
+          {withChecks.map((p) => <option key={p.id} value={p.id}>{t("checks.discOption", { code: p.code, name: p.name, count: p.checks.length })}</option>)}
+        </select>
+        <button className="t3-btn t3-btn--sm" onClick={add}>{t("checks.discAdd")}</button>
+      </div>
+      {note && <p className="t3-faint hint" role="status">{note}</p>}
+    </div>
+  );
+}
+
 export interface ProjectChecksViewProps {
   checks: CheckDef[];
   defaults: boolean;
   error?: string;
+  /** The discipline profiles (disciplines.list); none: no "Add checks of a discipline". */
+  disciplines?: DisciplineProfile[];
   onChange: (checks: CheckDef[]) => void;
 }
 
 /** Checks after Apply, in the project dialog: a list with on / off and Remove, and a form to add one. Changes are kept with the rest of the dialog until Save. */
-export function ProjectChecksView({ checks, defaults, error, onChange }: ProjectChecksViewProps) {
+export function ProjectChecksView({ checks, defaults, error, disciplines, onChange }: ProjectChecksViewProps) {
   const t = useT();
   const [d, setD] = useState<Draft>(empty);
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
@@ -86,6 +141,7 @@ export function ProjectChecksView({ checks, defaults, error, onChange }: Project
         ))}
         {!checks.length && <li className="t3-faint">{t("checks.noChecks")}</li>}
       </ul>
+      {disciplines && disciplines.length > 0 && <DisciplineChecksPicker checks={checks} disciplines={disciplines} onChange={onChange} />}
       <div className="proj-check-form">
         <select className="t3-select" aria-label={t("checks.kind")} value={d.kind} onChange={(e) => set({ kind: e.target.value as CheckKind })}>
           {(Object.keys(CHECK_KIND_LABEL) as CheckKind[]).map((k) => <option key={k} value={k}>{checkKindLabel(k)}</option>)}

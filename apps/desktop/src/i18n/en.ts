@@ -734,6 +734,13 @@ export const en = {
     changedEls: "Changed elements",
     wholeModelOpt: "Whole model",
     addCheck: "Add check",
+    discTitle: "Add checks of a discipline",
+    discPick: "Discipline",
+    discOption: { one: "{code} · {name} ({count} check)", other: "{code} · {name} ({count} checks)" },
+    discAdd: "Add checks",
+    discAdded: { one: "Added {count} check of {code}. Save to keep it.", other: "Added {count} checks of {code}. Save to keep them." },
+    discAlready: "The checks of {code} are already in the list.",
+    discFull: { one: "{count} check did not fit: a project has at most 100.", other: "{count} checks did not fit: a project has at most 100." },
   },
   ctx: {
     title: "Context",
