@@ -12,6 +12,7 @@ None. On 2026-12-07 the owner answered QX1 and QW9, and gave Claude full authori
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QD9 | Store package version: the Store forbids a first number of 0. Use `<major+1>.<minor>.<patch>.0` for ever? | Yes (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QX1 | Code signing and paid services? | **No code signing and no money for anything.** T3Lab Harness is open source; any part that needs money is removed completely (OV certificate, signed EXE Store listing, paid signing). The owner gave Claude full authority on every other open question | 2026-12-07 |
 | Q3 | When will a Revit MCP release with **review before apply** come out (`preview_token` on write tools)? v1.0.0, pinned on `main`, has only report-only `dry_run` on 7 tools. | We build review before apply ourselves: `preview_token` on the write tools of `t3lab_mcp-revit` (task R01, a PR in that repository). The owner publishes the release; the Harness installs the newest release (QM1); then T12 (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QU1 | Welcome page: import past Claude Code / Codex conversations (not only project folders)? It means reading their session files next to their sign-in files (vendor rule 2). | Default: No; projects only (decided by Claude under the owner's full delegation) | 2026-12-07 |

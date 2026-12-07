@@ -106,10 +106,14 @@ feature work, opus/fable = design-heavy.
 | D04 | First unsigned release, tested end to end on a clean PC (owner, release PC) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
 | D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
 | D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
-| D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ⬜ | — | [G.6](g-deploy.md) |
+| D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ✖ merged into D14 | — | [G.6](g-deploy.md) |
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
-| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D09 | ⬜ | — | [G.6](g-deploy.md) |
+| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D14 | ⬜ | — | [G.6](g-deploy.md) |
+| D11 | Spike: MSIX by hand on Windows 11 (app, Core, add-in install options, loopback, side by side with NSIS); go or no-go in G.8.8 | 2 | owner | D09 | ⏸ owner Windows PC with Revit | — | [G.8](g-deploy.md) |
+| D12 | `scripts/build-msix.ps1`, `AppxManifest.xml` template, Store Tauri config, version rule (QD9) | 2 | sonnet | D11 = go | ⏸ D11 | — | [G.8](g-deploy.md) |
+| D13 | Packaged build: detection, updater off, data folder outside AppData, chosen add-in install path | 2 | sonnet | D11 = go | ⏸ D11 | — | [G.8](g-deploy.md) |
+| D14 | Store account (free), listing, first submission, no-warning proof on a clean PC (owner) | 2 | owner | D12, D13 | ⏸ D12, D13 | — | [G.8](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
