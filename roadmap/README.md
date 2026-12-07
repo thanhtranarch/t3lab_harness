@@ -78,6 +78,7 @@ Read this page first. Open another file only when you need it.
 - **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01, P02 đang
   build.
 - **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
+- **Open source:** sẽ mở mã nguồn khi sản phẩm hoàn thiện (QW2); đến lúc đó repo vẫn private. T50 "Sign in with ChatGPT" và ký code miễn phí qua SignPath (QD8) chờ tới lúc mở.
 - **Owner cần quyết:** xem [decisions.md](decisions.md) (gấp nhất: Q3, QS1, QS2, QW3, QW4, QP1–QP5,
   QD1–QD5).
 
@@ -118,7 +119,7 @@ contract (B.4.4).
 | Teams + tasks | ⬜ | T16–T18, T22–T24 | Q1 |
 | Evals | ✅ 78 items · 🟢 +12 discipline items #50 · ⏸ no real runs yet | T04, T30, T35 | Q6 |
 | Artifacts (as in Claude) | 🟢 design (E) · ⬜ build | T48, A01–A20 | QA1–QA6, then A01–A05 |
-| Web chats as a connector (claude.ai, ChatGPT) | ✅ API keys · 🟢 connector design (F) · ⬜ build | T49, W01–W12, T50 | W01 with the owner (QW3, QW4); W02, W04, W05 |
+| Web chats as a connector (claude.ai, ChatGPT) | ✅ API keys · 🟢 connector design (F) · ⬜ build · ⏸ Sign in with ChatGPT until the open-source release | T49, W01–W12, T50 | W01 with the owner (QW3, QW4); W02, W04, W05 |
 | Install without admin, no download warning | ✅ per-user installer · 🟢 plan (G) · ⬜ signing | T51, D01–D10 | D01, D02; QD1–QD5 |
 | Provider management: list and detail | 🟢 design (H) · 🟡 P01, P02 | T52, P01–P06 | P03, P04 after P01 |
 | Product site | 🟢 check points in PR #45 · ❄ otherwise | T42 | — |

@@ -34,7 +34,6 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | Q4 | Agree with the freeze list (A2A, group chat, router screen, vector map behind "Labs")? | T31 | Freeze as in B.4.3 |
 | Q5 | Are the four disciplines right? Which Revit categories and parameters does each team own? | T07, T29 | Our guesses |
 | Q6 | Can you run `pnpm eval:bim` on one cloud and one local model, and add 10 real questions? | Phase 1 measure (d) | — |
-| QW2 | Is T3Lab Harness open source or a commercial product? (open since 2026-12-02; you lean to open source) | T50 only (not the connector) | Open source |
 | QW5 | May a website ever propose changes, or read-only for good? | W10 | Read-only now; writes later, Ask only |
 | QW6 | May a paired phone approve a website's write? (A new connection is always allowed at the PC only) | W10 | Yes |
 | QW7 | Web connector: which tool sets are on at first? | W02 | Knowledge, drawings/PDF, Excel, issues on; project files and Revit read off |
@@ -45,12 +44,13 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 | QP6 | Per-project provider settings (the "for project … on PC …" line)? | — | Later, with L3; now a caption with the PC name |
 | QD6 | Also a PowerShell one-line install for the desktop app? | — | No; winget covers it |
 | QD7 | Is there a group legal entity in a country that Artifact Signing accepts? | G option A | No. If yes, use Artifact Signing (about US$120 a year) instead of OV |
-| QD8 | If QW2 ends as open source: apply to SignPath Foundation? | G option I | No for now |
+| QD8 | When the repository opens: apply to SignPath Foundation (free signing for open source)? | G option I | Decide at the open-source release |
 
 ## Answered
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QW2 | Is T3Lab Harness open source or a commercial product? | Open source, opened when the product is finished (until then the repository stays private) | 2026-12-07 |
 | Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla`? | Yes: the repository exists; its catalogue entry (T37) is on `main` through #46 | 2026-12-07 |
 | D1 | Push the five wave-1 code branches (T01–T05) as five draft PRs? | Yes: PRs #47–#51 | 2026-12-07 |
 | QW1 | Web chats: (a) chat on claude.ai / chatgpt.com and let the site use the Harness tools (connector), or (b) pick those plans as a model inside the Harness? | (a) connector. Design in Appendix F; build W01–W12 | 2026-12-07 |

@@ -56,7 +56,7 @@ feature work, opus/fable = design-heavy.
 | T47 | Project menu: UI | Now | sonnet | T45 | 🟢 | PR #45 | [D.2](d-welcome-project-menu.md) |
 | T48 | Artifacts: design and task list | Now | fable | — | 🟢 Appendix E | PR #45 | [E](e-artifacts.md) |
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | 🟢 Appendix F | PR #45 | [F](f-web-chats.md) |
-| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | QW2, OpenAI registration | ⏸ QW2 | — | [F](f-web-chats.md) |
+| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | 🟢 Appendix G | PR #45 | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | 🟢 Appendix H | PR #45 | [H](h-providers.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | ⬜ | — | [E.8.2](e-artifacts.md) |
@@ -102,9 +102,9 @@ feature work, opus/fable = design-heavy.
 | D09 | Design: Store MSIX package | 3 | opus/fable | QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
 | D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🔵 | `claude/providers-p01-list-detail` (88d52ee) | [H.6](h-providers.md) |
-| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207) | [H.6](h-providers.md) |
+| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207, d7636c4) | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | 🟡 | `claude/providers-p03-providers` | [H.6](h-providers.md) |
-| P04 | Agents section: list and detail | Now | sonnet | P01 | 🟡 | `claude/providers-p04-agents` | [H.6](h-providers.md) |
+| P04 | Agents section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p04-agents` (c099db2) | [H.6](h-providers.md) |
 | P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | ⬜ | — | [H.6](h-providers.md) |
 | P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | ⬜ | — | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | 🟢 Appendix I | PR #45 | [I.5](i-drawing-sets.md) |
