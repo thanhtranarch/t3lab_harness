@@ -18,7 +18,7 @@ feature work, opus/fable = design-heavy.
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
-| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
+| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | ⏸ R01 release | — | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -29,7 +29,7 @@ feature work, opus/fable = design-heavy.
 | T20 | Skill "Excel → Revit parameters" | 2 | sonnet | T02 | 🟢 | `claude/bim-t20-excel-to-revit`, [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) (on #56) | [B.7.3](b-task-cards.md) |
 | T21 | XLSX and DOCX as chat attachments | 2 | sonnet | — | 🟡 | `claude/bim-t21-office-attachments` | [B.7.3](b-task-cards.md) |
 | T22 | Teams card builder (pure) | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T23 | Teams webhook sender and settings | 2 | sonnet | T22, Q1 | ⏸ Q1 | — | [B.7.3](b-task-cards.md) |
+| T23 | Teams webhook sender and settings | 2 | sonnet | T22 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T24 | Teams in the UI | 2 | sonnet | T23 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | 🟢 | `claude/bim-t25-who-on-events`, [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) (on #60) | [B.7.3](b-task-cards.md) |
 | T26 | Overlap of open change sets | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
@@ -37,7 +37,7 @@ feature work, opus/fable = design-heavy.
 | T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T29 | Discipline check packs in project checks | 2 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T30 | Eval baseline compare | 2 | sonnet | — | 🟡 | `claude/bim-t30-eval-baseline` | [B.7.3](b-task-cards.md) |
-| T31 | Labs switch for non-BIM screens | 2 | sonnet | Q4 | ⏸ Q4 | — | [B.7.3](b-task-cards.md) |
+| T31 | Labs switch for non-BIM screens | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T32 | Tool rows in chat: all / failed / none | 2 | sonnet | — | 🟡 | `claude/bim-t32-tool-rows` | [B.7.3](b-task-cards.md) |
 | T33 | Run summary: naming checks and discipline | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -65,6 +65,8 @@ feature work, opus/fable = design-heavy.
 | T57 | User guide (`docs/user/`): Welcome page, then one page per feature as it ships | Now | haiku / sonnet | — | 🟡 1 page | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [docs/user/README.md](../docs/user/README.md) |
 | T58 | Install the newest MCP release by default (QM1): latest + GitHub digest; the lock only as offline fallback | Now | sonnet | — | 🟢 | `claude/mcp-latest-release`, [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | [QM1](decisions.md) |
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
+| R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | ⬜ | — | [Q3](decisions.md) |
+| T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | ⬜ | — | [Q6](decisions.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |
 | A02 | Artifacts: Markdown to safe HTML (pure) | Now | sonnet | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
 | A03 | Artifacts: CSV parser (pure) | Now | haiku | — | 🟢 | `claude/artifacts-a02-a03-a05`, [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | [E.8.2](e-artifacts.md) |
@@ -85,7 +87,7 @@ feature work, opus/fable = design-heavy.
 | A18 | Artifacts: phone view | 2 | sonnet | A10, A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A19 | Artifacts: run summary and audit rows | 2 | sonnet | A06, T01 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | ⬜ | — | [E.8.2](e-artifacts.md) |
-| W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | QW3, QW4 | ⏸ QW3, QW4 | — | [F.10.2](f-web-chats.md) |
+| W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | owner accounts (QW3, QW4 answered) | ⏸ owner accounts | — | [F.10.2](f-web-chats.md) |
 | W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W03 | Web connector: OAuth server and grant store | 1 | opus/fable | W02 | 🟡 | `claude/web-w03-oauth` | [F.10.2](f-web-chats.md) |
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
@@ -94,19 +96,19 @@ feature work, opus/fable = design-heavy.
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
-| W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09, QW5 (Revit writes: T12) | ⏸ QW5 | — | [F.10.2](f-web-chats.md) |
+| W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | ⬜ | — | [F.10.2](f-web-chats.md) |
-| D01 | Signature audit of every shipped PE file | 1 | sonnet | — | 🟢 | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
-| D02 | General `signCommand` signing mode | 1 | sonnet | — | 🟢 | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
-| D03 | Choose the publisher and buy the OV certificate (owner) | 1 | owner | QD1, QD2, QD3 | ⏸ QD1–QD3 | — | [G.6](g-deploy.md) |
-| D04 | First signed release, tested end to end (owner, release PC) | 2 | sonnet | D01, D02, D03 | ⬜ | — | [G.6](g-deploy.md) |
-| D05 | Download page: publisher, what you will see, channels | 2 | sonnet | D04 | ⬜ | — | [G.6](g-deploy.md) |
-| D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
-| D07 | Store account, listing, and the no-warning proof (owner) | 2 | owner | D06 | ⬜ | — | [G.6](g-deploy.md) |
-| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | D04, QD5 | ⏸ QD5 | — | [G.6](g-deploy.md) |
-| D09 | Design: Store MSIX package | 3 | opus/fable | QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
-| D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
+| D01 | Signature audit of every shipped PE file | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
+| D02 | General `signCommand` signing mode | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
+| D03 | Choose the publisher and buy the OV certificate (owner) | 1 | owner | QD1, QD2, QD3 | ✖ dropped (QX1) | — | [G.6](g-deploy.md) |
+| D04 | First unsigned release, tested end to end on a clean PC (owner, release PC) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
+| D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ⬜ | — | [G.6](g-deploy.md) |
+| D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D09 | Design: Store MSIX package | 3 | opus/fable | — | ⬜ | — | [G.6](g-deploy.md) |
+| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D09 | ⬜ | — | [G.6](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
@@ -115,7 +117,7 @@ feature work, opus/fable = design-heavy.
 | P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | ✅ Appendix I | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [I.5](i-drawing-sets.md) |
 | S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🟢 | `claude/bim-drawing-set-skills`, [#56](https://github.com/thanhtranarch/t3lab_harness/pull/56) | [I.5](i-drawing-sets.md) |
-| S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | QS2 | ⏸ QS2 | — | [I.5](i-drawing-sets.md) |
+| S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | — | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | 🟡 | `claude/bim-s05-drawing-sets-docs` | [I.5](i-drawing-sets.md) |

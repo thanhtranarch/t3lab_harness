@@ -1,5 +1,7 @@
 # Appendix G — Deploy without admin rights and without download warnings (T51)
 
+> **Decision QX1 (2026-12-07):** no code signing and no paid services. Options that need a certificate or money (B, C, D, the signed EXE Store listing, paid or free signing services) are dropped; D01–D03 and D06 are dropped. Kept: per-user unsigned installer, Store MSIX (Microsoft signs it; D09), winget (D08). See [tasks.md](tasks.md).
+
 Asked by the owner on 2026-12-07: "Study how T3 Code deploys, to make a deploy plan that needs no
 admin rights and does not warn when downloaded from the web." This appendix is the study and the
 plan. Web pages were read on **2026-12-07**; each fact has its link. "Not verified" means I could
