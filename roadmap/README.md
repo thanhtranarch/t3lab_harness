@@ -135,8 +135,8 @@ owner answer (⏸ Q…) or a Windows PC stay blocked and are listed below. Verce
 | Wave | Tasks | Status |
 |---|---|---|
 | 1–4 (done) | P01–P06, S01, T06, T07, T10, T11, T13, T19, T20, T25, T40, A01–A03, A05, W02, W04, W05, D01, D02, T58 | 🟢 draft PRs #55–#72 |
-| 5 (now) | T08, W03, A06, T16, T21, T26, T27, T30, T32, S05, T54–T56 | 🟡 being built |
-| 6 | T09, T15, T17, T18, T22, T29, T33, A07 (needs A04), A15, A19, A20, W06, T28 | ⬜ after wave 5 |
+| 5 (now) | A04 (code), T08, W03, A06, T16, T21, T26, T27, T30, T32, S05, T54–T56 | 🟡 being built |
+| 6 | T09, T15, T17, T18, T22, T29, T33, A07, A15, A19, A20, W06, T28 | ⬜ after wave 5 |
 | 7 | T14, T24, A08–A11, W07–W09, T34, T35, T36 design notes | ⬜ |
 | 8 | A12–A14, A16–A18, W11, W12, S04, D05, D10 | ⬜ |
 
