@@ -3319,6 +3319,22 @@ export const vi: Catalogue = {
     showAgainHint: "Mở lại trang lần đầu: agent, dự án và ghép đôi điện thoại.",
   },
   prov: {
+    // P03 providers
+    forThisPc: "Các thiết lập này dành cho máy này: {name}",
+    checkAll: "Kiểm tra tất cả",
+    checkedNow: "Vừa kiểm tra",
+    checkedAt: "Đã kiểm tra lúc {time}",
+    groupKeys: "API key",
+    groupServers: "Máy chủ cục bộ và máy chủ riêng",
+    groupCloud: "Tài khoản đám mây",
+    groupNew: "Mới",
+    notSetUp: "Chưa thiết lập",
+    status: "Trạng thái",
+    keyRow: "Key",
+    settings: "Thiết lập",
+    add: "Thêm",
+    addCloud: "Thêm tài khoản đám mây",
+    // end P03 providers
     back: "Quay lại",
     checking: "Đang kiểm tra…",
     installing: "Đang cài…",

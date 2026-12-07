@@ -1,169 +1,21 @@
-import { CloudProviderForm } from "./CloudProviderForm";
-import { KeyProviders } from "./KeyProviders";
+import { ProvidersPanel } from "./ProvidersPanel";
 import { OtherApps } from "./OtherApps";
-import type { AgentDescriptor, HealthResult, HostAddinStatus, McpClientInfo, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
-import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
-import { BimEvalBadges } from "./BimEvalBadges";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
-import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
-import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
 import { HostAddinsPanel } from "./HostAddinsPanel";
-import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
-import { useViewActive, useViewShown } from "../core/viewActive";
+import { useViewShown } from "../core/viewActive";
 import type { MessageKey } from "../i18n";
-import { whereLabel } from "../i18n/labels";
-import { inShell, keychain, serverKeyHint } from "../core/secrets";
 import { useT, t } from "../i18n";
-
-const CRED: Record<ProviderAccount["credential"], MessageKey> = {
-  env: "conn.credEnv",
-  keychain: "conn.credKeychain",
-  local: "conn.credLocal",
-  none: "conn.credNone",
-  session: "conn.credSession",
-};
-
-function signIn(a: ProviderAccount): string {
-  if (a.custom && a.credential === "env") return t("conn.keyFrom", { ref: a.keyRef ?? "" });
-  if (a.kind === "mock") return t("conn.builtInNoKey");
-  return t(CRED[a.credential]);
-}
-
-function hostOf(url: string | undefined): string {
-  try {
-    return url ? new URL(url).host : "";
-  } catch {
-    return "";
-  }
-}
-
-/** Local or cloud, where it runs and the host, so the user sees where prompts go. */
-function RunsOn({ a }: { a: ProviderAccount }) {
-  const t = useT();
-  if (!a.where) return null;
-  const host = hostOf(a.baseUrl);
-  return (
-    <span className="runs-on">
-      <span className="t3-tag">{isLocalWhere(a.where) ? t("common.local") : t("common.cloud")}</span>
-      <span className="t3-muted">{whereLabel(a.where)}</span>
-      {host && <span className="t3-data t3-faint">{host}</span>}
-    </span>
-  );
-}
-
-/** "Add a model server" form (docs/architecture.md 4.5). Nothing is called until the user presses Test. */
-function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: ProviderAccount) => void; onClose: () => void }) {
-  const t = useT();
-  const [label, setLabel] = useState("");
-  const [url, setUrl] = useState("");
-  const [key, setKey] = useState("");
-  const [override, setOverride] = useState<"" | "lan" | "cloud">("");
-  const [test, setTest] = useState<HealthResult | "checking">();
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const parsed = url.trim() ? parseServerUrl(url) : undefined;
-  const where = parsed?.ok ? (parsed.value.where === "this-pc" ? "this-pc" : override || parsed.value.where) : undefined;
-  const apiKey = key.trim() ? { apiKey: key } : {};
-
-  const runTest = async () => {
-    setTest("checking");
-    const r = await core.call("provider.testServer", { baseUrl: url, ...apiKey }).catch((e: Error) => ({ ok: false, detail: e.message }));
-    setTest(r);
-  };
-  const add = async () => {
-    if (!parsed?.ok) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const a = await core.call("provider.addServer", { label: label.trim() || parsed.value.host, baseUrl: url, ...apiKey, ...(override && where !== "this-pc" ? { where: override } : {}) });
-      // In the desktop app the key also goes to the OS keychain, so it is there after a restart.
-      const kc = keychain();
-      if (kc && key.trim() && a.keyRef) {
-        try {
-          await kc.set(a.keyRef, key.trim());
-        } catch (e) {
-          setError(t("conn.keychainFail", { error: e instanceof Error ? e.message : String(e) }));
-          setBusy(false);
-          return;
-        }
-      }
-      onAdded(a);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="server-form t3-card">
-      <h3 className="t3-title">{t("conn.addServer")}</h3>
-      <p className="t3-muted hint">{t("conn.addLead")}</p>
-      <label className="t3-field">
-        <span className="t3-label">{t("common.name")}</span>
-        <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
-      </label>
-      <label className="t3-field">
-        <span className="t3-label">{t("conn.address")}</span>
-        <input
-          className="t3-input t3-data"
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setTest(undefined);
-          }}
-          placeholder="http://192.168.1.20:8000/v1"
-          spellCheck={false}
-        />
-        {parsed && !parsed.ok && <span className="hint err" role="alert">{parsed.error}</span>}
-        {parsed?.ok && where && (
-          <span className="t3-faint hint">
-            {t("conn.runsOnLine", { where: whereLabel(where), host: parsed.value.host })} {isLocalWhere(where) ? t("conn.countsLocal") : t("conn.countsCloud")}
-          </span>
-        )}
-        {!parsed && <span className="t3-faint hint">{t("conn.baseUrlHint")}</span>}
-      </label>
-      {parsed?.ok && parsed.value.where !== "this-pc" && (
-        <label className="t3-field">
-          <span className="t3-label">{t("conn.whereRuns")}</span>
-          <select className="t3-select" value={override} onChange={(e) => setOverride(e.target.value as "" | "lan" | "cloud")}>
-            <option value="">{t("conn.fromAddress", { where: whereLabel(parsed.value.where) })}</option>
-            <option value="lan">{t("conn.officeLocal")}</option>
-            <option value="cloud">{t("common.cloud")}</option>
-          </select>
-        </label>
-      )}
-      <label className="t3-field">
-        <span className="t3-label">{t("conn.keyOpt")}</span>
-        <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("conn.keyPh")} />
-        <span className="t3-faint hint">{serverKeyHint(inShell())}</span>
-      </label>
-      {test && (
-        <div>
-          {test === "checking" ? (
-            <span className="t3-status t3-status--run">{t("conn.testing")}</span>
-          ) : (
-            <span className={`t3-status ${test.ok ? "t3-status--ok" : "t3-status--err"}`}>{test.detail ?? (test.ok ? t("conn.connected") : t("common.failed"))}</span>
-          )}
-        </div>
-      )}
-      {error && <p className="hint err" role="alert">{error}</p>}
-      <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void add()} disabled={!parsed?.ok || busy}>{t("conn.addServerBtn")}</button>
-        <button className="t3-btn t3-btn--sm" onClick={() => void runTest()} disabled={!parsed?.ok || test === "checking"}>{t("common.test")}</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
-      </div>
-    </div>
-  );
-}
 
 const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
   ready: ["t3-status--ok", "conn.ready"],
@@ -171,32 +23,6 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
   error: ["t3-status--err", "conn.failedStart"],
   stopped: ["t3-status--ring", "common.stopped"],
 };
-
-/** Queue of a local server (4.5): what runs and waits now, and the editable max concurrent requests. */
-function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n: number) => void }) {
-  const t = useT();
-  const [draft, setDraft] = useState(String(q.maxConcurrent));
-  useEffect(() => setDraft(String(q.maxConcurrent)), [q.maxConcurrent]);
-  const save = () => {
-    const n = Math.round(Number(draft));
-    if (n >= 1 && n <= MAX_CONCURRENT_LIMIT && n !== q.maxConcurrent) onSet(n);
-    else setDraft(String(q.maxConcurrent));
-  };
-  return (
-    <span className="queue-cell">
-      <span className={`t3-status ${q.running ? "t3-status--run" : "t3-status--ring"}`}>
-        {t("conn.qRunning", { n: q.running })}{q.waiting ? `, ${t("conn.qWaiting", { n: q.waiting })}` : ""}
-      </span>
-      <span className="guard-num">
-        <input
-          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={t("conn.maxFor", { label })} title={t("conn.max")}
-          value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()}
-        />
-        <span className="t3-faint">{t("conn.atOnce")}</span>
-      </span>
-    </span>
-  );
-}
 
 /**
  * Everything the agents can connect to, one section at a time: providers, design apps (the Revit
@@ -207,58 +33,19 @@ export function ConnectionsView() {
   const t = useT();
   const core = useCore();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
-  const [health, setHealth] = useState<Record<string, HealthResult | "checking">>({});
-  const [models, setModels] = useState<Record<string, ModelInfo[]>>({});
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [info, setInfo] = useState<Results["core.info"]>();
   const [copied, setCopied] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState<string>();
-  const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
   // undefined until the Core answers: the section list shows "…", never a wrong 0.
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [apps_, setApps] = useState<McpClientInfo[]>();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
-  /** Fallback lists (4.5); read from the Core's own file, no network. */
-  const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
-  const [editingFallback, setEditingFallback] = useState<string>();
   /** The IT policy (docs/it-deployment.md): notes in the sections it limits. */
   const policy = usePolicy();
   const pol = policy?.policy;
   const listText = (v: string[]) => (v.length ? v.join(", ") : t("policy.nothing"));
-  const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
-  useEffect(loadFallback, [loadFallback]);
-  // The queues change while chats run; a local call, so polling while the page is open is cheap.
-  // It skips hidden windows and a hidden view, and re-renders only when a queue changed.
-  const active = useViewActive();
-  useEffect(() => {
-    if (!active) return;
-    let last = "";
-    const load = () => {
-      if (document.hidden) return;
-      core.call("queue.list", {}).then((l) => {
-        const key = JSON.stringify(l);
-        if (key === last) return;
-        last = key;
-        setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])));
-      }).catch(() => {});
-    };
-    load();
-    const t = setInterval(load, 1500);
-    return () => clearInterval(t);
-  }, [core, active]);
-  const setMax = (accountId: string, maxConcurrent: number) =>
-    void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
-  const remove = async (id: string) => {
-    setConfirmRemove(undefined);
-    const keyRef = accounts.find((a) => a.id === id)?.keyRef;
-    await core.call("provider.removeServer", { accountId: id }).catch(() => {});
-    // Its key leaves the keychain with it.
-    if (keyRef) await keychain()?.remove(keyRef).catch(() => {});
-    core.call("providers.list", {}).then(setAccounts).catch(() => {});
-  };
   const copyGuide = () =>
     void navigator.clipboard.writeText(AGENT_CLI_GUIDE).then(() => {
       setCopied(true);
@@ -286,106 +73,7 @@ export function ConnectionsView() {
   useEffect(loadSummary, [loadSummary, policy]);
   useViewShown(loadSummary);
 
-  const check = async (id: string) => {
-    setHealth((h) => ({ ...h, [id]: "checking" }));
-    const r = await core.call("provider.health", { accountId: id }).catch((e: Error) => ({ ok: false, detail: e.message }));
-    setHealth((h) => ({ ...h, [id]: r }));
-    if (r.ok) core.call("provider.models", { accountId: id }).then((m) => setModels((x) => ({ ...x, [id]: m }))).catch(() => {});
-  };
-
-  const providers = () => (
-    <>
-      <Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} />
-      <PolicyNote state={policy} show={!!pol?.cloudProviders && pol.cloudProviders !== "on"}>
-        {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
-      </PolicyNote>
-      <PolicyNote state={policy} show={pol?.cloudFallback === "off" && pol.cloudProviders !== "off"}>{t("policy.fallbackOff")}</PolicyNote>
-      <ul className="conn-list t3-card prov-list" aria-label={t("conn.providers")}>
-        {accounts.map((a) => {
-          const h = health[a.id];
-          const fb = fallback.accounts[a.id];
-          const q = queues[a.id];
-          const n = models[a.id]?.length;
-          return (
-            <li key={a.id} className="conn-row" data-account={a.id}>
-              <span className="conn-name">
-                <span title={a.label}>{a.label}</span>
-                <span className="conn-name-sub">{signIn(a)}</span>
-              </span>
-              <span className="conn-state">
-                {h === undefined ? <span className="t3-status t3-status--ring">{t("conn.notChecked")}</span> : h === "checking" ? <span className="t3-status t3-status--run">{t("ocr.checking")}</span> : (
-                  <span className={`t3-status ${h.ok ? "t3-status--ok" : "t3-status--err"}`} title={h.detail}>{h.detail ?? (h.ok ? t("conn.connected") : t("common.failed"))}</span>
-                )}
-                {n !== undefined && <span className="t3-faint">{t("conn.nModels", { count: n })}</span>}
-              </span>
-              <span className="conn-actions">
-                <button className="t3-btn t3-btn--sm prov-check" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={editingFallback === a.id} onClick={() => setEditingFallback((x) => (x === a.id ? undefined : a.id))}>{t("conn.setFallback")}</button>
-                {a.custom &&
-                  (confirmRemove === a.id ? (
-                    <>
-                      <button className="t3-btn t3-btn--sm" onClick={() => void remove(a.id)}>{t("composer.removeName", { name: a.label })}</button>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
-                    </>
-                  ) : (
-                    <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
-                  ))}
-              </span>
-              <div className="conn-sub">
-                <RunsOn a={a} />
-                {q && <QueueCell q={q} label={a.label} onSet={(m) => setMax(a.id, m)} />}
-                <span className="conn-line">
-                  <span className="t3-faint">{t("run.fallback")}:</span> <span className={fb?.list.length ? "" : "t3-faint"}>{fallbackSummary(fb, accounts)}</span>
-                  {!!fb?.queueWaitMs && <span className="t3-faint t3-data"> {t("conn.afterQueue", { s: Math.round(fb.queueWaitMs / 1000) })}</span>}
-                </span>
-              </div>
-              {editingFallback === a.id && (
-                <div className="conn-more">
-                  <FallbackForm key={a.id} account={a} accounts={accounts} entry={fb} hasQueue={!!q}
-                    onClose={() => setEditingFallback(undefined)}
-                    onSaved={() => {
-                      setEditingFallback(undefined);
-                      loadFallback();
-                    }} />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
-      {info?.accountsError && (
-        <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
-      )}
-      <div className="sect-grid">
-        <KeyProviders accounts={accounts} onChange={(x) => setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]))} />
-        <section className="sect-card">
-          <h3 className="t3-label">{t("nav.ownServer")}</h3>
-          {adding ? (
-            <AddServer
-              core={core}
-              onClose={() => setAdding(false)}
-              onAdded={(a) => {
-                setAdding(false);
-                setAccounts((x) => [...x, a]);
-              }}
-            />
-          ) : (
-            <>
-              <p className="t3-muted hint">{t("conn.addLead")}</p>
-              <div className="add-server">
-                <button className="t3-btn t3-btn--sm" onClick={() => setAdding(true)}>{t("conn.addServer")}</button>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
-      <Details summary={t("nav.cloudProviders")}>
-        <CloudProviderForm />
-      </Details>
-      <BimEvalBadges />
-    </>
-  );
+  const providers = () => <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />;
 
   const addins = (go: (id: string) => void) => (
     <>

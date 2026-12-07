@@ -3319,6 +3319,22 @@ export const en = {
     showAgainHint: "Opens the first-run page again: agents, projects and phone pairing.",
   },
   prov: {
+    // P03 providers
+    forThisPc: "These settings are for this PC: {name}",
+    checkAll: "Check all",
+    checkedNow: "Checked just now",
+    checkedAt: "Checked {time}",
+    groupKeys: "API keys",
+    groupServers: "Local and own servers",
+    groupCloud: "Cloud accounts",
+    groupNew: "New",
+    notSetUp: "Not set up",
+    status: "Status",
+    keyRow: "Key",
+    settings: "Settings",
+    add: "Add",
+    addCloud: "Add a cloud account",
+    // end P03 providers
     back: "Back",
     checking: "Checking…",
     installing: "Installing…",
