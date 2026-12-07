@@ -8,7 +8,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 | # | Question | Blocks | Default if no answer |
 |---|---|---|---|
-| Q3 | When will Revit add-in **1.2.0** be released? And the first SketchUp and Archicad releases? | T12, T39; review before apply for Revit writes | — |
+| Q3 | When will a Revit MCP release with **review before apply** come out (`preview_token` on write tools)? v1.0.0, pinned on `main`, has only report-only `dry_run` on 7 tools. | T12; review before apply for Revit writes | — |
 | QU1 | Welcome page: import past Claude Code / Codex conversations (not only project folders)? It means reading their session files next to their sign-in files (vendor rule 2). | — (a future task) | No; projects only |
 | QS1 | Drawing sets: what is the office naming for view names and sheet numbers? (I.3) | S01 defaults | Defaults in I.3; every skill takes them as arguments |
 | QS2 | May we add section, interior elevation and callout creation to the Revit add-in (`t3lab_mcp-revit`), and in which release? | S02, S03 | Yes, in the release after 1.2.0 |
@@ -51,6 +51,7 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| Q3a | First releases of SketchUp, Archicad and Tekla MCP? | Released; all five T3Lab MCP are v1.0.0 (#52, #53). Q3 now asks only about review before apply | 2026-12-07 |
 | QW2 | Is T3Lab Harness open source or a commercial product? | Open source, opened when the product is finished (until then the repository stays private) | 2026-12-07 |
 | Q8 | May we plan the repository `thanhtranarch/t3lab_mcp-tekla`? | Yes: the repository exists; its catalogue entry (T37) is on `main` through #46 | 2026-12-07 |
 | D1 | Push the five wave-1 code branches (T01–T05) as five draft PRs? | Yes: PRs #47–#51 | 2026-12-07 |

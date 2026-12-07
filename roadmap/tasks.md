@@ -18,7 +18,7 @@ feature work, opus/fable = design-heavy.
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T12 | Pin Revit add-in 1.2.0 | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
+| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | ⏸ SUB | — | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -45,8 +45,8 @@ feature work, opus/fable = design-heavy.
 | T36 | Design: review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla | 3 | opus/fable | T38 (done) | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
 | T38 | Research note: Tekla Open API | 1 | sonnet | — | 🟢 Appendix C.2 | PR #45 | [B.7.3](b-task-cards.md) |
-| T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
-| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⏸ Tekla release | — | [B.7.3](b-task-cards.md) |
+| T39 | Pin the first SketchUp and Archicad releases | 2 | sonnet | owner releases | ✅ released entries with install commands (no SHA pin; the lock covers Revit and AutoCAD only) | #53 | [B.7.3](b-task-cards.md) |
+| T40 | Built-in Tekla skills for CnS and Prefab | 3 | sonnet | T03, a Tekla release | ⬜ ready (Tekla MCP released, #52) | — | [B.7.3](b-task-cards.md) |
 | T41 | Hub tool `subagents_run` and its chat row | — | — | — | 🟢 | PR #45 | Appendix A.1, row "Subagents" |
 | T42 | Site: three check points under the hero | — | — | — | 🟢 | PR #45 | — |
 | T43 | Welcome screen: Core (`project.discover`, `hostName`, `welcomeDone`) | Now | sonnet | — | 🟢 | PR #45 | [D.1](d-welcome-project-menu.md) |

@@ -79,6 +79,7 @@ Read this page first. Open another file only when you need it.
 - **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P04 đã
   build và test (branch local), P05 đang build.
 - **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
+- **BIM programs:** cả 5 MCP (Revit, AutoCAD, Tekla, SketchUp, Archicad) đã release v1.0.0 và có trên `main` (#52, #53). Revit v1.0.0 có 67 tool nhưng chưa có review before apply (`preview_token`) → T12 vẫn chờ Q3.
 - **Open source:** sẽ mở mã nguồn khi sản phẩm hoàn thiện (QW2); đến lúc đó repo vẫn private. T50 "Sign in with ChatGPT" và ký code miễn phí qua SignPath (QD8) chờ tới lúc mở.
 - **Owner cần quyết:** xem [decisions.md](decisions.md) (gấp nhất: Q3, QS1, QS2, QW3, QW4, QP1–QP5,
   QD1–QD5).
@@ -111,11 +112,11 @@ contract (B.4.4).
 | Disciplines (CnS, ARC, MEP, Prefab) | 🟢 skills #49, evals #50 · ⬜ profiles | T03, T04, T07–T09 | T07 |
 | Audit log | 🟢 model #47 · ⬜ RPC, view, export | T01, T10, T11, T25 | T10 after #47 merges |
 | Excel | 🟢 read #48, XLSX writer #51 · ⬜ export tool, attachments | T02, T05, T19–T21 | T19, T20 after merge |
-| Approval | ✅ engine · ⏸ Revit writes need add-in 1.2.0 | T12, T13, T26–T28 | Q3 |
-| Revit | ✅ add-in 1.1.1 pinned · ⏸ 1.2.0 | T12, S02 | Q3, QS2 |
-| AutoCAD | ✅ plug-in 1.6.0 pinned · ⬜ review before apply | T36, L5 | — |
-| Tekla | ✅ catalogue entry "not released yet" (#46) · 🟢 research (C.2) · ⏸ first release | T37, T38, T40 | A Tekla release, then T40 |
-| SketchUp, Archicad | ⏸ "not released yet" entries; research done (C.1) | T39 | Q3 |
+| Approval | ✅ engine · ⏸ Revit writes need a release with `preview_token` | T12, T13, T26–T28 | Q3 |
+| Revit | ✅ Revit MCP v1.0.0 pinned (67 tools, #52) · ⏸ review before apply | T12, S02 | Q3, QS2 |
+| AutoCAD | ✅ CAD MCP v1.0.0 pinned (#52) · ⬜ review before apply | T36, L5 | — |
+| Tekla | ✅ released, catalogue entry with install (#52) · 🟢 research (C.2) · ⬜ skills | T37, T38, T40 | T40 |
+| SketchUp, Archicad | ✅ released, catalogue entries with install (#53); research (C.1) | T39 | Skills per discipline (later) |
 | PDF | ✅ | — | Revision compare (later) |
 | Teams + tasks | ⬜ | T16–T18, T22–T24 | Q1 |
 | Evals | ✅ 78 items · 🟢 +12 discipline items #50 · ⏸ no real runs yet | T04, T30, T35 | Q6 |
@@ -131,11 +132,11 @@ contract (B.4.4).
    and project menu on Windows (D.2).
 2. **Built, not pushed:** S01 drawing-set skills (`claude/bim-drawing-set-skills`, on top of #49). P01–P04 providers (`claude/providers-list-detail`). **Being built:** P05.
 3. **Ready to start (no owner input needed):** W02, W04, W05 (web connector), D01, D02 (signing),
-   A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema).
+   A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema), T40 (Tekla skills).
 4. **After merges:** T06 docs sync (after #47–#51); T10 → T11 (after #47); P06 (after P05);
    T13, T15, T25, T33 (after PR #45).
-5. **Owner items:** Q3 releases → T12, T39; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
-   Q7 → T07; Q6 eval runs; a first Tekla release → T40.
+5. **Owner items:** Q3 review before apply → T12; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
+   Q7 → T07; Q6 eval runs.
 
 ## Phases
 

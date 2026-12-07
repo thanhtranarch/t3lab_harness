@@ -6,7 +6,7 @@ OVERAL,...". Task status is in [tasks.md](tasks.md).
 ## I.1 What a drawing-set skill is
 
 A built-in skill (like the eight of T03) that makes the views and sheets of one kind of drawing
-set in Revit. It uses only tools of the pinned Revit add-in (1.1.1; 1.2.0 has the same 64 tools):
+set in Revit. It uses only tools of the pinned Revit MCP (v1.0.0, 67 tools; earlier 1.1.1 had 64 of them):
 
 | Need | Tool |
 |---|---|
@@ -109,7 +109,7 @@ the next free number (A-101, A-102 …). Names are in capitals.
 - **What to build.** Seven skill texts in the format of the existing ones (front matter with
   arguments and defaults, numbered steps). The new test checks, for every built-in skill: every
   `revit.<tool>` named exists in the pinned add-in's tool snapshot
-  (`apps/core/test/fixtures/addins/revit-v1.1.1.tools_snapshot.json`), and every `{{argument}}` used
+  (the fixture that `packages/protocol/src/addins.lock.json` names in `snapshotFixture`, today `revit-v1.0.0.tools_snapshot.json`), and every `{{argument}}` used
   is declared in the front matter.
 - **Branch.** `claude/bim-drawing-set-skills` from `claude/bim-t03-discipline-skills`; the PR is
   stacked on #49.
