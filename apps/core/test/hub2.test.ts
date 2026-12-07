@@ -36,6 +36,10 @@ import {
   type RunFailedPayload,
   type RunStartedPayload,
   type ServerMessage,
+  type SubagentsChildPayload,
+  type SubagentsFinishedPayload,
+  type SubagentsStartedPayload,
+  type ToolResultPayload,
 } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -287,6 +291,99 @@ describe("parallel + judge (5.6)", () => {
     const judged = evs(c, conv.id, "parallel.judged")[0]!.payload as ParallelJudgedPayload;
     expect(judged).toMatchObject({ status: "failed", choice: null, discarded: [] });
     expect(judged.message).toMatch(/No agent finished/);
+  }, 60_000);
+});
+
+describe("subagents (subagents_run)", () => {
+  it("the Assistant opens several agents at once, itself on another model too; each works on its own task in its own chat and every answer comes back", async () => {
+    const { core: c, ui, conv, root } = await boot({ guards: { budgetTokens: 90_000 } });
+    await autoApprove(c);
+    const runId = await send(ui, c, conv.id, "open fake, fake2, native as subagents on mock2/mock-echo: sub-write and write a note");
+    expect(ended(c, runId)!.type).toBe("run.finished");
+    // The Assistant says whom it opens, then the tool opens them.
+    expect(answerOf(c, runId)).toMatch(/^Okay, opening fake, fake2, native\./);
+    const started = evs(c, conv.id, "subagents.started")[0]!.payload as SubagentsStartedPayload;
+    expect(started).toMatchObject({ by: "agent" });
+    expect(started.callId).toBeTruthy();
+    expect(started.agents.map((a) => a.agentId)).toEqual(["fake", "fake2", "native"]);
+    expect(started.agents[2]).toMatchObject({ label: "Assistant · mock-echo", vendor: "mock", model: "mock-echo", task: "sub-write and write a note" });
+    expect(started.budgetShare).toBeGreaterThan(0);
+    const kids = evs(c, conv.id, "subagents.child").map((e) => e.payload as SubagentsChildPayload).filter((p) => p.status !== "running").sort((a, b) => a.index - b.index);
+    expect(kids.map((k) => k.status)).toEqual(["finished", "finished", "finished"]);
+    // Concurrency: every subagent started before the first one ended.
+    const starts = kids.map((k) => Date.parse(c.store.runEvents(k.childRunId).find((e) => e.type === "run.started")!.ts));
+    const ends = kids.map((k) => Date.parse(ended(c, k.childRunId)!.ts));
+    expect(Math.max(...starts)).toBeLessThanOrEqual(Math.min(...ends));
+    // The native subagent runs on the model it was given, and its run says it is a subagent.
+    const nativeStart = c.store.runEvents(kids[2]!.childRunId).find((e) => e.type === "run.started")!.payload as RunStartedPayload;
+    expect(nativeStart).toMatchObject({ accountId: "mock2", model: "mock-echo", orchestration: { id: started.orchestrationId, kind: "subagent", index: 2 } });
+    // Writes stay in each subagent's own chat, open for review; none in the parent chat or on disk.
+    for (const k of kids) {
+      const sets = (await ui.call("changeset.list", { conversationId: k.childConversationId })) as ChangeSet[];
+      expect(sets).toHaveLength(1);
+      expect(sets[0]!.state).toBe("open");
+      expect(k.changeSetIds).toEqual([sets[0]!.id]);
+    }
+    expect(await ui.call("changeset.list", { conversationId: conv.id })).toEqual([]);
+    expect(existsSync(join(root, "shared.md"))).toBe(false);
+    expect(evs(c, conv.id, "subagents.finished")[0]!.payload as SubagentsFinishedPayload).toMatchObject({ status: "finished", finished: 3, failed: 0 });
+    // The tool result gives every answer back to the Assistant.
+    const result = evs(c, conv.id, "tool.result").map((e) => e.payload as ToolResultPayload).find((p) => p.text.includes("subagents finished"))!;
+    expect(result.isError).toBe(false);
+    expect(result.text).toMatch(/^3 of 3 subagents finished\./);
+    expect(result.text).toContain("Subagent fake did: sub-write and write a note (others listed).");
+    expect(result.text).toContain("## Subagent 3: Assistant · mock-echo (finished)");
+    // The summary: one lane per subagent, and the subagents as an orchestration.
+    const children = kids.flatMap((k) => c.store.runEvents(k.childRunId));
+    const sum = summarizeRun(c.store.events(conv.id), { runId, children })!;
+    expect(sum.timeline.filter((t) => t.lane === "parallel" && !t.depth).map((t) => t.parallel).sort()).toEqual([0, 1, 2]);
+    expect(sum.orchestrations[0]).toMatchObject({ kind: "subagents", status: "finished", parts: [{ agentId: "fake" }, { agentId: "fake2" }, { agentId: "native" }] });
+    expect(sum.delegations.filter((d) => d.kind === "subagent")).toHaveLength(3);
+    const graph = buildGraph([...c.store.events(conv.id), ...children]);
+    expect(graph.groups.some((g) => g.label === "Subagents")).toBe(true);
+  }, 90_000);
+
+  it("checks its input; one subagent failing does not stop the others; the same agent may be opened twice", async () => {
+    const { core: c, ui, conv } = await boot();
+    const tooMany = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: Array.from({ length: HUB2_DEFAULTS.subagentsMax + 1 }, () => ({ agentId: "fake2", task: "x" })) }), "fake");
+    expect(answerOf(c, tooMany)).toMatch(/1 to 6 subagents, not 7/);
+    const noAccount = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "native", task: "x", model: { accountId: "nope", model: "m" } }] }), "fake");
+    expect(answerOf(c, noAccount)).toMatch(/unknown provider account "nope"/);
+    const noModel = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "native", task: "x", model: { accountId: "mock", model: "gpt-x" } }] }), "fake");
+    expect(answerOf(c, noModel)).toMatch(/Mock has no model "gpt-x"\. Its models: mock-echo/);
+    const google = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "gemini-cli", task: "x" }] }), "fake");
+    expect(answerOf(c, google)).toMatch(/Google/);
+    // An external agent cannot open itself (that is a cycle); only an agent that chooses its model can.
+    const self = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "fake", task: "x" }] }), "fake");
+    expect(answerOf(c, self)).toMatch(/cycle/);
+    expect(evs(c, conv.id, "subagents.started")).toHaveLength(0);
+
+    const mixed = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "fake2", task: "fail-fake2 now" }, { agentId: "fake2", task: "check the doors" }] }), "fake");
+    expect(answerOf(c, mixed)).toMatch(/^HUB: 1 of 2 subagents finished\./);
+    expect(answerOf(c, mixed)).toContain("## Subagent 1: Second Agent (did not finish)");
+    expect(answerOf(c, mixed)).toContain("Subagent fake2 did: check the doors (others listed).");
+    const kids = evs(c, conv.id, "subagents.child").map((e) => e.payload as SubagentsChildPayload).filter((p) => p.status !== "running");
+    expect(new Set(kids.map((k) => k.childConversationId)).size).toBe(2);
+    expect(evs(c, conv.id, "subagents.finished")[0]!.payload as SubagentsFinishedPayload).toMatchObject({ status: "finished", finished: 1, failed: 1 });
+
+    const none = await send(ui, c, conv.id, hubCall("subagents_run", { subagents: [{ agentId: "fake2", task: "fail-fake2" }] }), "fake");
+    expect(answerOf(c, none)).toMatch(/^HUB\(error\): No subagent finished \(1 tried\)\./);
+  }, 90_000);
+
+  it("Stop cancels every subagent; agents_list shows the live models for native subagents", async () => {
+    const { core: c, ui, conv } = await boot();
+    const listed = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
+    expect(answerOf(c, listed)).toMatch(/Models a native agent \(choosesModel\) can run on/);
+    expect(answerOf(c, listed)).toContain('"accountId": "mock2"');
+    expect(answerOf(c, listed)).toContain('"mock-echo"');
+
+    const { runId } = (await ui.call("chat.send", { conversationId: conv.id, agentId: "fake", text: hubCall("subagents_run", { subagents: [{ agentId: "fake2", task: "hold-fake2 a" }, { agentId: "fake2", task: "hold-fake2 b" }] }) })) as { runId: string };
+    await until(() => evs(c, conv.id, "subagents.child").filter((e) => (e.payload as SubagentsChildPayload).status === "running").length === 2 || undefined);
+    await ui.call("run.cancel", { runId });
+    expect((await until(() => ended(c, runId), 30_000)).type).toBe("run.cancelled");
+    const done = await until(() => evs(c, conv.id, "subagents.finished")[0]);
+    expect(done.payload as SubagentsFinishedPayload).toMatchObject({ status: "cancelled", finished: 0 });
+    for (const k of evs(c, conv.id, "subagents.child").map((e) => e.payload as SubagentsChildPayload).filter((p) => p.status !== "running")) expect(k.status).toBe("cancelled");
   }, 60_000);
 });
 

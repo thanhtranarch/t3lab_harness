@@ -1,7 +1,7 @@
 /**
  * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
  * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
- * memory_save, and history_search. knowledge_search is the knowledge__search tool it already has, and
+ * memory_save, history_search, and subagents_run. knowledge_search is the knowledge__search tool it already has, and
  * skill_propose is skills__propose. External agents reach the same code through the Hub's MCP server.
  */
 import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
@@ -102,6 +102,46 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     selfApproval: true,
   },
   {
+    name: "subagents_run",
+    title: "Open subagents",
+    description:
+      `Open ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} subagents at once, each with its own task, and wait until all of them answer. Use it to split independent work (one discipline, sheet set or check per subagent) or to get several agents' views. ` +
+      "Each subagent is an agent from agents_list; a native agent (choosesModel) can run on a model you name from agents_list's model lists, and may be opened more than once. Before you call it, tell the user in one short sentence which subagents you open. " +
+      "Each works in its own chat; its file and Revit changes are staged there for the user's review and its approvals are asked here. The run's token budget is split between the subagents and you. Returns every subagent's answer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subagents: {
+          type: "array",
+          minItems: HUB2_DEFAULTS.subagentsMin,
+          maxItems: HUB2_DEFAULTS.subagentsMax,
+          items: {
+            type: "object",
+            properties: {
+              agentId: { type: "string", description: "Agent id from agents_list" },
+              task: { type: "string", description: "This subagent's own task, in full sentences" },
+              model: {
+                type: "object",
+                description: "Only for a native agent: a provider account and model from agents_list's model lists",
+                properties: { accountId: { type: "string" }, model: { type: "string" } },
+                required: ["accountId", "model"],
+                additionalProperties: false,
+              },
+            },
+            required: ["agentId", "task"],
+            additionalProperties: false,
+          },
+          description: "The subagents and their tasks",
+        },
+        context: { type: "string", description: "Facts every subagent needs: file names, element ids, what you found so far" },
+      },
+      required: ["subagents"],
+      additionalProperties: false,
+    },
+    risk: "execute",
+    selfApproval: true,
+  },
+  {
     name: "group_chat",
     title: "Start a group chat",
     description:
@@ -194,7 +234,7 @@ export class HubToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, group chat, handoff, ask the user, memories, past chats (5.4)", toolCount: HUB_TOOL_DEFS.length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Agents calling each other: list, delegate, pipeline, parallel + judge, subagents, group chat, handoff, ask the user, memories, past chats (5.4)", toolCount: HUB_TOOL_DEFS.length };
   }
 
   listTools(): ToolDef[] {

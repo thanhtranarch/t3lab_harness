@@ -9,7 +9,7 @@ import type { KnowledgeCitation } from "./knowledge.js";
 import { knowledgeCitation } from "./composer.js";
 import type { BusEvent, MessageCreatedPayload, RunFailedPayload, RunFinishedPayload, RunStartedPayload } from "./events.js";
 import type { AgentDelegatedPayload, AgentReturnedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
-import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload } from "./hub2.js";
+import type { AgentHandoffPayload, GroupEndReason, GroupFinishedPayload, GroupModeratedPayload, GroupStartedPayload, GroupTurnPayload, OrchestrationStatus, ParallelChildPayload, ParallelJudgedPayload, ParallelStartedPayload, PipelineFinishedPayload, PipelineStartedPayload, PipelineStepPayload, SubagentsChildPayload, SubagentsFinishedPayload, SubagentsStartedPayload } from "./hub2.js";
 import { isGuardStop, type GuardCode } from "./guards.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import { SWITCH_REASON_LABEL, type ModelSwitchedPayload, type ModelSwitchReason } from "./autoModel.js";
@@ -54,7 +54,7 @@ export type RunCheck =
 export interface TimelineSpan {
   /**
    * delegate: an agent_delegate call, from agent.delegated to agent.returned. question: an ask_user question.
-   * pipeline: one step of a pipeline. parallel: one child of a parallel run (its own lane, see `parallel`). judge: the judge.
+   * pipeline: one step of a pipeline. parallel: one child of a parallel run or one subagent (its own lane, see `parallel`). judge: the judge.
    * group: one speaker turn of a group chat. moderator: the moderator picking the next speaker.
    */
   lane: "model" | "tool" | "approval" | "delegate" | "question" | "pipeline" | "parallel" | "judge" | "group" | "moderator";
@@ -62,7 +62,7 @@ export interface TimelineSpan {
   depth?: number;
   /** For child spans: the delegate agent's name, so each child gets its own nested lane. */
   via?: string;
-  /** Parallel runs: the child's lane (0 = answer A), on its own span and on its nested spans. */
+  /** Parallel runs and subagents: the child's lane (0 = answer A, or the first subagent), on its own span and on its nested spans. */
   parallel?: number;
   label: string;
   startMs: number;
@@ -75,9 +75,9 @@ export interface TimelineSpan {
 
 /** One agent_delegate of the run: the child run in its own chat, with its summary when its events were given. */
 export interface RunDelegation {
-  /** delegate: agent_delegate. pipeline: a pipeline step. parallel: a parallel child. judge: a parallel run's judge. group: a group chat turn. moderator: its moderator. */
-  kind: "delegate" | "pipeline" | "parallel" | "judge" | "group" | "moderator";
-  /** Step or child number (pipeline, parallel). */
+  /** delegate: agent_delegate. pipeline: a pipeline step. parallel: a parallel child. judge: a parallel run's judge. group: a group chat turn. moderator: its moderator. subagent: one subagent of subagents_run. */
+  kind: "delegate" | "pipeline" | "parallel" | "judge" | "group" | "moderator" | "subagent";
+  /** Step or child number (pipeline, parallel, subagent). */
   index?: number;
   delegationId: string;
   agentId: string;
@@ -126,7 +126,7 @@ export interface RunSummary {
   questions: { asked: number; answered: number; waitMs: number };
   /** Set for a delegated run: who delegated it. */
   parent?: { runId: string; conversationId: string; label: string; depth: number };
-  /** Pipelines, parallel runs and group chats this run started (Hub 2), in order. */
+  /** Pipelines, parallel runs, group chats (Hub 2) and subagents this run started, in order. */
   orchestrations: RunOrchestration[];
   /** Handoffs (Hub 2): in, this run continued a chat handed to it; out, this run handed the chat on. */
   handoff?: { in?: { fromLabel: string; handoffId: string }; out?: { toLabel: string; handoffId: string } };
@@ -174,14 +174,14 @@ export interface RunFallback {
   atMs: number;
 }
 
-/** A pipeline, a parallel + judge run or a group chat of a run. */
+/** A pipeline, a parallel + judge run, a group chat or the subagents of a run. */
 export interface RunOrchestration {
   id: string;
-  kind: "pipeline" | "parallel" | "group";
-  /** The pipeline's name; for a parallel run or a group chat, the task (cut). */
+  kind: "pipeline" | "parallel" | "group" | "subagents";
+  /** The pipeline's name; for a parallel run or a group chat, the task (cut); for subagents, their names. */
   name: string;
   status: OrchestrationStatus;
-  /** Steps (pipeline), children (parallel) or turns (group chat, added as they start), in order. */
+  /** Steps (pipeline), children (parallel), turns (group chat, added as they start) or subagents, in order. */
   parts: { index: number; agentId: string; label: string; status: OrchestrationStatus; childRunId?: string; childConversationId?: string }[];
   /** Parallel runs: the judge and its choice. */
   judge?: { label: string; choice: number | null; merged: boolean; reason: string };
@@ -586,6 +586,48 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         }
         break;
       }
+      case "subagents.started": {
+        const p = e.payload as SubagentsStartedPayload;
+        const names = p.agents.map((a) => a.label).join(", ");
+        orchestrations.set(p.orchestrationId, {
+          id: p.orchestrationId, kind: "subagents", name: names.length > 60 ? `${names.slice(0, 59)}…` : names, status: "running",
+          parts: p.agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "running" as OrchestrationStatus })),
+        });
+        break;
+      }
+      case "subagents.child": {
+        const p = e.payload as SubagentsChildPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        const part = o?.parts[p.index];
+        if (part) Object.assign(part, { status: p.status, childRunId: p.childRunId, childConversationId: p.childConversationId });
+        const key = `${p.orchestrationId}|${p.index}`;
+        const at = rel(e.ts);
+        if (!partSpans.has(key)) {
+          const s: TimelineSpan = { lane: "parallel", label: `Subagent ${p.index + 1}: ${p.agentLabel}`, startMs: at, endMs: at, status: "open", parallel: p.index };
+          timeline.push(s);
+          partSpans.set(key, s);
+          delegations.set(`${p.orchestrationId}:${p.index}`, { kind: "subagent", index: p.index, delegationId: `${p.orchestrationId}:${p.index}`, agentId: p.agentId, label: p.agentLabel, task: o?.name ?? "", childConversationId: p.childConversationId, childRunId: p.childRunId, startMs: at, endMs: at, status: "running", span: s });
+        }
+        if (p.status !== "running") {
+          const s = partSpans.get(key)!;
+          s.endMs = at;
+          s.status = p.status === "finished" ? "ok" : p.status === "cancelled" ? "stopped" : "error";
+          const d = delegations.get(`${p.orchestrationId}:${p.index}`);
+          if (d) Object.assign(d, { endMs: at, status: p.status });
+        }
+        break;
+      }
+      case "subagents.finished": {
+        const p = e.payload as SubagentsFinishedPayload;
+        const o = orchestrations.get(p.orchestrationId);
+        if (o) {
+          o.status = p.status;
+          if (p.message) o.message = p.message;
+          // Subagents that never started did not run.
+          for (const part of o.parts) if (part.status === "running" && !part.childRunId) part.status = p.status === "cancelled" ? "cancelled" : "failed";
+        }
+        break;
+      }
       case "parallel.judged": {
         const p = e.payload as ParallelJudgedPayload;
         const o = orchestrations.get(p.orchestrationId);
@@ -743,7 +785,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
       if (!child) continue;
       d.summary = child;
       const shift = Math.max(0, ms(child.startedAt) - t0);
-      const lane = d.kind === "parallel" && d.index !== undefined ? { parallel: d.index } : {};
+      const lane = (d.kind === "parallel" || d.kind === "subagent") && d.index !== undefined ? { parallel: d.index } : {};
       for (const t of child.timeline) timeline.push({ ...t, startMs: t.startMs + shift, endMs: t.endMs + shift, depth: (t.depth ?? 0) + 1, via: t.via ?? d.label, ...lane });
     }
   }

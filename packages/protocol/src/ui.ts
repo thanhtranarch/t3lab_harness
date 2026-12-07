@@ -8,6 +8,8 @@ import { z } from "zod";
  * - `agentLanguage`: what the native agent answers in. Separate from the UI language: "same" adds
  *   nothing (the model answers in the language of the message); "vi" / "en" add one line to the
  *   harness instructions.
+ * - `welcomeDone`: the welcome screen (first run) was closed with Start. An install from before the
+ *   welcome screen counts as done when it has chats already (the Core decides on first read).
  */
 export const UI_LANGUAGES = ["system", "en", "vi"] as const;
 export const AGENT_LANGUAGES = ["same", "vi", "en"] as const;
@@ -15,12 +17,13 @@ export const AGENT_LANGUAGES = ["same", "vi", "en"] as const;
 export const UiSettingsSchema = z.object({
   language: z.enum(UI_LANGUAGES),
   agentLanguage: z.enum(AGENT_LANGUAGES),
+  welcomeDone: z.boolean(),
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 export type UiLanguage = UiSettings["language"];
 export type AgentLanguage = UiSettings["agentLanguage"];
 
-export const DEFAULT_UI_SETTINGS: UiSettings = { language: "system", agentLanguage: "same" };
+export const DEFAULT_UI_SETTINGS: UiSettings = { language: "system", agentLanguage: "same", welcomeDone: false };
 
 /** The line added to the native agent's harness instructions; none for "same". */
 export function agentLanguageInstruction(l: AgentLanguage): string | undefined {
