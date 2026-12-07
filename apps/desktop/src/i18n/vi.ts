@@ -3241,6 +3241,7 @@ export const vi: Catalogue = {
     lastLog: "Lần cài gần nhất",
   },
   pick: {
+    disciplines: "Bộ môn",
     ready: "Sẵn sàng",
     off: "Đã cài, đang tắt",
     missing: "Chưa cài",

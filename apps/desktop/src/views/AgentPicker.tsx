@@ -1,13 +1,14 @@
-import type { AgentDescriptor, McpClientInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, DisciplineProfile, McpClientInfo } from "@t3lab/protocol";
 import { forwardRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { TurnOn } from "./AgentsPanel";
-import { MORE_APPS, groupAgents, otherApps, pickValue, requestAgentFocus, type PickAsk } from "./agentGroups";
+import { MORE_APPS, groupPickerAgents, otherApps, pickValue, requestAgentFocus, type PickAsk } from "./agentGroups";
+import { disciplineInfo } from "./DisciplineBadge";
 
 /**
- * The composer's agent picker: every agent the Harness knows, grouped (ready, installed but off,
- * not installed), then the apps that cannot be started from here but can use T3Lab. Only a ready
+ * The composer's agent picker: every agent the Harness knows, grouped (the discipline agents with
+ * their code first, ready, installed but off, not installed), then the apps that cannot be started from here but can use T3Lab. Only a ready
  * agent becomes the chat's agent; the other options open an action in the composer (AgentPickCard)
  * and never start a run.
  */
@@ -19,13 +20,21 @@ export const AgentPicker = forwardRef<HTMLSelectElement, {
   auto?: { id: string; label: string };
   title?: string;
   label: (a: AgentDescriptor) => string;
+  /** The discipline profiles (disciplines.list): the codes and order of the "Disciplines" group. */
+  disciplines?: readonly DisciplineProfile[];
   onChange: (value: string) => void;
-}>(function AgentPicker({ value, all, apps, auto, title, label, onChange }, ref) {
+}>(function AgentPicker({ value, all, apps, auto, title, label, disciplines, onChange }, ref) {
   const t = useT();
-  const g = groupAgents(all);
+  const g = groupPickerAgents(all, disciplines?.map((p) => p.id));
   const others = otherApps(apps);
   return (
     <select ref={ref} aria-label={t("common.agent")} value={value} onChange={(e) => onChange(e.target.value)} title={title}>
+      {g.disciplines.length > 0 && (
+        <optgroup label={t("pick.disciplines")}>
+          {/* An option holds text only: the badge is the code before the name. */}
+          {g.disciplines.map((a) => <option key={a.id} value={a.id}>{`${disciplineInfo(a.discipline!, disciplines).code} · ${label(a)}`}</option>)}
+        </optgroup>
+      )}
       <optgroup label={t("pick.ready")}>
         {g.ready.map((a) => <option key={a.id} value={a.id}>{label(a)}</option>)}
         {auto && <option value={auto.id}>{auto.label}</option>}

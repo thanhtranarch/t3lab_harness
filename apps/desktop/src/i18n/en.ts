@@ -3241,6 +3241,7 @@ export const en = {
     lastLog: "Last install",
   },
   pick: {
+    disciplines: "Disciplines",
     ready: "Ready",
     off: "Installed, turned off",
     missing: "Not installed",

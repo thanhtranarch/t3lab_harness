@@ -74,7 +74,7 @@ export class PresetAgent implements AgentRuntime {
 
   get descriptor(): AgentDescriptor {
     const p = this.preset;
-    const base = { id: p.id, name: p.name, kind: "native" as const, caps: { choosesModel: false, tools: true, images: true, reasoning: p.reasoning !== "off" }, source: "preset" as const };
+    const base = { id: p.id, name: p.name, kind: "native" as const, caps: { choosesModel: false, tools: true, images: true, reasoning: p.reasoning !== "off" }, source: "preset" as const, ...(p.discipline ? { discipline: p.discipline } : {}) };
     if (this.autoPool) {
       // Auto: ready while at least one pool model's account is connected.
       const ready = this.autoPool.models.some((m) => !!this.deps.providers.get(m.accountId));

@@ -12,6 +12,7 @@ import { readCacheFor, useCoreData } from "../core/coreData";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { AccountModelFields, useProviderModels } from "./AgentPresetsPanel";
+import { DisciplineBadge } from "./DisciplineBadge";
 import { Lead } from "./Sections";
 import { SkeletonRows } from "./ViewSkeleton";
 
@@ -55,7 +56,7 @@ export function DisciplineList({ profiles, busy, onEdit, onRemove }: { profiles:
       {profiles.map((p) => (
         <li key={p.id} className="pipeline-item">
           <div className="pipeline-head">
-            <span className="t3-tag" title={p.name}>{p.code}</span>
+            <DisciplineBadge code={p.code} name={p.name} />
             <b>{p.name}</b>
             <span className="t3-faint t3-data">{t("disciplines.skillCount", { count: p.skills.length })} · {t("disciplines.checkCount", { count: p.checks.length })}</span>
             {p.readOnly && <span className="t3-faint">{t("disciplines.readOnlyTag")}</span>}
@@ -89,7 +90,7 @@ export function DisciplineForm({ draft, set, skills, saving, error, onSave, onCa
   return (
     <div className="t3-card preset-wizard" role="group" aria-label={t("disciplines.editProfile", { name: draft.name || draft.code })}>
       <div className="pipeline-head">
-        <span className="t3-tag">{draft.code}</span>
+        <DisciplineBadge code={draft.code} name={draft.name} />
         <b>{draft.name || draft.id}</b>
       </div>
       <div className="preset-step">
