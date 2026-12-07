@@ -704,6 +704,8 @@ export const vi: Catalogue = {
     checksAfter: "Kiểm tra sau khi Áp dụng",
     moreInExport: "thêm {count} trong file xuất",
     selectN: "Chọn {n} trong Revit",
+    approveAdd: { other: "Tạo {count} issue trong dự án này: {titles}" },
+    approveMore: { other: "và {count} issue khác" },
   },
   checks: {
     atMostNew: "tối đa {n} mới",

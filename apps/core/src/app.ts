@@ -80,6 +80,7 @@ import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
+import { IssuesToolServer } from "./tools/issues.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
@@ -333,6 +334,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const projectOfConv = (conversationId: string) => store.getConversation(conversationId)?.projectId ?? null;
     tools.add(new ApsToolServer(apsAuth, apsData));
     tools.add(new ClashToolServer(clashes, projectOfConv));
+    tools.add(new IssuesToolServer(issues, projectOfConv));
   }
   // Extensions (MCP servers for Revit, AutoCAD and others added in the app): extensions.json; memory only in tests.
   const extensions = new ExtensionStore({

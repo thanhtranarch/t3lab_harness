@@ -703,6 +703,8 @@ export const en = {
     checksAfter: "Checks after Apply",
     moreInExport: "{count} more in the export",
     selectN: "Select {n} in Revit",
+    approveAdd: { one: "Files {count} issue in this project: {titles}", other: "Files {count} issues in this project: {titles}" },
+    approveMore: { one: "and {count} more", other: "and {count} more" },
   },
   checks: {
     atMostNew: "at most {n} new",

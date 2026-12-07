@@ -2252,6 +2252,13 @@ Same pattern with a .NET plug-in:
     Both are the desktop's only (never a paired device or the CLI token). The CSV export has
     Assignee, Discipline and Due as its last columns; BCF writes `DueDate` (the day at 00:00 UTC)
     and `AssignedTo` when set.
+  - **Issues tool for agents** (`apps/core/src/tools/issues.ts`, server id `issues`):
+    `issues.list` (read; its text counts as outside content, 9.5) and `issues.add` (write, up to
+    50 issues per call). `issues.add` goes through the Permission Engine like any write tool: one
+    approval card for the whole call (the card names the count and the first titles). Each issue
+    gets `createdBy` = the agent's label and `source: { kind: "agent", conversationId, runId }`;
+    a finding with the same title (case and spaces aside) and the same element ids as one already
+    in the project, or earlier in the call, is skipped.
 
 #### PDF, CAD files and others
 

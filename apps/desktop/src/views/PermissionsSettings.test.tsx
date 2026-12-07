@@ -5,7 +5,7 @@ import { summaryRows } from "../core/runView";
 import { CheckResults, ExportButtonsView, SET_STATE } from "./IssueExport";
 import { inputOf, PermissionsSettingsView, type PermissionsViewProps } from "./PermissionsSettings";
 import { checkOf, ProjectChecksView } from "./ProjectChecks";
-import { PermissionCard } from "./PermissionCard";
+import { issuesAddSummary, PermissionCard } from "./PermissionCard";
 import { t } from "../i18n";
 
 const noop = () => {};
@@ -62,6 +62,17 @@ describe("Settings → Permissions", () => {
     expect(d).not.toContain("Always allow");
     const phone = renderToStaticMarkup(<PermissionCard tool={{ server: "files", name: "write", args: {}, risk: "write" }} inProject={false} onDecide={noop} />);
     expect(phone).not.toContain("Always allow");
+  });
+
+  it("an issues.add card names the count and the first three titles", () => {
+    const issues = ["Door 1 too narrow", "Door 2 too narrow", "Wall & door clash", "Door 4"].map((title) => ({ title }));
+    expect(issuesAddSummary({ server: "issues", name: "add", args: { issues } })).toEqual({ count: 4, titles: "“Door 1 too narrow”, “Door 2 too narrow”, “Wall & door clash”", more: 1 });
+    expect(issuesAddSummary({ server: "files", name: "add", args: { issues } })).toBeUndefined();
+    expect(issuesAddSummary({ server: "issues", name: "add", args: {} })).toBeUndefined();
+    const html = renderToStaticMarkup(<PermissionCard tool={{ server: "issues", name: "add", args: { issues }, risk: "write" }} onDecide={noop} />);
+    expect(html).toContain("Files 4 issues in this project: “Door 1 too narrow”, “Door 2 too narrow”, “Wall &amp; door clash”");
+    expect(html).toContain("and 1 more");
+    expect(renderToStaticMarkup(<PermissionCard tool={{ server: "issues", name: "add", args: { issues: issues.slice(0, 1) }, risk: "write" }} onDecide={noop} />)).toContain("Files 1 issue in this project: “Door 1 too narrow”</p>");
   });
 });
 
