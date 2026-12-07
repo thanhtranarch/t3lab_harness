@@ -1,6 +1,6 @@
 /**
  * Hub 2 in the chat (docs/architecture.md 5.6): pipeline, parallel + judge and group chat cards, the
- * handoff note row, memory proposal cards, and the small dialogs that start them.
+ * compact subagents row, the handoff note row, memory proposal cards, and the small dialogs that start them.
  */
 import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayload, type BusEvent, type Pipeline } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
@@ -107,9 +107,110 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
   );
 }
 
+/** Colours a subagent's avatar can take: the data colours without red (errors and clashes only). */
+const AVATAR_COLOURS = [1, 2, 3, 4, 5, 6, 7].map((n) => `var(--t3-data-${n})`);
+/**
+ * Fixed colours for the makers seen most, so the agents of one row differ (a vendor and the
+ * provider kind of a native agent on its API share one: "Google" and "gemini"). Others: a hash.
+ */
+const VENDOR_COLOUR: Record<string, number> = { anthropic: 5, openai: 4, google: 7, gemini: 7, vertex: 7, meta: 1, mistral: 3, "mistral ai": 3, ollama: 6, lmstudio: 6, github: 2 };
+
+/** One letter and a colour for an agent: from who makes it (vendor or provider), else its name. Same input, same colour. */
+export function subagentAvatar(p: Pick<ThreadPart, "label" | "vendor">): { letter: string; colour: string } {
+  const key = (p.vendor ?? p.label).trim() || "?";
+  const known = VENDOR_COLOUR[key.toLowerCase()];
+  let h = 0;
+  for (const ch of key.toLowerCase()) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return { letter: key.charAt(0).toUpperCase(), colour: known ? `var(--t3-data-${known})` : AVATAR_COLOURS[h % AVATAR_COLOURS.length]! };
+}
+
+function Avatar({ p }: { p: ThreadPart }) {
+  const a = subagentAvatar(p);
+  return <span className="subs-avatar" style={{ ["--c" as string]: a.colour }} title={p.vendor ? `${p.label} (${p.vendor})` : p.label} aria-hidden="true">{a.letter}</span>;
+}
+
+/** The line under "N subagents": how many work, finished or did not finish. */
+export function subagentsStatus(o: ThreadOrchestration, t: ReturnType<typeof useT>): { text: string; cls: string } {
+  const working = o.parts.filter((p) => p.status === "running" || p.status === "waiting").length;
+  const done = o.parts.filter((p) => p.status === "finished").length;
+  const failed = o.parts.filter((p) => p.status === "failed").length;
+  if (o.status === "cancelled") return { text: [t("sub.stopped"), done ? t("sub.done", { count: done }) : ""].filter(Boolean).join(" · "), cls: "subs-status--off" };
+  const parts = [working ? t("sub.working", { count: working }) : "", done ? t("sub.done", { count: done }) : "", failed ? t("sub.failed", { count: failed }) : ""].filter(Boolean);
+  return { text: parts.join(" · "), cls: working ? "subs-status--run" : failed && !done ? "subs-status--err" : "subs-status--ok" };
+}
+
+/**
+ * The subagents an agent opened (subagents_run), compact: "Worked for 20s ›" over the stacked
+ * avatars, "4 subagents" and "4 working". The header opens the list: each subagent's task,
+ * state, answer and a link to its own chat, where its changes wait for review.
+ */
+export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen = false }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; now?: number; initialOpen?: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(initialOpen);
+  const running = o.status === "running";
+  const from = o.startedAt ?? now;
+  const elapsed = Math.max(0, (running ? now : (o.endedAt ?? now)) - from);
+  const shown = o.parts.slice(0, 3);
+  const more = o.parts.length - shown.length;
+  const st = subagentsStatus(o, t);
+  return (
+    <section className="subs" aria-label={t("sub.title")}>
+      <button type="button" className="subs-time" aria-expanded={open} aria-label={open ? t("sub.hide") : t("sub.show")} onClick={() => setOpen((x) => !x)}>
+        {t(running ? "sub.workingFor" : "sub.workedFor", { time: fmtDuration(elapsed) })}
+        <i className={`codicon codicon-chevron-${open ? "down" : "right"}`} aria-hidden="true" />
+      </button>
+      <div className="subs-head">
+        <span className="subs-avatars">
+          {shown.map((p) => <Avatar key={p.index} p={p} />)}
+          {more > 0 && <span className="subs-avatar subs-more" aria-hidden="true">+{more}</span>}
+        </span>
+        <span className="subs-text">
+          <b>{t("sub.count", { count: o.parts.length })}</b>
+          <span className={`subs-status ${st.cls}`} role="status">{st.text}</span>
+        </span>
+        <span className="grow" />
+        {o.budgetShare !== undefined && <span className="t3-data t3-faint">{t("hub.tokensEach", { tokens: fmtTokens(o.budgetShare) })}</span>}
+      </div>
+      {open && (
+        <ol className="subs-list">
+          {o.parts.map((p) => {
+            const [pc, plKey] = STATE[p.status];
+            return (
+              <li key={p.index} className="subs-item">
+                <div className="orch-part-head">
+                  <Avatar p={p} />
+                  <b>{p.label}</b>
+                  <span className="grow" />
+                  <span className={`t3-status ${pc}`}>{t(plKey)}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
+                </div>
+                {p.task && <p className="t3-muted subs-task">{t("sub.task", { task: p.task })}</p>}
+                {p.text && <p className="orch-text">{p.text.length > 600 ? `${p.text.slice(0, 599)}…` : p.text}</p>}
+                {p.changeSetIds && p.changeSetIds.length > 0 && <p className="hint">{t("hub.stagedText", { sets: t("run.changeSets", { count: p.changeSetIds.length }) })}</p>}
+                {p.childConversationId && (
+                  <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpenChat(p.childConversationId!)}>
+                    <i className="codicon codicon-link-external" aria-hidden="true" /> {p.changeSetIds?.length ? t("hub.reviewInChat") : t("hub.openItsChat")}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {o.message && o.status !== "finished" && o.status !== "running" && <p className="hint t3-muted">{o.message}</p>}
+    </section>
+  );
+}
+
 /** The card, with the children's stored events for the run summary's nested lanes once the run ended. */
 export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
   const core = useCore();
+  const [now, setNow] = useState(() => Date.now());
+  // Subagents: the "Working for" clock ticks while they run.
+  useEffect(() => {
+    if (o.kind !== "subagents" || o.status !== "running") return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [o.kind, o.status]);
   const chats = [...o.parts.map((p) => p.childConversationId), ...o.parts.map((p) => p.pick?.moderatorConversationId), ...(o.moderators ?? []).map((m) => m.childConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
   const key = chats.join("|");
   useEffect(() => {
@@ -120,6 +221,7 @@ export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadO
       live = false;
     };
   }, [core, o.status, key, onChildEvents]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (o.kind === "subagents") return <SubagentsRowView o={o} onOpenChat={onOpenChat} now={now} />;
   return <OrchestrationCardView o={o} onOpenChat={onOpenChat} />;
 }
 

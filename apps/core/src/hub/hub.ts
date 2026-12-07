@@ -3,8 +3,8 @@
  *
  * - Tools: agents_list, agent_delegate, knowledge_search, ask_user (step 18), and pipeline_run,
  *   parallel_judge, group_chat, handoff, memory_search, memory_save (Hub 2), history_search (past chats
- *   of the project, read only) and skill_propose (skills.propose: a skill or a patch for the user to
- *   review). External agents get them as
+ *   of the project, read only), skill_propose (skills.propose: a skill or a patch for the user to
+ *   review) and subagents_run (several agents at once, each on its own task). External agents get them as
  *   an MCP server (`t3lab hub`, stdio, relayed to the Hub listener with a token of their
  *   session); the native agent gets them from the tool host (knowledge_search is the
  *   knowledge__search it already has: the same tool).
@@ -22,6 +22,9 @@
  *   choice keeps one child's change sets open and discards the others with a note. A group
  *   chat runs one speaker at a time (a child run per turn) on a shared, budgeted transcript;
  *   the moderator (round-robin, or an agent's child run) picks each speaker or ends it.
+ * - Subagents (subagents_run): 1–6 child runs at once, each on its own task in a fresh chat with
+ *   isolated writes, like parallel children but without a judge: every answer goes back to the
+ *   caller and every change set stays open for review.
  * - Agents with a Google consumer sign-in are never offered or accepted (4.3 rule 9).
  */
 import { randomBytes } from "node:crypto";
@@ -82,6 +85,14 @@ import {
   type QuestionAnsweredPayload,
   type QuestionAskedPayload,
   type RunStartedPayload,
+  type HubModelChoice,
+  type SubagentInfo,
+  type SubagentSpec,
+  type SubagentsChildPayload,
+  type SubagentsFinishedPayload,
+  type SubagentsStartedPayload,
+  SubagentSpecSchema,
+  subagentPrompt,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { StdioServerSpec, ToolRunResult } from "../agents/runtime.js";
@@ -104,6 +115,7 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   knowledge_search: "knowledge__search",
   pipeline_run: "hub__pipeline_run",
   parallel_judge: "hub__parallel_judge",
+  subagents_run: "hub__subagents_run",
   group_chat: "hub__group_chat",
   handoff: "hub__handoff",
   memory_search: "hub__memory_search",
@@ -135,6 +147,11 @@ export interface HubOptions {
   context?: ContextEngine;
   pipelines?: PipelineStore;
   settings?: HubSettingsStore;
+  /**
+   * Provider accounts a native subagent may run on, with model ids from each provider's live
+   * list (agents_list shows them; subagents_run checks a subagent's model against them).
+   */
+  modelChoices?: () => Promise<HubModelChoice[]>;
 }
 
 interface Grant {
@@ -307,6 +324,8 @@ export class Hub implements HubLink {
         return this.pipelineTool(run, args, call, signal);
       case "parallel_judge":
         return this.parallelTool(run, args, call, signal);
+      case "subagents_run":
+        return this.subagentsTool(run, args, call, signal);
       case "group_chat":
         return this.groupTool(run, args, call, signal);
       case "handoff":
@@ -322,19 +341,28 @@ export class Hub implements HubLink {
     }
   }
 
-  private agentsList(run: RunInfo): ToolOutput {
+  private async agentsList(run: RunInfo): Promise<ToolOutput> {
     const list: HubAgentInfo[] = this.targets(run).map((d) => ({
       id: d.id,
       name: d.name,
       kind: d.kind,
+      ...(d.vendor ? { vendor: d.vendor } : {}),
       ...(d.description ? { description: d.description } : {}),
       caps: { tools: d.caps.tools, images: d.caps.images, reasoning: d.caps.reasoning, choosesModel: d.caps.choosesModel },
       status: "ready",
     }));
-    const note = run.depth >= this.maxDepth ? " You are at the delegation depth limit: agent_delegate, pipeline_run, parallel_judge and group_chat will refuse." : "";
+    const note = run.depth >= this.maxDepth ? " You are at the delegation depth limit: agent_delegate, pipeline_run, parallel_judge, subagents_run and group_chat will refuse." : "";
     const pipelines = this.o.pipelines?.list() ?? [];
     const saved = pipelines.length ? `\nSaved pipelines (pipeline_run with pipelineId):\n${JSON.stringify(pipelines.map((p) => ({ id: p.id, name: p.name, steps: p.steps.map((s) => s.agentId) })), null, 1)}` : "";
-    return ok(`${list.length ? `${list.length} agent${list.length === 1 ? "" : "s"} can take a task with agent_delegate.` : "No other agent can take a task now."}${note}\n${JSON.stringify(list, null, 1)}${saved}`);
+    // Native agents can run on any connected provider: the live model lists, for subagents_run's `model`.
+    // The caller may open itself on another model when it chooses its model (subagents_run only).
+    const self = this.o.runner.agents.descriptor(run.agentId);
+    const native = list.some((a) => a.caps.choosesModel) || !!self?.caps.choosesModel;
+    const max = HUB2_DEFAULTS.subagentModelsPerAccount;
+    const choices = native ? (await this.modelChoices()).map((c) => ({ ...c, models: c.models.length > max ? [...c.models.slice(0, max), `… and ${c.models.length - max} more`] : c.models })) : [];
+    const selfNote = self?.caps.choosesModel ? ` You (agentId "${self.id}") may open yourself on one of them.` : "";
+    const models = choices.length ? `\nModels a native agent (choosesModel) can run on, for subagents_run's model {accountId, model}.${selfNote}\n${JSON.stringify(choices, null, 1)}` : "";
+    return ok(`${list.length ? `${list.length} agent${list.length === 1 ? "" : "s"} can take a task with agent_delegate or subagents_run.` : "No other agent can take a task now."}${note}\n${JSON.stringify(list, null, 1)}${saved}${models}`);
   }
 
   /**
@@ -704,6 +732,115 @@ export class Hub implements HubLink {
       const head = `${merged ? `${judge.d.name} merged the answers on ${answerLetter(choice)} (${win.label})` : `Chosen: answer ${answerLetter(choice)} (${win.label})`}. ${reason}`;
       const changes = sets ? `\n\n${win.label}'s ${sets} change set${sets === 1 ? " stays" : "s stay"} open for the user's review; the other answers' changes were discarded.` : "";
       return { status: "finished", text: `${head}\n\n${text || "(no text)"}${changes}` };
+    } finally {
+      run.delegating = false;
+    }
+  }
+
+  /* ── Subagents (subagents_run) ── */
+
+  /** Provider accounts and live model ids for native subagents; empty when unknown or failing. */
+  private async modelChoices(): Promise<HubModelChoice[]> {
+    try {
+      return (await this.o.modelChoices?.()) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * A subagent's agent. Like `target`, with one difference: an agent that chooses its model (the
+   * native Assistant) may open itself on another model, because it is a runtime, not a persona;
+   * the depth limit still bounds how deep it goes.
+   */
+  private subagentTarget(run: RunInfo, spec: SubagentSpec): Target | string {
+    const d = this.o.runner.agents.descriptor(spec.agentId);
+    if (d && d.caps.choosesModel && run.chain.includes(d.id) && !d.googleLogin) {
+      if (d.status !== "ready" || !this.delegatable(d)) return `${d.name} cannot take a task now.`;
+      const model = this.modelFor(run, spec.model);
+      if (!model) return `${d.name} needs a provider and model, and none is known for this chat.`;
+      return { d, model };
+    }
+    return this.target(run, spec.agentId, spec.model);
+  }
+
+  private async subagentsTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
+    const a = (raw ?? {}) as { subagents?: unknown; context?: unknown };
+    const list = SubagentSpecSchema.array().safeParse(a.subagents);
+    if (!list.success) return fail(`subagents is required: ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} items of {agentId, task, model?} (agent ids from agents_list).`);
+    const r = await this.subagents(run, { subagents: list.data, ...(typeof a.context === "string" && a.context.trim() ? { context: a.context.trim() } : {}) }, { by: "agent", ...call }, signal);
+    return r.status === "finished" ? ok(r.text) : fail(r.text);
+  }
+
+  /**
+   * Opens 1–6 subagents at once, each on its own task, and waits for all of them. Each works in
+   * a fresh chat of its own with isolated writes (its change sets stay there, open for the user's
+   * review; nothing is applied or discarded). The subagents and the caller each get an equal part
+   * of what is left of the run's token budget. Same guards as agent_delegate: depth, one pattern
+   * or delegate at a time per run, inherited wall clock and turns, Stop cancelling every subagent,
+   * approvals asked in the caller's chat. Finished when at least one subagent finished.
+   */
+  async subagents(run: RunInfo, q: { subagents: SubagentSpec[]; context?: string }, by: { by: "user" | "agent"; callId?: string; callEventId?: string }, signal: AbortSignal): Promise<PatternResult> {
+    const n = q.subagents.length;
+    if (n < HUB2_DEFAULTS.subagentsMin || n > HUB2_DEFAULTS.subagentsMax) return { status: "failed", text: `Not started: subagents_run takes ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} subagents, not ${n}.` };
+    const refused = this.canStartChildren(run, "started");
+    if (refused) return { status: "failed", text: refused };
+    // Live model lists: to check a subagent's model, and the provider of a native subagent (its avatar).
+    const choices = await this.modelChoices();
+    const targets: (Target & { info: SubagentInfo })[] = [];
+    for (const [i, s] of q.subagents.entries()) {
+      if (s.model) {
+        const acc = choices.find((c) => c.accountId === s.model!.accountId);
+        if (!acc) return { status: "failed", text: `Not started: subagent ${i + 1}: unknown provider account "${s.model.accountId}". agents_list shows the accounts and their models.` };
+        if (acc.models.length && !acc.models.includes(s.model.model)) return { status: "failed", text: `Not started: subagent ${i + 1}: ${acc.label} has no model "${s.model.model}". Its models: ${acc.models.join(", ")}.` };
+      }
+      const t = this.subagentTarget(run, s);
+      if (typeof t === "string") return { status: "failed", text: `Not started: subagent ${i + 1}: ${t}` };
+      const provider = t.model ? choices.find((c) => c.accountId === t.model!.accountId)?.provider : undefined;
+      const vendor = t.d.vendor ?? provider;
+      const label = t.model ? `${t.d.name} · ${t.model.model}` : t.d.name;
+      targets.push({ ...t, info: { agentId: t.d.id, label, ...(vendor ? { vendor } : {}), ...(t.model ? { model: t.model.model } : {}), task: s.task } });
+    }
+
+    const limit = run.guard.limits.budgetTokens;
+    const share = budgetShare(limit, run.guard.spent, n);
+    const remaining = limit ? Math.max(0, limit - run.guard.spent) : undefined;
+    const split = share !== undefined ? { parts: n + 1, note: `This subagent had 1 of ${n + 1} equal parts (${share} tokens) of the ${remaining} tokens the run had left: ${n} subagents and the agent that opened them share it.` } : undefined;
+    const orchestrationId = `orc_${ulid()}`;
+    const base = { conversationId: run.conversationId, runId: run.runId };
+    const agents = targets.map((t) => t.info);
+    run.delegating = true;
+    try {
+      this.o.bus.publish<SubagentsStartedPayload>({
+        ...base, type: "subagents.started", from: run.actor, ...(by.callEventId ? { causedBy: by.callEventId } : {}),
+        payload: { orchestrationId, agents, ...(share !== undefined ? { budgetShare: share } : {}), by: by.by, ...(by.callId ? { callId: by.callId } : {}) },
+      });
+      const results = await Promise.all(targets.map(async (t, i) => {
+        const chat = this.childChat(run, t.d, t.info.task, `⑂ ${i + 1}`);
+        const prompt = subagentPrompt({ from: run.label, index: i, agents: agents.map((x) => ({ label: x.label, task: x.task })), ...(q.context ? { context: q.context } : {}) });
+        const child = (childRunId: string, st: OrchestrationStatus, extra: Partial<SubagentsChildPayload> = {}) =>
+          this.o.bus.publish<SubagentsChildPayload>({ ...base, type: "subagents.child", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.info.label }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.info.label, childConversationId: chat, childRunId, status: st, ...extra } });
+        const r = await this.runChild(run, t, prompt, { chat, signal, isolate: true, ...(split ? { share: split } : {}), orchestration: { id: orchestrationId, kind: "subagent", index: i }, onStart: (id) => child(id, "running") });
+        const changeSetIds = (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id);
+        const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
+        child(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, changeSetIds });
+        return { ...r, index: i, label: t.info.label, task: t.info.task, status: st, changeSetIds };
+      }));
+
+      const finished = results.filter((r) => r.ok).length;
+      const stopped = signal.aborted || run.signal.aborted;
+      const status: OrchestrationStatus = stopped ? "cancelled" : finished ? "finished" : "failed";
+      const message = stopped ? "The subagents were stopped. Their change sets stay as they are for the user to review." : !finished ? "No subagent finished." : undefined;
+      this.o.bus.publish<SubagentsFinishedPayload>({ ...base, type: "subagents.finished", from: run.actor, payload: { orchestrationId, status, finished, failed: n - finished, ...(message ? { message } : {}) } });
+
+      const blocks = results.map((r) => {
+        const head = `## Subagent ${r.index + 1}: ${r.label} (${r.status === "finished" ? "finished" : r.status === "cancelled" ? "stopped" : "did not finish"})`;
+        const why = !r.ok && (r.summary.endMessage || r.error) ? `\nWhy: ${r.summary.endMessage ?? r.error}` : "";
+        const sets = r.changeSetIds.length ? `\n${r.changeSetIds.length} change set${r.changeSetIds.length === 1 ? "" : "s"} staged in its own chat for the user's review.` : "";
+        return `${head}\nTask: ${r.task}${why}\n\n${r.text || "(no text)"}${sets}\nRun summary: ${delegateSummaryLine(r.summary)}.`;
+      });
+      const top = status === "finished" ? `${finished} of ${n} subagents finished.` : status === "cancelled" ? `The subagents were stopped (${finished} of ${n} had finished).` : `No subagent finished (${n} tried).`;
+      return { status, text: `${top}\n\n${blocks.join("\n\n")}`, ...(message ? { message } : {}) };
     } finally {
       run.delegating = false;
     }

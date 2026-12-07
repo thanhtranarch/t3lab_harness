@@ -22,6 +22,7 @@ import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { AgentInstallService } from "./agents/install.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
+import { ExcelServer } from "./tools/excel.js";
 import { PdfServer } from "./tools/pdf.js";
 import { SkillsToolServer } from "./tools/skillsTool.js";
 import { ToolHost } from "./tools/host.js";
@@ -63,6 +64,7 @@ import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
 import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
 import { UiSettingsStore } from "./ui/settings.js";
+import { ProjectMenu, ProjectScriptStore, type ProgramCheck, type Spawner } from "./projects/menu.js";
 import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
@@ -70,6 +72,7 @@ import { Hub } from "./hub/hub.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
+import { hubModelChoices } from "./hub/models.js";
 import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
 import { ApsData } from "./aps/dm.js";
 import { memorySink, shellSecretSink } from "./aps/secretSink.js";
@@ -164,6 +167,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
+  discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
   hubTools?: boolean;
   /** `t3lab hub` for external agents; null for none. Default: the CLI found by loadConfig. */
@@ -178,6 +183,8 @@ export interface CoreOptions {
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
   /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
   userTools?: boolean;
+  /** Project menu (tests): the platform, environment, program check and spawner, so no real program starts. */
+  projectMenu?: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; found?: ProgramCheck; spawn?: Spawner; folderExists?: (path: string) => boolean; log?: (line: string) => void; file?: string | null };
   /** User skills folder (tests); default <data>/skills. */
   skillsDir?: string | null;
   /** The IT policy (tests). Otherwise read from cfg.policyFile, then <data>/policy.json; an in-memory Core reads no file. */
@@ -354,6 +361,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (builtTools) {
     tools.add(new FilesServer());
     tools.add(new PdfServer());
+    tools.add(new ExcelServer());
     tools.add(new DrawingsServer(drawings, { reader: pageReader, projectOf: (root) => store.listProjects().find((p) => p.rootFolder === root)?.id }));
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
@@ -480,7 +488,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
   const toolHost = tools;
   // UI language and the agent's answer language (12.2), in ui.json; memory only in tests.
-  const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"));
+  const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"), () => store.listConversations().length > 0);
+  // Project menu: open the folder in a program, and project scripts in project-scripts.json; memory only in tests.
+  const projectScripts = new ProjectScriptStore(opts.projectMenu?.file !== undefined ? (opts.projectMenu.file ?? undefined) : opts.db ? undefined : join(cfg.dataDir, "project-scripts.json"));
+  const projectMenu = {
+    scripts: projectScripts,
+    menu: new ProjectMenu({
+      project: (id) => store.getProject(id), scripts: projectScripts,
+      ...(opts.projectMenu?.platform ? { platform: opts.projectMenu.platform } : {}), ...(opts.projectMenu?.env ? { env: opts.projectMenu.env } : {}),
+      ...(opts.projectMenu?.found ? { found: opts.projectMenu.found } : {}), ...(opts.projectMenu?.spawn ? { spawn: opts.projectMenu.spawn } : {}),
+      ...(opts.projectMenu?.folderExists ? { folderExists: opts.projectMenu.folderExists } : {}), ...(opts.projectMenu?.log ? { log: opts.projectMenu.log } : {}),
+    }),
+  };
   // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
@@ -588,6 +607,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const p = improve.nativeSettings();
       return p ? { accountId: p.accountId, model: p.model } : undefined;
     },
+    modelChoices: hubModelChoices(providers),
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);
@@ -610,9 +630,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let server: RunningServer | undefined;
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
+    ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, composer, hub, hostAddins, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,

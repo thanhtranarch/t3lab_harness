@@ -11,7 +11,7 @@ type Action = "install" | "check" | "uninstall";
  * their own repositories: one Install button per host downloads the release pinned in this build
  * (SHA-256 checked) and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now. The other design apps with a
- * T3Lab MCP server (SketchUp, Archicad) come from the MCP catalogue, in the same list, with their
+ * T3Lab MCP server (SketchUp, Archicad, Tekla) come from the MCP catalogue, in the same list, with their
  * real state (not released yet, not installed, connected).
  */
 /** macOS and Linux builds: the Core reports the Autodesk desktop add-ins as Windows only. */
@@ -44,7 +44,7 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
   const [error, setError] = useState<string>();
   /** The newest release of each add-in on GitHub (asked when the page opens; kept an hour by the Core). */
   const [latest, setLatest] = useState<Partial<Record<HostAddinId, HostAddinLatest>>>({});
-  /** The MCP catalogue, for SketchUp, Archicad and any later design app. */
+  /** The MCP catalogue, for SketchUp, Archicad, Tekla and any later design app. */
   const [catalog, setCatalog] = useState<McpCatalogItem[]>([]);
   const loadLatest = useCallback((force = false) => {
     void core.call("hostAddins.latest", force ? { force: true } : {}).then((l) => setLatest(Object.fromEntries(l.map((x) => [x.id, x])))).catch(() => {});
@@ -121,7 +121,7 @@ const MCP_STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
 };
 
 /**
- * A design app served by a T3Lab MCP bridge (SketchUp, Archicad): the same row as Revit and
+ * A design app served by a T3Lab MCP bridge (SketchUp, Archicad, Tekla): the same row as Revit and
  * AutoCAD. Its part inside the host program is installed there by the user; this row connects the
  * bridge once it is on this PC, and says plainly when the server is not released yet.
  */

@@ -1,0 +1,218 @@
+/**
+ * Audit log (BIM-focus plan T01): a pure function of stored chat events that says who did what,
+ * to what, and with whose approval. Like `summarizeRun`, the Core and the UI can both call it.
+ * Tool output is never copied into a row.
+ */
+import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
+import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
+import type { ActorKind, BusEvent } from "./events.js";
+import type { AgentDelegatedPayload, QuestionAnsweredPayload } from "./hub.js";
+import type { PermissionModeChangedPayload } from "./permissions.js";
+import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
+
+export type AuditAction =
+  | "tool_call"
+  | "tool_failed"
+  | "approval_allowed"
+  | "approval_denied"
+  | "mode_changed"
+  | "changeset_applied"
+  | "changeset_discarded"
+  | "consent_given"
+  | "consent_refused"
+  | "delegated"
+  | "question_answered";
+
+export interface AuditWho {
+  kind: "user" | "agent" | "system";
+  id: string;
+  label?: string;
+}
+
+export interface AuditRow {
+  ts: string;
+  conversationId: string;
+  runId?: string;
+  who: AuditWho;
+  action: AuditAction;
+  tool?: string;
+  risk?: ToolRisk;
+  /** The Revit document or file path the event is about, when the payload has one. */
+  target?: string;
+  result: "ok" | "error" | "denied";
+  /** Short plain text, at most 200 characters. Never tool output. */
+  detail?: string;
+}
+
+export interface AuditOptions {
+  /** Keep read-class tool calls (left out by default: they change nothing). */
+  includeReads?: boolean;
+}
+
+const DETAIL_MAX = 200;
+
+const clip = (s: string, max = DETAIL_MAX): string => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
+};
+
+/** user and system stay as they are; every other actor (agent, model, tool …) is the agent side. */
+const whoOf = (e: BusEvent): AuditWho => {
+  const kind: ActorKind = e.from.kind;
+  const out: AuditWho = { kind: kind === "user" || kind === "system" ? kind : "agent", id: e.from.id };
+  if (e.from.label) out.label = e.from.label;
+  return out;
+};
+
+/** The file path or document a tool call names in its arguments, if it has one. */
+function argTarget(args: unknown): string | undefined {
+  if (!args || typeof args !== "object") return undefined;
+  const a = args as Record<string, unknown>;
+  for (const k of ["path", "filePath", "file", "documentPath", "document", "documentTitle", "doc"]) {
+    const v = a[k];
+    if (typeof v === "string" && v.trim()) return clip(v);
+  }
+  return undefined;
+}
+
+function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | "who">): AuditRow {
+  const out: AuditRow = { ts: e.ts, conversationId: e.conversationId, who: whoOf(e), ...r };
+  if (e.runId) out.runId = e.runId;
+  // Drop undefined keys so rows compare and serialize cleanly.
+  for (const k of Object.keys(out) as (keyof AuditRow)[]) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+/** Audit rows for the events of one or more chats, in time order. */
+export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): AuditRow[] {
+  const calls = new Map<string, ToolCallPayload>();
+  const results = new Map<string, ToolResultPayload>();
+  const denied = new Set<string>();
+  const consents = new Map<string, ConsentRequestedPayload>();
+  for (const e of events) {
+    if (e.type === "tool.call") {
+      const p = e.payload as ToolCallPayload;
+      calls.set(p.callId, p);
+    } else if (e.type === "tool.result" || e.type === "tool.error") {
+      const p = e.payload as ToolResultPayload;
+      if (!results.has(p.callId)) results.set(p.callId, p);
+    } else if (e.type === "permission.resolved") {
+      const p = e.payload as PermissionResolvedPayload;
+      if (p.decision === "deny") denied.add(p.callId);
+    } else if (e.type === "consent.requested") {
+      const p = e.payload as ConsentRequestedPayload;
+      consents.set(p.consentId, p);
+    }
+  }
+
+  const rows: { row: AuditRow; i: number }[] = [];
+  const add = (r: AuditRow, i: number) => rows.push({ row: r, i });
+
+  events.forEach((e, i) => {
+    switch (e.type) {
+      case "tool.call": {
+        const p = e.payload as ToolCallPayload;
+        if (p.risk === "read" && !opts.includeReads) break;
+        const res = results.get(p.callId);
+        const wasDenied = denied.has(p.callId);
+        const failed = !wasDenied && !!res?.isError;
+        const parts: string[] = [];
+        if (p.permission?.reason) parts.push(p.permission.reason);
+        if (p.staged) parts.push("staged in a change set");
+        if (failed && res) parts.push(`failed after ${res.durationMs} ms`);
+        add(
+          row(e, {
+            action: failed ? "tool_failed" : "tool_call",
+            tool: p.name,
+            risk: p.risk,
+            target: argTarget(p.args),
+            result: wasDenied ? "denied" : failed ? "error" : "ok",
+            detail: parts.length ? clip(parts.join("; ")) : undefined,
+          }),
+          i,
+        );
+        break;
+      }
+      case "permission.resolved": {
+        const p = e.payload as PermissionResolvedPayload;
+        const call = calls.get(p.callId);
+        const deny = p.decision === "deny";
+        add(
+          row(e, {
+            action: deny ? "approval_denied" : "approval_allowed",
+            tool: call?.name,
+            risk: call?.risk,
+            target: call ? argTarget(call.args) : undefined,
+            result: deny ? "denied" : "ok",
+            detail: deny ? undefined : p.decision.replace(/_/g, " "),
+          }),
+          i,
+        );
+        break;
+      }
+      case "permission.mode": {
+        const p = e.payload as PermissionModeChangedPayload;
+        add(row(e, { action: "mode_changed", result: "ok", detail: clip(`${p.previous} -> ${p.mode}${p.reason ? `: ${p.reason}` : ""}`) }), i);
+        break;
+      }
+      case "changeset.applied":
+      case "changeset.discarded": {
+        const cs = (e.payload as ChangeSetEventPayload).changeSet;
+        const applied = e.type === "changeset.applied";
+        const target = cs.document ? revitDocumentName(cs.document) : cs.copy?.path;
+        const parts = [`${cs.target} change set`, `${cs.items.length} item${cs.items.length === 1 ? "" : "s"}`];
+        if (applied && cs.state === "applied-to-copy") parts.push("applied to a copy");
+        add(row(e, { action: applied ? "changeset_applied" : "changeset_discarded", target, result: "ok", detail: clip(parts.join(", ")) }), i);
+        break;
+      }
+      case "consent.resolved": {
+        const p = e.payload as ConsentResolvedPayload;
+        const refused = p.decision === "deny";
+        const req = consents.get(p.consentId);
+        const parts: string[] = [];
+        if (req) parts.push(`${req.from.label} to ${req.to.label}`);
+        if (!refused) parts.push(p.decision === "allow_project" ? "for the project" : "for this chat");
+        if (p.byMode) parts.push("by Auto-approve mode");
+        if (p.byDevice) parts.push(`on device ${p.byDevice}`);
+        add(row(e, { action: refused ? "consent_refused" : "consent_given", result: refused ? "denied" : "ok", detail: parts.length ? clip(parts.join(", ")) : undefined }), i);
+        break;
+      }
+      case "agent.delegated": {
+        const p = e.payload as AgentDelegatedPayload;
+        add(row(e, { action: "delegated", result: "ok", detail: clip(`to ${p.agentLabel}: ${p.task}`) }), i);
+        break;
+      }
+      case "question.answered": {
+        const p = e.payload as QuestionAnsweredPayload;
+        // A timed-out or cancelled question was not answered by anyone: no row.
+        if (p.status !== "answered") break;
+        add(row(e, { action: "question_answered", result: "ok", detail: p.answer ? clip(p.answer) : undefined }), i);
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  // Time order; events at the same instant keep their stored order.
+  rows.sort((a, b) => (a.row.ts < b.row.ts ? -1 : a.row.ts > b.row.ts ? 1 : a.i - b.i));
+  return rows.map((r) => r.row);
+}
+
+const csvCell = (v: unknown): string => {
+  const s = v === null || v === undefined ? "" : String(v);
+  // A leading = + - @ would run as a formula in Excel: prefix it with a quote mark.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+export const AUDIT_CSV_COLUMNS = ["Time", "Chat", "Run", "Who kind", "Who", "Action", "Tool", "Risk", "Target", "Result", "Detail"] as const;
+
+/** The audit rows as CSV (UTF-8 with a BOM so Excel reads Vietnamese text, CRLF lines). */
+export function auditCsv(rows: AuditRow[]): string {
+  const lines = [AUDIT_CSV_COLUMNS.map(csvCell).join(",")];
+  for (const r of rows) {
+    lines.push([r.ts, r.conversationId, r.runId ?? "", r.who.kind, r.who.label ?? r.who.id, r.action, r.tool ?? "", r.risk ?? "", r.target ?? "", r.result, r.detail ?? ""].map(csvCell).join(","));
+  }
+  return `﻿${lines.join("\r\n")}\r\n`;
+}

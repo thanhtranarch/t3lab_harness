@@ -1,5 +1,5 @@
 import { agentLanguageInstruction, DEFAULT_UI_SETTINGS, DEVICE_NEVER_METHODS, type AgentLanguage, type ChatRequest, type ProviderAdapter } from "@t3lab/protocol";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,10 +18,27 @@ describe("UI language and the agent's answer language (12.2)", () => {
     const file = join(dir, "ui.json");
     const s = new UiSettingsStore(file);
     expect(s.get()).toEqual(DEFAULT_UI_SETTINGS);
-    expect(s.set({ language: "vi" })).toEqual({ language: "vi", agentLanguage: "same" });
-    expect(new UiSettingsStore(file).get()).toEqual({ language: "vi", agentLanguage: "same" });
+    expect(s.set({ language: "vi" })).toEqual({ language: "vi", agentLanguage: "same", welcomeDone: false });
+    expect(new UiSettingsStore(file).get()).toEqual({ language: "vi", agentLanguage: "same", welcomeDone: false });
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ language: "vi" });
     expect(() => s.set({ language: "fr" as "vi" })).toThrow();
+  });
+
+  it("welcome screen: closed once, kept; an install from before it counts as done when it has chats", () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-ui-"));
+    const file = join(dir, "ui.json");
+    expect(new UiSettingsStore(file, () => false).get().welcomeDone).toBe(false);
+    expect(new UiSettingsStore(file, () => true).get().welcomeDone).toBe(true);
+    // An old ui.json (language only) and chats: done, and saved as done with the next change.
+    writeFileSync(file, JSON.stringify({ language: "vi", agentLanguage: "same" }));
+    const old = new UiSettingsStore(file, () => true);
+    expect(old.get()).toEqual({ language: "vi", agentLanguage: "same", welcomeDone: true });
+    old.set({ agentLanguage: "vi" });
+    expect(new UiSettingsStore(file, () => false).get().welcomeDone).toBe(true);
+    // A new install: Start closes it for good.
+    const fresh = new UiSettingsStore(join(dir, "new.json"), () => false);
+    expect(fresh.set({ welcomeDone: true }).welcomeDone).toBe(true);
+    expect(new UiSettingsStore(join(dir, "new.json"), () => false).get().welcomeDone).toBe(true);
   });
 
   it("adds one line to the native agent's instructions only when the user picked a language", async () => {

@@ -94,7 +94,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "project.create", "project.update",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",

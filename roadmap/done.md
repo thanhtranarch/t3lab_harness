@@ -1,0 +1,62 @@
+# Done log (newest first)
+
+Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
+
+## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
+
+| Commit | Task | What |
+|---|---|---|
+| #45 | T38, T41–T49, T51–T53, T57 | Merged by the owner: subagents, site check points, welcome screen, project menu, the roadmap folder, designs E–I, user guide. |
+| #47, #48, #49 | T01, T02, T03 | Merged by the owner: audit log model, Excel read, eight discipline skills. |
+| #50 | T04 | Merged by the owner: eval group "disciplines" (+12 items, 90 in all). |
+| #51 | T05 | Merged by the owner: XLSX writer. |
+| d0c1a29 | P06 | Docs: architecture 4.4 and 5.5, README, GLOSSARY, CHANGELOG for the providers and agents pages. |
+| 2930ef4 | S01 | The skill tool test reads the pinned Revit snapshot from `addins.lock.json`, so it passes with v1.1.1 and with v1.0.0 (main). |
+| 64fa896 | P05 | Display name, Runtime group (stored values never shown), "Used in 30 days"; 453 desktop tests. |
+| #52, #53 | T39 | Owner: all five T3Lab MCP released as v1.0.0; Revit and CAD MCP v1.0.0 pinned; SketchUp, Archicad and Tekla entries get install commands. Merged into PR #45 (8e872d3). |
+| (merge) | T57 | User guide started: `docs/user/README.md` (index) and `docs/user/welcome-page.md`, written from the code (every limit traced to its line). |
+| (merge) | T37 | `main` merged into this branch: #46 put Tekla (`t3lab-tekla`, planned bridge) in the MCP catalogue and the host drawing rule. |
+| (this commit) | — | The roadmap is a folder: `roadmap/` with README, tasks, decisions, done and one file per appendix. `ROADMAP.md` only points here. |
+| (this commit) | T49, T51, T52, T53 | Designs merged as Appendices F (web connector, W01–W12), G (deploy without admin and warnings, D01–D10), H (providers as list and detail, P01–P06) and I (drawing-set skills, S01–S05). |
+| a45f0f3, 206424d, de19e53 | T44, T46, T47 | Merged: welcome screen UI (d08c52e), project menu Core (abc5bcd) and UI (45fa92f). The UI now checks the Core's exact policy message. |
+| 5f02fc1 | T48 | One roadmap file (now this folder). `docs/plan-bim-focus.md`, `docs/sketchup-archicad.md`, `docs/architecture.md` §12.2, the Tekla note (T38) and the artifacts design (T48) moved into it. |
+| ac6b3c5 | T43 | `cleanRemote` also drops the query and fragment of a git remote URL (no tokens in "Find my projects"). |
+| 1189289, a9fc2f2 | T43 | `project.discover` ("Find my projects"): reads the Claude Code and Codex session history on this PC for project folders and their git remote only, within fixed limits. |
+| 0c579f8 | T45 | Project menu protocol types: openers (File Explorer, VS Code, terminal), project scripts, limits and rules. |
+| 7752fb2 | T43 | Welcome screen base: `welcome.ts` types, `core.info.hostName` (the PC name), the `welcomeDone` setting (an install with chats counts as done). |
+| edb2faf | — | BIM-focus plan (now Appendix B). |
+| 5dc9edc | — | Hub test reads only the agent list from `agents_list` (it now also lists models). |
+| 5a7c5b4 | T42 | Site: three check points under the hero. |
+| 4b83b18 | T41 | Hub tool `subagents_run`: 1–6 agents at once, each on its own task, in fresh child chats with isolated writes; compact row in the chat. |
+
+Checks after the merge of T44, T46 and T47: typecheck passes; desktop 403 tests, protocol 252 tests and the related Core tests (`projectMenu`, `projectDiscover`, `uiLanguage`, `devices`, `v1Scopes`, `hub`: 91) pass.
+
+## 2026-12-07 — wave 1 in five draft PRs, and branches without a PR
+
+| Task | Branch / PR | Commit | What |
+|---|---|---|---|
+| T01 | `claude/bim-t01-audit-model`, [#47](https://github.com/thanhtranarch/t3lab_harness/pull/47) | 6be648f | `packages/protocol/src/audit.ts`: `buildAuditLog` (who did what, with whose approval; never tool output) and `auditCsv` (BOM, CRLF, formula-safe cells). |
+| T02 | `claude/bim-t02-excel-read`, [#48](https://github.com/thanhtranarch/t3lab_harness/pull/48) | 3237177 | `apps/core/src/tools/excel.ts`: tools `excel.sheets` and `excel.read` in a chat, no knowledge base needed. |
+| T03 | `claude/bim-t03-discipline-skills`, [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | 9a835f4 | Eight built-in BIM skills for ARC, CnS, MEP and Prefab. |
+| T04 | `claude/bim-t04-discipline-evals`, [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | ed58fba | `evals/bim/disciplines.json`: 12 items; eval set version 2 (90 items in 9 groups). |
+| T05 | `claude/bim-t05-xlsx-writer`, [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | ac20a09 | `apps/core/src/reports/xlsx.ts`: `writeXlsx` (several sheets, bold header, numbers as numbers). |
+| S01 | `claude/bim-drawing-set-skills` (on top of T03) | e4d0194 | Seven drawing-set skills in `builtin.ts` (overall, ceiling, unit, toilet, staircase, enlarged, door and window schedules) and `skillTools.test.ts` (every `revit.` tool exists in the pinned add-in; every `{{argument}}` is declared). Skill tests: 47 pass. |
+| T38 | `claude/bim-t38-tekla-research` | ff59154 | Tekla research. Its text is now Appendix C.2, so this branch needs no PR. |
+| T48 | `claude/artifacts-design` | 732e464 | Artifacts design. Its text is now Appendix E, so this branch needs no PR. |
+
+Wave 1 (T01–T05, T38) was merged together on a test branch and checked: typecheck passes; the
+eval check says "90 items in 9 groups"; protocol 261 tests pass; Core 1008 pass. The only failures
+are the known ones below.
+
+**Known test failures in the cloud container** (they also fail on `main` at 281c8c6, so they are
+not caused by this work): `apps/cli/test/mcp.test.ts` "finds the Core again…",
+`apps/core/test/mcpSupervisor.test.ts` (2 MB stderr), and three tests in
+`apps/core/test/scriptSandbox.test.ts` (bundled uv). `cargo test` cannot run there (no WebKit).
+
+## Before 2026-12-07
+
+On `main`, release 0.2.0 (2026-12-02): the MVP (steps 1–17), v1 (complete except the measured
+hardware guide), and most of v2 (builder, group chat, agent router, A2A client and server,
+Bedrock / Vertex / Azure, script sandbox, Team sync, IT policy and MSI, macOS and Linux builds,
+Auto model, CLI mode and Code Mode, learning from use). The full table with files is Appendix
+A.1 ([a-product-status.md](a-product-status.md)); the user-facing list is [CHANGELOG.md](../CHANGELOG.md).

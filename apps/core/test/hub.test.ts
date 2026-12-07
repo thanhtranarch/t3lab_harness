@@ -119,12 +119,14 @@ describe("Hub MCP server (5.4)", () => {
   it("gives an ACP agent the four tools over stdio; agents_list leaves out the caller and Google sign-ins; knowledge keeps its citations", async () => {
     const { core: c, ui, conv } = await boot();
     const r1 = await send(ui, c, conv.id, "hub tools", "fake");
-    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,group_chat,handoff,memory_search,memory_save,history_search,skill_propose");
+    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,subagents_run,group_chat,handoff,memory_search,memory_save,history_search,skill_propose");
 
     const r2 = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
     const listed = answerOf(c, r2);
     expect(listed).toMatch(/^HUB: 2 agents can take a task/);
-    const ids = (JSON.parse(listed.slice(listed.indexOf("["))) as { id: string }[]).map((a) => a.id);
+    // The agent list is the first JSON array; the models a native agent can run on follow it.
+    const start = listed.indexOf("[");
+    const ids = (JSON.parse(listed.slice(start, listed.indexOf("\n]", start) + 2)) as { id: string }[]).map((a) => a.id);
     expect(ids).toEqual(["native", "fake2"]);
     // Recorded like every tool, with the agent as the caller.
     const call = evs(c, conv.id, "tool.call").find((e) => e.runId === r2)!;

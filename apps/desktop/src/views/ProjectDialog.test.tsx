@@ -11,7 +11,7 @@ const noFolder: Project = { ...riverside, id: "p2", name: "Harbour", rootFolder:
 
 const appState = (project: Project, projects = [riverside, noFolder]): AppState => ({
   view: "chat", setView: () => {}, projectId: project.id, setProjectId: () => {}, projects, project,
-  refreshProjects: async () => {}, openProjectDialog: () => {},
+  refreshProjects: async () => {}, openProjectDialog: () => {}, showWelcome: () => {},
   conversationId: undefined, setConversationId: () => {}, draft: { text: "", images: [], attachments: [] }, setDraft: () => {},
   skillDraft: undefined, setSkillDraft: () => {}, drawing: undefined, openDrawing: () => {}, attachToChat: () => {},
 });

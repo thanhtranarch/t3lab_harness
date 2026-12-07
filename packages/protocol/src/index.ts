@@ -58,3 +58,5 @@ export * from "./codeMode.js";
 export * from "./toolLoading.js";
 export * from "./network.js";
 export * from "./team.js";
+export * from "./welcome.js";
+export * from "./projectMenu.js";

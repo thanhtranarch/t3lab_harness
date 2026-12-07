@@ -1,0 +1,238 @@
+{
+  "group": "disciplines",
+  "title": "Disciplines",
+  "description": "One small task per discipline (architecture, civil and structural, MEP, prefabrication) on synthetic element tables. Scored: exact set of marks or ids, exact value, or number within a tolerance.",
+  "items": [
+    {
+      "id": "arc-01",
+      "prompt": "Which doors have a Fire Rating lower than the Fire Rating of the wall they sit in? List their marks.",
+      "context": "Doors and their host walls:\n| Mark | Door Fire Rating | Host wall | Wall Fire Rating |\n|---|---|---|---|\n| D-101 | EI60 | W-A | EI60 |\n| D-102 | EI30 | W-A | EI60 |\n| D-103 | EI90 | W-B | EI90 |\n| D-104 | EI60 | W-B | EI90 |\n| D-105 | EI30 | W-C | EI30 |\n| D-106 | EI120 | W-D | EI90 |\n| D-107 | EI30 | W-E | EI60 |\n| D-108 | EI90 | W-F | EI60 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "D-101",
+            "D-102",
+            "D-103",
+            "D-104",
+            "D-105",
+            "D-106",
+            "D-107",
+            "D-108"
+          ],
+          "expected": [
+            "D-102",
+            "D-104",
+            "D-107"
+          ]
+        }
+      ],
+      "reference": "ANSWER: D-102, D-104, D-107",
+      "lang": "en"
+    },
+    {
+      "id": "arc-02",
+      "prompt": "Tổng diện tích các phòng \"Văn phòng\" ở Tầng 2 là bao nhiêu m²?",
+      "context": "Bảng phòng:\n| Số phòng | Tên phòng | Tầng | Diện tích (m²) |\n|---|---|---|---|\n| 2.01 | Văn phòng | 2 | 18,5 |\n| 2.02 | Văn phòng | 2 | 24,3 |\n| 2.03 | Phòng họp | 2 | 32,0 |\n| 2.04 | Văn phòng | 2 | 15,75 |\n| 2.05 | WC | 2 | 6,2 |\n| 2.06 | Văn phòng | 2 | 21,45 |\n| 3.01 | Văn phòng | 3 | 40,0 |\n| 3.02 | Phòng họp | 3 | 28,5 |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 80,
+          "tolerance": 0.1
+        }
+      ],
+      "reference": "Cộng 18,5 + 24,3 + 15,75 + 21,45.\nANSWER: 80,0 m²",
+      "lang": "vi"
+    },
+    {
+      "id": "arc-03",
+      "prompt": "What is the total wall area (length x height) of the Ext 300 Brick walls on Level 1, in m²?",
+      "context": "Wall list:\n| Id | Type | Level | Length (m) | Height (m) |\n|---|---|---|---|---|\n| W-01 | Ext 300 Brick | Level 1 | 12.0 | 3.2 |\n| W-02 | Ext 300 Brick | Level 1 | 8.5 | 3.2 |\n| W-03 | Int 100 Gypsum | Level 1 | 6.0 | 3.2 |\n| W-04 | Ext 300 Brick | Level 2 | 10.0 | 3.0 |\n| W-05 | Ext 300 Brick | Level 1 | 4.25 | 3.2 |\n| W-06 | Int 100 Gypsum | Level 2 | 7.5 | 3.0 |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 79.2,
+          "tolerance": 0.05
+        }
+      ],
+      "reference": "12.0 x 3.2 + 8.5 x 3.2 + 4.25 x 3.2 = 79.2.\nANSWER: 79.2 m²",
+      "lang": "en"
+    },
+    {
+      "id": "cns-01",
+      "prompt": "Which beam Marks are used by more than one beam? List each Mark once.",
+      "context": "Structural framing, Level 2:\n| Id | Mark | Section (mm) | Level |\n|---|---|---|---|\n| 260100 | B-101 | 300x600 | Level 2 |\n| 260107 | B-102 | 300x600 | Level 2 |\n| 260114 | B-103 | 250x500 | Level 2 |\n| 260121 | B-102 | 300x600 | Level 2 |\n| 260128 | B-104 | 250x500 | Level 2 |\n| 260135 | B-105 | 400x700 | Level 2 |\n| 260142 | B-106 | 300x600 | Level 2 |\n| 260149 | B-105 | 400x700 | Level 2 |\n| 260156 | B-107 | 250x500 | Level 2 |\n| 260163 | B-105 | 400x700 | Level 2 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "B-101",
+            "B-102",
+            "B-103",
+            "B-104",
+            "B-105",
+            "B-106",
+            "B-107"
+          ],
+          "expected": [
+            "B-102",
+            "B-105"
+          ]
+        }
+      ],
+      "reference": "ANSWER: B-102, B-105",
+      "lang": "en"
+    },
+    {
+      "id": "cns-02",
+      "prompt": "Tổng thể tích bê tông của các cột trong danh sách là bao nhiêu m³?",
+      "context": "Danh sách cột bê tông (tiết diện b x h, mm; chiều cao, m):\n| Mã cột | Tiết diện (mm) | Chiều cao (m) |\n|---|---|---|\n| C1 | 400x400 | 3,5 |\n| C2 | 400x400 | 3,5 |\n| C3 | 500x500 | 3,2 |\n| C4 | 300x600 | 4,0 |\n| C5 | 500x500 | 4,0 |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 3.64,
+          "tolerance": 0.01
+        }
+      ],
+      "reference": "0,56 + 0,56 + 0,80 + 0,72 + 1,00.\nANSWER: 3,64 m³",
+      "lang": "vi"
+    },
+    {
+      "id": "cns-03",
+      "prompt": "Which footing carries the highest column load?",
+      "context": "Footing schedule:\n| Footing | Size (m) | Column load |\n|---|---|---|\n| F-1 | 2.0x2.0 | 850 kN |\n| F-2 | 2.4x2.4 | 1240 kN |\n| F-3 | 2.4x2.4 | 1.32 MN |\n| F-4 | 2.6x2.6 | 1315 kN |\n| F-5 | 2.2x2.2 | 1180 kN |",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "F-3"
+        }
+      ],
+      "reference": "1.32 MN is 1320 kN, more than 1315 kN.\nANSWER: F-3",
+      "lang": "en"
+    },
+    {
+      "id": "mep-01",
+      "prompt": "List the ids of the ducts that have no System Name.",
+      "context": "Duct list:\n| Id | Level | Size (mm) | System Name |\n|---|---|---|---|\n| 520011 | Level 1 | 600x300 | SA-01 |\n| 520012 | Level 1 | 600x300 |  |\n| 520013 | Level 1 | 400x250 | SA-01 |\n| 520018 | Level 2 | 500x300 | RA-02 |\n| 520019 | Level 2 | 500x300 |  |\n| 520024 | Level 2 | 300x200 | EA-01 |\n| 520027 | Level 3 | 400x200 |  |\n| 520031 | Level 3 | 300x200 | SA-03 |\n| 520033 | Level 3 | 250x200 | EA-01 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "520011",
+            "520012",
+            "520013",
+            "520018",
+            "520019",
+            "520024",
+            "520027",
+            "520031",
+            "520033"
+          ],
+          "expected": [
+            "520012",
+            "520019",
+            "520027"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 520012, 520019, 520027",
+      "lang": "en"
+    },
+    {
+      "id": "mep-02",
+      "prompt": "What is the largest pipe size on Level 2?",
+      "context": "Pipe list:\n| Id | System | Nominal size | Level |\n|---|---|---|---|\n| 610101 | CHW supply | DN150 | Level 1 |\n| 610102 | CHW return | DN150 | Level 1 |\n| 610115 | CHW supply | DN100 | Level 2 |\n| 610116 | CHW return | DN80 | Level 2 |\n| 610120 | Condensate | DN25 | Level 2 |\n| 610121 | Fire | DN65 | Level 2 |\n| 610134 | CHW supply | DN125 | Level 3 |\n| 610140 | Condensate | DN32 | Level 3 |",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "DN100"
+        }
+      ],
+      "reference": "ANSWER: DN100",
+      "lang": "en"
+    },
+    {
+      "id": "mep-03",
+      "prompt": "What is the total connected load on panel LP-2, in kW?",
+      "context": "Circuit list:\n| Circuit | Panel | Load (W) |\n|---|---|---|\n| 1 | LP-1 | 1800 |\n| 2 | LP-1 | 2400 |\n| 3 | LP-2 | 3200 |\n| 4 | LP-2 | 1450 |\n| 5 | LP-3 | 900 |\n| 6 | LP-2 | 2750 |\n| 7 | LP-3 | 1600 |\n| 8 | LP-2 | 600 |\n| 9 | LP-1 | 950 |",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 8,
+          "tolerance": 0.01
+        }
+      ],
+      "reference": "3200 + 1450 + 2750 + 600 = 8000 W.\nANSWER: 8.0 kW",
+      "lang": "en"
+    },
+    {
+      "id": "pre-01",
+      "prompt": "The crane limit is 3200 kg. Which panels are over the limit? List their marks.",
+      "context": "Precast panels:\n| Mark | Weight |\n|---|---|\n| P-01 | 2850 kg |\n| P-02 | 3420 kg |\n| P-03 | 3180 kg |\n| P-04 | 3260 kg |\n| P-05 | 3.4 t |\n| P-06 | 3750 kg |\n| P-07 | 3200 kg |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "P-01",
+            "P-02",
+            "P-03",
+            "P-04",
+            "P-05",
+            "P-06",
+            "P-07"
+          ],
+          "expected": [
+            "P-02",
+            "P-04",
+            "P-05",
+            "P-06"
+          ]
+        }
+      ],
+      "reference": "P-07 is exactly 3200 kg, not over. P-05 is 3400 kg.\nANSWER: P-02, P-04, P-05, P-06",
+      "lang": "en"
+    },
+    {
+      "id": "pre-02",
+      "prompt": "What is the total weight of the truck load in kg, including the transport rack?",
+      "context": "Truck 3 load:\n| Panel type | Quantity | Unit weight (kg) |\n|---|---|---|\n| P-10 | 4 | 2150 |\n| P-11 | 3 | 1840 |\n| P-12 | 2 | 2480 |\nTransport rack (once, for the whole load): 420 kg.",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 19500,
+          "tolerance": 0.5
+        }
+      ],
+      "reference": "4 x 2150 + 3 x 1840 + 2 x 2480 + 420 = 19500.\nANSWER: 19500 kg",
+      "lang": "en"
+    },
+    {
+      "id": "pre-03",
+      "prompt": "Which panels in Zone B are cured and not yet shipped? List their marks.",
+      "context": "Production status:\n| Mark | Zone | Status |\n|---|---|---|\n| P-11 | Zone A | Cured |\n| P-12 | Zone A | Shipped |\n| P-13 | Zone A | Cured |\n| P-14 | Zone A | Planned |\n| P-15 | Zone A | Cast |\n| P-21 | Zone B | Shipped |\n| P-22 | Zone B | Cured |\n| P-23 | Zone B | Planned |\n| P-24 | Zone B | Cured |\n| P-25 | Zone B | Cast |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "P-11",
+            "P-12",
+            "P-13",
+            "P-14",
+            "P-15",
+            "P-21",
+            "P-22",
+            "P-23",
+            "P-24",
+            "P-25"
+          ],
+          "expected": [
+            "P-22",
+            "P-24"
+          ]
+        }
+      ],
+      "reference": "ANSWER: P-22, P-24",
+      "lang": "en"
+    }
+  ]
+}

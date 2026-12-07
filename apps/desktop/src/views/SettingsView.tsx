@@ -3,6 +3,7 @@ import { isLocalWhere } from "@t3lab/protocol";
 import { whereLabel } from "../i18n/labels";
 import { useEffect, useMemo, useState } from "react";
 import { useCoreData } from "../core/coreData";
+import { useAppState } from "../core/appState";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -39,6 +40,7 @@ const hostOf = (url: string) => {
 
 export function SettingsView() {
   const t = useT();
+  const { showWelcome } = useAppState();
   // Local reads, kept between visits and read at start: the last answers show at once and are
   // asked again in the background each time the view opens.
   const info = useCoreData("core.info", {}).data;
@@ -81,6 +83,10 @@ export function SettingsView() {
       <PricesPanel />
       <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
       <ChangeSetSettings />
+      <div className="welcome-reopen">
+        <button type="button" className="t3-btn t3-btn--sm" onClick={showWelcome}>{t("welcome.showAgain")}</button>
+        <p className="t3-faint hint">{t("welcome.showAgainHint")}</p>
+      </div>
     </>
   );
 

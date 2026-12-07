@@ -69,6 +69,7 @@ describe("MCP catalogue detection (passive)", () => {
       ["t3lab-autocad", "unsupported", "Windows only"],
       ["t3lab-sketchup", "unsupported", "Windows only"],
       ["t3lab-archicad", "unsupported", "Windows only"],
+      ["t3lab-tekla", "unsupported", "Windows only"],
     ]);
     expect(items[0]).toMatchObject({ publisher: "T3Lab", repoUrl: expect.stringContaining("github.com/thanhtranarch/"), installCommand: expect.stringContaining("install.ps1") });
     await expect(c.connect("t3lab-revit-mcp")).rejects.toThrow(/Windows only/);
@@ -269,7 +270,7 @@ describe.skipIf(process.platform === "win32")("MCP catalogue RPCs", () => {
         await expect(cli.call(m, { id: "t3lab-revit-mcp" })).rejects.toThrow(/forbidden/);
       }
       const list = await ui.call<McpCatalogItem[]>("mcpCatalog.list");
-      expect(list.filter((i) => i.runtime === "bridge").map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"], ["t3lab-sketchup", "not-installed"], ["t3lab-archicad", "not-installed"]]);
+      expect(list.filter((i) => i.runtime === "bridge").map((i) => [i.id, i.state])).toEqual([["t3lab-revit-mcp", "ready"], ["t3lab-autocad", "not-installed"], ["t3lab-sketchup", "not-installed"], ["t3lab-archicad", "not-installed"], ["t3lab-tekla", "not-installed"]]);
       await expect(ui.call("mcpCatalog.connect", { id: "nope" })).rejects.toThrow(/not_found/);
       await expect(ui.call("mcpCatalog.connect", { id: "t3lab-autocad" })).rejects.toThrow(/bad_request: Bridge not found/);
       expect(await ui.call("mcpCatalog.connect", { id: "t3lab-revit-mcp" })).toMatchObject({ state: "connected", toolCount: 2 });
