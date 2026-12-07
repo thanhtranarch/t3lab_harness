@@ -67,7 +67,7 @@ feature work, opus/fable = design-heavy.
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
 | R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟢 (needs a Revit test + release) | `claude/revit-r01-preview-token`, [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | [Q3](decisions.md) |
 | T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟢 | `claude/bim-t60-eval-questions`, [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | [Q6](decisions.md) |
-| J01 | Schedule and question model (pure) | 3 | sonnet | — | ⬜ | — | [J](j-scheduled-checks.md) |
+| J01 | Schedule and question model (pure) | 3 | sonnet | — | 🟡 | agent running | [J](j-scheduled-checks.md) |
 | J02 | Schedule and question store | 3 | sonnet | J01 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J03 | Schedule service: timer, preconditions, catch-up, tray | 3 | opus/fable | J02 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J04 | Scheduled run: read-only tool set, `ask_later`, lane `auto` | 3 | opus/fable | J02 | ⬜ | — | [J](j-scheduled-checks.md) |
@@ -75,7 +75,7 @@ feature work, opus/fable = design-heavy.
 | J06 | Answers and follow-up runs, RPC and scopes | 3 | sonnet | J04, T25 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J07 | Schedules editor and "Needs you" list | 3 | sonnet | J06 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J08 | End-to-end night run test and user guide page | 3 | sonnet | J03, J05, J07 | ⬜ | — | [J](j-scheduled-checks.md) |
-| K01 | Host-neutral preview types and parsing (pure) | 3 | sonnet | — | ⬜ | — | [K](k-review-before-apply-hosts.md) |
+| K01 | Host-neutral preview types and parsing (pure) | 3 | sonnet | — | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
 | K02 | Review before apply for AutoCAD over the wire | 3 | sonnet | K01, AC01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | K03 | Review before apply over MCP for SketchUp, Archicad and Tekla | 3 | opus/fable | K01 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | K04 | Review panel for every host | 3 | sonnet | K02 or K03 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
