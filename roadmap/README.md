@@ -76,8 +76,8 @@ Read this page first. Open another file only when you need it.
 - **Deploy không cần admin, không bị cảnh báo:** đã không cần admin (installer per-user). Hết cảnh
   báo SmartScreen cần chữ ký OV + uy tín theo thời gian; Microsoft Store là kênh duy nhất không cảnh
   báo ngay từ đầu (Phụ lục G, D01–D10, QD1–QD5).
-- **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P05 đã
-  build và test (branch local), P06 (docs) đang làm.
+- **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P06 đã
+  xong và test trên branch local `claude/providers-list-detail`, chờ owner đồng ý push thành PR.
 - **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
 - **BIM programs:** cả 5 MCP (Revit, AutoCAD, Tekla, SketchUp, Archicad) đã release v1.0.0 và có trên `main` (#52, #53). Revit v1.0.0 có 67 tool nhưng chưa có review before apply (`preview_token`) → T12 vẫn chờ Q3.
 - **Open source:** sẽ mở mã nguồn khi sản phẩm hoàn thiện (QW2); đến lúc đó repo vẫn private. T50 "Sign in with ChatGPT" và ký code miễn phí qua SignPath (QD8) chờ tới lúc mở.
@@ -123,14 +123,14 @@ contract (B.4.4).
 | Artifacts (as in Claude) | 🟢 design (E) · ⬜ build | T48, A01–A20 | QA1–QA6, then A01–A05 |
 | Web chats as a connector (claude.ai, ChatGPT) | ✅ API keys · 🟢 connector design (F) · ⬜ build · ⏸ Sign in with ChatGPT until the open-source release | T49, W01–W12, T50 | W01 with the owner (QW3, QW4); W02, W04, W05 |
 | Install without admin, no download warning | ✅ per-user installer · 🟢 plan (G) · ⬜ signing | T51, D01–D10 | D01, D02; QD1–QD5 |
-| Provider management: list and detail | 🟢 design (H) · 🔵 P01–P05 (combined, tested) · 🟡 P06 docs | T52, P01–P06 | P06; then one PR |
+| Provider management: list and detail | 🟢 design (H) · 🔵 P01–P06 built and tested on `claude/providers-list-detail` | T52, P01–P06 | One draft PR (owner OK to push) |
 | Product site | 🟢 check points in PR #45 · ❄ otherwise | T42 | — |
 
 ## Next steps, in order
 
 1. **Owner review** of the five wave-1 PRs (#47–#51) and PR #45; owner test of the welcome screen
    and project menu on Windows (D.2).
-2. **Built, not pushed:** S01 drawing-set skills (`claude/bim-drawing-set-skills`, on top of #49). P01–P05 providers (`claude/providers-list-detail`). **Being written:** P06 docs.
+2. **Built, not pushed:** S01 drawing-set skills (`claude/bim-drawing-set-skills`, on top of #49). P01–P06 providers (`claude/providers-list-detail`). Both wait for the owner's OK to push.
 3. **Ready to start (no owner input needed):** W02, W04, W05 (web connector), D01, D02 (signing),
    A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema), T40 (Tekla skills).
 4. **After merges:** T06 docs sync (after #47–#51); T10 → T11 (after #47); P06 (after P05);
