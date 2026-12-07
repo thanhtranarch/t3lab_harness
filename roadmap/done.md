@@ -42,6 +42,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#87](https://github.com/thanhtranarch/t3lab_harness/pull/87) | T34, T36 | Design notes J (scheduled checks with questions) and K (review before apply for AutoCAD, SketchUp, Archicad, Tekla). |
 | [#88](https://github.com/thanhtranarch/t3lab_harness/pull/88) | A20 | Artifact delete removes the text from tool-call events and the database file. |
 | [#89](https://github.com/thanhtranarch/t3lab_harness/pull/89) | T29, T33 | Discipline check packs in the project dialog; naming and discipline rows in the run summary. |
+| [#90](https://github.com/thanhtranarch/t3lab_harness/pull/90) | T28 | Review guide stops in the change set panel: filter, select, exclude by stop. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
