@@ -1,8 +1,11 @@
 /**
  * What the chat remembers on this PC: the picks of each conversation (agent, provider, model,
  * effort, Visual or CLI), so a chat opens as it was left, also after a restart; and whether the
- * chats panel is open (one setting for Chat, Live graph and Sequence).
+ * chats panel is open (one setting for Chat, Live graph and Sequence); and which tool rows the chat
+ * shows (all, failed only, none; Live graph and Sequence always show every call).
  */
+import { useSyncExternalStore } from "react";
+import { TOOL_ROWS_MODES, type ToolRowsMode } from "./steps";
 
 export interface ChatPicks {
   agentId?: string;
@@ -14,6 +17,7 @@ export interface ChatPicks {
 
 const PICKS_KEY = "t3.chatPicks";
 const PANEL_KEY = "t3.chatsPanel";
+const TOOL_ROWS_KEY = "t3.toolRows";
 /** Picks of this many conversations at most; the oldest go first. */
 const MAX_PICKS = 200;
 
@@ -50,3 +54,20 @@ export function savePicks(conversationId: string, picks: ChatPicks): void {
 /** The chats panel: open unless the user closed it. */
 export const loadPanelOpen = (): boolean => read<boolean>(PANEL_KEY, true);
 export const savePanelOpen = (open: boolean): void => write(PANEL_KEY, open);
+
+/** Tool rows in the chat: all (the default), only failed ones, or none. Unknown values read as all. */
+export function loadToolRows(): ToolRowsMode {
+  const v = read<unknown>(TOOL_ROWS_KEY, "all");
+  return TOOL_ROWS_MODES.includes(v as ToolRowsMode) ? (v as ToolRowsMode) : "all";
+}
+const toolRowsListeners = new Set<() => void>();
+export function saveToolRows(mode: ToolRowsMode): void {
+  write(TOOL_ROWS_KEY, mode);
+  toolRowsListeners.forEach((l) => l());
+}
+function subscribeToolRows(l: () => void): () => void {
+  toolRowsListeners.add(l);
+  return () => void toolRowsListeners.delete(l);
+}
+/** The tool-rows choice, live: a change in Settings shows at once in the open chat. */
+export const useToolRows = (): ToolRowsMode => useSyncExternalStore(subscribeToolRows, loadToolRows, loadToolRows);
