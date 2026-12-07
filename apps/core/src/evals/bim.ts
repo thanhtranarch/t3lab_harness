@@ -49,14 +49,23 @@ export interface BimItem {
   checks: BimCheck[];
   /** A correct reply, for the self-test of the set: it must pass every check. */
   reference: string | { toolCall: { name: string; args: unknown } };
+  /** The team whose work the item is shaped on. */
+  team?: "ARC" | "CnS" | "MEP" | "Prefab";
+  /** Written by an agent and not yet reviewed by the owner. It runs and is scored like any item. */
+  draft?: boolean;
 }
 
 export interface BimGroup {
   group: string;
   title: string;
   description: string;
+  /** Every item of the group is a draft (see BimItem.draft). */
+  draft?: boolean;
   items: BimItem[];
 }
+
+/** Ids of the items still marked as drafts (the item's or its group's flag). */
+export const bimDrafts = (set: BimSet): string[] => set.groups.flatMap((g) => g.items.filter((i) => i.draft || g.draft).map((i) => i.id));
 
 export interface BimSet {
   name: string;

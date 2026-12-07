@@ -6,7 +6,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 
 ## What is in it
 
-90 items in 9 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
+100 items in 10 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
 
 | File | Group | Items | What the model gets | How it is scored |
 |---|---|---|---|---|
@@ -19,6 +19,12 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 | `tool-use.json` | Tool use | 10 | A request and 3 of the Harness's real tool schemas (Revit, drawings) | The first tool call: right tool, right arguments. Nothing runs |
 | `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
 | `disciplines.json` | Disciplines | 12 | Element tables of one discipline each: ARC, CnS, MEP, Prefab (3 items each, 2 in Vietnamese) | Exact set of marks or ids, exact value, number within a tolerance |
+| `daily-work.json` | Daily work (**draft**) | 10 | Day-to-day Revit tasks of ARC, CnS, MEP and Prefab: view names against a rule, an Excel door list against the model, a drawing register against the sheets, column Mark and pipe system audits, clash and issue triage, shop drawing sheets, a schedule export for Excel (1 in Vietnamese, 2 tool calls) | Exact set of ids or marks; the first tool call |
+
+**Drafts.** The `daily-work` items were written by an agent for task T60 and have `"draft": true`
+(and a `team`). They run and are scored like the others, and `--check` lists them. The owner
+reviews each one, replaces the synthetic tables with cleaned real data where that helps, and then
+removes the `draft` flags (item and group) and "(draft)" from the title.
 
 `set.json` holds the version and the system prompt every item is sent with. The prompt asks the
 model to end with a line `ANSWER: ...`; checks read the text after the last `ANSWER:` (or the whole
@@ -61,6 +67,24 @@ pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <model id>
   per item), `--verbose` (every check), `--no-save`, `--out <folder>`.
 - Requests go through the account's inference queue at background priority, one at a time; a chat
   in the app goes first. Ctrl+C stops after the current item.
+
+### On a local model only (no cloud)
+
+Nothing in the set needs the internet or a paid account. With Ollama on this PC:
+
+```bash
+ollama pull <model>                     # once, any model Ollama offers
+pnpm eval:bim --list                    # the "ollama" account and the models it reports
+pnpm eval:bim --account ollama --model <model id from --list> --note "<CPU / GPU of this PC>"
+```
+
+- Ollama on another PC of the office: set `T3_OLLAMA_URL=http://<that PC>:11434/v1` for the run.
+- llama.cpp `llama-server`, vLLM or LM Studio: use `--base-url` as above. Leave `T3_EVAL_API_KEY`
+  unset unless the server asks for a key.
+- A run sends items only to the account or URL you name. `--list` also asks every cloud account
+  whose key is set (`ANTHROPIC_API_KEY`, ...) for its models: unset those keys for a session with no
+  internet at all.
+- Start with `--group daily-work` (10 items) to see that the model answers at all, then run the whole set.
 
 Each run writes `results/<date>-<account>-<model>.json` (every reply, check, time to first token
 and tokens per second, plus the CPU, threads and RAM of the PC) and rebuilds [RESULTS.md](RESULTS.md).
