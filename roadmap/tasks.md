@@ -120,7 +120,7 @@ feature work, opus/fable = design-heavy.
 | S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | — | 🟡 | `claude/revit-s02-sections (t3lab_mcp-revit)` | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |
-| S05 | Drawing sets: docs sync | Now | haiku | S01 | 🟡 | `claude/bim-s05-drawing-sets-docs` | [I.5](i-drawing-sets.md) |
+| S05 | Drawing sets: docs sync | Now | haiku | S01 | 🟢 | `claude/bim-s05-drawing-sets-docs`, [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) | [I.5](i-drawing-sets.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

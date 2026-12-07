@@ -24,6 +24,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | A02, A03, A05 | Safe Markdown (45 hostile inputs), CSV parser, frame theme from `tokens.css`. |
 | [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | T58 | Install the newest MCP release (GitHub digest); `addins.lock.json` only the offline fallback (QM1). |
 | [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | T30 | Eval baseline compare: `--baseline`, `--max-drop`, fails when a group drops. |
+| [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) | S05 | User guide for the seven drawing-set skills; README skill list; docs test (on #56). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
