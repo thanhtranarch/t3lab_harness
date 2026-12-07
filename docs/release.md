@@ -236,6 +236,13 @@ Node and uv keep their own vendor signatures. Set **one** of the two; both, or h
 build at the start (`scripts/signing.mjs mode`, tests in `scripts/test/signing.test.mjs`).
 **Never commit a certificate** (`*.pfx` and `*.p12` are in `.gitignore`).
 
+**Signature audit.** `scripts/build-windows.ps1` then runs `node scripts/signature-audit.mjs` on
+the portable folder (or the app exe and `resources/`): a Markdown table of every `.exe`, `.dll`
+and `.node` file, "ours" (the app exe, the NSIS uninstaller) or "vendor" (`node/`, `uv/`, the
+rest), and whether its certificate table is filled (read from the PE header, so it runs on any
+OS; on Windows also `Get-AuthenticodeSignature` status and signer). A signed build fails when a
+file of ours is unsigned; an unsigned vendor file is a note (`--strict`: an error).
+
 **(a) A PFX certificate** (an OV certificate you can export as a .pfx; most CAs now issue OV and
 EV keys on hardware tokens or cloud HSMs only, so check that yours can be exported):
 

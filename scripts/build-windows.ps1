@@ -249,6 +249,13 @@ if ($Portable) {
   $made += (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip")
 }
 
+# Before the MSI build, which recompiles target\release\t3lab-harness.exe. Lists every PE file that ships
+# with the app and who signed it; a signed build stops when a file of ours is unsigned.
+Write-Step "Signature audit of the shipped PE files"
+$auditArgs = if ($Portable) { @("portable/T3Lab Harness") } else { @("apps/desktop/src-tauri/target/release/t3lab-harness.exe", "apps/desktop/src-tauri/resources") }
+if ($SignConfig) { $auditArgs += "--signed" }
+Invoke-Native "The signature audit" { node scripts/signature-audit.mjs @auditArgs }
+
 # Last, as in CI: the MSI build rebuilds target/release/t3lab-harness.exe with the MSI overlay.
 if ($Msi) {
   Write-Step "Build the per-machine MSI (WiX)"
