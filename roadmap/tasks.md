@@ -15,13 +15,13 @@ feature work, opus/fable = design-heavy.
 | T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | 🟢 | `claude/bim-t06-docs-sync`, [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | 🟢 | `claude/bim-t07-discipline-schema`, [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | [B.7.3](b-task-cards.md) |
 | T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | 🟢 | `claude/bim-t08-discipline-store`, [#78](https://github.com/thanhtranarch/t3lab_harness/pull/78) | [B.7.3](b-task-cards.md) |
-| T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T09 | Disciplines tab in Builder | 1 | sonnet | T08 | 🟡 | `claude/bim-t09-t15-disciplines-ui` | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
 | T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | ⏸ R01 release | — | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | 🟡 | `claude/bim-t09-t15-disciplines-ui` | [B.7.3](b-task-cards.md) |
 | T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟢 | `claude/bim-t16-issues-tasks`, [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | [B.7.3](b-task-cards.md) |
 | T17 | `issues.add` tool for agents | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
 | T18 | Issues board view | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
@@ -35,11 +35,11 @@ feature work, opus/fable = design-heavy.
 | T26 | Overlap of open change sets | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
 | T27 | Review guide for change sets (pure) | 2 | sonnet | — | 🟡 | `claude/bim-t26-t27-changeset-review` | [B.7.3](b-task-cards.md) |
 | T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T29 | Discipline check packs in project checks | 2 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T29 | Discipline check packs in project checks | 2 | sonnet | T07 | 🟡 | `claude/bim-t29-t33-checks-summary` | [B.7.3](b-task-cards.md) |
 | T30 | Eval baseline compare | 2 | sonnet | — | 🟢 | `claude/bim-t30-eval-baseline`, [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | [B.7.3](b-task-cards.md) |
 | T31 | Labs switch for non-BIM screens | 2 | sonnet | — | 🟡 | `claude/bim-t31-labs-switch` | [B.7.3](b-task-cards.md) |
 | T32 | Tool rows in chat: all / failed / none | 2 | sonnet | — | 🟢 | `claude/bim-t32-tool-rows`, [#75](https://github.com/thanhtranarch/t3lab_harness/pull/75) | [B.7.3](b-task-cards.md) |
-| T33 | Run summary: naming checks and discipline | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T33 | Run summary: naming checks and discipline | 2 | sonnet | SUB, T08 | 🟡 | `claude/bim-t29-t33-checks-summary` | [B.7.3](b-task-cards.md) |
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T35 | Scenario eval harness on the fake Revit add-in | 3 | opus/fable | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T36 | Design: review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla | 3 | opus/fable | T38 (done) | ⬜ | — | [B.7.3](b-task-cards.md) |
