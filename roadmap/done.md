@@ -2,6 +2,19 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-07 — draft PRs from "proceed all"
+
+| Commit | Task | What |
+|---|---|---|
+| [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | P01–P06 | Providers and agents as list and detail. |
+| [#56](https://github.com/thanhtranarch/t3lab_harness/pull/56) | S01 | Seven drawing-set skills and the tool-name guard test. |
+| [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | T06 | Docs sync after wave 1 (CHANGELOG, A.1, B.3). |
+| [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) | T20 | Skill `excel-to-revit-parameters` (stacked on #56). |
+| [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | T13 | Six rule tests for `subagents_run`; all five rules were already enforced. |
+| [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | T10 | `audit.list` and `audit.export` (CSV in `reports/`); UI only, not for devices or the CLI. |
+| [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | T19 | XLSX issue reports and the `excel.export` tool; the change set keeps binary files. |
+| [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) | T25 | `EventMeta.via` (device, Windows user, PC name); phones never get the Windows user or PC name (stacked on #60). |
+
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
 | Commit | Task | What |

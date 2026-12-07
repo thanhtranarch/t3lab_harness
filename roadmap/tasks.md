@@ -12,26 +12,26 @@ feature work, opus/fable = design-heavy.
 | T03 | Built-in skills per discipline | 1 | sonnet | — | ✅ | [#49](https://github.com/thanhtranarch/t3lab_harness/pull/49) | [B.7.3](b-task-cards.md) |
 | T04 | Eval group "disciplines" | 1 | sonnet | — | ✅ | [#50](https://github.com/thanhtranarch/t3lab_harness/pull/50) | [B.7.3](b-task-cards.md) |
 | T05 | XLSX writer (pure) | 1 | sonnet | — | ✅ | [#51](https://github.com/thanhtranarch/t3lab_harness/pull/51) | [B.7.3](b-task-cards.md) |
-| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | ⬜ ready | — | [B.7.3](b-task-cards.md) |
+| T06 | Docs sync after wave 1 | 1 | haiku | T01–T05 merged | 🟢 | `claude/bim-t06-docs-sync`, [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | [B.7.3](b-task-cards.md) |
 | T07 | Discipline profile schema | 1 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T08 | Discipline store, RPC, "make agents" | 1 | sonnet | T07 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T10 | Audit RPC in the Core | 1 | sonnet | T01 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | owner release | ⏸ Q3 | — | [B.7.3](b-task-cards.md) |
-| T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | ⬜ ready | — | [B.7.3](b-task-cards.md) |
+| T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T17 | `issues.add` tool for agents | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T18 | Issues board view | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T19 | Excel export tool and report format | 2 | sonnet | T05 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T20 | Skill "Excel → Revit parameters" | 2 | sonnet | T02 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T19 | Excel export tool and report format | 2 | sonnet | T05 | 🟢 | `claude/bim-t19-excel-export`, [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | [B.7.3](b-task-cards.md) |
+| T20 | Skill "Excel → Revit parameters" | 2 | sonnet | T02 | 🟢 | `claude/bim-t20-excel-to-revit`, [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) (on #56) | [B.7.3](b-task-cards.md) |
 | T21 | XLSX and DOCX as chat attachments | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T22 | Teams card builder (pure) | 2 | sonnet | T16 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T23 | Teams webhook sender and settings | 2 | sonnet | T22, Q1 | ⏸ Q1 | — | [B.7.3](b-task-cards.md) |
 | T24 | Teams in the UI | 2 | sonnet | T23 | ⬜ | — | [B.7.3](b-task-cards.md) |
-| T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | 🟢 | `claude/bim-t25-who-on-events`, [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) (on #60) | [B.7.3](b-task-cards.md) |
 | T26 | Overlap of open change sets | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T27 | Review guide for change sets (pure) | 2 | sonnet | — | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
@@ -105,14 +105,14 @@ feature work, opus/fable = design-heavy.
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | D04, QD5 | ⏸ QD5 | — | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
 | D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
-| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🔵 | `claude/providers-p01-list-detail` (88d52ee) | [H.6](h-providers.md) |
-| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207, d7636c4) | [H.6](h-providers.md) |
-| P03 | Providers section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p03-providers` (383c977); P02+P03+P04 together: `claude/providers-list-detail` (a1b893a) | [H.6](h-providers.md) |
-| P04 | Agents section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p04-agents` (c099db2) | [H.6](h-providers.md) |
-| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🔵 | `claude/providers-p05` (64fa896), in `claude/providers-list-detail` | [H.6](h-providers.md) |
-| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🔵 | `claude/providers-p06` (d0c1a29), in `claude/providers-list-detail` | [H.6](h-providers.md) |
+| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
+| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
+| P03 | Providers section: list and detail | Now | sonnet | P01 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
+| P04 | Agents section: list and detail | Now | sonnet | P01 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
+| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
+| P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | 🟢 | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | ✅ Appendix I | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [I.5](i-drawing-sets.md) |
-| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🔵 | `claude/bim-drawing-set-skills` (e4d0194, 2930ef4), up to date with `main` (8bd7c6b) | [I.5](i-drawing-sets.md) |
+| S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🟢 | `claude/bim-drawing-set-skills`, [#56](https://github.com/thanhtranarch/t3lab_harness/pull/56) | [I.5](i-drawing-sets.md) |
 | S02 | Revit add-in: create sections, interior elevations and callouts (in `t3lab_mcp-revit`) | 2 | sonnet + owner | QS2 | ⏸ QS2 | — | [I.5](i-drawing-sets.md) |
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ⬜ | — | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ⬜ | — | [I.5](i-drawing-sets.md) |
