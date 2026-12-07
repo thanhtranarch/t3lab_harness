@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Subagents: open several agents at once.** Ask the Assistant to "open Claude Code, Codex and Gemini to check the ARC, MEP and structure sheets" and it opens them together with the new Hub tool `subagents_run`: 1 to 6 agents, each on its own task, in its own chat. The chat shows one compact row — "Worked for 20 s ›", the agents' avatars, "4 subagents · 4 working" — that opens the list with each task, state, answer and "Review in its chat". The Assistant can open itself on any model from your providers' live lists (for example Gemini by API key), also more than once; `agents_list` now shows those models. Every subagent's changes wait in its own chat for your review, approvals are asked in your chat, Stop stops them all, and the run's token budget is shared between them.
+
 ## [0.2.0] - 2026-12-02
 
 - **Compact now.** The Context Inspector has a "Compact now" button: the chat's model summarises the older turns at once and keeps the recent ones whole, and the panel says how many turns and tokens it saved.

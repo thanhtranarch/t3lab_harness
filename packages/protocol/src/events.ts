@@ -43,6 +43,9 @@ export const EVENT_TYPES = [
   "parallel.started",
   "parallel.child",
   "parallel.judged",
+  "subagents.started",
+  "subagents.child",
+  "subagents.finished",
   "group.started",
   "group.turn",
   "group.moderated",
@@ -154,8 +157,8 @@ export interface RunStartedPayload {
   parent?: { runId: string; conversationId: string; label: string; depth: number };
   /** Set for the first run after a handoff (Hub 2): it continues the chat with a budgeted summary. */
   handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
-  /** Set for a run of a pipeline step, a parallel child, a judge, a group chat turn or its moderator (Hub 2). */
-  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator"; index: number };
+  /** Set for a run of a pipeline step, a parallel child, a judge, a group chat turn or its moderator (Hub 2), or a subagent. */
+  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator" | "subagent"; index: number };
   /** Auto model: the Core picks the model per message (model.switched says which). */
   autoModel?: boolean;
   /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat. */

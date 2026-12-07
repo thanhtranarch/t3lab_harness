@@ -12,9 +12,10 @@ export const HUB_SERVER_NAME = "t3lab-hub";
 /**
  * The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: up to memory_save;
  * learning: history_search over this project's past chats and skill_propose, which proposes a skill
- * or a patch for the user to review).
+ * or a patch for the user to review; subagents: subagents_run opens several agents at once, each on
+ * its own task).
  */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose"] as const;
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose"] as const;
 
 /** Snippets history_search returns at most. */
 export const HISTORY_SEARCH_LIMIT = 20;
@@ -45,9 +46,23 @@ export interface HubAgentInfo {
   id: string;
   name: string;
   kind: string;
+  /** Who makes it, for external agents ("OpenAI", "Anthropic"). */
+  vendor?: string;
   description?: string;
   caps: { tools: boolean; images: boolean; reasoning: boolean; choosesModel: boolean };
   status: "ready";
+}
+
+/**
+ * A provider account a native subagent can run on (agents_list), with model ids from the
+ * provider's live list: never from a list in the code.
+ */
+export interface HubModelChoice {
+  accountId: string;
+  /** The provider kind ("anthropic", "openai", "gemini", "ollama"…). */
+  provider: string;
+  label: string;
+  models: string[];
 }
 
 /** Where a child run came from: shown in the child chat as a link back. */

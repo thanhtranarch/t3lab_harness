@@ -751,6 +751,27 @@ body:has(.remote-pair) { overflow: auto; }
 .orch-part-head { display: flex; align-items: center; gap: 8px; }
 .orch-text { margin: 0; white-space: pre-wrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .orch-judge { padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); display: grid; gap: 4px; }
+/* Subagents (subagents_run): one compact row, "Worked for 20s ›" over stacked avatars, "4 subagents" and "4 working". */
+.subs { margin-top: 8px; display: grid; gap: var(--t3-sp-3); width: 100%; max-width: 100ch; }
+.subs-time { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--t3-text-3); font: inherit; font-size: var(--t3-fs-sm); cursor: pointer; }
+.subs-time:hover { color: var(--t3-text-2); }
+.subs-time:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; border-radius: var(--t3-r-xs); }
+.subs-head { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.subs-avatars { display: inline-flex; padding-left: 5px; }
+.subs-avatar { --c: var(--t3-data-neutral); width: 22px; height: 22px; margin-left: -5px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  font-family: var(--t3-font-display); font-size: var(--t3-fs-label); font-weight: 600; color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); box-shadow: 0 0 0 2px var(--t3-surface-1); }
+.subs-more { --c: var(--t3-text-2); font-family: var(--t3-font-data); font-weight: 400; }
+.subs-item .subs-avatar { margin-left: 0; }
+.subs-text { display: grid; line-height: 1.3; }
+.subs-text b { font-size: var(--t3-fs-sm); font-weight: 600; }
+.subs-status { font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.subs-status--run { color: var(--t3-running); }
+.subs-status--err { color: var(--t3-error); }
+.subs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.subs-item { padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); display: grid; gap: 6px; align-content: start; justify-items: start; }
+.subs-item .orch-part-head { width: 100%; }
+.subs-task { margin: 0; font-size: var(--t3-fs-sm); }
 .orch-judge p { margin: 0; }
 .tl-bar--parallel { --c: var(--t3-agent-external); }
 .tl-bar--judge { --c: var(--t3-focus); }

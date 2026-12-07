@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ThreadOrchestration } from "../core/thread";
 import { RemoteApprovalsView } from "../remote/RemoteApprovals";
 import { PermissionCard } from "./PermissionCard";
-import { GroupDialog, groupRequestOk, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, usableAgents } from "./Hub2Parts";
+import { GroupDialog, groupRequestOk, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, SubagentsRowView, subagentAvatar, usableAgents } from "./Hub2Parts";
 
 const noop = () => {};
 const anoop = async () => {};
@@ -21,6 +21,41 @@ const parallel: ThreadOrchestration = {
 };
 
 describe("Hub 2 cards", () => {
+  it("subagents: a compact row with the time, stacked avatars, the count and how many work; the list on demand", () => {
+    const subs: ThreadOrchestration = {
+      id: "os", kind: "subagents", name: "Subagents", task: "", by: "agent", status: "running", startedAt: 1_000,
+      parts: [
+        { index: 0, agentId: "claude-code", label: "Your Claude Code", vendor: "Anthropic", status: "running", task: "check ARC sheets" },
+        { index: 1, agentId: "codex", label: "Your Codex", vendor: "OpenAI", status: "running", task: "check MEP" },
+        { index: 2, agentId: "native", label: "Assistant · m1", vendor: "gemini", status: "running", task: "check CnS" },
+        { index: 3, agentId: "native", label: "Assistant · m2", vendor: "meta", status: "finished", task: "check Prefab", text: "Prefab OK.", childConversationId: "c3", changeSetIds: ["cs3"] },
+      ],
+    };
+    const html = renderToStaticMarkup(<SubagentsRowView o={subs} onOpenChat={noop} now={21_000} />);
+    expect(html).toContain("Working for 20.0 s");
+    expect(html).toContain("4 subagents");
+    expect(html).toContain("3 working · 1 done");
+    expect(html).toContain("subs-status--run");
+    // Three avatars and "+1", each a letter of who makes the agent; the list stays closed.
+    expect(html.match(/class="subs-avatar"/g)).toHaveLength(3);
+    expect(html).toContain(">+1<");
+    expect(html).toContain(">A<");
+    expect(html).not.toContain("check ARC sheets");
+    expect(html).toContain('aria-expanded="false"');
+
+    const done = renderToStaticMarkup(<SubagentsRowView o={{ ...subs, status: "finished", endedAt: 13_000, parts: subs.parts.map((p, i) => ({ ...p, status: i === 1 ? "failed" : "finished" })) }} onOpenChat={noop} now={99_000} initialOpen />);
+    expect(done).toContain("Worked for 12.0 s");
+    expect(done).toContain("3 done · 1 did not finish");
+    expect(done).toContain("Task: check ARC sheets");
+    expect(done).toContain("Prefab OK.");
+    expect(done).toContain("Review in its chat");
+    // The same vendor always gets the same colour; red (errors only) is never used.
+    expect(subagentAvatar({ label: "x", vendor: "OpenAI" })).toEqual(subagentAvatar({ label: "y", vendor: "openai" }));
+    expect(subagentAvatar({ label: "Your Gemini CLI", vendor: "Google" }).colour).toBe(subagentAvatar({ label: "Assistant · m1", vendor: "gemini" }).colour);
+    expect(new Set(["Anthropic", "OpenAI", "gemini", "meta"].map((v) => subagentAvatar({ label: v, vendor: v }).colour)).size).toBe(4);
+    for (const v of ["Anthropic", "OpenAI", "gemini", "meta", "mistral", "ollama"]) expect(subagentAvatar({ label: v, vendor: v }).colour).not.toContain("data-8");
+  });
+
   it("parallel + judge: lanes, the chosen answer, kept and discarded change sets", () => {
     const html = renderToStaticMarkup(<OrchestrationCardView o={parallel} onOpenChat={noop} />);
     expect(html).toContain("orch-lanes");

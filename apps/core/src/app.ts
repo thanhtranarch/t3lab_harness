@@ -70,6 +70,7 @@ import { Hub } from "./hub/hub.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
+import { hubModelChoices } from "./hub/models.js";
 import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
 import { ApsData } from "./aps/dm.js";
 import { memorySink, shellSecretSink } from "./aps/secretSink.js";
@@ -588,6 +589,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const p = improve.nativeSettings();
       return p ? { accountId: p.accountId, model: p.model } : undefined;
     },
+    modelChoices: hubModelChoices(providers),
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);
