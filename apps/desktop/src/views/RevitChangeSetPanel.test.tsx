@@ -1,10 +1,11 @@
-import type { ChangeSet, RevitChangeItem, RevitPreview } from "@t3lab/protocol";
+import { buildReviewGuide, type ChangeSet, type ReviewStop, type RevitChangeItem, type RevitPreview } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
+import { setLanguagePref } from "../i18n";
 import { OverlapNote } from "./ChangeSetOverlap";
-import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
+import { ReviewGuideList, RevitChangeSetPanel, stopWords } from "./RevitChangeSetPanel";
 
 const row = (elementId: number, over: Partial<RevitChangeItem> = {}): RevitChangeItem => ({
   id: `chg_${elementId}`, kind: "revit", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" },
@@ -58,6 +59,76 @@ describe("Revit change set review of a preview (dry_run of the external add-in)"
 
   it("says how many changes are shown when the add-in sent fewer than it counted", () => {
     expect(render(set(preview({ changesTotal: 6000 })))).toContain("2 of 6000 changes shown.");
+  });
+});
+
+describe("review guide (T28)", () => {
+  const staged = (items: RevitChangeItem[]): ChangeSet => ({ id: "cs_2", conversationId: "c", target: "revit", state: "open", items, document: { title: "A.rvt" }, createdAt: "", updatedAt: "" });
+  const renames = Array.from({ length: 30 }, (_, k) => row(2000 + k, { id: `rn_${k}`, category: "Sheets", elementName: `Sheet ${k}`, parameter: "Sheet Name", before: "Plan", after: "Floor Plan" }));
+  const removed = row(9, { id: "del_9", parameter: "exists", change: "deleted", before: "true", after: "false" });
+  const duct = row(77, { id: "duct_77", category: "Ducts", elementName: "Duct 77", parameter: "Comments", before: null, after: "Moved" });
+  const cs = staged([...renames, removed, duct]);
+  const list = (stops: ReviewStop[], over: { focus?: string | null; canExclude?: boolean } = {}) =>
+    renderToStaticMarkup(<ReviewGuideList stops={stops} rows={cs.items as RevitChangeItem[]} focus={over.focus ?? null} canExclude={over.canExclude ?? true} busy={false} onFocus={() => {}} onExclude={() => {}} />);
+
+  afterEach(() => setLanguagePref("en", { remember: false }));
+
+  it("the panel has a Guide switch above the table, off at first", () => {
+    const html = render(cs);
+    expect(html).toMatch(/<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="Guide"/);
+    expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf("<table"));
+    expect(html).not.toContain("Look closely");
+  });
+
+  it("lists the stops, look closely first, each with its mark, why, examples and Exclude this stop", () => {
+    const stops = buildReviewGuide(cs);
+    const html = list(stops);
+    expect(stops.map((s) => s.rule)).toEqual(["deleted", "group", "group"]);
+    const look = html.indexOf("Look closely");
+    expect(look).toBeGreaterThan(-1);
+    expect(look).toBeLessThan(html.indexOf("Routine"));
+    expect(html).toContain("1 deleted element");
+    expect(html).toContain("Walls. Deleting also removes what is hosted on or tagged to them.");
+    expect(html).toContain("Sheets · Sheet Name");
+    expect(html).toContain("The same change on 30 elements: Plan → Floor Plan. A few examples are enough.");
+    expect(html).toContain("Ducts · Comments");
+    expect(html).toContain("1 change · 1 element. All — → Moved.");
+    expect(html).toContain("2000 Sheet 0: Sheet Name Plan → Floor Plan");
+    expect(html.match(/Exclude this stop/g)).toHaveLength(3);
+  });
+
+  it("no Exclude for a preview; the picked stop is marked; an empty set says so", () => {
+    const stops = buildReviewGuide(cs);
+    const html = list(stops, { canExclude: false, focus: JSON.stringify(["deleted", null, null]) });
+    expect(html).not.toContain("Exclude this stop");
+    expect(html).toMatch(/<li class="rv-stop" aria-current="true"><button[^>]*aria-pressed="true"[^>]*title="Show all"/);
+    expect(list([])).toContain("Nothing to review.");
+  });
+
+  it("a stop whose rows are all left out offers Include this stop", () => {
+    const out = staged(renames.map((r) => ({ ...r, excluded: true })));
+    const html = renderToStaticMarkup(<ReviewGuideList stops={buildReviewGuide(out)} rows={out.items as RevitChangeItem[]} focus={null} canExclude busy={false} onFocus={() => {}} onExclude={() => {}} />);
+    expect(html).toContain("Include this stop");
+    expect(html).not.toContain("Exclude this stop");
+  });
+
+  it("with the chat's discipline categories, another discipline's elements get their own stop; without, none", () => {
+    const own = buildReviewGuide(cs, { ownCategories: ["Sheets", "Walls"] });
+    const other = own.find((s) => s.rule === "other_discipline")!;
+    expect(other.itemIds).toEqual(["duct_77"]);
+    expect(stopWords(other, cs.items as RevitChangeItem[])).toEqual({ title: "1 element of another discipline", why: "Ducts: not in this chat's discipline. Check with the discipline that owns them." });
+    expect(buildReviewGuide(cs).some((s) => s.rule === "other_discipline")).toBe(false);
+  });
+
+  it("words each stop in Vietnamese from its fields", async () => {
+    await setLanguagePref("vi", { remember: false });
+    const stops = buildReviewGuide(cs, { ownCategories: ["Sheets", "Walls"] });
+    const rows = cs.items as RevitChangeItem[];
+    expect(stops.map((s) => stopWords(s, rows).title)).toEqual(["1 đối tượng bị xóa", "1 đối tượng của bộ môn khác", "Sheets · Sheet Name"]);
+    expect(stopWords(stops[2]!, rows).why).toBe("Cùng một thay đổi trên 30 đối tượng: Plan → Floor Plan. Xem vài ví dụ là đủ.");
+    const html = list(stops);
+    for (const s of ["Xem kỹ", "Lặp lại", "Bỏ qua điểm dừng này"]) expect(html).toContain(s);
+    expect(html).not.toContain("Look closely");
   });
 });
 
