@@ -41,6 +41,7 @@ import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -721,6 +722,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isConnSettingsRpc(method)) {
+        try {
+          return connSettingsRpc({ providers: d.providers, agents: d.runner.agents }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof ConnSettingsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isOpsRpc(method)) {
         try {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
@@ -899,7 +908,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "agents.list": {
           const list = d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
           // A device sees what it needs to pick one: never where the program is installed.
-          return scope !== "ui" ? list.map(({ program: _p, ...a }) => a) : list;
+          // Nor the program path and environment variables the user set for it (agents.setRuntime).
+          return scope !== "ui" ? list.map(({ program: _p, runtime: _r, ...a }) => a) : list;
         }
         case "agents.setDelegatable": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
