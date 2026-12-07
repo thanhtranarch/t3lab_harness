@@ -34,7 +34,7 @@ feature work, opus/fable = design-heavy.
 | T25 | Who on events: device and Windows user | 2 | sonnet | SUB, T01 | 🟢 | `claude/bim-t25-who-on-events`, [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) (on #60) | [B.7.3](b-task-cards.md) |
 | T26 | Overlap of open change sets | 2 | sonnet | — | 🟢 | `claude/bim-t26-t27-changeset-review`, [#83](https://github.com/thanhtranarch/t3lab_harness/pull/83) | [B.7.3](b-task-cards.md) |
 | T27 | Review guide for change sets (pure) | 2 | sonnet | — | 🟢 | `claude/bim-t26-t27-changeset-review`, [#83](https://github.com/thanhtranarch/t3lab_harness/pull/83) | [B.7.3](b-task-cards.md) |
-| T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | ⬜ | — | [B.7.3](b-task-cards.md) |
+| T28 | Review guide in the Revit change set panel | 2 | sonnet | T27 | 🟡 | `claude/bim-t28-review-guide-panel` | [B.7.3](b-task-cards.md) |
 | T29 | Discipline check packs in project checks | 2 | sonnet | T07 | 🟡 | `claude/bim-t29-t33-checks-summary` | [B.7.3](b-task-cards.md) |
 | T30 | Eval baseline compare | 2 | sonnet | — | 🟢 | `claude/bim-t30-eval-baseline`, [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | [B.7.3](b-task-cards.md) |
 | T31 | Labs switch for non-BIM screens | 2 | sonnet | — | 🟢 | `claude/bim-t31-labs-switch`, [#81](https://github.com/thanhtranarch/t3lab_harness/pull/81) | [B.7.3](b-task-cards.md) |
