@@ -107,9 +107,9 @@ feature work, opus/fable = design-heavy.
 | D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🔵 | `claude/providers-p01-list-detail` (88d52ee) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🔵 | `claude/providers-p02-core-rpcs` (51a1207, d7636c4) | [H.6](h-providers.md) |
-| P03 | Providers section: list and detail | Now | sonnet | P01 | 🟡 | `claude/providers-p03-providers` | [H.6](h-providers.md) |
+| P03 | Providers section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p03-providers` (383c977); P02+P03+P04 together: `claude/providers-list-detail` (a1b893a) | [H.6](h-providers.md) |
 | P04 | Agents section: list and detail | Now | sonnet | P01 | 🔵 | `claude/providers-p04-agents` (c099db2) | [H.6](h-providers.md) |
-| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | ⬜ | — | [H.6](h-providers.md) |
+| P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | 🟡 | `claude/providers-p05` | [H.6](h-providers.md) |
 | P06 | Providers: docs sync | Now | haiku | P03, P04, P05 | ⬜ | — | [H.6](h-providers.md) |
 | T53 | Design: drawing-set skills (toilet, staircase, unit, overall …) | Now | opus | — | 🟢 Appendix I | PR #45 | [I.5](i-drawing-sets.md) |
 | S01 | Drawing-set skills: seven built-in skills and a tool-name guard test | Now | sonnet | T03 | 🔵 | `claude/bim-drawing-set-skills` (e4d0194) | [I.5](i-drawing-sets.md) |
