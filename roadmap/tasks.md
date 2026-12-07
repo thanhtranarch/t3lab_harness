@@ -101,8 +101,8 @@ feature work, opus/fable = design-heavy.
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | D04, QD5 | ⏸ QD5 | — | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | QD4 | ⏸ QD4 | — | [G.6](g-deploy.md) |
 | D10 | Docs sync for signing and channels | 2 | haiku | D04, D07 | ⬜ | — | [G.6](g-deploy.md) |
-| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | ⬜ | — | [H.6](h-providers.md) |
-| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | ⬜ | — | [H.6](h-providers.md) |
+| P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | 🟡 | `claude/providers-p01-list-detail` | [H.6](h-providers.md) |
+| P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | 🟡 | `claude/providers-p02-core-rpcs` | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | ⬜ | — | [H.6](h-providers.md) |
 | P04 | Agents section: list and detail | Now | sonnet | P01 | ⬜ | — | [H.6](h-providers.md) |
 | P05 | Providers: display name, Runtime group, use numbers | Now | sonnet | P02, P03, P04 | ⬜ | — | [H.6](h-providers.md) |
