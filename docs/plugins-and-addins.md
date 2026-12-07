@@ -672,7 +672,7 @@ for `packages/protocol`.
 
 ## 11. MVP vs later
 
-This fits the roadmap in architecture §12.2: plugins and skills land in **v1** (next to
+This fits the roadmap in [ROADMAP.md](../ROADMAP.md) (Appendix A): plugins and skills land in **v1** (next to
 Commands); the add-in builder is the core of **v2** "builder". Inside that, the order is:
 
 | Phase | Scope | Not yet |

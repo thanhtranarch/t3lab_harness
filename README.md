@@ -2,7 +2,8 @@
 
 A Windows desktop app for BIM engineers: chat with AI agents that read PDF drawings, search project knowledge and work on live Revit models. Design docs:
 
-- [docs/architecture.md](docs/architecture.md): stack, processes, protocols, roadmap
+- [ROADMAP.md](ROADMAP.md): the one file for status, plans and tasks (what is done, what is next, what the owner must decide)
+- [docs/architecture.md](docs/architecture.md): stack, processes, protocols
 - [docs/plugins-and-addins.md](docs/plugins-and-addins.md): plugin/skill system and the Revit add-in builder
 - [DESIGN.md](DESIGN.md): the T3 Lattice design system (for people and agents)
 - [docs/release.md](docs/release.md): versions, releases built on the release PC (`scripts/release-local.ps1`, no GitHub Actions), hosting and updates; [CHANGELOG.md](CHANGELOG.md)
@@ -362,7 +363,7 @@ After **Apply** (or **Apply to a copy**) the Core runs the project's checks and 
 
 ## Run summary and timeline
 
-Each chat run ends with a small **Run summary** card (docs/architecture.md 12.2, step 14). It is a pure function of the run's events (`summarizeRun` in `packages/protocol`), so it shows the same after a reload and the Core can use it too.
+Each chat run ends with a small **Run summary** card (ROADMAP.md Appendix A, step 14). It is a pure function of the run's events (`summarizeRun` in `packages/protocol`), so it shows the same after a reload and the Core can use it too.
 
 - **Rows:** model or agent, wall time (and how much of it waited for your approval), model turns with tokens in and out, tool calls (failed, not allowed, did not finish, time), approvals (asked, allowed, denied), the files this run staged or wrote with **Review** while the change set is open (**Details** after), Revit warning counts before and after when a tool result has them (`{"warnings": [...]}` or `{"warningCount": n}`), the checks that ran after the change set was applied (with the failing element ids or files) and **Export issues**, the run guard that stopped the run, and sources: sheets the tool results pointed to, deduplicated, which open in the Drawings view.
 - **Timeline:** a time axis with one row for model turns, one for tool calls and one for approvals, bars by duration, and a table with the same data under it.
@@ -478,7 +479,7 @@ Connections → **T3Lab MCP servers** lists T3Lab's own servers from a small bui
 | T3Lab SketchUp MCP ([t3lab_mcp-sketchup](https://github.com/thanhtranarch/t3lab_mcp-sketchup)), **not released yet** | `t3lab-sketchup` | SketchUp for Windows with the T3Lab SketchUp extension (`.rbz`, Extension Manager) | `%APPDATA%\T3LabSketchUp\bridge.py` |
 | T3Lab Archicad MCP ([t3lab_mcp-archicad](https://github.com/thanhtranarch/t3lab_mcp-archicad)), **not released yet** | `t3lab-archicad` | Archicad for Windows with the Tapir add-on (Add-On Manager) and the T3Lab bridge | `%APPDATA%\T3LabArchicad\bridge.py` |
 
-SketchUp and Archicad are listed as **Not released yet**: their repositories have no release, so the row shows what is coming (the bridge, and the part inside the program, which the user installs there) and no install command. A development build of the bridge in that folder, or one chosen with "Bridge elsewhere", still connects. Their tools follow the same rules as Revit and AutoCAD: read tools run at once, tools that change the open model wait for approval, and agents draw in the open model, never by writing SKP or PLN files. Research and the plan for the two repositories: [docs/sketchup-archicad.md](docs/sketchup-archicad.md).
+SketchUp and Archicad are listed as **Not released yet**: their repositories have no release, so the row shows what is coming (the bridge, and the part inside the program, which the user installs there) and no install command. A development build of the bridge in that folder, or one chosen with "Bridge elsewhere", still connects. Their tools follow the same rules as Revit and AutoCAD: read tools run at once, tools that change the open model wait for approval, and agents draw in the open model, never by writing SKP or PLN files. Research and the plan for the two repositories (and for Tekla): [ROADMAP.md](ROADMAP.md), Appendix C.
 
 - **Install** in Connections → Revit and AutoCAD add-ins (the pinned release, SHA-256 checked), or with each server's own installer; the row shows the command from its README with a Copy button. The native assistant does not need this entry: the Core talks to the add-ins directly. Connect it here to give external agents the add-in's own `bridge.py`.
 - **Detection is passive:** it looks for the bridge file and a Python (the Revit add-in's embedded `%APPDATA%\T3LabRevit\python\python.exe` first; then `py -3`, `python`, `python3` on PATH, Store aliases last) and runs nothing. States: Not installed, Ready to connect, Connected (with tool count), Error; on Linux and macOS, Windows only.

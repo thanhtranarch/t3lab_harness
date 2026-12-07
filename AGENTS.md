@@ -11,10 +11,10 @@
 
 ## Repo
 - pnpm workspace: packages/protocol (shared types), apps/core (Node Core), apps/cli (t3lab CLI for external agents), (the Revit and AutoCAD add-ins live in thanhtranarch/t3lab_mcp-revit and t3lab_mcp-cad; packages/protocol/src/addins.lock.json pins their releases), apps/desktop (React UI + Tauri shell in src-tauri), evals/bim (offline BIM eval set).
-- The plan and status are in docs/architecture.md (section 12, "v1" and "v2", and the status table). Read the sections a task links to before coding.
+- The plan, the status and every task are in ROADMAP.md, the only plan file. Read its Part 1 and the task card your task links to before coding. How the product is built is in docs/architecture.md.
 - Before tests or typecheck, build the protocol package: pnpm --filter @t3lab/protocol build.
 - Checks that must pass before a PR: pnpm typecheck, pnpm test, and cargo test in apps/desktop/src-tauri.
 - Never hard-code model ids; list models from each provider at run time.
 - Never weaken a test, a budget or an eval answer to make something pass.
-- When a feature is done, update docs/architecture.md (status table and "Not done") and CHANGELOG.md (section [Unreleased]).
+- When a task changes state, update its row in ROADMAP.md (section 7, and section 2 if the area changes) and, when a feature is done, CHANGELOG.md (section [Unreleased]). New plans, designs and research for planned work go into ROADMAP.md as an appendix, never into a new file under docs/.
 - If the docs are unclear or a decision is needed, stop and ask instead of guessing.

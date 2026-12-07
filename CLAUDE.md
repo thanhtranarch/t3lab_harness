@@ -14,3 +14,7 @@
 - Before tests or typecheck, build the protocol package: `pnpm --filter @t3lab/protocol build`.
 - Checks: `pnpm typecheck`, `pnpm test`, `cargo test` in `apps/desktop/src-tauri`.
 - Never hard-code model ids; list models from each provider at run time.
+
+## Plans and status
+- `ROADMAP.md` is the only file for plans, status and tasks. Update its rows when a task changes state.
+- Do not add a new plan, design or research file under `docs/`: add an appendix to `ROADMAP.md`.
