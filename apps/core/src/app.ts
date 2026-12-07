@@ -59,6 +59,7 @@ import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
 import { ReportService } from "./reports/reports.js";
+import { TeamsNotifier } from "./notify/teams.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -128,6 +129,8 @@ export interface Core {
   policy: OrgPolicy;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). */
   network: NetworkService;
+  /** Teams webhook URLs and posts (notify.teams.*). */
+  teams: TeamsNotifier;
   /** Reads the policy files again when they change (undefined for an in-memory Core or a policy given by a test). */
   policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
@@ -195,6 +198,8 @@ export interface CoreOptions {
   policyWatch?: { debounceMs?: number; pollMs?: number } | false;
   /** Settings → Network (tests): network.json (null: memory), the keychain, the Windows proxy reader, and whether to set the process-wide dispatcher. */
   network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
+  /** Teams posts (tests): teams.json (null: memory), the fetch to use, the clock, and where URLs saved earlier are read. */
+  teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -489,6 +494,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const toolHost = tools;
   // UI language and the agent's answer language (12.2), in ui.json; memory only in tests.
   const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"), () => store.listConversations().length > 0);
+  // Teams posts (T23): webhook URLs in the keychain (the Shell hands them back as T3_TEAMS_HOOK_*), project ids in teams.json.
+  const teams = new TeamsNotifier({
+    file: opts.teams?.file !== undefined ? opts.teams.file : memoryOnly ? null : join(cfg.dataDir, "teams.json"),
+    secrets: masker.wrap(opts.teams?.secrets ?? opts.secrets ?? taken),
+    onSecret: (v) => masker.add(v),
+    allowed: () => policy.teamsPosts(),
+    persistence: process.env.T3_SHELL_SECRETS === "1" ? "keychain" : "memory",
+    ...(opts.teams?.fetch ? { fetch: opts.teams.fetch } : {}),
+    ...(opts.teams?.now ? { now: opts.teams.now } : {}),
+    ...(opts.teams?.log ? { log: opts.teams.log } : {}),
+  });
+  if (teams.loadError) console.error(`[core] ${teams.loadError}`);
   // Project menu: open the folder in a program, and project scripts in project-scripts.json; memory only in tests.
   const projectScripts = new ProjectScriptStore(opts.projectMenu?.file !== undefined ? (opts.projectMenu.file ?? undefined) : opts.db ? undefined : join(cfg.dataDir, "project-scripts.json"));
   const projectMenu = {
@@ -635,6 +652,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
+    notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
@@ -744,6 +762,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     pageReader,
     policy,
     network,
+    teams,
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
     team,

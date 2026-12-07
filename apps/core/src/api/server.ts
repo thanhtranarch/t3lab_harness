@@ -41,6 +41,7 @@ import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -114,6 +115,8 @@ export interface ServerDeps {
   scanTables?: ScanTables;
   /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
   ops?: OpsService;
+  /** Posting to a Microsoft Teams channel (notify.teams.*). */
+  notify?: NotifyService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -258,6 +261,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
+  // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
+  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
@@ -726,6 +731,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isNotifyRpc(method)) {
+        try {
+          return await notifyRpc({ ...(d.notify ? { notify: d.notify } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof NotifyRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }

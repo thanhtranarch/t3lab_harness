@@ -3267,6 +3267,7 @@ written as a promise we can test:
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
   | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
   | Remote agents (A2A, v2) | The Agent Card's address, then the saved JSON-RPC endpoint of that agent | The user presses Test or Add (card only); the user (or, if the user turned on "Can be delegated to", another agent) sends the agent a message after the user turned it on. Nothing at start |
+  | Issue reports and run summaries (Microsoft Teams, v2) | The Workflows webhook URL the user pasted for the project (`*.environment.api.powerplatform.com` or `*.logic.azure.com`, https only) | The user presses Test or Post to Teams and confirms the card shown first. Never an agent, a phone or the CLI; the IT policy can turn it off (`teamsPosts`) |
 
 - **Published agents (A2A, 9.8)** receive calls; they make none of their own. A caller's task is a
   run like a chat, so it calls the model account the user chose for that agent (the row above for

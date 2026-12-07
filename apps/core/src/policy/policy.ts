@@ -11,6 +11,7 @@ import {
   policyAllowsExtensions, policyAllowsUserTools, policyAllowsCodeMode,
   policyAllowsLan,
   policyAllowsRemote,
+  policyAllowsTeamsPosts,
   policyManages,
   POLICY_OFF_MESSAGE,
   isLocalWhere,
@@ -145,6 +146,10 @@ export class OrgPolicy {
   }
   lan(): boolean {
     return policyAllowsLan(this.policy);
+  }
+  /** Posting cards to a Microsoft Teams channel (notify.teams.*). */
+  teamsPosts(): boolean {
+    return policyAllowsTeamsPosts(this.policy);
   }
   /** Publishing agents over A2A (9.8). */
   a2aPublish(): boolean {

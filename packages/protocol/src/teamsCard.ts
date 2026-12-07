@@ -14,7 +14,8 @@
  * renders in Teams channels through Workflows (Microsoft's own samples use 1.0 and 1.2; nothing
  * here needs more than 1.2).
  */
-import type { IssueReport, IssueRow, IssueRowStatus } from "./issueReport.js";
+import { z } from "zod";
+import { ReportSourceSchema, type IssueReport, type IssueRow, type IssueRowStatus } from "./issueReport.js";
 import type { RunSummary } from "./runSummary.js";
 
 export const ADAPTIVE_CARD_CONTENT_TYPE = "application/vnd.microsoft.card.adaptive";
@@ -270,4 +271,129 @@ export function teamsMessageText(m: TeamsMessage): string {
   };
   for (const a of m.attachments) walk(a.content.body);
   return lines.join("\n");
+}
+
+/** The short card of the Test button. */
+export function teamsTestCard(projectName: string, lang: TeamsCardLanguage = "en"): TeamsMessage {
+  const name = cardText(projectName, 120);
+  return wrapCard([
+    { type: "TextBlock", text: "T3Lab Harness", weight: "Bolder", size: "Medium" },
+    { type: "TextBlock", wrap: true, text: lang === "vi" ? `Kênh này đã được kết nối với dự án ${name}. Báo cáo chỉ được gửi khi có người bấm Đăng lên Teams.` : `This channel is connected to the project ${name}. Reports are posted only when someone presses Post to Teams.` },
+  ]);
+}
+
+/* ── Webhook settings and posts (roadmap T23): the Core's notify.teams.* RPCs ── */
+
+/**
+ * Hosts a Workflows webhook URL may be on (https only, port 443).
+ * - `.environment.api.powerplatform.com`: where Power Automate moved HTTP and Teams webhook
+ *   triggers in 2025 (`https://<env>.<nn>.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/…`).
+ *   [ASSUMPTION] Named in Microsoft Q&A answers and the admin center notice about the move, not on
+ *   the Teams "Create an Incoming Webhook" page itself.
+ * - `.logic.azure.com`: the host in Microsoft's example for the "When a Teams webhook request is
+ *   received" trigger (learn.microsoft.com/connectors/teams), and Azure Logic Apps HTTP triggers.
+ *   Power Automate stopped serving its old logic.azure.com URLs on 2025-11-30.
+ */
+export const TEAMS_WEBHOOK_HOST_SUFFIXES = [".environment.api.powerplatform.com", ".logic.azure.com"] as const;
+/** Office 365 connector webhooks: retired by Microsoft in May 2026, refused with their own reason. */
+export const TEAMS_RETIRED_HOST_SUFFIXES = [".webhook.office.com", "outlook.office.com", "outlook.office365.com"] as const;
+
+/** A post waits at most this long for Teams. */
+export const TEAMS_POST_TIMEOUT_MS = 15_000;
+/** Microsoft: more than four requests a second are throttled. We send at most one a second per URL. */
+export const TEAMS_MIN_INTERVAL_MS = 1_000;
+/**
+ * At most this many posts per URL in TEAMS_WINDOW_MS. [ASSUMPTION] The Workflows template posts
+ * with the Teams connector's "Post card in a chat or channel" (Flow bot) action, which Microsoft
+ * limits to 25 calls per connection in 300 seconds; we stay at 20.
+ */
+export const TEAMS_MAX_POSTS_PER_WINDOW = 20;
+export const TEAMS_WINDOW_MS = 300_000;
+
+/** Prefix of the keychain name of a project's webhook URL. */
+export const TEAMS_WEBHOOK_KEY_PREFIX = "T3_TEAMS_HOOK_";
+/** The keychain name of a project's webhook URL: `proj_01J…` → `T3_TEAMS_HOOK_01J…`. */
+export const teamsWebhookKeyRef = (projectId: string): string =>
+  `${TEAMS_WEBHOOK_KEY_PREFIX}${projectId.replace(/^proj_/, "").toUpperCase().replace(/[^A-Z0-9]/g, "_").slice(0, 64)}`;
+
+/** Why a post or a URL was refused; the UI shows a text for each. */
+export type TeamsRefusal =
+  | "policy" // the IT policy's teamsPosts is "off"
+  | "no_url" // no webhook URL is set for the project
+  | "bad_url" // not a URL
+  | "not_https"
+  | "host_not_allowed" // not a Workflows host
+  | "retired_connector" // an Office 365 connector URL (retired May 2026)
+  | "too_large" // the message is over the size limit even with no rows
+  | "rate_limited" // our own limit, or Teams answered 429
+  | "timeout"
+  | "network"
+  | "http_error"; // Teams answered with another error status
+
+export type TeamsUrlCheck = { ok: true; host: string } | { ok: false; reason: Extract<TeamsRefusal, "bad_url" | "not_https" | "host_not_allowed" | "retired_connector"> };
+
+const hostIs = (host: string, suffix: string) => (suffix.startsWith(".") ? host.endsWith(suffix) && host.length > suffix.length : host === suffix || host.endsWith(`.${suffix}`));
+
+/** Checks a pasted webhook URL: https, port 443, no user name, on a Workflows host. */
+export function checkTeamsWebhookUrl(raw: string): TeamsUrlCheck {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return { ok: false, reason: "bad_url" };
+  }
+  if (u.protocol !== "https:") return { ok: false, reason: "not_https" };
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (TEAMS_RETIRED_HOST_SUFFIXES.some((s) => hostIs(host, s))) return { ok: false, reason: "retired_connector" };
+  if (u.username || u.password || (u.port && u.port !== "443") || !TEAMS_WEBHOOK_HOST_SUFFIXES.some((s) => hostIs(host, s))) return { ok: false, reason: "host_not_allowed" };
+  return { ok: true, host };
+}
+
+/** What a post is about: an issue report source (report.export) or one run. */
+export const TeamsPostSourceSchema = z.union([ReportSourceSchema, z.object({ kind: z.literal("run"), runId: z.string().min(1).max(100) })]);
+export type TeamsPostSource = z.infer<typeof TeamsPostSourceSchema>;
+
+const projectIdSchema = z.string().min(1).max(100);
+const maxRowsSchema = z.number().int().min(1).max(50).optional();
+/** The card's language; the UI sends its own, else the Core uses the UI language setting. */
+const langSchema = z.enum(["en", "vi"]).optional();
+
+/** The notify.teams.* RPCs. All are the person at the desktop's (USER_ONLY); no device or CLI may call them. */
+export const NotifyRequestSchemas = {
+  /** Which projects have a webhook URL (the host only, never the URL), and where URLs are kept. */
+  "notify.teams.status": z.object({}),
+  /** Sets a project's webhook URL (checked first), or clears it with null. The desktop app also keeps it in the keychain. */
+  "notify.teams.set": z.object({ projectId: projectIdSchema, url: z.string().max(4000).nullable() }),
+  /** The card that would be posted, as text and its size. Sends nothing. */
+  "notify.teams.preview": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema }),
+  /** Posts a short test card. Needs confirm: true from the user's click. */
+  "notify.teams.test": z.object({ projectId: projectIdSchema, lang: langSchema, confirm: z.literal(true) }),
+  /** Posts the card of a report or run. Needs confirm: true from the user's click in the confirm dialog. */
+  "notify.teams.post": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema, confirm: z.literal(true) }),
+};
+
+export interface TeamsWebhookEntry {
+  projectId: string;
+  /** The URL's host, for "set" in the UI and Settings → Network calls. */
+  host: string;
+  setAt: string;
+}
+
+export interface TeamsStatus {
+  webhooks: TeamsWebhookEntry[];
+  /** "keychain": the desktop app keeps URLs in the OS keychain; "memory": until the Core stops. */
+  persistence: "keychain" | "memory";
+  /** The IT policy allows posts. */
+  allowed: boolean;
+  hosts: readonly string[];
+}
+
+export type TeamsResult = { ok: true; host: string; status: number; bytes: number } | { ok: false; reason: TeamsRefusal; status?: number; retryAfterMs?: number };
+
+export interface NotifyResults {
+  "notify.teams.status": TeamsStatus;
+  "notify.teams.set": { ok: true; entry: TeamsWebhookEntry | null; keyRef: string } | { ok: false; reason: TeamsRefusal };
+  "notify.teams.preview": { text: string; bytes: number; rows: number; host?: string };
+  "notify.teams.test": TeamsResult;
+  "notify.teams.post": TeamsResult;
 }
