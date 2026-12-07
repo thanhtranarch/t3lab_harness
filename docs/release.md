@@ -549,6 +549,51 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
 - The add-ins are not in the pack (older packs had an `addins/` folder). For offline PCs, copy the
   pinned release zips into each user's `data/hosts/downloads/<tag>/` (docs/it-deployment.md 4).
 
+## winget
+
+`winget install T3Lab.Harness` installs the per-user NSIS installer without a browser download
+(roadmap D08). Releases are **unsigned** (no code signing and no paid services); the winget pages
+of Microsoft do not ask for a signature.
+
+**Make the manifest** (any OS) from the release's `latest.json`, or from the three values by hand:
+
+```
+node scripts/winget-manifest.mjs --latest release-out/v0.2.0/latest.json
+node scripts/winget-manifest.mjs --version 0.2.0 \
+  --url https://dl.example.com/harness/0.2.0/T3Lab-Harness-0.2.0-setup-win-x64.exe --sha256 <hex>
+```
+
+It writes three YAML files (the multi-file format: version, installer, default locale) into
+`release-out/v<version>/winget/` (`--out` to change it, `--tag` for another folder name):
+`InstallerType: nullsoft`, `Scope: user`, `Architecture: x64`, `UpgradeBehavior: install`, the
+installer address and its SHA-256 in upper case. `PackageName` and `Publisher` are what the NSIS
+installer writes into "Add or remove programs": `productName`, and `bundle.publisher` or else the
+second part of the identifier (`t3lab` today) **[ASSUMPTION: Tauri's default; check the entry on
+Windows]**. `License: Proprietary`. Schema version **1.28.0**, the newest in
+`microsoft/winget-pkgs/doc/manifest/schema` on 2026-12-07 (`--manifest-version 1.12.0` if the
+pipeline refuses it **[ASSUMPTION: 1.28.0 accepted]**). The script refuses a pre-release
+(`-beta.1`, `-local.…`), an `http:` address, an address without the version in it, and a hash
+that is not 64 hex characters. It warns when the address is on GitHub: while the repository is
+private, winget's validation cannot download it, so use the public web host (R2).
+
+**Check and submit (owner, on Windows; the script never opens the pull request):**
+
+1. `winget validate release-out\v0.2.0\winget`
+2. In a clone of `microsoft/winget-pkgs`: copy the three files to
+   `manifests\t\T3Lab\Harness\0.2.0\` and run `.\Tools\SandboxTest.ps1 manifests\t\T3Lab\Harness\0.2.0`
+   (installs in Windows Sandbox; check that the app starts and that no UAC prompt appears).
+3. Commit to a branch of your fork and open the pull request against `microsoft/winget-pkgs`.
+   One package version per pull request.
+4. Watch the labels. Likely problems for us: `Binary-Validation-Error` or
+   `Validation-Defender-Error` (an antivirus flags the unsigned file; submit it to Microsoft for
+   analysis), `URL-Validation-Error` (a new domain without reputation), `Error-Hash-Mismatch`
+   (the file on the host changed after the manifest was made).
+
+Sources (read 2026-12-07): [Create your package manifest](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest),
+[Submit your manifest](https://learn.microsoft.com/en-us/windows/package-manager/package/repository),
+[schema 1.28.0](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema/1.28.0).
+Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtures/winget/`).
+
 ## On the user's PC
 
 - **Channel:** Settings → Updates → **Stable / Beta**. Switching makes no network call; the next
