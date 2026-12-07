@@ -1831,3 +1831,16 @@ body:has(.remote-pair) { overflow: auto; }
 .key-detail { display: grid; gap: var(--t3-sp-3); }
 .key-detail > p { margin: 0; }
 .ld-detail .server-form { margin-top: 0; max-width: none; }
+
+/* P04 agents */
+.ag-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-4) 0; }
+.ag-pc { margin: 0; }
+.ag-check { display: inline-flex; align-items: center; gap: var(--t3-sp-4); margin-left: auto; }
+.ag-check .hint { margin: 0; }
+.ag-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
+.ag-detail p { margin: 0; }
+.ag-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
+.ag-val { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; min-width: 0; }
+.ag-group { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.ag-group .agent-path { overflow-wrap: anywhere; }
+/* end P04 agents */
