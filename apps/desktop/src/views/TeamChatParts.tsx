@@ -13,7 +13,7 @@ import { leadIsBusy, memberOf, useTeamChatStatus } from "../core/teamStatus";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
-import { subagentAvatar } from "./Hub2Parts";
+import { subagentAvatar } from "./subagentAvatar";
 
 type Caller = Pick<CoreClient, "call">;
 

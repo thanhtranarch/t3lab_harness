@@ -6,7 +6,7 @@ import type { CoreClient } from "../core/client";
 import { formatDate, formatRelative, useT, type T } from "../i18n";
 import { TurnOn, isOn } from "./AgentsPanel";
 import { agentGroup } from "./agentGroups";
-import { subagentAvatar } from "./Hub2Parts";
+import { subagentAvatar } from "./subagentAvatar";
 import { PolicyNote } from "./PolicyNote";
 import { QrCode } from "./QrCode";
 

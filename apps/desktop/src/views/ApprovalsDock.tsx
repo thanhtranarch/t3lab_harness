@@ -2,8 +2,10 @@ import type { BusEvent, PermissionDecision, PermissionRequestedPayload, Permissi
 import { useEffect, useState } from "react";
 import { useCore, useOpenChat } from "../core/useCore";
 import { useAppState } from "../core/appState";
-import { PermissionCard } from "./PermissionCard";
+import { lazyPart } from "../core/lazyPreload";
 import { useT } from "../i18n";
+
+const PermissionCard = lazyPart(() => import("./PermissionCard").then((m) => m.PermissionCard));
 
 /**
  * Approvals from chats that are not on screen, and from agents using the `t3` CLI.

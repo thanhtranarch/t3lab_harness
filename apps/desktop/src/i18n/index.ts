@@ -30,13 +30,38 @@ export type MessageKey = { [N in keyof En & string]: `${N}.${keyof En[N] & strin
 export type Vars = Record<string, string | number>;
 
 const catalogues: Partial<Record<Lang, Messages>> = {};
-const loaders: Record<Lang, () => Promise<Messages>> = {
-  en: () => import("./en").then(({ en }) => en),
-  vi: () => import("./vi").then(({ vi }) => vi),
+/** The namespaces of start-up come first, the rest later (i18nSplit.ts); en.ts and vi.ts hold both. */
+const loaders: Record<Lang, { startup: () => Promise<Messages>; later: () => Promise<Messages> }> = {
+  en: { startup: () => import("./en.ts?startup").then((m) => m.default), later: () => import("./en.ts?later").then((m) => m.default) },
+  vi: { startup: () => import("./vi.ts?startup").then((m) => m.default), later: () => import("./vi.ts?later").then((m) => m.default) },
 };
+const complete: Partial<Record<Lang, Promise<void>>> = {};
+let catalogueVersion = 0;
 
+/** Loads the namespaces the start needs. The rest follows with loadWholeLanguage(), at idle. */
+export async function loadStartupLanguage(language: Lang): Promise<void> {
+  if (!catalogues[language]) catalogues[language] = await loaders[language].startup();
+}
+
+/**
+ * Loads the namespaces left for later and adds them to the language's catalogue. A component that
+ * rendered before they came re-renders (useT follows catalogueVersion).
+ */
+export function loadWholeLanguage(language: Lang = lang): Promise<void> {
+  return (complete[language] ??= (async () => {
+    const [startup, later] = await Promise.all([loadStartupLanguage(language).then(() => catalogues[language]!), loaders[language].later()]);
+    catalogues[language] = { ...later, ...startup };
+    catalogueVersion++;
+    for (const l of listeners) l();
+  })().catch((error: unknown) => {
+    delete complete[language];
+    throw error;
+  }));
+}
+
+/** The whole catalogue of a language. */
 export async function loadLanguage(language: Lang): Promise<void> {
-  if (!catalogues[language]) catalogues[language] = await loaders[language]();
+  await loadWholeLanguage(language);
 }
 
 // ---- the language store -------------------------------------------------------------
@@ -97,7 +122,7 @@ export async function setLanguagePref(p: LanguagePref, opts: { remember?: boolea
   requestedPref = p;
   const next = resolveLang(p);
   try {
-    if (!catalogues[next]) await loadLanguage(next);
+    await loadWholeLanguage(next); // a switch of language shows all of it at once, not English in the namespaces still to come
   } catch (error) {
     if (request !== languageRequest) return false;
     requestedPref = pref;
@@ -207,7 +232,8 @@ export function makeT(l: Lang): T {
 /** `const t = useT();` in a component: `t("settings.title")`, `t("batch.files", { count: n })`. */
 export function useT(): T {
   const l = useLang();
-  return useMemo(() => makeT(l), [l]);
+  const version = useSyncExternalStore(subscribe, () => catalogueVersion, () => catalogueVersion);
+  return useMemo(() => makeT(l), [l, version]);
 }
 
 /**

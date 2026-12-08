@@ -72,8 +72,16 @@ export const ItPolicySchema = z
 export type ItPolicy = z.infer<typeof ItPolicySchema>;
 export type ItPolicyAllowList = "on" | "off" | string[];
 
-/** Every field the schema knows; the Shell (src-tauri/src/policy.rs) keeps the same list. */
-export const IT_POLICY_FIELDS = Object.keys(ItPolicySchema.shape) as (keyof ItPolicy)[];
+/**
+ * Every field the schema knows; the Shell (src-tauri/src/policy.rs) keeps the same list. Written out,
+ * not read from the schema, so the UI start-up (which asks policyManages) does not carry zod;
+ * itPolicy.test.ts checks it against ItPolicySchema.shape.
+ */
+export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
+  "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
+  "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
+  "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel",
+];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
 export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({

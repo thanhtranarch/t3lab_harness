@@ -61,7 +61,7 @@ function desktopStartupBytes(dist: string): number {
       files.add(chunk.file);
       for (const dep of chunk.imports ?? []) visit(dep);
     };
-    for (const id of [...roots, `src/i18n/${lang}.ts`]) visit(id);
+    for (const id of [...roots, `src/i18n/${lang}.ts?startup`]) visit(id);
     return [...files].reduce((sum, file) => sum + gzipSync(readFileSync(join(dist, file))).length, 0);
   }
 
