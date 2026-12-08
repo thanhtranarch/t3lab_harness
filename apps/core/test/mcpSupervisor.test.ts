@@ -35,6 +35,8 @@ describe("MCP supervisor", () => {
     expect(s.info().status).toBe("ready");
     const r = await s.call("a", {}, ctx);
     expect(r.text).toMatch(/a ok/);
+    // stdout and stderr are separate pipes: the answer can arrive before the last stderr line is read.
+    await until(() => /started/.test(s.info().stderrTail?.at(-1) ?? ""));
     const tail = s.info().stderrTail ?? [];
     expect(tail.length).toBeGreaterThan(0);
     expect(tail.length).toBeLessThanOrEqual(20);
