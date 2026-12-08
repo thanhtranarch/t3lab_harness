@@ -78,6 +78,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J08 | Night run end-to-end test, user guide page; checks-step questions now announced |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | W11 | Web connector docs: user guide, architecture 9.9, IT policy field |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A13 | Artifact sandbox probe in Settings → Diagnostics (Chromium proven; WebView2 run is the owner's) |
+| [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | R01 | Revit review before apply merged to the add-in's main |
+| [t3lab_mcp-revit#8](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/8) | S02 | Revit sections, interior elevations and callouts merged |
+| [t3lab_mcp-cad#15](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/15) | AC01 | AutoCAD wire token and previews merged |
+| [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | SU01 | SketchUp previews merged |
+| [t3lab_mcp-archicad#3](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/3) | AR01 | Archicad previews merged (settings reload fix) |
+| [t3lab_mcp-tekla#2](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/2) | TK01 | Tekla previews merged |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
