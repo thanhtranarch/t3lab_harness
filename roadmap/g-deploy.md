@@ -478,3 +478,234 @@ how Chrome decides "not commonly downloaded"; the month in 2024 when EV lost its
 `uv.exe` is signed; the price of the bigger Artifact Signing plan and the life of its normal
 certificates; how to turn off the `AppData` redirect in an MSIX package. D03, D04, D07 and D09
 answer the ones that matter.
+
+### G.8 Design: Microsoft Store MSIX package (D09)
+
+Written 2026-12-07 for D09. Web pages were read on **2026-12-07**; each fact has its link. "Not
+verified" and **[ASSUMPTION]** mark what no vendor page confirmed. No code was changed for this.
+
+**Input that changes G.5: decision QX1 (2026-12-07): no code signing and no paid services; every
+release is unsigned.** Two consequences for this appendix:
+
+- The **Store EXE listing (D06, D07) is closed to us**: Store policy 10.2.9 says "The binary and
+  all of its Portable Executable (PE) files must be digitally signed with a code signing
+  certificate that chains up to a certificate issued by a Certificate Authority (CA) that is part
+  of the Microsoft Trusted Root Program", and the MSIX requirements page adds "If you are
+  submitting an MSI or EXE installer to the Store, the Store does not re-sign those files"
+  ([Store Policies 7.20](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies),
+  dated 2026-09-14;
+  [App package requirements for MSIX app](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements),
+  updated 2026-08-24).
+- So **MSIX is the only Store route, and the only no-warning route left**: "Your MSIX and AppX
+  packages don't have to be signed with a certificate rooted in a trusted certificate authority
+  when submitting to the Microsoft Store. The Microsoft Store will automatically re-sign your
+  MSIX/AppX packages with a Microsoft certificate during the publishing process" (same MSIX
+  page), and "Store-distributed apps are signed by a Microsoft certificate and are never subject
+  to SmartScreen download warnings" (G.3 fact 1).
+
+#### G.8.1 Store account: free?
+
+**Yes, both account types are free when opened through `storedeveloper.microsoft.com`:** "there
+are **no registration fees** for either account type", and that site "is the only supported entry
+point for the new flow. Other paths (e.g. direct via Partner Center, Xbox, or Visual Studio) will
+show the legacy flow."
+([Open a developer account](https://learn.microsoft.com/en-us/windows/apps/publish/partner-center/open-a-developer-account),
+dated 2026-10-29.)
+
+- **Individual** account: identity check with a government ID and a selfie. Meant for developers
+  whose apps are "**not in relation to their business, trade, or profession**" (same page). T3Lab
+  Harness is a work tool, so an individual account fits only if the owner publishes it as a
+  personal, non-commercial project **[DECISION NEEDED: QD1]**.
+- **Company** account: also free; needs a D-U-N-S number or official business documents, and a
+  work e-mail on the company's domain (Gmail is refused). Manual review "2–5 business days".
+- An individual account cannot be changed into a company account later (same page). Choose once.
+- **Not verified:** whether Vietnam is on the list of countries where an account can be opened
+  (the page does not list countries). The ID check will show it.
+
+#### G.8.2 Building the MSIX from the Tauri output
+
+Tauri makes no MSIX ("Currently Tauri only generates EXE and MSI installers",
+[Tauri: Microsoft Store](https://v2.tauri.app/distribute/microsoft-store/)). We pack it ourselves
+with free Windows SDK tools on the release PC, following
+[Generating MSIX package components](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)
+(updated 2026-04-15):
+
+1. `tauri build --no-bundle` with the Store config overlay (G.8.5), so we get `t3lab-harness.exe`
+   and the resource folders (`node/`, `core/`, `cli/`, `uv/`, `knowledge-py/`, `ui/`,
+   `THIRD_PARTY_NOTICES.txt`) without an installer. The folder layout must equal what the NSIS
+   installer puts under `%LOCALAPPDATA%` **[ASSUMPTION: same layout; compare the file lists in
+   the spike]**.
+2. A script (new `scripts/build-msix.ps1`) copies them into a staging folder, adds the logo PNGs
+   (from `apps/desktop/src-tauri/icons`) and writes `AppxManifest.xml` from a template:
+   - `Identity Name`, `Publisher` and `PublisherDisplayName` exactly as Partner Center shows under
+     "View app identity details" (case-sensitive, per the MSIX requirements page).
+   - `Version`: four numbers; "the last (fourth) section … must be left as 0" and "the first
+     section … cannot be 0" (same page). Our `0.2.0` is not allowed as it is. Rule proposed:
+     **`<major+1>.<minor>.<patch>.0`** for ever (0.2.0 → 1.2.0.0; 1.0.0 → 2.0.0.0), so it only
+     grows **[DECISION NEEDED: QD9]**.
+   - `TargetDeviceFamily Name="Windows.Desktop"`, MinVersion `10.0.19041.0` (needed for the
+     `uap10` attributes below).
+   - `<rescap:Capability Name="runFullTrust"/>` and an `Application` with
+     `uap10:RuntimeBehavior="packagedClassicApp"` and `uap10:TrustLevel="mediumIL"`: a full-trust
+     desktop app, not an AppContainer app.
+3. `makepri.exe` (resources.pri for the logos) and `makeappx.exe pack /d <staging> /p
+   T3Lab-Harness-<v>-store-x64.msix`. The file stays **unsigned**; the Store signs it.
+4. Before uploading: the Windows App Certification Kit (free, in the SDK), and a local install.
+   A local test needs no certificate on Windows 11: an unsigned package with the special
+   `OID.2.25.…` publisher installs with `Add-AppxPackage -AllowUnsigned`, but "you'll need to run
+   PowerShell as administrator" when it contains programs
+   ([Create an unsigned MSIX package](https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package)).
+   That admin step is for the test PC only; users install from the Store without admin rights.
+   Or `Add-AppxPackage -Register AppxManifest.xml` on the staging folder (same "manual" page).
+5. Upload the `.msix` (x64) in Partner Center. `runFullTrust` is a restricted capability: the
+   submission asks "how your product uses each capability", and testers approve or fail it
+   ([App capability declarations](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations),
+   dated 2026-12-02). Full-trust desktop apps need it by design (same page: "a Medium IL app
+   *needs* to declare the **runFullTrust** restricted capability"), so approval is expected
+   **[ASSUMPTION]**.
+
+WebView2: an MSIX cannot run the WebView2 installer. The app uses the Evergreen runtime that is
+already on the PC **[ASSUMPTION: present on every Windows 11 PC and most Windows 10 PCs; the app
+should show a clear message when it is missing]**.
+
+#### G.8.3 What runs inside the package, and `AppData` virtualization
+
+Facts from [How packaged desktop apps run](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
+(dated 2026-09-30) and [Flexible virtualization](https://learn.microsoft.com/en-us/windows/msix/desktop/flexible-virtualization)
+(updated 2026-01-28):
+
+- Packages install per user under `C:\Program Files\WindowsApps\<package>`, which is **read-only**.
+- "New files and folders created under" `AppData\Local` and `AppData\Roaming` "are redirected to a
+  per-user, per-package private location". Reads look in the private place first, then in the real
+  folder; changes to a file that **already exists** in the real folder go to the real file.
+  Writes under `HKCU` are also private.
+- "Apart from **AppData**, the app can write to any location where the user has write access,
+  including other parts of `%userprofile%`" (flexible virtualization page). Those writes are real.
+- On uninstall, the private `AppData` copies are deleted.
+- Child processes: the Core (`node.exe`), `uv.exe`, Python, MCP servers and the add-in installer
+  are started by the Shell or the Core, so they run **inside the package** and see the same
+  private view **[ASSUMPTION: the default for a packaged desktop app; the
+  `PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY` breakaway flags in
+  [UpdateProcThreadAttribute](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)
+  exist to change it, which suggests it; test in the spike]**.
+- **Turning virtualization off** needs `desktop6:FileSystemWriteVirtualization` = `disabled`, or
+  (Windows 11) a list of `ExcludedDirectories`, and both need the restricted capability
+  `unvirtualizedResources`. Microsoft: "This capability is designed for certain types of desktop
+  PC games that are published by Microsoft and our partners … It is not intended to be used for
+  other scenarios" (capability declarations page). **So we must not plan on it**: expect the Store
+  to refuse it **[ASSUMPTION: no page says how such a request is judged]**.
+
+What that does to each part of the Harness:
+
+| Part | Where it writes today | Inside the MSIX | Fix |
+|---|---|---|---|
+| Data folder (chats, settings, `mcp.json`, logs, OCR worker, downloaded add-in zips) | `%LOCALAPPDATA%\T3Lab\Harness\data` (`core_process.rs` `data_dir`, Core `config.ts`) | New folder → private. The app works, but nothing outside sees it, and **uninstall deletes all chats and projects without asking** | The Store build uses a data folder **outside `AppData`**: `%USERPROFILE%\T3Lab\Harness\data` (real writes, kept on uninstall). The Core already reads `T3_DATA_DIR`; the Shell's `harness_root` needs the same rule when packaged |
+| `core.json` for the `t3lab` CLI | Data folder | Private → a CLI started by the user in their own terminal cannot find the Core. Agents the Harness starts are inside the package and still work | Solved by the data-folder move, **but** the CLI itself lives in read-only `WindowsApps`, and whether outside programs may run files there is **not verified**. v1 of the Store build: CLI only for agents started by the Harness; say so in the docs (`cliAccess` is off by default anyway) |
+| Revit add-in install (`install.ps1` from `t3lab_mcp-revit`, run by the Core) | `.addin` files under `%APPDATA%\Autodesk\Revit\Addins\<year>\` and `%APPDATA%\T3LabRevit\` | **New files → private → Revit never sees them. The one-click install breaks.** Updating an installed add-in may partly work (existing files change in place), but new files of a new version still go private | Options, all to test in the spike: (a) the Shell starts the installer **outside the package** with the breakaway flag of `UpdateProcThreadAttribute` (the page says it is "relevant only to win32 applications that have been converted to UWP packages"; whether a child may leave its parent's package this way is **not verified**); (b) the app opens the add-in's install script in a new PowerShell window started through the Windows shell (Explorer), so it runs outside the package **[ASSUMPTION]**; (c) the Store build only links to the add-in release, and the user runs its installer by hand |
+| AutoCAD add-in (bundle copied by the Core) | `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`, `%APPDATA%\T3LabCAD\` | Same as Revit: private, AutoCAD never loads it | Same options |
+| Add-in auth token | Written by Revit / AutoCAD (outside the package) into `%APPDATA%\T3LabRevit\auth_token` | Reads fall back to the real file: works | None |
+| "Connect my other AI apps" (writes other apps' MCP config files, e.g. Claude Desktop) | Their files under `%APPDATA%` | Works when the file already exists (changed in place); a **new** file goes private and the other app never sees it | Create such files through the same out-of-package path as the add-in installer, or ask the user to start the other app once first |
+| WebView2 profile, Tauri app data | `%LOCALAPPDATA%\<identifier>` | Private | None (only the app uses it) |
+| IT policy file | Read from `%ProgramData%\T3Lab\policy.json` | Reads of real files work | None |
+
+**Loopback and named pipes.** The add-ins reach the Harness over `127.0.0.1` (ports 48900–48918,
+`apps/core/src/hosts/client.ts`), and `docs/architecture.md` names a pipe
+`\\.\pipe\t3lab-harness-<user-sid>`. The virtualization pages list only files and the registry,
+and loopback isolation is an AppContainer rule while our app is full trust (`mediumIL`)
+**[ASSUMPTION: both keep working; test in the spike]**.
+
+#### G.8.4 Code that is downloaded and run (Store policy 10.2.2)
+
+Policy 10.2.2: "Your product must not attempt to fundamentally change or extend its described
+functionality or introduce features or functionality that are in violation of Store Policies
+through any form of dynamic inclusion of code. Your product should not, for example, download a
+remote script and subsequently execute that script in a manner that is not consistent with the
+described functionality." 10.2.3: the product "must not offer to install secondary software that
+is not developed by you and does not enhance the functionality of your product." 10.2.4: a
+dependency on other software is allowed "if you disclose the dependency at the beginning of the
+description". ([Store Policies 7.20](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies).)
+
+What we download and run: MCP servers from the catalogue (`npx`, `uvx`), the private CPython and
+the OCR worker's wheels (through `uv`), the e5 model, and our own Revit and AutoCAD add-ins.
+
+- These are described features that the user starts on a click, not a change of what the app
+  does. Say so in the listing and in the certification notes: "installs MCP tool servers chosen
+  by the user from a signed catalogue; installs the publisher's own Revit and AutoCAD add-ins;
+  needs Revit or AutoCAD for those features" (the 10.2.4 disclosure).
+- The add-ins are "developed by you" (our repositories), which 10.2.3 allows. Third-party MCP
+  servers are the grey zone **[ASSUMPTION: accepted when disclosed; a reviewer may refuse]**.
+- Fallback if refused: a Store build whose MCP catalogue lists only the publisher's own servers.
+  Decide only after a refusal.
+
+#### G.8.5 Updater off in the Store build
+
+The Store updates MSIX apps. Our updater runs the NSIS installer, which in a packaged app would
+install a **second, unpackaged copy** next to the Store one (it cannot write into the read-only
+package). Policy 10.2.5 ("installed and updated only through the Store") is written for games and
+Xbox, so it does not bind us, but the result would be broken either way.
+
+- The Shell detects "running from a package" at run time (Win32 `GetCurrentPackageFullName`
+  returns `APPMODEL_ERROR_NO_PACKAGE` when unpackaged **[not re-read on 2026-12-07]**) instead of
+  a second build flavour of the code. The Store config overlay
+  (`tauri.microsoftstore.conf.json`) also leaves `plugins.updater.endpoints` empty, so "no update
+  address" is true even before the check.
+- `updates.rs`: when packaged, `update_check`, `update_download`, `update_install`,
+  `update_set_daily`, `update_set_channel`, `update_offline_inspect` and the offline install
+  return a clear error ("This copy is updated by the Microsoft Store") and make no network call.
+- Settings → About and updates: shows "Updated by the Microsoft Store" and hides the channel
+  switch, "Check for updates", the daily check and "Install from offline pack". No beta channel in
+  the Store build.
+- The IT policy `updates` field does nothing in the Store build; IT keeps the MSI.
+
+#### G.8.6 Store build and NSIS build side by side
+
+Both can be installed: different install folders, different uninstall entries **[ASSUMPTION;
+test in the spike]**. Problems and rules:
+
+- **Shared data folder.** If the Store build used `%LOCALAPPDATA%\T3Lab\Harness\data`, it would
+  change old files in the real folder and put new files in its private copy: a split folder that
+  corrupts state. With the move of G.8.3 (`%USERPROFILE%\T3Lab\Harness\data`) the two builds
+  have separate data. On first start, the Store build offers to **copy** (not move) the NSIS
+  build's data folder when it finds one (reading real files works).
+- **Both running at once**: two Cores, the same add-in ports and pipe name. The Store build refuses
+  to start while the NSIS build runs, and says which one is running.
+- The download page (D05) says: install one of the two; to switch, uninstall the other.
+
+#### G.8.7 Recommendation: conditional GO (spike first)
+
+**Go for a spike; no-go for building the full pipeline yet.**
+
+- Why go: under QX1 it is the only way to install the Harness on a fresh Windows PC with no
+  SmartScreen or browser warning; it costs nothing (free account, Microsoft signs and hosts); and
+  most of the app needs no change (full trust; Node, uv and loopback should work as they are).
+- Why not yet: the **add-in install breaks** under `AppData` virtualization (G.8.3); the switch
+  that turns virtualization off is meant for Microsoft's game partners; and the workaround
+  (starting the installer outside the package) is not documented for our case. If no workaround
+  works, the Store build loses one-click add-in install, a core feature of a BIM tool. Second
+  risk: policy 10.2.2 and the MCP catalogue (G.8.4). Third: the account type (QD1) and whether
+  Vietnam can open an account.
+- The spike answers the technical unknowns on one Windows 11 PC with no Store account and no
+  certificate (unsigned local install, G.8.2 step 4). The account and the submission come only
+  after the spike passes.
+
+**Proposed tasks** (for the lead to add to `roadmap/tasks.md`; ids continue after D10):
+
+| Id | Title | Size | Tier | Depends on | Owner? |
+|---|---|---|---|---|---|
+| D11 | Spike: MSIX by hand on Windows 11. Pack the Tauri output, install it unsigned, and test (1) the app, Core, uv/Python and one MCP server start; (2) the Revit and AutoCAD add-in install with options (a), (b), (c) of G.8.3; (3) loopback and pipe to a running Revit; (4) side by side with the NSIS build. Write the results here as G.8.8 with go or no-go | M | opus/fable | QD4 | **OWNER** (Windows PC with Revit) |
+| D12 | `scripts/build-msix.ps1`, the `AppxManifest.xml` template, `tauri.microsoftstore.conf.json`, the version rule (QD9), and a test for the manifest template | M | sonnet | D11 = go | — |
+| D13 | Shell and Core for the packaged build: packaged detection, updater off (G.8.5), data folder outside `AppData` (G.8.3), the copy-from-NSIS offer and the "other build is running" stop (G.8.6), the chosen add-in install path | M | sonnet | D11 = go | — |
+| D14 | Store account (free, via `storedeveloper.microsoft.com`), name reservation, listing with the 10.2.4 disclosure, the `runFullTrust` justification, first submission, and the no-warning proof on a clean PC with a standard account | M | owner | D12, D13, QD1 | **OWNER** |
+
+**New question for the owner:**
+
+| # | Question | Blocks | Recommended default |
+|---|---|---|---|
+| QD9 | Store package version: the Store forbids a first number of 0, and our versions start with 0. Use `<major+1>.<minor>.<patch>.0` for ever? | D12 | Yes |
+
+**Not verified (2026-12-07):** whether children of a packaged app can leave its virtualization,
+and whether a script started through Explorer does; whether outside programs can run files inside
+`WindowsApps`; whether the Store accepts third-party MCP servers under 10.2.2; whether
+`runFullTrust` is approved without questions; whether Vietnam can open a Store account; whether
+WebView2 is on every target PC; the exact folder layout of `tauri build --no-bundle`. D11 answers
+the technical ones, D14 the Store ones.
