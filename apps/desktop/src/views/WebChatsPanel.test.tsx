@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
 import { setLanguagePref } from "../i18n";
-import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
+import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, IpFilterBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
 
 const noop = () => {};
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -78,6 +78,8 @@ describe("Web chats panel (Connections → Web chats)", () => {
     await act.setAddress("funnel");
     await act.createGeminiClient("Gemini");
     await act.deleteClient("t3m_1");
+    await act.setIpFilter(true);
+    await act.refreshIpFilter();
     expect(calls).toEqual([
       ["webConnector.revoke", { grantId: "g1" }],
       ["webConnector.revokeAll", {}],
@@ -89,6 +91,8 @@ describe("Web chats panel (Connections → Web chats)", () => {
       ["webConnector.setAddress", { route: "funnel" }],
       ["webConnector.createClient", { name: "Gemini", preset: "gemini" }],
       ["webConnector.deleteClient", { clientId: "t3m_1" }],
+      ["webConnector.setIpFilter", { enabled: true }],
+      ["webConnector.refreshIpFilter", {}],
     ]);
   });
 
@@ -180,6 +184,11 @@ describe("Web chats panel (Connections → Web chats)", () => {
     expect(html).not.toContain("<img");
     for (const [k, v] of Object.entries(en.web)) {
       if (k === "helpClaude" || k === "helpChatgpt") continue;
+      // The OpenAI address filter (W15) must say whose list it is and that it blocks Claude too.
+      if (k.startsWith("ip")) {
+        expect(JSON.stringify(v), k).not.toMatch(/anthropic|gemini/i);
+        continue;
+      }
       // The Gemini part (W13) names Gemini and Google only, never another vendor.
       if (k.startsWith("gemini")) {
         expect(JSON.stringify(v), k).not.toMatch(/claude|chatgpt|openai|anthropic/i);
@@ -187,6 +196,41 @@ describe("Web chats panel (Connections → Web chats)", () => {
       }
       expect(JSON.stringify(v), k).not.toMatch(/claude|chatgpt|openai|anthropic|gemini/i);
     }
+  });
+
+  it("the OpenAI address filter: off by default, a switch, the list's size and age, the error, Refresh, and that it blocks Claude too", () => {
+    const act = { setIpFilter: never, refreshIpFilter: never };
+    const off = renderToStaticMarkup(<IpFilterBlock s={status()} act={act} onStatus={noop} onError={noop} />);
+    expect(text(off)).toContain("OpenAI address filter (optional, off)");
+    expect(switchOf(off)).toContain('aria-checked="false"');
+    expect(switchOf(off)).not.toContain("disabled");
+    expect(text(off)).toContain("Off");
+    expect(text(off)).toContain("0 address ranges");
+    expect(text(off)).toContain("Not fetched yet");
+    expect(text(off)).toContain("This also blocks Claude, and any other website, through the public address.");
+    expect(off).toMatch(/<button[^>]*>Refresh list<\/button>/);
+    expect(off).not.toContain('role="status"');
+
+    const on = renderToStaticMarkup(
+      <IpFilterBlock
+        s={status({ ipFilter: { enabled: true, source: "https://openai.com/chatgpt-connectors.json", state: "active", prefixes: 1, fetchedAt: "2026-12-08T08:00:00.000Z", refused: 3, error: "The last fetch failed: HTTP 503. The copy of 08:00 is used." } })}
+        act={act} onStatus={noop} onError={noop}
+      />,
+    );
+    expect(switchOf(on)).toContain('aria-checked="true"');
+    expect(text(on)).toContain("Filtering");
+    expect(text(on)).toContain("1 address range");
+    expect(text(on)).toContain("Fetched ");
+    expect(text(on)).toContain("3 calls refused since the Core started");
+    expect(on).toContain('role="status"');
+    expect(text(on)).toContain("HTTP 503");
+
+    const none = renderToStaticMarkup(<IpFilterBlock s={status({ ipFilter: { enabled: true, source: "x", state: "refusing-all", prefixes: 0, refused: 0 } })} act={act} onStatus={noop} onError={noop} />);
+    expect(none).toContain("t3-status--err");
+    expect(text(none)).toContain("No usable list: every call is refused");
+
+    const managed = renderToStaticMarkup(<IpFilterBlock s={status({ allowed: false })} act={act} onStatus={noop} onError={noop} />);
+    expect(switchOf(managed)).toContain('disabled=""');
   });
 
   it("the tools block: project, the read sets (writes come later), the mode and the 40-tool note", () => {

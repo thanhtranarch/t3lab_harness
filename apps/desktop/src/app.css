@@ -1088,6 +1088,7 @@ body:has(.remote-pair) { overflow: auto; }
 .web-command > .t3-data { overflow-wrap: anywhere; }
 .web-url-field, .web-name-field, .web-project, .web-daily { max-width: 420px; }
 .web-help { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-2); }
+.web-ip-facts { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); margin: 0; }
 .web-sets { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
 .web-request { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
 .web-request p { margin: 0; }

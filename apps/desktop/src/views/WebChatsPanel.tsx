@@ -30,7 +30,8 @@ import { Segmented } from "./Segmented";
 /**
  * Connections → Web chats (roadmap/f-web-chats.md F.8, task W08): the web connector's switch with
  * its notice, the public address, the address to paste on the website, Allow for a waiting
- * sign-in, the tools, the connections with Revoke and the last calls. Desktop only: every
+ * sign-in, the optional OpenAI address filter (W15), the tools, the connections with Revoke and the
+ * last calls. Desktop only: every
  * webConnector.* RPC is UI-token only.
  */
 
@@ -86,6 +87,8 @@ export function webActions(call: Call) {
     revokeAll: () => call("webConnector.revokeAll", {}),
     createGeminiClient: (name: string) => call("webConnector.createClient", { name, preset: "gemini" }),
     deleteClient: (clientId: string) => call("webConnector.deleteClient", { clientId }),
+    setIpFilter: (enabled: boolean) => call("webConnector.setIpFilter", { enabled }),
+    refreshIpFilter: () => call("webConnector.refreshIpFilter", {}),
   };
 }
 export type WebActions = ReturnType<typeof webActions>;
@@ -303,6 +306,48 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
       {s.omitted.length > 0 && <p className="hint warn">{t("web.omitted", { list: s.omitted.join(", ") })}</p>}
       <div className="perm-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={!changed || !dailyOk} onClick={() => onSave({ projectId, toolSets: sets, dailyChars: daily })}>{t("web.saveTools")}</button>
+      </div>
+    </>
+  );
+}
+
+const IP_STATE: Record<WebConnectorStatus["ipFilter"]["state"], [cls: string, key: MessageKey]> = {
+  off: ["t3-status--ring", "web.ipStateOff"],
+  active: ["t3-status--ok", "web.ipStateActive"],
+  "refusing-all": ["t3-status--err", "web.ipStateRefusingAll"],
+};
+
+/**
+ * The OpenAI address filter (W15, optional, off by default): its switch, its state, the size and
+ * age of the copy of OpenAI's list, the last error, and Refresh. Refresh works with the filter off,
+ * to see the list before turning it on.
+ */
+export function IpFilterBlock({ s, act, onStatus, onError }: { s: WebConnectorStatus; act: Pick<WebActions, "setIpFilter" | "refreshIpFilter">; onStatus: (s: WebConnectorStatus) => void; onError: (e: Error) => void }) {
+  const t = useT();
+  const f = s.ipFilter;
+  const [busy, setBusy] = useState(false);
+  const run = (p: Promise<WebConnectorStatus>) => {
+    setBusy(true);
+    void p.then(onStatus, onError).finally(() => setBusy(false));
+  };
+  const [cls, key] = IP_STATE[f.state];
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.ipTitle")}</h3>
+      <div className="web-switch">
+        <button type="button" className="t3-switch" role="switch" aria-checked={f.enabled} aria-label={t("web.ipToggle")} disabled={busy || !s.allowed} onClick={() => run(act.setIpFilter(!f.enabled))} />
+        <span>{t("web.ipToggle")}</span>
+        <span className={`t3-status ${cls}`}>{t(key)}</span>
+      </div>
+      <p className="t3-muted hint">{t("web.ipNote")}</p>
+      <p className="hint web-ip-facts">
+        <span>{t("web.ipPrefixes", { count: f.prefixes })}</span>
+        <span className="t3-faint">{f.fetchedAt ? t("web.ipFetched", { time: when(f.fetchedAt) }) : t("web.ipNever")}</span>
+        {f.refused > 0 && <span className="t3-faint">{t("web.ipRefused", { count: f.refused })}</span>}
+      </p>
+      {f.error && <p className="hint warn t3-data" role="status">{f.error}</p>}
+      <div className="perm-actions">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => run(act.refreshIpFilter())}>{t("web.ipRefresh")}</button>
       </div>
     </>
   );
@@ -532,6 +577,7 @@ export function WebChatsPanel() {
             onDeny={(r) => void act.deny(r.id).then(after, fail)}
           />
           <GeminiBlock s={s} act={act} onChanged={after} onError={fail} />
+          <IpFilterBlock s={s} act={act} onStatus={done} onError={fail} />
           <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
           <ConnectionsTable grants={s.grants} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
           <AuditTable rows={audit} />
