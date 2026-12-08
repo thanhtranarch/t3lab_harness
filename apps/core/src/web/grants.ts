@@ -262,6 +262,11 @@ export class WebGrantStore {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM web_grant").get() as { n: number }).n;
   }
 
+  /** Sets a live grant's mode. False when it is unknown or revoked. */
+  setGrantMode(id: string, mode: WebMode): boolean {
+    return Number(this.db.prepare("UPDATE web_grant SET mode = ? WHERE id = ? AND revoked_at IS NULL").run(mode, id).changes) > 0;
+  }
+
   markActivated(id: string, now: number): void {
     this.db.prepare("UPDATE web_grant SET activated_at = COALESCE(activated_at, ?), last_used_at = ? WHERE id = ?").run(iso(now), iso(now), id);
   }

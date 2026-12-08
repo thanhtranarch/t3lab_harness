@@ -6,8 +6,9 @@
  */
 import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
+import type { IssueElement, IssuePriority } from "./issues.js";
 
-export type ChangeSetTarget = "files" | "revit" | "autocad" | "sketchup" | "archicad" | "tekla";
+export type ChangeSetTarget = "files" | "revit" | "autocad" | "sketchup" | "archicad" | "tekla" | "issues";
 /** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
 export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
 
@@ -169,7 +170,39 @@ export interface HostChangeItem {
   updatedAt: string;
 }
 
-export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem | HostChangeItem;
+/** The issue a staged "add issue" would file (the fields `issues.add` takes). */
+export interface IssueDraft {
+  title: string;
+  description: string;
+  priority: IssuePriority;
+  labels: string[];
+  discipline?: string;
+  elements: IssueElement[];
+}
+
+/**
+ * One staged "add issue" (target "issues"; U02): a website (web connector, mode Ask) asked to file
+ * an issue. Nothing is in the project's issues until Apply, which files each pending item that is
+ * not left out. Status: pending, applied (`issueId` is the new issue), conflict (the same finding
+ * was filed meanwhile, so it was skipped), failed, discarded.
+ */
+export interface IssueChangeItem {
+  id: string;
+  kind: "issue";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  draft: IssueDraft;
+  /** The run that staged it (the issue's source). */
+  runId?: string;
+  /** The issue Apply filed. */
+  issueId?: string;
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem | HostChangeItem | IssueChangeItem;
 
 /** A host warning the previewed (or applied) change raises: Revit dismisses it on apply. */
 export interface RevitPreviewWarning {
@@ -274,6 +307,7 @@ export function revitDocumentKey(doc: Pick<RevitDocumentRef, "title" | "path" | 
  */
 export function changeSetKey(cs: Pick<ChangeSet, "target" | "document"> & Partial<Pick<ChangeSet, "id" | "preview">>): string {
   if (cs.target === "files") return "files";
+  if (cs.target === "issues") return "issues";
   const key = `${cs.target}:${revitDocumentKey(cs.document ?? { title: "" })}`;
   return cs.preview && cs.id ? `${key}#${cs.id}` : key;
 }
@@ -336,7 +370,7 @@ export interface ChangeSetPreviewedPayload {
   changeSetId: string;
   /** The tool.call the preview was made for. */
   callId?: string;
-  target: Exclude<ChangeSetTarget, "files">;
+  target: Exclude<ChangeSetTarget, "files" | "issues">;
   document?: RevitDocumentRef;
   /** The host's tool, e.g. "set_parameter". */
   tool: string;
@@ -356,7 +390,7 @@ export interface ChangeSetPreviewedPayload {
  */
 export interface ChangeSetRefusedPayload {
   changeSetId: string;
-  target: Exclude<ChangeSetTarget, "files">;
+  target: Exclude<ChangeSetTarget, "files" | "issues">;
   document?: RevitDocumentRef;
   tool: string;
   code: string;
@@ -409,6 +443,7 @@ function overlapKeys(cs: ChangeSet): Map<string, ChangeSetOverlap["kind"]> {
   for (const i of cs.items) {
     if (i.status !== "pending" || i.excluded) continue;
     if (i.kind === "file") keys.set(`file:${overlapPath(i.path)}`, "file");
+    else if (i.kind === "issue") continue;
     else if (i.kind === "revit") {
       if (i.change !== "created") keys.set(`element:revit:${doc}#${i.elementId}`, "element");
     } else if (i.kind === "host") {

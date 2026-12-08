@@ -39,6 +39,11 @@ export interface ToolInfo {
   /** With change sets on (5.8), this write tool only proposes: the change waits in the chat's change set. */
   staged?: boolean;
   /**
+   * Only a website's call (web connector, mode Ask) is staged: it goes to the chat's change set as
+   * an item the user applies or discards (`issues.add`). Every other caller runs the tool as before.
+   */
+  webStaged?: boolean;
+  /**
    * The tool asks the user itself or only proposes (Hub tools: a delegate's own calls are checked,
    * a handoff asks, a memory is only proposed). The Permission Engine does not ask; deny rules still apply.
    */

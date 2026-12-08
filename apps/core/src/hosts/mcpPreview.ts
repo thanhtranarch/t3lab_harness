@@ -16,7 +16,7 @@ import type { WireCallResult } from "./client.js";
 
 /** A host bridge whose write tools can be previewed over MCP: the change set target and the program's name. */
 export interface McpPreviewHost {
-  target: Exclude<ChangeSetTarget, "files" | "revit" | "autocad">;
+  target: Exclude<ChangeSetTarget, "files" | "revit" | "autocad" | "issues">;
   app: string;
 }
 

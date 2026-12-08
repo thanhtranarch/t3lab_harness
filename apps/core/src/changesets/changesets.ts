@@ -33,6 +33,11 @@
  *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit or AutoCAD add-in) the
  *   write tools go through the Permission Engine instead, one Undo step per call.
  *
+ * - Issues (target "issues", U02): a website (web connector, mode Ask) that asks `issues.add` stages
+ *   IssueChangeItem rows in the chat's one open issues set. Nothing is in the project's issues until
+ *   Apply, which files each pending item that is not left out (one that was filed meanwhile is a
+ *   conflict). Discard drops them. No overlay files, no project folder, no Apply to a copy.
+ *
  * Every change publishes changeset.updated / applied / discarded with the whole set
  * (without file text), so the chat and a reload show the state.
  */
@@ -66,6 +71,8 @@ import {
   type FileChangeItem,
   type HostAddinInstance,
   type HostChangeItem,
+  type IssueChangeItem,
+  type IssueDraft,
   type RevitChangeItem,
   type AutocadChangeItem,
   type RevitDocumentRef,
@@ -80,6 +87,8 @@ import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Staging } from "../tools/types.js";
+import type { IssueStore } from "../issues/store.js";
+import { draftText, findingKey } from "../tools/issues.js";
 import { evaluateRevitChecks, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
@@ -151,6 +160,8 @@ export interface ChangeSetsOptions {
   projectFor?: (conversationId: string) => string | null;
   /** Every chat of the project of a conversation, for overlaps between open sets (T26). Default: the chat alone. */
   projectConversations?: (conversationId: string) => string[];
+  /** The project's issues: Apply of a staged "add issue" files them here; staging skips what is filed already. */
+  issues?: IssueStore;
   /** A chat's title, for "also changed in". Default: its id. */
   conversationTitle?: (conversationId: string) => string | undefined;
 }
@@ -167,7 +178,7 @@ export interface McpHostCaller {
 }
 
 /** The target of a set made from a host preview. */
-type HostTarget = Exclude<ChangeSetTarget, "files">;
+type HostTarget = Exclude<ChangeSetTarget, "files" | "issues">;
 
 /** Who applies a Revit preview, for the add-in's queue and Agent Cursors bar. */
 const APPLY_AGENT = "T3Lab Harness (Apply)";
@@ -320,6 +331,40 @@ export class ChangeSets {
   }
 
   /**
+   * Stages "add issue" items in the chat's open issues set (a new set when it has none). A draft of
+   * an issue already filed in the project, or already staged in this set, is skipped.
+   */
+  stageIssues(conversationId: string, drafts: IssueDraft[], from: Actor, runId?: string): Promise<{ staged: IssueChangeItem[]; skipped: string[]; changeSetId: string }> {
+    return this.serial(conversationId, async () => {
+      const projectId = this.o.projectFor?.(conversationId);
+      if (!projectId || !this.o.issues) throw new ChangeSetError("bad_request", "This chat has no project. Issues belong to a project.");
+      const saved = this.openOrNew(conversationId, "issues");
+      const seen = new Set(this.o.issues.list(projectId).map((i) => findingKey(i.title, i.elements)));
+      for (const i of saved.set.items) if (i.kind === "issue" && i.status === "pending") seen.add(findingKey(i.draft.title, i.draft.elements));
+      const staged: IssueChangeItem[] = [];
+      const skipped: string[] = [];
+      for (const d of drafts) {
+        const key = findingKey(d.title, d.elements);
+        if (seen.has(key)) {
+          skipped.push(d.title);
+          continue;
+        }
+        seen.add(key);
+        const item: IssueChangeItem = { id: `chg_${ulid()}`, kind: "issue", mode: "staged", status: "pending", excluded: false, from, draft: d, ...(runId ? { runId } : {}), updatedAt: now() };
+        saved.set.items.push(item);
+        staged.push(item);
+      }
+      // A set with no item is not kept: an empty open set would only be noise.
+      if (!saved.set.items.length) {
+        this.sets.delete(saved.set.id);
+        return { staged, skipped, changeSetId: "" };
+      }
+      if (staged.length) this.changed(saved, "changeset.updated", from, runId, staged.map((i) => i.id));
+      return { staged: staged.map((i) => ({ ...i })), skipped, changeSetId: saved.set.id };
+    });
+  }
+
+  /**
    * An external agent writes a file (approved by the user): keep the old bytes, write, and record the
    * change so the user can Undo it. Order: the old bytes and set.json (item still pending, marked
    * `writing`) are saved first, then the file is written, then the item becomes applied. A crash in
@@ -442,7 +487,7 @@ export class ChangeSets {
     const set = saved.set;
     this.mustBeOpen(set);
     const p = set.preview;
-    if (!p || set.target === "files") throw new ChangeSetError("bad_request", "Only a host preview can be previewed again.");
+    if (!p || set.target === "files" || set.target === "issues") throw new ChangeSetError("bad_request", "Only a host preview can be previewed again.");
     const app = hostAppName(set.target);
     let r: WireCallResult & { instance?: RevitWindow };
     try {
@@ -500,6 +545,7 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     const item = this.item(saved, itemId);
     if (item.kind === "revit" || item.kind === "autocad" || item.kind === "host") return { before: item.before, after: item.after };
+    if (item.kind === "issue") return { before: null, after: draftText(item.draft) };
     const sec = saved.secrets[item.id]!;
     const beforeBytes = sec.before.copied ? this.takeBytes(saved.set, item.id, "before") : null;
     const before = beforeBytes ? strictText(beforeBytes) : null;
@@ -538,6 +584,7 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
+    if (set.target === "issues") return this.applyIssues(saved, via);
     const preview = set.target !== "files" && !!set.preview;
     if (!preview && (set.target === "revit" || set.target === "autocad")) throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     if (!acceptOverlap) this.refuseOverlap(set);
@@ -575,6 +622,53 @@ export class ChangeSets {
     return set;
   }
 
+  /** Apply of an issues set: files each pending item that is not left out. Nothing here needs a project folder. */
+  private applyIssues(saved: Saved, via?: EventVia): ChangeSet {
+    const set = saved.set;
+    const projectId = this.o.projectFor?.(set.conversationId);
+    if (!projectId || !this.o.issues) throw new ChangeSetError("bad_request", "This chat has no project. Issues belong to a project. Nothing was filed.");
+    const store = this.o.issues;
+    const seen = new Set(store.list(projectId).map((i) => findingKey(i.title, i.elements)));
+    for (const item of set.items) {
+      if (item.kind !== "issue" || item.status !== "pending") continue;
+      item.updatedAt = now();
+      if (item.excluded) {
+        item.status = "discarded";
+        continue;
+      }
+      const key = findingKey(item.draft.title, item.draft.elements);
+      if (seen.has(key)) {
+        item.status = "conflict";
+        item.message = "The same issue (same title and elements) was filed after this one was staged, so it was not filed again.";
+        continue;
+      }
+      try {
+        const [made] = store.add(projectId, [
+          {
+            title: item.draft.title,
+            description: item.draft.description,
+            status: "open",
+            priority: item.draft.priority,
+            labels: item.draft.labels,
+            elements: item.draft.elements,
+            ...(item.draft.discipline ? { discipline: item.draft.discipline } : {}),
+            source: { kind: "agent", conversationId: set.conversationId, ...(item.runId ? { runId: item.runId } : {}) },
+            createdBy: item.from.label?.trim() || "Agent",
+          },
+        ]);
+        seen.add(key);
+        item.status = "applied";
+        if (made) item.issueId = made.id;
+      } catch (err) {
+        item.status = "failed";
+        item.message = errorText(err);
+      }
+    }
+    set.state = "applied";
+    this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
+    return set;
+  }
+
   /**
    * "Apply to a copy" (5.8): the set's changes go to a copy and the originals stay as they are.
    * Files: the staged files are written into `folder` (default <project>/_t3lab-copies/<setId>/) at
@@ -585,6 +679,7 @@ export class ChangeSets {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
+    if (set.target === "issues") throw new ChangeSetError("bad_request", "Issues are filed in the project, not in a copy. Use Apply or Discard. Nothing was changed.");
     if (set.preview) throw new ChangeSetError("bad_request", `A ${hostAppName(set.target)} preview can only be applied to the open model: the ${set.target === "revit" ? "add-in" : "host"} has no Apply to a copy. Nothing was changed.`);
     if (set.target === "revit" || set.target === "autocad") throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     const root = resolve(this.root(set.conversationId));
@@ -942,7 +1037,7 @@ export class ChangeSets {
   private refused(saved: Saved, code: string, reason?: PreviewRefusalReason, local = false): void {
     const set = saved.set;
     const p = set.preview;
-    if (!p || set.target === "files") return;
+    if (!p || set.target === "files" || set.target === "issues") return;
     const safe = /^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : "refused";
     this.o.bus.publish<ChangeSetRefusedPayload>({
       conversationId: set.conversationId, type: "changeset.refused", from: USER,

@@ -422,7 +422,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             <div key={cs.id} className="change-bar" role="status">
               <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
               <span>
-                <b>{cs.target === "revit" ? t("phone.revitChanges", { count: sum.pending }) : t("changeBars.filesChanged", { count: sum.files })}</b>{" "}
+                <b>{cs.target === "revit" ? t("phone.revitChanges", { count: sum.pending }) : cs.target === "issues" ? t("changeBars.issuesStaged", { count: sum.pending }) : t("changeBars.filesChanged", { count: sum.files })}</b>{" "}
                 {cs.target === "files" && <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>}
               </span>
               <span className="grow" />

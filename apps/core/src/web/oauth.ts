@@ -1111,6 +1111,24 @@ export class WebOAuthServer {
     return this.store.transaction(() => this.revokeInTransaction(g, now, reason, ctx));
   }
 
+  /**
+   * Changes a live connection's mode at the PC (the row's control): the next request of the website
+   * runs in it. One audit row (`mode`, the new mode in `tool`). Returns the grant as the panel shows
+   * it, or undefined when it is unknown or revoked. Capping by the connector, the user's default
+   * mode and the policy is the service's job.
+   */
+  setGrantMode(grantId: string, mode: WebMode, now: number, ctx: WebOAuthContext = {}): WebGrant | undefined {
+    const g = this.store.grant(grantId);
+    if (!g || g.revokedAt !== undefined) return undefined;
+    if (g.mode !== mode) {
+      this.store.transaction(() => {
+        this.store.setGrantMode(g.id, mode);
+        this.store.audit({ kind: "mode", grantId: g.id, grantName: g.name, tool: `mode:${mode}`, outcome: "ok", address: ctx.address }, now);
+      });
+    }
+    return this.store.view(this.store.grant(g.id)!, startOfLocalDay(now));
+  }
+
   /** "Revoke all". */
   revokeAll(now: number, reason = "revoked on the PC"): number {
     let n = 0;
