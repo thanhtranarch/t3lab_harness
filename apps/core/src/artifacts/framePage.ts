@@ -153,10 +153,100 @@ export const ARTIFACT_FRAME_HTML = `<!doctype html>
 const SIZE_REPORTER =
   '<script>(()=>{const p=()=>{try{parent.postMessage({t3size:Math.ceil(document.documentElement.scrollHeight)},"*")}catch(e){}};addEventListener("load",p);try{new ResizeObserver(p).observe(document.documentElement)}catch(e){}})()</script>';
 
+/** Globals the WebRTC guard removes from a content frame that runs scripts (decision QA7). */
+export const ARTIFACT_WEBRTC_GLOBALS = [
+  "RTCPeerConnection",
+  "webkitRTCPeerConnection",
+  "mozRTCPeerConnection",
+  "RTCDataChannel",
+  "RTCRtpSender",
+  "RTCRtpReceiver",
+  "RTCRtpTransceiver",
+  "RTCIceCandidate",
+  "RTCSessionDescription",
+  "RTCIceTransport",
+  "RTCDtlsTransport",
+  "RTCSctpTransport",
+  "RTCCertificate",
+  "RTCRtpScriptTransform",
+  "RTCEncodedAudioFrame",
+  "RTCEncodedVideoFrame",
+  "MediaStreamTrack",
+  "MediaStream",
+] as const;
+
+/**
+ * The attribute that makes a declarative shadow root. With scripts on, the shell and the guard
+ * rename it, so every shadow root comes from `attachShadow`, where the guard can watch it.
+ */
+const SHADOW_ROOT_ATTR = /shadowrootmode/gi;
+
+/**
+ * Best-effort WebRTC guard (decision QA7): CSP has no working control over WebRTC in Chromium, so
+ * an `html` artifact with scripts on could send data out in STUN/TURN packets. This script runs
+ * first in such a content frame. It locks the WebRTC and media globals to `undefined` (not
+ * configurable, so the page cannot put them back) and removes `navigator.mediaDevices` and the old
+ * `getUserMedia` names. A frame the page makes would get fresh globals (it is another opaque origin,
+ * so the page cannot reach into it, but its own scripts run), so the guard removes every nested
+ * frame, object and embed as soon as it is added (also in shadow roots), before its document loads.
+ * Known gap (kept as `it.fails` in artifactFrame.chromium.test.ts): `document.write` during load
+ * with the shadow root attribute split over two calls.
+ * Not a hard boundary: the Settings switch for scripts is off by default and warns when turned on.
+ */
+const WEBRTC_GUARD_JS = `(() => {
+  "use strict";
+  const G = ${JSON.stringify(ARTIFACT_WEBRTC_GLOBALS)};
+  const N = ["mediaDevices", "getUserMedia", "webkitGetUserMedia", "mozGetUserMedia"];
+  const lock = (o, k) => {
+    try { Object.defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); }
+    catch (e) { try { delete o[k]; } catch (x) { /* best effort */ } }
+  };
+  for (const k of G) lock(window, k);
+  for (const k of N) { lock(navigator, k); lock(Navigator.prototype, k); }
+  const FRAMES = "iframe, frame, object, embed, portal, fencedframe";
+  const watched = new WeakSet();
+  const watch = (root) => {
+    if (!root || watched.has(root)) return;
+    watched.add(root);
+    observer.observe(root, { childList: true, subtree: true });
+    drop(root);
+  };
+  const drop = (n) => {
+    if (!n || (n.nodeType !== 1 && n.nodeType !== 11)) return;
+    if (n.nodeType === 1 && n.matches(FRAMES)) return n.remove();
+    if (n.nodeType === 1 && n.shadowRoot) watch(n.shadowRoot);
+    for (const e of n.querySelectorAll("*")) {
+      if (e.matches(FRAMES)) e.remove();
+      else if (e.shadowRoot) watch(e.shadowRoot);
+    }
+  };
+  const observer = new MutationObserver((list) => { for (const r of list) for (const n of r.addedNodes) drop(n); });
+  const wrap = (o, k, f) => {
+    const old = o && o[k];
+    if (typeof old === "function") Object.defineProperty(o, k, { configurable: false, writable: false, value: f(old) });
+  };
+  wrap(Element.prototype, "attachShadow", (old) => function (o) {
+    const root = old.call(this, o);
+    watch(root);
+    return root;
+  });
+  // Shadow roots written as markup (declarative) are not seen in time: turn the attribute off.
+  const scrub = (s) => String(s).replace(${SHADOW_ROOT_ATTR}, "data-t3-off");
+  const scrubbing = (old) => function (...a) { return old.apply(this, a.map((s, i) => (i === 0 ? scrub(s) : s))); };
+  wrap(Element.prototype, "setHTMLUnsafe", scrubbing);
+  wrap(window.ShadowRoot && ShadowRoot.prototype, "setHTMLUnsafe", scrubbing);
+  wrap(Document, "parseHTMLUnsafe", scrubbing);
+  wrap(Document.prototype, "write", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
+  wrap(Document.prototype, "writeln", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
+  watch(document);
+})();`;
+const WEBRTC_GUARD = `<script>${WEBRTC_GUARD_JS}</script>`;
+
 /**
  * The shell script. Runs in the opaque-origin shell. Reads `render` messages from `window.parent`
  * only, checks their shape, builds the content frame (meta CSP first, base stylesheet with the
  * theme, then the content), sets its `sandbox` by `scripts` and sends `ready`, `beat` and `size`.
+ * With scripts on, the WebRTC guard (QA7) is the first script of the content frame.
  * Never navigates, never fetches, never sends content back.
  */
 export const ARTIFACT_FRAME_SCRIPT = `(() => {
@@ -170,6 +260,8 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
   const CSP_SCRIPTS = ${JSON.stringify(artifactContentCsp(true))};
   const CSP_NO_SCRIPTS = ${JSON.stringify(artifactContentCsp(false))};
   const SIZE_REPORTER = ${JSON.stringify(SIZE_REPORTER)};
+  const WEBRTC_GUARD = ${JSON.stringify(WEBRTC_GUARD)};
+  const SHADOW_ROOT_ATTR = ${SHADOW_ROOT_ATTR.toString()};
   const app = window.parent;
   let content = null;
   const post = (m) => {
@@ -206,11 +298,12 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
     const scripts = m.type === "html" && m.scripts === true;
     const doc = "<!doctype html><html><head>"
       + '<meta http-equiv="Content-Security-Policy" content="' + (scripts ? CSP_SCRIPTS : CSP_NO_SCRIPTS) + '">'
+      + (scripts ? WEBRTC_GUARD : "")
       + '<meta http-equiv="x-dns-prefetch-control" content="off">'
       + '<meta name="referrer" content="no-referrer">'
       + "<style>" + themeCss(m.theme) + "</style>"
       + (scripts ? SIZE_REPORTER : "")
-      + "</head><body>" + m.html + "</body></html>";
+      + "</head><body>" + (scripts ? m.html.replace(SHADOW_ROOT_ATTR, "data-t3-off") : m.html) + "</body></html>";
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", scripts ? "allow-scripts" : "");
     frame.setAttribute("allow", "");

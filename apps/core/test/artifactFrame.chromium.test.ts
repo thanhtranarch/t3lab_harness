@@ -190,21 +190,92 @@ describe.skipIf(!PLAYWRIGHT)("artifact frame in Chromium", () => {
     expect(hits).toEqual([]);
   }, 30_000);
 
-  // Known open gap, not covered by E.5.3: CSP has no working control over WebRTC in Chromium
-  // (webrtc 'block' is not enforced; tried), so a script can send STUN packets to any host. It.fails
-  // keeps the gap visible: when a fix lands, this test starts to fail and must become a plain it().
-  it.fails("blocks WebRTC (STUN) from an html artifact with scripts on", async () => {
-    hits.length = 0;
-    await open();
-    await render("html", `<script>(async () => {
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udpPort}" }] });
+  // CSP has no working control over WebRTC in Chromium (webrtc 'block' is not enforced; tried), so
+  // the shell puts a best-effort guard first in every content frame that runs scripts (QA7). Each
+  // case below sends an offer with a STUN server on the canary's UDP port.
+  const OFFER = (ctor: string) => `(async () => {
+      const pc = new ${ctor}({ iceServers: [{ urls: "stun:127.0.0.1:__UDP__" }] });
       pc.createDataChannel("x");
       await pc.setLocalDescription(await pc.createOffer());
-    })()</script>`, true);
+    })().catch((e) => top.postMessage({ probe: "rtc-error", text: String(e) }, "*"))`;
+  const webrtc = async (html: string) => {
+    hits.length = 0;
+    await open();
+    await render("html", html.replaceAll("__UDP__", String(udpPort)), true);
     await wait(3000);
-    console.log("[chromium] canary hits after WebRTC:", JSON.stringify(hits));
-    expect(hits).toEqual([]);
-  }, 15_000);
+    console.log("[chromium] canary hits after WebRTC:", JSON.stringify(hits), JSON.stringify(await probes()));
+    return hits.slice();
+  };
+
+  it("blocks WebRTC (STUN) from an html artifact with scripts on", async () => {
+    expect(await webrtc(`<script>${OFFER("RTCPeerConnection")}</script>`)).toEqual([]);
+    expect(await webrtc(`<script>${OFFER("webkitRTCPeerConnection")}</script>`)).toEqual([]);
+  }, 20_000);
+
+  it("blocks WebRTC from a frame the page makes and reaches through contentWindow", async () => {
+    expect(await webrtc(`<script>const f = document.createElement("iframe"); document.body.appendChild(f); const w = f.contentWindow; ${OFFER("w.RTCPeerConnection")}</script>`)).toEqual([]);
+  }, 20_000);
+
+  it("blocks WebRTC from a frame the page reaches through window[0]", async () => {
+    expect(await webrtc(`<script>document.body.insertAdjacentHTML("beforeend", "<iframe></iframe>"); const w = window[0]; ${OFFER("w.RTCPeerConnection")}</script>`)).toEqual([]);
+  }, 20_000);
+
+  it("blocks WebRTC from a script inside a nested srcdoc frame", async () => {
+    const inner = `top.postMessage({ probe: "nested-ran" }, "*"); ${OFFER("RTCPeerConnection")}`;
+    expect(await webrtc(`<script>const f = document.createElement("iframe"); f.srcdoc = "<scr" + "ipt>" + ${JSON.stringify(inner)} + "</scr" + "ipt>"; document.body.appendChild(f);</script>`)).toEqual([]);
+  }, 20_000);
+
+  const NESTED = `top.postMessage({ probe: "nested-ran" }, "*"); ${OFFER("RTCPeerConnection")}`.replaceAll('"', "&quot;");
+  const nestedFrame = `<iframe srcdoc="<script>${NESTED}</script>"></iframe>`;
+
+  it("blocks WebRTC from a nested srcdoc frame written in the markup", async () => {
+    expect(await webrtc(`<p>x</p>${nestedFrame}`)).toEqual([]);
+    expect((await probes()).some((p) => p.probe === "nested-ran")).toBe(false);
+  }, 20_000);
+
+  /** `nestedFrame` as a JS string literal that is safe inside an inline script. */
+  const FRAME_JS = JSON.stringify(nestedFrame).replaceAll("</", "<\\/");
+  const ran = async () => (await probes()).some((p) => p.probe === "nested-ran");
+
+  it("blocks WebRTC from a nested frame inside a shadow root (attachShadow, open and closed)", async () => {
+    for (const mode of ["open", "closed"]) {
+      expect(await webrtc(`<div id="h"></div><script>document.getElementById("h").attachShadow({ mode: "${mode}" }).innerHTML = ${FRAME_JS};</script>`)).toEqual([]);
+      expect(await ran()).toBe(false);
+    }
+  }, 20_000);
+
+  it("blocks WebRTC from a nested frame in a shadow root written in the markup (open and closed)", async () => {
+    for (const mode of ["open", "closed"]) {
+      expect(await webrtc(`<div><template ShadowRootMode="${mode}">${nestedFrame}</template></div>`)).toEqual([]);
+      expect(await ran()).toBe(false);
+    }
+  }, 20_000);
+
+  it("blocks WebRTC from a nested frame in a closed shadow root added with setHTMLUnsafe", async () => {
+    expect(await webrtc(`<div id="h"></div><script>const a = "shadowroot" + "mode"; document.getElementById("h").setHTMLUnsafe('<div><template ' + a + '="closed">' + ${FRAME_JS} + '</template></div>');</script>`)).toEqual([]);
+    expect(await ran()).toBe(false);
+  }, 20_000);
+
+  // Known gap of the best-effort guard: document.write while the page loads, with the attribute
+  // name split over two calls, gives a closed shadow root the guard cannot see into. When a fix
+  // lands this test fails and must become a plain it().
+  it.fails("blocks WebRTC from a closed shadow root written by document.write in two parts", async () => {
+    expect(await webrtc(`<script>document.write('<div><template shadowroot'); document.write('mode="closed">' + ${FRAME_JS} + '</template></div>');</script><p>after</p>`)).toEqual([]);
+  }, 20_000);
+
+  it("leaves no way to put the WebRTC globals back", async () => {
+    await open();
+    await render("html", `<script>
+      const r = {};
+      try { delete window.RTCPeerConnection; } catch (e) {}
+      try { Object.defineProperty(window, "RTCPeerConnection", { value: function () {} }); } catch (e) {}
+      r.pc = typeof RTCPeerConnection; r.dc = typeof RTCDataChannel; r.md = typeof navigator.mediaDevices; r.gum = typeof navigator.getUserMedia;
+      top.postMessage({ probe: "rtc-globals", r }, "*");
+    </script>`, true);
+    await page.waitForFunction(() => (window as unknown as { __log: { data: { probe?: string } }[] }).__log.some((m) => m.data?.probe === "rtc-globals"), null, { timeout: 5000 });
+    const r = (await probes()).find((p) => p.probe === "rtc-globals")!.r;
+    expect(r).toEqual({ pc: "undefined", dc: "undefined", md: "undefined", gum: "undefined" });
+  });
 
   it("blocks the content frame from navigating itself (location =, link click, meta refresh)", async () => {
     const C = `http://127.0.0.1:${canaryPort}`;
