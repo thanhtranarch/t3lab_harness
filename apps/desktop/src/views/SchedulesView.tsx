@@ -22,7 +22,7 @@ import { useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
 import { hostNames } from "./hostNames";
 import { Segmented } from "./Segmented";
-import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
+import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import {
   LIVE_DEBOUNCE_MS,
   MUTE_DAYS,
@@ -394,13 +394,13 @@ export function NeedsYouView(p: NeedsYouProps) {
       <ViewHeader
         title={t("sched.needsYou")}
         lead={t("sched.needsLead")}
-        actions={
+      />
+      <ViewTabs>
         <Segmented label={t("sched.needsYou")}>
           <button type="button" aria-pressed={p.show === "open"} onClick={() => p.onShow("open")}>{t("sched.showOpen")} <span className="t3-data">{p.counts.open}</span></button>
           <button type="button" aria-pressed={p.show === "closed"} onClick={() => p.onShow("closed")}>{t("sched.showClosed")} <span className="t3-data">{p.counts.closed}</span></button>
         </Segmented>
-        }
-      />
+      </ViewTabs>
       <ViewBody className="sched-needs">
       {p.notice}
       {p.loading && <p className="t3-muted hint">{t("common.loading")}</p>}

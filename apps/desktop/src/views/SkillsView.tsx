@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
 import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./LearningParts";
-import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
+import { ViewBody, ViewHeader, ViewShell, ViewSplit } from "./ViewShell";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -134,7 +134,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
       <ViewBody>
       {error && !flagged && <div className="run-error notice" role="alert">{error}</div>}
       <WaitingSkillProposals projectId={projectId} onApplied={load} />
-      <div className="skills-split">
+      <ViewSplit kind="list">
         <nav className="skills-list" aria-label={t("composer.skills")}>
           {(["project", "user", "built-in"] as SkillSource[]).map((src) => {
             const list = skills.filter((s) => s.source === src);
@@ -235,7 +235,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
             <p className="t3-muted">{t("skills.noSkills")}</p>
           )}
         </section>
-      </div>
+      </ViewSplit>
       </ViewBody>
     </ViewShell>
   );

@@ -1146,7 +1146,6 @@ body:has(.remote-pair) { overflow: auto; }
 .catalog-sources { margin-top: var(--t3-sp-4); }
 .subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
 .acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
-.skills-split { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--t3-sp-6); align-items: start; }
 .skills-list section + section { margin-top: var(--t3-sp-6); }
 .skills-list ul { list-style: none; margin: var(--t3-sp-3) 0 0; padding: 0; }
 .skills-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
@@ -1404,13 +1403,8 @@ body:has(.remote-pair) { overflow: auto; }
 .row-details > p { margin: var(--t3-sp-2) 0 0; max-width: 60ch; }
 .sect-grid h3 { margin: 0; }
 
-/* Memory: the memories and the chat context settings side by side on a wide window. */
-.mem-cols { display: grid; gap: 0 var(--t3-sp-9); align-items: start; }
-.mem-main { min-width: 0; }
-@media (min-width: 1280px) {
-  .memory-view .mem-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .mem-ctx > .section:first-child { margin-top: 0; }
-}
+/* Memory: the memories and the chat context settings side by side (ViewSplit). */
+.vs-split > .mem-ctx > .section:first-child { margin-top: 0; }
 
 /* The Turn on notice and the key form open right under their agent's row. */
 .agent-notice-row > td { padding-top: 0; }
@@ -1492,11 +1486,8 @@ body:has(.remote-pair) { overflow: auto; }
 .msgs--views > * { max-width: var(--chat-col); margin-inline: auto; }
 
 /* Improve: the profile and the search side by side on a wide window; cards fill their column. */
-.improve-cols { display: grid; gap: var(--t3-sp-6); align-items: start; margin-top: var(--t3-sp-6); }
-.improve-col { min-width: 0; }
 .improve-cols .improve-card { max-width: none; margin-bottom: 0; }
 .improve-cols .improve-card + .improve-card { margin-top: var(--t3-sp-6); }
-@media (min-width: 1280px) { .improve-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 
 /* The project breadcrumb in the title bar (views/ProjectBar.tsx): "T3Lab Harness › General ▾ · …\Riverside".
    Controls do not carry data-tauri-drag-region, so clicks on them never drag the window. */
@@ -2110,39 +2101,53 @@ span.side-section { display: block; }
 
 /* The view shell (views/ViewShell.tsx): the one layout of every rail view, so switching views moves
    nothing. A main tile: a header of fixed height (title 32 px, sub-line 20 px, actions at the
-   right), 16 px, then the content in one column of at most 1200 px; the tile is the one scroll
-   container and always keeps its scrollbar gutter. Two variants: a single column, or the side list
-   (sidebar width) beside the same tile. No view sets its own padding, column width or header. */
+   right), 16 px, an optional tab row (32 px, then 16 px), then the content in one column of at most
+   1200 px that starts at the tile's padding; the tile is the one scroll container and always keeps
+   its scrollbar gutter. Two variants: a single column, or the side list (sidebar width) beside the
+   same tile. No view sets its own padding, column width or header. */
 .vs { --vs-pad: var(--t3-sp-8); --vs-col: 1200px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--t3-gap-tile); min-width: 0; min-height: 0; }
 .vs[data-variant="side"] { grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); }
 .vs-side { display: flex; flex-direction: column; overflow: hidden; }
 .vs-side > .side-head { flex: none; box-sizing: border-box; height: 44px; }
 .vs-side > .side-body { flex: 1 1 0; min-height: 0; }
 .vs-main { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding: var(--vs-pad) var(--vs-pad) var(--t3-sp-10); }
-/* A single column starts where the column of a side-list view starts as soon as the window has the
-   room for it (about 1600 px), so the header and the content keep their x from view to view. */
-.vs[data-variant="single"] > .vs-main { padding-left: clamp(var(--vs-pad), calc(100% - var(--vs-col) - var(--vs-pad) - var(--vs-gutter, 15px)), calc(var(--side-w, 248px) + var(--t3-gap-tile) + var(--vs-pad))); }
 .vs-col { max-width: var(--vs-col); }
 .vs-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 32px 20px; gap: var(--t3-sp-2) var(--t3-sp-5); align-items: center; box-sizing: border-box; height: 56px; margin: 0 0 var(--t3-sp-6); }
 .vs-title { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vs-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-4); height: 32px; min-width: 0; white-space: nowrap; }
-.vs-actions .t3-tabs { border-bottom: 0; gap: var(--t3-sp-5); }
-.vs-actions .t3-tabs > button { padding: 5px 0 7px; white-space: nowrap; }
-.vs-actions .t3-tabs > button[aria-selected="true"]::after { bottom: 0; }
 .vs-sub { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: baseline; gap: var(--t3-sp-3); min-width: 0; height: 20px; margin: 0; line-height: 20px; white-space: nowrap; }
 .vs-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vs-sub .learn-more { flex: none; }
 .vs-more { max-width: 75ch; margin: calc(-1 * var(--t3-sp-3)) 0 var(--t3-sp-6); }
 .vs-more > p { margin: 0; }
 .vs-more > p + p { margin-top: var(--t3-sp-3); }
+/* The tab row: the tabs or the filter of the page, at the left, under the header in every view that has one. */
+.vs-tabs { display: flex; align-items: center; gap: var(--t3-sp-5); box-sizing: border-box; min-height: 32px; min-width: 0; margin: 0 0 var(--t3-sp-6); }
+.vs-tabs > .t3-tabs { flex: 1; flex-wrap: wrap; min-width: 0; gap: 0 var(--t3-sp-7); }
+.vs-tabs > .t3-tabs > button { box-sizing: border-box; height: 31px; padding: 0 0 2px; white-space: nowrap; }
+.vs-tabs > .t3-seg { flex: none; max-width: 100%; }
 .vs-main .vs-body > :first-child { margin-top: 0; }
+/* A two-column body (ViewSplit): one column until the content column has room for both. */
+.vs-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-7) var(--t3-sp-9); align-items: start; min-width: 0; }
+.vs-split > * { min-width: 0; }
+/* The window widths are the content column's: 800 px leaves a 673 px column (260 + 381), 1000 px an 873 px one; a side list takes 254 px more. */
+@media (min-width: 800px) { .vs[data-variant="single"] .vs-split--list { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (min-width: 1000px) {
+  .vs[data-variant="single"] .vs-split--aside { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .vs[data-variant="single"] .vs-split--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (min-width: 1060px) { .vs[data-variant="side"] .vs-split--list { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (min-width: 1260px) {
+  .vs[data-variant="side"] .vs-split--aside { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .vs[data-variant="side"] .vs-split--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
 .vs-empty { display: grid; place-items: center; align-content: center; text-align: center; min-height: 240px; padding: var(--t3-sp-9); }
 .vs-empty p { max-width: 60ch; margin: var(--t3-sp-4) auto 0; }
 .vs-side-toggle { display: none; }
 /* A viewer: the body takes the rest of the tile, edge to edge; the header keeps the place it has in a scrolling tile. */
 .vs-main--fill { overflow: hidden; scrollbar-gutter: auto; padding: var(--vs-pad) calc(var(--vs-pad) + var(--vs-gutter, 15px)) 0 var(--vs-pad); }
 .vs-main--fill > .vs-col { display: flex; flex-direction: column; height: 100%; max-width: none; }
-.vs-main--fill .vs-head, .vs-main--fill .vs-more { flex: none; width: 100%; max-width: var(--vs-col); }
+.vs-main--fill .vs-head, .vs-main--fill .vs-more, .vs-main--fill .vs-tabs { flex: none; width: 100%; max-width: var(--vs-col); }
 .vs-main--fill .vs-body { position: relative; display: grid; flex: 1; min-height: 0; margin: 0 calc(-1 * (var(--vs-pad) + var(--vs-gutter, 15px))) 0 calc(-1 * var(--vs-pad)); overflow: hidden; border-radius: 0 0 var(--t3-r-lg) var(--t3-r-lg); }
 .vs-main--fill .vs-empty { min-height: 0; }
 /* Under 860 px the side list hides; the button in the header lays it over the main tile. */

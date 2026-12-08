@@ -4,9 +4,10 @@ import { useIsoLayoutEffect } from "./ListDetail";
 
 /**
  * The one layout of every rail view (Chat is the workspace and keeps its own): a main tile with a
- * header of fixed height (title, one sub-line, actions at the right), then the content in one
- * column, in one scroll container whose scrollbar gutter is always there. Two variants: a single
- * column, or a side list of the sidebar width plus the same main tile. Below 860 px the side list
+ * header of fixed height (title, one sub-line, actions at the right), an optional tab row (the tabs
+ * or filter that switch what the page shows), then the content in one column, in one scroll
+ * container whose scrollbar gutter is always there. The column starts at the tile's padding in
+ * both variants: a single column, or a side list of the sidebar width plus the same main tile. Below 860 px the side list
  * hides and opens over the main tile from a button in the header, the same in every view.
  *
  * The numbers live in app.css (`.vs…`), so a view cannot set its own padding, width or header height.
@@ -42,7 +43,7 @@ export interface ViewMainProps {
   className?: string;
   /** A page kept mounted while another one shows (Connections and Settings keep their sections). */
   hidden?: boolean;
-  /** `<ViewHeader>` first, then `<ViewBody>`. */
+  /** `<ViewHeader>` first, then `<ViewTabs>` when the page has tabs, then `<ViewBody>`. */
   children: ReactNode;
 }
 
@@ -137,7 +138,7 @@ export interface ViewHeaderProps {
   lead?: string;
   /** The rest of the explanation, when the sub-line is rich text. */
   more?: ReactNode;
-  /** At the right of the title: buttons, a filter, tabs. One row. */
+  /** At the right of the title: the page's buttons (New skill, Mark all as seen). One row. Tabs and filters go in `<ViewTabs>`. */
   actions?: ReactNode;
 }
 
@@ -198,6 +199,24 @@ export function ViewHeader({ title, sub, lead, more, actions }: ViewHeaderProps)
       )}
     </>
   );
+}
+
+/**
+ * The tab row, directly under the header and at the same place in every view that has one: the
+ * tabs (`t3-tabs`) or the filter (`Segmented`) that switch what the body shows. Always visible, at
+ * the left of the column; buttons that act on the page stay in the header's actions.
+ */
+export function ViewTabs({ children }: { children: ReactNode }) {
+  return <div className="vs-tabs">{children}</div>;
+}
+
+/**
+ * A two-column body inside the content column, with one defined split per kind: `aside` (the main
+ * part and a narrower panel, 3 : 2), `even` (two equal parts) or `list` (a 260 px list and its
+ * detail). It falls to one column when the content column is too narrow for both.
+ */
+export function ViewSplit({ kind = "aside", className, children }: { kind?: "aside" | "even" | "list"; className?: string; children: ReactNode }) {
+  return <div className={`vs-split vs-split--${kind}${className ? ` ${className}` : ""}`}>{children}</div>;
 }
 
 /** The content under the header. In a `fill` shell it takes the rest of the tile, edge to edge. */
