@@ -314,12 +314,34 @@ pub fn keep_running_on_close(setting: KeepRunning, busy: Option<bool>) -> bool {
 /// Runs going in the Core, from the body of `/health?runs=1`: `activeRuns` as a count or a list.
 /// None when the field is not there.
 pub fn active_runs_from_health(body: &str) -> Option<usize> {
+    count_field(&health_json(body)?, "activeRuns")
+}
+
+/// Enabled schedules, from `schedules` in the body of `/health?runs=1` (roadmap/j-scheduled-checks.md
+/// J.3.8). 0 when the field is not there (a Core before schedules, or one without them).
+pub fn enabled_schedules_from_health(body: &str) -> usize {
+    health_json(body).and_then(|v| count_field(&v, "schedules")).unwrap_or(0)
+}
+
+/// Busy for "keep running while busy": a run is going, or a schedule is enabled (its timer lives in
+/// the Core, so closing the window hides to the tray). None when the Core does not report its runs.
+pub fn busy_from_health(body: &str) -> Option<bool> {
+    let runs = active_runs_from_health(body)?;
+    Some(runs > 0 || enabled_schedules_from_health(body) > 0)
+}
+
+/// The JSON object in a /health body (a chunked body has size lines around it).
+fn health_json(body: &str) -> Option<serde_json::Value> {
     let json = match (body.find('{'), body.rfind('}')) {
         (Some(a), Some(b)) if b > a => &body[a..=b],
         _ => return None,
     };
-    let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    match v.get("activeRuns")? {
+    serde_json::from_str(json).ok()
+}
+
+/// A field given as a count or a list.
+fn count_field(v: &serde_json::Value, key: &str) -> Option<usize> {
+    match v.get(key)? {
         serde_json::Value::Number(n) => n.as_u64().map(|n| n as usize),
         serde_json::Value::Array(a) => Some(a.len()),
         _ => None,
@@ -337,13 +359,13 @@ fn local_get(port: u16, path: &str, timeout: Duration) -> std::io::Result<String
     Ok(text.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default())
 }
 
-/// Whether runs are going: Some(false) when no Core is ready (nothing can run), None when the Core
-/// does not say.
+/// Whether runs are going or a schedule is enabled: Some(false) when no Core is ready (nothing can
+/// run), None when the Core does not say.
 fn core_busy(app: &AppHandle) -> Option<bool> {
     let status = app.state::<AppState>().status.lock().map(|s| s.clone()).ok()?;
     let CoreStatus::Ready { endpoint } = status else { return Some(false) };
     match local_get(endpoint.port, "/health?runs=1", Duration::from_secs(2)) {
-        Ok(body) => active_runs_from_health(&body).map(|n| n > 0),
+        Ok(body) => busy_from_health(&body),
         Err(_) => Some(false),
     }
 }
@@ -612,6 +634,20 @@ mod tests {
         assert_eq!(active_runs_from_health(r#"{"ok":true,"activeRuns":[{"runId":"a"}]}"#), Some(1));
         assert_eq!(active_runs_from_health("2b\r\n{\"ok\":true,\"activeRuns\":0}\r\n0\r\n\r\n"), Some(0));
         assert_eq!(active_runs_from_health(""), None);
+    }
+
+    #[test]
+    fn an_enabled_schedule_keeps_the_app_in_the_tray() {
+        assert_eq!(enabled_schedules_from_health(r#"{"ok":true,"activeRuns":0}"#), 0);
+        assert_eq!(enabled_schedules_from_health(r#"{"ok":true,"activeRuns":0,"schedules":2}"#), 2);
+        assert_eq!(busy_from_health(r#"{"ok":true,"activeRuns":0,"schedules":1}"#), Some(true));
+        assert_eq!(busy_from_health(r#"{"ok":true,"activeRuns":0,"schedules":0}"#), Some(false));
+        assert_eq!(busy_from_health(r#"{"ok":true,"activeRuns":1,"schedules":0}"#), Some(true));
+        // An older Core without the field: runs alone decide.
+        assert_eq!(busy_from_health(r#"{"ok":true,"activeRuns":0}"#), Some(false));
+        // No activeRuns: the Core does not say, which counts as busy (keep_running_on_close).
+        assert_eq!(busy_from_health(r#"{"ok":true,"schedules":3}"#), None);
+        assert_eq!(busy_from_health("2b\r\n{\"ok\":true,\"activeRuns\":0,\"schedules\":1}\r\n0\r\n\r\n"), Some(true));
     }
 
     #[test]

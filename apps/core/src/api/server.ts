@@ -52,6 +52,7 @@ import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./no
 import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
 import type { WebConnectorService } from "../web/service.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
+import { SchedulesRpcError, isSchedulesRpc, schedulesRpc, type SchedulesDeps } from "./schedulesRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
 import { CliPathError, type CliPathService } from "../clients/cliPath.js";
@@ -130,6 +131,8 @@ export interface ServerDeps {
   artifacts?: ArtifactService;
   /** Posting to a Microsoft Teams channel (notify.teams.*). */
   notify?: NotifyService;
+  /** Scheduled checks (schedules.*, questions.list; J.3.11). Schedules: UI token only; questions.list also for a device with approve. */
+  schedules?: SchedulesDeps;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -286,6 +289,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "network.get", "network.set", "network.test",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
   "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  // Scheduled checks (J.3.11): making, changing, deleting, starting and reading them is the person at the desktop's.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: editing them and making their agents (a device with read may list them).
@@ -473,7 +478,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (path === "/health") {
       // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
       // "keep running while runs go" on window close.
-      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service.enabledCount() } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
@@ -864,6 +870,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await webConnectorRpc({ ...(d.webConnector ? { webConnector: d.webConnector } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof WebConnectorRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isSchedulesRpc(method)) {
+        try {
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
