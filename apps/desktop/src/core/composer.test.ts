@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Skill } from "@t3lab/protocol";
-import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, slashSkill, UPLOAD_ACCEPT, uploadKind, uploadRefusal } from "./composer";
+import type { MentionSuggestion, Skill } from "@t3lab/protocol";
+import { COMMANDS, addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, slashSkill, UPLOAD_ACCEPT, uploadKind, uploadRefusal } from "./composer";
 
 describe("trigger detection", () => {
   it("opens commands only for / at the start, before a space", () => {
@@ -31,7 +31,7 @@ describe("commands", () => {
   it("filters by prefix first, then by contained text", () => {
     expect(filterCommands("").map((c) => c.name)).toEqual(COMMANDS.map((c) => c.name));
     expect(filterCommands("s").map((c) => c.name)).toEqual(["search", "stop"]);
-    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "pipeline", "parallel", "help"]);
+    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "pipeline", "parallel", "team", "help"]);
     expect(filterCommands("zzz")).toEqual([]);
   });
 
@@ -150,5 +150,52 @@ describe("slash skills (as in Claude Code)", () => {
     expect(slashSkill("/search doors", skills)).toBeUndefined();
     expect(slashSkill("please /door-check", skills)).toBeUndefined();
     expect(slashSkill("/unknown", skills)).toBeUndefined();
+  });
+});
+
+describe("/team and the @ groups (agent teams)", () => {
+  const teams = [{ id: "team-bim", name: "BIM coordination" }, { id: "t2", name: "Review crew" }, { id: "t3", name: "Review board" }];
+  it("/team is a command with a name argument, found by parseCommand", () => {
+    expect(COMMANDS.find((c) => c.name === "team")).toMatchObject({ arg: "<name>", summary: "tchat.cmdTeam" });
+    expect(parseCommand("/team BIM")).toMatchObject({ command: { name: "team" }, arg: "BIM" });
+    expect(parseCommand("/team")).toMatchObject({ arg: "" });
+    expect(filterCommands("te").map((c) => c.name)).toContain("team");
+  });
+  it("resolveTeam: exact name or id, then a prefix, then a part; an unclear name is not guessed", () => {
+    expect(resolveTeam(teams, "bim coordination")).toEqual({ team: teams[0] });
+    expect(resolveTeam(teams, "team-bim")).toEqual({ team: teams[0] });
+    expect(resolveTeam(teams, "bim")).toEqual({ team: teams[0] });
+    expect(resolveTeam(teams, "crew")).toEqual({ team: teams[1] });
+    expect(resolveTeam(teams, "review")).toEqual({ error: "ambiguous", matches: [teams[1], teams[2]] });
+    expect(resolveTeam(teams, "zzz")).toEqual({ error: "none" });
+    expect(resolveTeam(teams, "  ")).toEqual({ error: "none" });
+  });
+  it("asks the Core for Agents in a team chat and for Teams in another chat", () => {
+    expect(mentionKinds(true)).toEqual(["file", "knowledge", "agent"]);
+    expect(mentionKinds(false)).toEqual(["file", "knowledge", "team"]);
+  });
+  const file: MentionSuggestion = { kind: "file", path: "a.md", name: "a.md", format: "text" };
+  const agent = (agentId: string): MentionSuggestion => ({ kind: "agent", agentId, name: agentId.toUpperCase(), ready: true });
+  const team: MentionSuggestion = { kind: "team", teamId: "t", name: "BIM", leadName: "Assistant", members: 3, usable: true };
+  const members = [{ agentId: "native", role: "Coordinator", state: "idle" as const }, { agentId: "clash", role: "Clash", state: "running" as const }, { agentId: "naming", role: "Naming", state: "offline" as const }];
+  it("a team chat offers its members (not the lead) with role and readiness, after files; never teams", () => {
+    const rows = mentionRows([team, agent("naming"), agent("native"), file, agent("clash"), agent("other")], { leadAgentId: "native", members });
+    expect(rows.map((r) => r.kind)).toEqual(["file", "agent", "agent"]);
+    expect(rows.slice(1)).toEqual([{ kind: "agent", agentId: "naming", name: "NAMING", role: "Naming", ready: false }, { kind: "agent", agentId: "clash", name: "CLASH", role: "Clash", ready: true }]);
+  });
+  it("another chat offers teams after files and knowledge, and no agents", () => {
+    expect(mentionRows([team, agent("clash"), file]).map((r) => r.kind)).toEqual(["file", "team"]);
+  });
+  it("what a pick does: attach a file, address a member, join a team", () => {
+    expect(mentionAction(file)).toEqual({ type: "attach", ref: { kind: "file", path: "a.md" } });
+    expect(mentionAction(agent("clash"))).toEqual({ type: "member", agentId: "clash", name: "CLASH", ready: true });
+    expect(mentionAction(team)).toEqual({ type: "team", teamId: "t", name: "BIM" });
+  });
+  it("addressedMember finds the first @name that is a member, with spaces written as hyphens", () => {
+    const m = [{ agentId: "clash", name: "Clash" }, { agentId: "naming", name: "Naming and standards" }];
+    expect(addressedMember("@Clash please check level 2", m)).toBe("clash");
+    expect(addressedMember("ask @naming-and-standards about it", m)).toBe("naming");
+    expect(addressedMember("mail me@clash.com", m)).toBeUndefined();
+    expect(addressedMember("no mention", m)).toBeUndefined();
   });
 });

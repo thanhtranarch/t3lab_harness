@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type WebPendingRequest } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -92,6 +92,8 @@ export class CoreClient {
   private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
   /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
   private readonly inboxListeners = new Set<(e: BusEvent) => void>();
+  /** Team chat status pushes ({ type: "team" }), sent after teamChat.status was called on this socket (N02d). */
+  private readonly teamListeners = new Set<(s: TeamChatStatus) => void>();
   private readonly lastSeq = new Map<string, number>();
   /** Chats the server pushes events for (the Chat view's subscribe and/or watchers). */
   private readonly subscribed = new Set<string>();
@@ -338,6 +340,12 @@ export class CoreClient {
     return () => this.inboxListeners.delete(cb);
   }
 
+  /** A team chat's status after it changed. The Core starts pushing once teamChat.status has been called on the socket (again after a reconnect). */
+  onTeam(cb: (s: TeamChatStatus) => void): () => void {
+    this.teamListeners.add(cb);
+    return () => this.teamListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -373,6 +381,10 @@ export class CoreClient {
       }
       if (m.type === "webConnector") {
         for (const cb of this.webListeners) cb(m.pending);
+        return;
+      }
+      if (m.type === "team") {
+        for (const cb of this.teamListeners) cb(m.status);
         return;
       }
       if (m.type === "inbox") {

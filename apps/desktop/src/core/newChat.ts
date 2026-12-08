@@ -8,9 +8,9 @@ import type { CoreClient } from "./client";
  */
 export async function createChat(
   core: Pick<CoreClient, "call" | "subscribe">,
-  o: { projectId?: string | undefined; mode?: PermissionMode | undefined; onMode?: (s: Results["permissions.setMode"]) => void; onCreated?: (c: Conversation) => void },
+  o: { projectId?: string | undefined; /** Start it as a team chat (agent teams). */ teamId?: string | undefined; mode?: PermissionMode | undefined; onMode?: (s: Results["permissions.setMode"]) => void; onCreated?: (c: Conversation) => void },
 ): Promise<Conversation> {
-  const c = await core.call("conversation.create", o.projectId ? { projectId: o.projectId } : {});
+  const c = await core.call("conversation.create", { ...(o.projectId ? { projectId: o.projectId } : {}), ...(o.teamId ? { teamId: o.teamId } : {}) });
   o.onCreated?.(c);
   if (o.mode) o.onMode?.(await core.call("permissions.setMode", { mode: o.mode, conversationId: c.id }));
   await core.subscribe(c.id);
