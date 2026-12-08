@@ -48,6 +48,7 @@ import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type Disciplines
 import { AgentTeamsRpcError, NOT_BUILT_MESSAGE, agentTeamsRpc, isAgentTeamsRpc } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
 import type { DisciplineStore } from "../disciplines/store.js";
+import type { AgentTeamService } from "../agentTeams/service.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
 import { ArtifactFrameCanary, noteArtifactFrameRequest, serveArtifactFrame } from "../artifacts/framePage.js";
@@ -218,6 +219,8 @@ export interface ServerDeps {
   presets?: { store: AgentPresetStore; make: (p: AgentPreset) => PresetAgent; agents: AgentRegistry };
   /** Discipline profiles (disciplines.json). Edits and "make agents" are UI token only; a device with read may list. */
   disciplines?: DisciplineStore;
+  /** Agent teams (agent-teams.json, roadmap/n-agent-teams-plan.md N01b). Edits are UI token only; a device with send may list. */
+  agentTeams?: AgentTeamService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -377,18 +380,21 @@ async function savePreset(d: ServerDeps, given: AgentPreset | Omit<AgentPreset, 
   return { preset, agent: d.hub?.describe(ps.agents.describe(agent.descriptor)) ?? ps.agents.describe(agent.descriptor) };
 }
 
+/** The model ids of an account's live list; undefined when there is no such account. */
+async function liveModels(d: ServerDeps, accountId: string): Promise<string[] | undefined> {
+  const a = d.providers.get(accountId);
+  if (!a || !d.providers.account(accountId)) return undefined;
+  const models = await a.listModels();
+  d.context?.rememberModels(accountId, models);
+  return models.map((m) => m.id);
+}
+
 /** The discipline RPCs' view of this Core: the profiles, live model lists and the preset store. */
 function disciplinesOf(d: ServerDeps): DisciplinesService | undefined {
   if (!d.disciplines) return undefined;
   return {
     store: d.disciplines,
-    models: async (accountId) => {
-      const a = d.providers.get(accountId);
-      if (!a || !d.providers.account(accountId)) return undefined;
-      const models = await a.listModels();
-      d.context?.rememberModels(accountId, models);
-      return models.map((m) => m.id);
-    },
+    models: (accountId) => liveModels(d, accountId),
     getPreset: (id) => d.presets?.store.get(id),
     savePreset: async (p) => (await savePreset(d, p, { create: true })).preset,
   };
@@ -917,7 +923,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (isAgentTeamsRpc(method) || isPlannerRpc(method)) {
         // Agent teams and planner sessions (roadmap/n-agent-teams-plan.md NP.1.1): their own files.
         try {
-          return await (isPlannerRpc(method) ? plannerRpc({}, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc({}, method, p as unknown as Record<string, unknown>, life.signal));
+          return await (isPlannerRpc(method) ? plannerRpc({}, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc({ ...(d.agentTeams ? { service: d.agentTeams } : {}), template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset }, allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal));
         } catch (err) {
           if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
