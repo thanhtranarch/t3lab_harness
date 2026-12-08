@@ -33,6 +33,7 @@ Read this page first. Open another file only when you need it.
 | [j-scheduled-checks.md](j-scheduled-checks.md) | Appendix J — scheduled model checks that leave questions in one list (T34), cards J01–J08 (J.6) |
 | [m-app-features.md](m-app-features.md) | Appendix M — app features and UI after all waves: Inbox, BCF import, project file, prompt links, fixes, UI review (F01–F04, U01–U04) |
 | [n-agent-teams.md](n-agent-teams.md) | Appendix N — agent teams: team map with a lead, lead runs the team, planner session, grid view (N01–N04) |
+| [n-agent-teams-plan.md](n-agent-teams-plan.md) | Appendix N plan (NP) — build-ready design for N01–N04: routes (RPC, events, Hub tools, UI), flows and state machines, data model, safety rules, build tasks N01a–N04e with model tiers, open questions |
 | [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
