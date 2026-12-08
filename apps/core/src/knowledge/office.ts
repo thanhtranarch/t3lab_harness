@@ -11,6 +11,7 @@
  */
 import { inflateRawSync } from "node:zlib";
 import type { ChunkSettings } from "@t3lab/protocol";
+import { decodeEntities, scanXmlDoc } from "../util/xmlScan.js";
 import { chunkUnits, headingLevel, type Chunk, type Unit } from "./chunk.js";
 
 /** Largest unpacked part read from an office file, and the total; protects against ZIP bombs. */
@@ -108,36 +109,33 @@ export interface XmlTag {
   attrs: Record<string, string>;
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-export function decodeEntities(s: string): string {
-  if (!s.includes("&")) return s;
-  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (m, e: string) => {
-    if (e[0] === "#") {
-      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
-    }
-    return ENTITIES[e.toLowerCase()] ?? m;
-  });
-}
+export { decodeEntities };
 
 /** Calls `onTag` for each tag and `onText` for text between tags, in document order. Local names only. */
 export function scanXml(xml: string, onTag: (t: XmlTag) => void, onText: (text: string) => void): void {
-  const re = /<(\/?)([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)([^>]*?)(\/?)>|<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![^>]*>/g;
-  let at = 0;
-  for (const m of xml.matchAll(re)) {
-    if (m.index > at) onText(decodeEntities(xml.slice(at, m.index)));
-    at = m.index + m[0].length;
-    if (m[6] !== undefined) {
-      onText(m[6]);
-      continue;
-    }
-    if (!m[3]) continue;
-    const attrs: Record<string, string> = {};
-    for (const a of (m[4] ?? "").matchAll(/([\w.-]+:)?([\w.-]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) attrs[a[2]!] = decodeEntities(a[4] ?? a[5] ?? "");
-    onTag({ name: m[3], close: m[1] === "/", selfClose: m[5] === "/", attrs });
-  }
-  if (at < xml.length) onText(decodeEntities(xml.slice(at)));
+  // One tag object is reused: callers read it inside the callback and never keep it.
+  const tag: XmlTag = { name: "", close: false, selfClose: false, attrs: {} };
+  scanXmlDoc(
+    xml,
+    {
+      open(name, attrs, selfClose) {
+        tag.name = name;
+        tag.close = false;
+        tag.selfClose = selfClose;
+        tag.attrs = attrs;
+        onTag(tag);
+      },
+      close(name) {
+        tag.name = name;
+        tag.close = true;
+        tag.selfClose = false;
+        tag.attrs = {};
+        onTag(tag);
+      },
+      text: onText,
+    },
+    { stripPrefix: true },
+  );
 }
 
 /* ── DOCX ── */
@@ -279,20 +277,39 @@ export function markdownTable(header: string[], rows: string[][]): string {
   return [line(header), `|${" --- |".repeat(w)}`, ...rows.map(line)].join("\n");
 }
 
-/** Row groups of a table, each a Markdown table with the header, at most `maxChars` long. */
+/**
+ * Row groups of a table, each a Markdown table with the header, at most `maxChars` long.
+ * The length of a group is worked out from cell lengths, so a group is built once and a row is
+ * looked at once (the text of a group is not rebuilt for every row that is added).
+ */
 export function tableGroups(header: string[], rows: string[][], maxChars: number): { text: string; from: number; to: number }[] {
   const out: { text: string; from: number; to: number }[] = [];
+  const sum = (r: string[]) => {
+    let t = 0;
+    for (const c of r) t += cellText(c).length;
+    return t;
+  };
+  const headSum = sum(header);
+  // "| a | b |" is 4 + cells + 3 per gap; the rule line is "|" + " --- |" per column; lines are joined by "\n".
+  const lineLen = (w: number, cells: number) => (w === 0 ? 4 : 4 + cells + 3 * (w - 1));
   let from = 0;
   while (from < rows.length || (from === 0 && !rows.length)) {
     let to = from;
-    let text = markdownTable(header, rows.slice(from, from + 1));
+    let w = Math.max(header.length, rows[from]?.length ?? 0);
+    let cells = rows[from] ? sum(rows[from]!) : 0;
+    let count = rows[from] ? 1 : 0;
+    const total = (width: number, rowCells: number, n: number) => lineLen(width, headSum) + 1 + 1 + 6 * width + n * (1 + lineLen(width, 0)) + rowCells;
     while (to + 1 < rows.length) {
-      const next = markdownTable(header, rows.slice(from, to + 2));
-      if (next.length > maxChars) break;
-      text = next;
+      const r = rows[to + 1]!;
+      const w2 = Math.max(w, r.length);
+      const rc = sum(r);
+      if (total(w2, cells + rc, count + 1) > maxChars) break;
+      w = w2;
+      cells += rc;
+      count++;
       to++;
     }
-    out.push({ text: text.slice(0, maxChars), from, to });
+    out.push({ text: markdownTable(header, rows.slice(from, to + 1)).slice(0, maxChars), from, to });
     from = to + 1;
     if (!rows.length) break;
   }

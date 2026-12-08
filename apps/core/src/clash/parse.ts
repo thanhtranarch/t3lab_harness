@@ -102,50 +102,77 @@ function xmlDate(n: XmlNode | undefined): string | undefined {
   return `${p("year", 4)}-${p("month")}-${p("day")}T${p("hour")}:${p("minute")}:${p("second")}`;
 }
 
+interface TestState {
+  name: string;
+  node: XmlNode;
+  count: number;
+  capped: boolean;
+}
+
 export function parseNavisworksXml(text: string): ParsedReport {
-  const doc = parseXml(text);
+  const warnings: string[] = [];
+  const clashes: Clash[] = [];
+  // Tests in document order. Each clashresult is turned into a Clash when its end tag is read and
+  // taken out of the tree, so a report with tens of thousands of clashes never sits in memory as one tree.
+  const tests = new Map<XmlNode, TestState>();
+  const convert = (r: XmlNode, t: TestState) => {
+    t.count++;
+    if (clashes.length >= MAX_CLASHES) {
+      if (!t.capped) warnings.push(`Only the first ${MAX_CLASHES} clashes were read.`);
+      t.capped = true;
+      return;
+    }
+    const name = t.name;
+    const objs = descendants(r, "clashobject");
+    if (objs.length < 2) warnings.push(`${name} / ${r.attrs.name ?? "?"}: ${objs.length} clash object(s) instead of 2.`);
+    const pos = descendants(child(r, "clashpoint") ?? r, "pos3f")[0];
+    const point = pos ? ([num(pos.attrs.x), num(pos.attrs.y), num(pos.attrs.z)] as const) : undefined;
+    const clashName = r.attrs.name || `Clash${clashes.length + 1}`;
+    const distance = num(r.attrs.distance);
+    const description = allText(child(r, "description"));
+    const found = xmlDate(child(r, "createddate"));
+    clashes.push({
+      id: `${name}/${clashName}`,
+      test: name,
+      name: clashName,
+      ...(r.attrs.guid ? { guid: r.attrs.guid } : {}),
+      status: clashStatus(r.attrs.status ?? allText(child(r, "resultstatus"))),
+      ...(distance !== undefined ? { distance } : {}),
+      ...(description ? { description } : {}),
+      ...splitGrid(allText(child(r, "gridlocation"))),
+      ...(point && point.every((v) => v !== undefined) ? { point: point as unknown as [number, number, number] } : {}),
+      ...(found ? { found } : {}),
+      a: objs[0] ? xmlElement(objs[0]) : {},
+      b: objs[1] ? xmlElement(objs[1]) : {},
+    });
+  };
+  const doc = parseXml(text, false, {
+    open(node) {
+      if (node.name === "clashtest") tests.set(node, { name: node.attrs.name || `Test ${tests.size + 1}`, node, count: 0, capped: false });
+    },
+    close(node, ancestors) {
+      if (node.name !== "clashresult") return false;
+      for (let k = ancestors.length - 1; k >= 0; k--) {
+        const t = tests.get(ancestors[k]!);
+        if (t) {
+          convert(node, t);
+          return true;
+        }
+      }
+      return false;
+    },
+  });
   const exchange = child(doc, "exchange");
   if (!exchange) throw new Error("This is not a Navisworks clash report: there is no <exchange> element.");
-  const warnings: string[] = [];
-  const tests: ClashTestSummary[] = [];
-  const clashes: Clash[] = [];
+  // Results whose end tag was missing are still in the tree: read them now.
+  for (const t of tests.values()) for (const r of descendants(t.node, "clashresult")) convert(r, t);
   const units = exchange.attrs.units ?? child(exchange, "batchtest")?.attrs.units;
-  for (const test of descendants(exchange, "clashtest")) {
-    const name = test.attrs.name || `Test ${tests.length + 1}`;
-    const results = descendants(test, "clashresult");
-    const tol = num(test.attrs.tolerance);
-    tests.push({ name, count: results.length, ...(test.attrs.test_type ? { type: test.attrs.test_type } : {}), ...(tol !== undefined ? { tolerance: tol } : {}) });
-    for (const r of results) {
-      if (clashes.length >= MAX_CLASHES) {
-        warnings.push(`Only the first ${MAX_CLASHES} clashes were read.`);
-        break;
-      }
-      const objs = descendants(r, "clashobject");
-      if (objs.length < 2) warnings.push(`${name} / ${r.attrs.name ?? "?"}: ${objs.length} clash object(s) instead of 2.`);
-      const pos = descendants(child(r, "clashpoint") ?? r, "pos3f")[0];
-      const point = pos ? ([num(pos.attrs.x), num(pos.attrs.y), num(pos.attrs.z)] as const) : undefined;
-      const clashName = r.attrs.name || `Clash${clashes.length + 1}`;
-      const distance = num(r.attrs.distance);
-      const description = allText(child(r, "description"));
-      const found = xmlDate(child(r, "createddate"));
-      clashes.push({
-        id: `${name}/${clashName}`,
-        test: name,
-        name: clashName,
-        ...(r.attrs.guid ? { guid: r.attrs.guid } : {}),
-        status: clashStatus(r.attrs.status ?? allText(child(r, "resultstatus"))),
-        ...(distance !== undefined ? { distance } : {}),
-        ...(description ? { description } : {}),
-        ...splitGrid(allText(child(r, "gridlocation"))),
-        ...(point && point.every((v) => v !== undefined) ? { point: point as unknown as [number, number, number] } : {}),
-        ...(found ? { found } : {}),
-        a: objs[0] ? xmlElement(objs[0]) : {},
-        b: objs[1] ? xmlElement(objs[1]) : {},
-      });
-    }
-  }
-  if (!tests.length) warnings.push("The report has no clash tests.");
-  return { format: "navisworks-xml", ...(units ? { units } : {}), tests, clashes, warnings };
+  const summaries: ClashTestSummary[] = [...tests.values()].map((t) => {
+    const tol = num(t.node.attrs.tolerance);
+    return { name: t.name, count: t.count, ...(t.node.attrs.test_type ? { type: t.node.attrs.test_type } : {}), ...(tol !== undefined ? { tolerance: tol } : {}) };
+  });
+  if (!summaries.length) warnings.push("The report has no clash tests.");
+  return { format: "navisworks-xml", ...(units ? { units } : {}), tests: summaries, clashes, warnings };
 }
 
 // ---------------------------------------------------------------------------------------------
