@@ -74,6 +74,10 @@ describe("this repo", () => {
     assert.equal(by("qrcode-generator")?.license, "MIT");
     assert.ok(by("web-ifc").parts.includes("UI"));
     assert.ok(by("ws").parts.includes("Core"));
+    assert.equal(by("mermaid")?.license, "MIT"); // served to the artifact frame (A11)
+    assert.ok(by("mermaid").parts.includes("Core"));
+    assert.equal(by("khroma")?.license, "MIT"); // from npmLicenses: its package.json has no licence field
+    assert.ok(by("khroma").texts.length > 0);
     assert.match(by("Noto Sans (Latin + Vietnamese subset, PDF reports)").texts[0].text, /SIL OPEN FONT LICENSE Version 1\.1/);
     const d = (n) => c.downloaded.find((x) => x.name === n);
     assert.equal(d("ifcopenshell").license, "LGPL-3.0-or-later");

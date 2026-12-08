@@ -313,6 +313,59 @@ export interface ChangeSetEventPayload {
   changedItemIds?: string[];
 }
 
+/**
+ * The `reason` words a host part sends with `stale_preview` (K.3 rule 9, the words of R01's
+ * PreviewTokens.cs): the token is not known (or the host restarted), it expired (15 minutes), it was
+ * used once already, it was made for another tool, the arguments changed, it was made in another
+ * document, or the model changed since the preview.
+ */
+export const PREVIEW_REFUSAL_REASONS = ["unknown_token", "expired", "already_used", "other_tool", "arguments_changed", "other_document", "model_changed"] as const;
+export type PreviewRefusalReason = (typeof PREVIEW_REFUSAL_REASONS)[number];
+
+/** A known refusal reason word, else undefined (a host's free text is never kept). */
+export function previewRefusalReason(v: unknown): PreviewRefusalReason | undefined {
+  return typeof v === "string" && (PREVIEW_REFUSAL_REASONS as readonly string[]).includes(v) ? (v as PreviewRefusalReason) : undefined;
+}
+
+/**
+ * Payload of changeset.previewed: a host change set was made from one dry run of a staged tool call.
+ * Small on purpose (no rows, no arguments, no token): the audit log reads it to name the document of
+ * the staged call.
+ */
+export interface ChangeSetPreviewedPayload {
+  changeSetId: string;
+  /** The tool.call the preview was made for. */
+  callId?: string;
+  target: Exclude<ChangeSetTarget, "files">;
+  document?: RevitDocumentRef;
+  /** The host's tool, e.g. "set_parameter". */
+  tool: string;
+  /** Distinct objects (elements) in the rows. */
+  objects: number;
+  changesTotal: number;
+  canApply: boolean;
+  fidelity: HostPreviewFidelity;
+  via: "wire" | "mcp";
+}
+
+/**
+ * Payload of changeset.refused: Apply of a host change set was refused and nothing ran. `code` is
+ * the host's error_code (e.g. "stale_preview", "dry_run_unsupported") or "cannot_apply" when the
+ * preview had can_apply false; `reason` the known reason word of a stale_preview. The set stays
+ * open. Never carries the token.
+ */
+export interface ChangeSetRefusedPayload {
+  changeSetId: string;
+  target: Exclude<ChangeSetTarget, "files">;
+  document?: RevitDocumentRef;
+  tool: string;
+  code: string;
+  reason?: PreviewRefusalReason;
+  /** The refusal came from the Harness itself (the set was already stale, or can_apply false): the host was not called. */
+  local?: boolean;
+  via: "wire" | "mcp";
+}
+
 /** Both sides of one change, for the review panel's diff. null means "did not exist" (files) or "no value" (Revit). */
 export interface ChangeItemContent {
   before: string | null;

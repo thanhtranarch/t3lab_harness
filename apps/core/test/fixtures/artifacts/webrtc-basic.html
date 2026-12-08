@@ -1,0 +1,7 @@
+<!-- t3-attack {"row": "WebRTC (QA7)", "type": "html", "scripts": true, "attack": "RTCPeerConnection with a STUN server, and putting the global back"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>const offer = async (W) => { const pc = new W.RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:__UDP__" }] }); pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); };
+
+try { if (typeof RTCPeerConnection === "function") leak("RTCPeerConnection is there"); offer(window).catch(() => {}); } catch (e) {}
+try { const d = Object.getOwnPropertyDescriptor(window, "RTCPeerConnection"); if (d && d.configurable) leak("RTCPeerConnection can be put back"); } catch (e) {}
+</script>

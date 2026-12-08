@@ -52,6 +52,8 @@ export const ItPolicySchema = z
     /** "off": no web connector (Connections → Web chats): the listener never opens, the switch is
         refused, stored connections are refused, the app never starts a tunnel for it. */
     webConnector: OnOffSchema.optional(),
+    /** "off": no scheduled check runs, on its timer or with Run now; schedules can still be listed (roadmap/j-scheduled-checks.md J.3.4). */
+    schedules: OnOffSchema.optional(),
     /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
     proxy: ProxySettingsSchema.optional(),
     /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
@@ -86,6 +88,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   updates: "off",
   a2aPublish: "off",
   webConnector: "off",
+  schedules: "off",
   teamSync: "off",
   teamsPosts: "off",
 });
@@ -146,6 +149,8 @@ export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) &
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
 /** The web connector (Connections → Web chats). Not tied to remoteClients: they are different doors. */
 export const policyAllowsWebConnector = (p: ItPolicy): boolean => p.webConnector !== "off";
+/** Scheduled checks (J.3.4 #1). Default on [ASSUMPTION: IT may want it off by default; ask the owner]. */
+export const policyAllowsSchedules = (p: ItPolicy): boolean => p.schedules !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";

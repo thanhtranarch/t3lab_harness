@@ -1,4 +1,7 @@
+import { createReadStream, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { ARTIFACT_FRAME_ROUTE } from "@t3lab/protocol";
 
 /**
@@ -16,8 +19,50 @@ import { ARTIFACT_FRAME_ROUTE } from "@t3lab/protocol";
  * navigating itself).
  */
 
-/** Script of the shell. A11 adds `mermaid.js` and A13 the canary route under the same prefix. */
+/** Script of the shell. A13 adds the canary route under the same prefix. */
 export const ARTIFACT_FRAME_SCRIPT_ROUTE = `${ARTIFACT_FRAME_ROUTE}/shell.js`;
+/** The Mermaid browser bundle (A11). The shell loads it only for a `mermaid` render. */
+export const ARTIFACT_FRAME_MERMAID_ROUTE = `${ARTIFACT_FRAME_ROUTE}/mermaid.js`;
+/** File name of the Mermaid bundle next to the packaged Core (scripts/package-resources.mjs copies it). */
+export const MERMAID_BUNDLE_FILE = "mermaid.min.js";
+
+/**
+ * Where the Mermaid browser bundle is: next to the bundled Core (`resources/core/mermaid.min.js`),
+ * else the `mermaid` package in node_modules (dev and tests). `undefined` when neither exists.
+ */
+export function mermaidBundlePath(): string | undefined {
+  const candidates: (() => string)[] = [
+    () => fileURLToPath(new URL(`./${MERMAID_BUNDLE_FILE}`, import.meta.url)),
+    () => createRequire(import.meta.url).resolve(`mermaid/dist/${MERMAID_BUNDLE_FILE}`),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const path = candidate();
+      if (statSync(path).isFile()) return path;
+    } catch {
+      // try the next place
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Keys a `%%{init: …}%%` directive inside a diagram may not change: Mermaid's own list plus the
+ * ones that would turn HTML labels on, add CSS or loosen the sanitizer.
+ */
+export const MERMAID_SECURE_KEYS = [
+  "secure",
+  "securityLevel",
+  "startOnLoad",
+  "maxTextSize",
+  "suppressErrorRendering",
+  "maxEdges",
+  "htmlLabels",
+  "themeCSS",
+  "dompurifyConfig",
+  "deterministicIds",
+  "deterministicIDSeed",
+] as const;
 
 /** Who may frame the shell: the desktop app's own origins (as for the Autodesk viewer page). */
 const FRAME_ANCESTORS = "'self' tauri://localhost http://tauri.localhost https://tauri.localhost http://127.0.0.1:* http://localhost:*";
@@ -195,49 +240,111 @@ const SHADOW_ROOT_ATTR = /shadowrootmode/gi;
  */
 const WEBRTC_GUARD_JS = `(() => {
   "use strict";
+  // Everything the guard calls later is taken now, before any script of the page runs. The page
+  // may replace Element.prototype.remove, MutationObserver.prototype.observe, WeakSet.prototype.has,
+  // String.prototype.replace, Array.prototype.map, Function.prototype.call, getters and so on; the
+  // guard never looks them up again (found by the security review, A12). Loops use indexes and
+  // arrays get own properties only, so no iterator or index setter of the page is ever called.
+  const apply = Reflect.apply;
+  const defProp = Object.defineProperty;
+  const desc = Object.getOwnPropertyDescriptor;
+  const nullObject = Object.create;
+  const S = String;
+  const getter = (o, k) => { const d = o && desc(o, k); return d && d.get; };
+  const EP = Element.prototype;
+  const matches = EP.matches;
+  const remove = EP.remove;
+  const qsa = { 1: EP.querySelectorAll, 9: Document.prototype.querySelectorAll, 11: DocumentFragment.prototype.querySelectorAll };
+  const nodeType = getter(Node.prototype, "nodeType");
+  const shadowRootOf = getter(EP, "shadowRoot");
+  const addedNodes = getter(MutationRecord.prototype, "addedNodes");
+  const listLength = getter(NodeList.prototype, "length");
+  const listItem = NodeList.prototype.item;
+  const observe = MutationObserver.prototype.observe;
+  const wsHas = WeakSet.prototype.has;
+  const wsAdd = WeakSet.prototype.add;
+  const charCodeAt = S.prototype.charCodeAt;
+  const sliceStr = S.prototype.slice;
   const G = ${JSON.stringify(ARTIFACT_WEBRTC_GLOBALS)};
   const N = ["mediaDevices", "getUserMedia", "webkitGetUserMedia", "mozGetUserMedia"];
   const lock = (o, k) => {
-    try { Object.defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); }
+    try { defProp(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); }
     catch (e) { try { delete o[k]; } catch (x) { /* best effort */ } }
   };
-  for (const k of G) lock(window, k);
-  for (const k of N) { lock(navigator, k); lock(Navigator.prototype, k); }
+  for (let i = 0; i < G.length; i++) lock(window, G[i]);
+  for (let i = 0; i < N.length; i++) { lock(navigator, N[i]); lock(Navigator.prototype, N[i]); }
   const FRAMES = "iframe, frame, object, embed, portal, fencedframe";
+  const OPTIONS = nullObject(null);
+  OPTIONS.childList = true;
+  OPTIONS.subtree = true;
   const watched = new WeakSet();
+  const typeOf = (n) => { try { return apply(nodeType, n, []); } catch (e) { return 0; } };
   const watch = (root) => {
-    if (!root || watched.has(root)) return;
-    watched.add(root);
-    observer.observe(root, { childList: true, subtree: true });
+    if (!root || apply(wsHas, watched, [root])) return;
+    apply(wsAdd, watched, [root]);
+    apply(observe, observer, [root, OPTIONS]);
     drop(root);
   };
-  const drop = (n) => {
-    if (!n || (n.nodeType !== 1 && n.nodeType !== 11)) return;
-    if (n.nodeType === 1 && n.matches(FRAMES)) return n.remove();
-    if (n.nodeType === 1 && n.shadowRoot) watch(n.shadowRoot);
-    for (const e of n.querySelectorAll("*")) {
-      if (e.matches(FRAMES)) e.remove();
-      else if (e.shadowRoot) watch(e.shadowRoot);
-    }
+  const dropOne = (e) => {
+    if (apply(matches, e, [FRAMES])) { apply(remove, e, []); return; }
+    const sr = apply(shadowRootOf, e, []);
+    if (sr) watch(sr);
   };
-  const observer = new MutationObserver((list) => { for (const r of list) for (const n of r.addedNodes) drop(n); });
+  const drop = (n) => {
+    const t = typeOf(n);
+    if (t !== 1 && t !== 9 && t !== 11) return;
+    if (t === 1) {
+      if (apply(matches, n, [FRAMES])) { apply(remove, n, []); return; }
+      const sr = apply(shadowRootOf, n, []);
+      if (sr) watch(sr);
+    }
+    const all = apply(qsa[t], n, ["*"]);
+    const len = apply(listLength, all, []);
+    for (let i = 0; i < len; i++) dropOne(apply(listItem, all, [i]));
+  };
+  const observer = new MutationObserver((list) => {
+    for (let i = 0; i < list.length; i++) {
+      const added = apply(addedNodes, list[i], []);
+      const len = apply(listLength, added, []);
+      for (let j = 0; j < len; j++) drop(apply(listItem, added, [j]));
+    }
+  });
   const wrap = (o, k, f) => {
     const old = o && o[k];
-    if (typeof old === "function") Object.defineProperty(o, k, { configurable: false, writable: false, value: f(old) });
+    if (typeof old === "function") defProp(o, k, { configurable: false, writable: false, value: f(old) });
   };
-  wrap(Element.prototype, "attachShadow", (old) => function (o) {
-    const root = old.call(this, o);
+  wrap(EP, "attachShadow", (old) => function (o) {
+    const root = apply(old, this, [o]);
     watch(root);
     return root;
   });
   // Shadow roots written as markup (declarative) are not seen in time: turn the attribute off.
-  const scrub = (s) => String(s).replace(${SHADOW_ROOT_ATTR}, "data-t3-off");
-  const scrubbing = (old) => function (...a) { return old.apply(this, a.map((s, i) => (i === 0 ? scrub(s) : s))); };
-  wrap(Element.prototype, "setHTMLUnsafe", scrubbing);
-  wrap(window.ShadowRoot && ShadowRoot.prototype, "setHTMLUnsafe", scrubbing);
-  wrap(Document, "parseHTMLUnsafe", scrubbing);
-  wrap(Document.prototype, "write", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
-  wrap(Document.prototype, "writeln", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
+  // The parser lower-cases only ASCII in attribute names, so an ASCII case-insensitive match is enough.
+  const ATTR = "shadowrootmode";
+  const scrub = (v) => {
+    const s = S(v);
+    let out = "";
+    let from = 0;
+    for (let i = 0; i + ATTR.length <= s.length; i++) {
+      let hit = true;
+      for (let j = 0; j < ATTR.length; j++) {
+        if ((apply(charCodeAt, s, [i + j]) | 32) !== apply(charCodeAt, ATTR, [j])) { hit = false; break; }
+      }
+      if (hit) { out += apply(sliceStr, s, [from, i]) + "data-t3-off"; from = i + ATTR.length; i = from - 1; }
+    }
+    return out + apply(sliceStr, s, [from]);
+  };
+  const scrubArgs = (a, all) => {
+    const out = [];
+    for (let i = 0; i < a.length; i++) defProp(out, i, { value: all || i === 0 ? scrub(a[i]) : a[i], writable: true, enumerable: true, configurable: true });
+    return out;
+  };
+  const scrubbing = (all) => (old) => function (...a) { return apply(old, this, scrubArgs(a, all)); };
+  wrap(EP, "setHTMLUnsafe", scrubbing(false));
+  wrap(window.ShadowRoot && ShadowRoot.prototype, "setHTMLUnsafe", scrubbing(false));
+  wrap(Document, "parseHTMLUnsafe", scrubbing(false));
+  wrap(Document.prototype, "write", scrubbing(true));
+  wrap(Document.prototype, "writeln", scrubbing(true));
   watch(document);
 })();`;
 const WEBRTC_GUARD = `<script>${WEBRTC_GUARD_JS}</script>`;
@@ -262,8 +369,14 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
   const SIZE_REPORTER = ${JSON.stringify(SIZE_REPORTER)};
   const WEBRTC_GUARD = ${JSON.stringify(WEBRTC_GUARD)};
   const SHADOW_ROOT_ATTR = ${SHADOW_ROOT_ATTR.toString()};
+  const MERMAID_SRC = ${JSON.stringify(ARTIFACT_FRAME_MERMAID_ROUTE)};
+  const MERMAID_SECURE = ${JSON.stringify(MERMAID_SECURE_KEYS)};
+  const WEBRTC_GLOBALS = ${JSON.stringify(ARTIFACT_WEBRTC_GLOBALS)};
+  const HEX = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/;
   const app = window.parent;
   let content = null;
+  let seq = 0;
+  let mermaidLoad = null;
   const post = (m) => {
     m.t3art = 1;
     try { app.postMessage(m, "*"); } catch (e) { /* nothing to do */ }
@@ -293,9 +406,7 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
     return null;
   }
 
-  function render(m) {
-    if (m.type === "mermaid") return fail("Mermaid diagrams are not available yet.");
-    const scripts = m.type === "html" && m.scripts === true;
+  function show(m, body, scripts) {
     const doc = "<!doctype html><html><head>"
       + '<meta http-equiv="Content-Security-Policy" content="' + (scripts ? CSP_SCRIPTS : CSP_NO_SCRIPTS) + '">'
       + (scripts ? WEBRTC_GUARD : "")
@@ -303,7 +414,7 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
       + '<meta name="referrer" content="no-referrer">'
       + "<style>" + themeCss(m.theme) + "</style>"
       + (scripts ? SIZE_REPORTER : "")
-      + "</head><body>" + (scripts ? m.html.replace(SHADOW_ROOT_ATTR, "data-t3-off") : m.html) + "</body></html>";
+      + "</head><body>" + body + "</body></html>";
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", scripts ? "allow-scripts" : "");
     frame.setAttribute("allow", "");
@@ -313,6 +424,124 @@ export const ARTIFACT_FRAME_SCRIPT = `(() => {
     if (content) content.remove();
     content = frame;
     document.body.appendChild(frame);
+  }
+
+  function render(m) {
+    const n = ++seq;
+    if (m.type === "mermaid") return renderMermaid(m, n);
+    const scripts = m.type === "html" && m.scripts === true;
+    show(m, scripts ? m.html.replace(SHADOW_ROOT_ATTR, "data-t3-off") : m.html, scripts);
+  }
+
+  // ---- Mermaid (A11) ----
+  // The bundle is loaded from the Core path once, on the first mermaid render. Mermaid lays the
+  // diagram out in this shell's document (it measures text) with securityLevel "strict" and HTML
+  // labels off; the SVG text it returns is shown like an svg artifact: sandbox="" and no script.
+  // Before the bundle runs, the shell's WebRTC globals are locked (defence in depth, QA7).
+  function lockShell() {
+    const lock = (o, k) => {
+      try { Object.defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); } catch (e) { /* best effort */ }
+    };
+    for (const k of WEBRTC_GLOBALS) lock(window, k);
+    if (typeof Navigator === "function") for (const k of ["mediaDevices", "getUserMedia", "webkitGetUserMedia"]) lock(Navigator.prototype, k);
+  }
+
+  function loadMermaid() {
+    if (mermaidLoad) return mermaidLoad;
+    lockShell();
+    mermaidLoad = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.addEventListener("load", () => {
+        const mm = window.mermaid;
+        if (mm && typeof mm.render === "function" && typeof mm.initialize === "function") resolve(mm);
+        else reject(new Error("no mermaid"));
+      });
+      s.addEventListener("error", () => reject(new Error("not loaded")));
+      s.setAttribute("src", MERMAID_SRC);
+      document.head.appendChild(s);
+    });
+    mermaidLoad.catch(() => { mermaidLoad = null; });
+    return mermaidLoad;
+  }
+
+  function luminance(hex) {
+    let h = hex.slice(1);
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+
+  /** Fixed safety settings plus colours from the theme (hex values only, others are dropped). */
+  function mermaidConfig(theme) {
+    const color = (k) => (has(theme, k) && typeof theme[k] === "string" && HEX.test(theme[k]) ? theme[k] : undefined);
+    const font = has(theme, "fontUi") && typeof theme.fontUi === "string" && THEME_VALUE.test(theme.fontUi) ? theme.fontUi : undefined;
+    const bg = color("background");
+    const tv = { darkMode: bg ? luminance(bg) < 0.5 : false, fontSize: "13px" };
+    const set = (name, value) => { if (value) tv[name] = value; };
+    set("background", bg);
+    set("mainBkg", color("raised"));
+    set("primaryColor", color("raised"));
+    set("secondaryColor", color("raised"));
+    set("tertiaryColor", bg);
+    set("primaryTextColor", color("text"));
+    set("secondaryTextColor", color("text"));
+    set("tertiaryTextColor", color("text"));
+    set("textColor", color("text"));
+    set("primaryBorderColor", color("lineStrong") || color("textMuted"));
+    set("lineColor", color("textMuted"));
+    set("noteBkgColor", color("raised"));
+    set("noteTextColor", color("text"));
+    set("fontFamily", font);
+    return {
+      startOnLoad: false,
+      securityLevel: "strict",
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+      suppressErrorRendering: true,
+      deterministicIds: true,
+      secure: MERMAID_SECURE.slice(),
+      theme: "base",
+      themeVariables: tv,
+    };
+  }
+
+  /** Height of the drawn SVG at the shell's width (it scales down, never past its max-width), plus padding. */
+  function svgHeight(svg) {
+    const vb = /viewBox="\\s*-?[\\d.]+[\\s,]+-?[\\d.]+[\\s,]+([\\d.]+)[\\s,]+([\\d.]+)\\s*"/.exec(svg);
+    if (!vb) return undefined;
+    const w = parseFloat(vb[1]);
+    const h = parseFloat(vb[2]);
+    if (!(w > 0) || !(h > 0)) return undefined;
+    const max = /max-width:\\s*([\\d.]+)px/.exec(svg);
+    const width = document.documentElement && document.documentElement.clientWidth;
+    const avail = Math.max(1, (width > 0 ? width : w + 32) - 32);
+    const shown = Math.min(avail, max ? parseFloat(max[1]) : avail);
+    return Math.ceil((shown / w) * h + 40);
+  }
+
+  function renderMermaid(m, n) {
+    loadMermaid().then(
+      (mm) => {
+        if (n !== seq) return;
+        mm.initialize(mermaidConfig(m.theme));
+        return Promise.resolve(mm.render("t3mermaid" + n, m.html)).then(
+          (out) => {
+            if (n !== seq) return;
+            const svg = out && typeof out.svg === "string" ? out.svg : "";
+            if (!svg) return fail("The diagram could not be drawn.");
+            show(m, svg, false);
+            const h = svgHeight(svg);
+            if (h !== undefined) post({ kind: "size", height: Math.max(0, Math.min(MAX_HEIGHT, h)) });
+          },
+          (err) => {
+            if (n !== seq) return;
+            const text = err && typeof err.message === "string" ? err.message : String(err);
+            fail("The diagram has an error: " + text);
+          },
+        );
+      },
+      () => { if (n === seq) fail("Mermaid could not be loaded."); },
+    ).catch(() => { if (n === seq) fail("The diagram could not be drawn."); });
   }
 
   window.addEventListener("message", (e) => {
@@ -358,10 +587,15 @@ export function originFromRequest(req: IncomingMessage): string | undefined {
 export interface ServeArtifactFrameOptions {
   /** The Core's own origin. Left out: taken from the Host header (checked by `originFromRequest`). */
   origin?: string;
+  /** The Mermaid bundle to serve (tests). Left out: `mermaidBundlePath()`. */
+  mermaidPath?: string;
 }
 
+const REFUSED_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
+
 /**
- * Serves `/artifact-frame` (the shell page) and `/artifact-frame/shell.js`. Returns false for
+ * Serves `/artifact-frame` (the shell page), `/artifact-frame/shell.js` and
+ * `/artifact-frame/mermaid.js` (the Mermaid bundle, streamed from disk). Returns false for
  * paths outside `/artifact-frame`; answers 404 for other paths under it. GET and HEAD only. Needs
  * no token and never reads the query string: the answer depends on the path and the origin only.
  */
@@ -369,7 +603,7 @@ export function serveArtifactFrame(req: IncomingMessage, res: ServerResponse, op
   const path = new URL(req.url ?? "/", "http://x").pathname;
   if (path !== ARTIFACT_FRAME_ROUTE && !path.startsWith(`${ARTIFACT_FRAME_ROUTE}/`)) return false;
   const base = { ...ARTIFACT_FRAME_HEADERS };
-  if (path !== ARTIFACT_FRAME_ROUTE && path !== ARTIFACT_FRAME_SCRIPT_ROUTE) {
+  if (path !== ARTIFACT_FRAME_ROUTE && path !== ARTIFACT_FRAME_SCRIPT_ROUTE && path !== ARTIFACT_FRAME_MERMAID_ROUTE) {
     res.writeHead(404, { ...base, "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox" }).end();
     return true;
   }
@@ -387,6 +621,10 @@ export function serveArtifactFrame(req: IncomingMessage, res: ServerResponse, op
     res.writeHead(400, { ...base, "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox" }).end();
     return true;
   }
+  if (path === ARTIFACT_FRAME_MERMAID_ROUTE) {
+    serveMermaid(req, res, base, origin, opts.mermaidPath ?? mermaidBundlePath());
+    return true;
+  }
   const page = path === ARTIFACT_FRAME_ROUTE;
   const body = page ? ARTIFACT_FRAME_HTML : ARTIFACT_FRAME_SCRIPT;
   res.writeHead(200, {
@@ -397,4 +635,34 @@ export function serveArtifactFrame(req: IncomingMessage, res: ServerResponse, op
   });
   res.end(req.method === "HEAD" ? undefined : body);
   return true;
+}
+
+/** Streams the Mermaid bundle with the frame headers; 404 when the file is not there. */
+function serveMermaid(req: IncomingMessage, res: ServerResponse, base: Record<string, string>, origin: string, path: string | undefined): void {
+  let size = -1;
+  try {
+    if (path) {
+      const st = statSync(path);
+      if (st.isFile()) size = st.size;
+    }
+  } catch {
+    size = -1;
+  }
+  if (!path || size < 0) {
+    res.writeHead(404, { ...base, "content-security-policy": REFUSED_CSP }).end();
+    return;
+  }
+  res.writeHead(200, {
+    ...base,
+    "content-type": "text/javascript; charset=utf-8",
+    "content-security-policy": artifactFrameCsp(origin),
+    "content-length": String(size),
+  });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  const stream = createReadStream(path);
+  stream.on("error", () => res.destroy());
+  stream.pipe(res);
 }

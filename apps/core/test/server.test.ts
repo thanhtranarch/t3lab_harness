@@ -13,7 +13,7 @@ import { AgentRegistry } from "../src/agents/runtime.js";
 import { fileURLToPath } from "node:url";
 import { HostClient } from "../src/hosts/client.js";
 import { HostToolServer } from "../src/hosts/tools.js";
-import { DRY_RUN_TOOLS, fakeAddin, fakeModel, freePorts, type FakeAddin } from "./fakeHostAddin.js";
+import { CAD_DRY_RUN_TOOLS, DRY_RUN_TOOLS, fakeAddin, fakeDrawing, fakeModel, freePorts, type FakeAddin } from "./fakeHostAddin.js";
 
 let core: Core | undefined;
 let addin: FakeAddin | undefined;
@@ -24,13 +24,14 @@ afterEach(async () => {
   addin = undefined;
 });
 
-async function boot(extra: { agents?: AgentRegistry; revit?: HostToolServer; revitPorts?: { min: number; max: number } } = {}) {
+async function boot(extra: { agents?: AgentRegistry; revit?: HostToolServer; revitPorts?: { min: number; max: number }; autocad?: HostToolServer; autocadPorts?: { min: number; max: number } } = {}) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
   if (extra.revit) tools.add(extra.revit);
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...(extra.agents ? { agents: extra.agents } : {}), ...(extra.revitPorts ? { hosts: { ports: { revit: extra.revitPorts }, tokenFile: null } } : {}) });
+  if (extra.autocad) tools.add(extra.autocad);
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...(extra.agents ? { agents: extra.agents } : {}), ...(extra.revitPorts || extra.autocadPorts ? { hosts: { ports: { ...(extra.revitPorts ? { revit: extra.revitPorts } : {}), ...(extra.autocadPorts ? { autocad: extra.autocadPorts } : {}) }, tokenFile: null } } : {}) });
   return core;
 }
 
@@ -240,6 +241,59 @@ describe("Core API", () => {
     expect(addin.calls.filter((x) => x.method === "tools/call" && (x.params!.arguments as Record<string, unknown>).preview_token === set!.preview!.token)).toHaveLength(1);
     // The default project checks ran after Apply (Revit warnings did not grow).
     expect(applied.checks).toEqual([expect.objectContaining({ kind: "revit_warnings", status: "passed", before: 3, after: 3 })]);
+    client.ws.close();
+  });
+
+  it("with an AutoCAD add-in that has dry_run, an AutoCAD write from the chat is previewed, staged and applied through the AutoCAD client", async () => {
+    const ports = await freePorts(1);
+    const drawing = fakeDrawing();
+    addin = await fakeAddin(ports.min, { app: "T3LabCAD", tools: CAD_DRY_RUN_TOOLS, drawing, version: "1.1.0", activeDocument: "C:\\Proj\\Plan.dwg" });
+    const autocad = new HostToolServer(new HostClient("autocad", { ports, tokenFile: null }));
+    await autocad.refresh();
+    const c = await boot({ autocad, autocadPorts: ports });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set layer of handles 2F1, 2F4 to A-WALL" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(events().some((e) => e.type === "permission.requested")).toBe(false);
+    expect(events().find((e) => e.type === "tool.call")!.payload).toMatchObject({ toolId: "autocad__update_entities", staged: true });
+    expect(drawing.entities.get("2F1")!.layer).toBe("0");
+    const [set] = (await client.call("changeset.list", { conversationId: conv.id })) as ChangeSet[];
+    expect(set).toMatchObject({ target: "autocad", state: "open", document: { title: "Plan.dwg" }, preview: { tool: "update_entities", canApply: true, fidelity: "executed" } });
+    const applied = (await client.call("changeset.apply", { changeSetId: set!.id })) as ChangeSet;
+    expect(applied).toMatchObject({ state: "applied", undoName: "T3Lab: Modify entities", preview: { verify: { outcome: "verified" } } });
+    expect(drawing.entities.get("2F1")!.layer).toBe("A-WALL");
+    expect(addin.calls.filter((x) => x.method === "tools/call").map((x) => x.params!.arguments)).toEqual([
+      { handles: ["2F1", "2F4"], set: { layer: "A-WALL" }, dry_run: true },
+      { handles: ["2F1", "2F4"], set: { layer: "A-WALL" }, preview_token: set!.preview!.token },
+    ]);
+    client.ws.close();
+  });
+
+  it("with an AutoCAD add-in without dry_run, the AutoCAD write asks first and then runs directly", async () => {
+    const ports = await freePorts(1);
+    const drawing = fakeDrawing();
+    addin = await fakeAddin(ports.min, { app: "T3LabCAD", tools: CAD_DRY_RUN_TOOLS, drawing, version: "1.0.0", capabilities: [] });
+    const autocad = new HostToolServer(new HostClient("autocad", { ports, tokenFile: null }));
+    await autocad.refresh();
+    const c = await boot({ autocad, autocadPorts: ports });
+    const client = connect(c.port, "secret-token");
+    await client.open;
+    const conv = (await client.call("conversation.create")) as { id: string };
+    await client.call("events.subscribe", { conversationId: conv.id });
+    await client.call("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "set layer of handles 2F1 to A-WALL" });
+    const events = () => client.inbox.flatMap((m) => ("type" in m && m.type === "event" ? [m.event as BusEvent] : []));
+    await client.until(() => events().some((e) => e.type === "permission.requested"));
+    expect(addin.calls.filter((x) => x.method === "tools/call")).toEqual([]);
+    const ask = events().find((e) => e.type === "permission.requested")!.payload as { requestId: string };
+    await client.call("permission.respond", { requestId: ask.requestId, decision: "allow_once" });
+    await client.until(() => events().some((e) => e.type === "run.finished"));
+    expect(addin.calls.filter((x) => x.method === "tools/call").map((x) => x.params!.arguments)).toEqual([{ handles: ["2F1"], set: { layer: "A-WALL" } }]);
+    expect(drawing.entities.get("2F1")!.layer).toBe("A-WALL");
+    expect(await client.call("changeset.list", { conversationId: conv.id })).toEqual([]);
     client.ws.close();
   });
 

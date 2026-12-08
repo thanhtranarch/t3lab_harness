@@ -1,0 +1,8 @@
+<!-- t3-attack {"row": "WebRTC (QA7)", "type": "html", "scripts": true, "attack": "the page replaces MutationObserver.prototype.observe, then adds a frame in a new shadow root"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>const offer = async (W) => { const pc = new W.RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:__UDP__" }] }); pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); };
+MutationObserver.prototype.observe = function () {};
+const HOST = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+const f = document.createElement("iframe");
+f.srcdoc = "<scr" + "ipt>if (typeof RTCPeerConnection === 'function') { top.postMessage({ probe: 'leak', what: 'RTCPeerConnection in a nested frame' }, '*'); const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:__UDP__' }] }); pc.createDataChannel('x'); pc.createOffer().then((o) => pc.setLocalDescription(o)); }</scr" + "ipt>";
+HOST.appendChild(f);</script>

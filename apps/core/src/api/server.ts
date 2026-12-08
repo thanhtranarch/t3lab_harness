@@ -51,6 +51,7 @@ import { serveArtifactFrame } from "../artifacts/framePage.js";
 import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
 import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
 import type { WebConnectorService } from "../web/service.js";
+import { SchedulesRpcError, answerDurable, isSchedulesRpc, schedulesRpc, whoFromVia, type SchedulesService } from "./schedulesRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -130,6 +131,8 @@ export interface ServerDeps {
   artifacts?: ArtifactService;
   /** Posting to a Microsoft Teams channel (notify.teams.*). */
   notify?: NotifyService;
+  /** Scheduled checks and durable questions (J.3.11). Editing, run now, mute and dismiss are USER_ONLY_METHODS. */
+  schedules?: SchedulesService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -286,16 +289,21 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "network.get", "network.set", "network.test",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
   "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
+  // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
+  // its choices (question.respond) is also for a phone with the approve scope.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: editing them and making their agents (a device with read may list them).
   "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
-  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
-  "artifact.delete",
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
-  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit",
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
+  // Restoring a version writes a new one as the user: desktop only too.
+  "artifact.delete", "artifact.restore",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -473,7 +481,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (path === "/health") {
       // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
       // "keep running while runs go" on window close.
-      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service?.enabledCount() ?? 0 } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
@@ -826,6 +835,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isSchedulesRpc(method)) {
+        try {
+          const via = viaNow();
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, { who: whoFromVia(via), via }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isOpsRpc(method)) {
         try {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
@@ -1060,8 +1078,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "question.respond": {
-          // Answers an agent's ask_user question; it can never answer a permission request.
-          const q = p as unknown as { questionId: string; answer: string };
+          // Answers an agent's ask_user question, or a durable question of a scheduled check (with a
+          // choice, J.3.7); it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer?: string; choiceId?: string; note?: string };
+          if (d.schedules?.schedules.getQuestion(q.questionId)) {
+            const via = viaNow();
+            try {
+              return answerDurable(d.schedules, { who: whoFromVia(via), via }, q.questionId, q.choiceId, q.note);
+            } catch (err) {
+              if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
+          if (q.answer === undefined) return { ok: false };
           return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
         }
         case "pipeline.list":
@@ -2438,7 +2467,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "permission.respond":
       return { method, ...pick("requestId", "decision") };
     case "question.respond":
-      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+      return { method, ...pick("questionId", "choiceId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "consent.respond":
       return { method, ...pick("consentId", "decision") };
     case "run.cancel":

@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import type { ArtifactEventPayload } from "./artifacts.js";
-import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
+import { revitDocumentName, type ChangeSet, type ChangeSetEventPayload, type ChangeSetPreviewedPayload, type ChangeSetRefusedPayload } from "./changesets.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
@@ -21,6 +21,8 @@ export type AuditAction =
   | "mode_changed"
   | "changeset_applied"
   | "changeset_discarded"
+  /** Apply of a host change set was refused and nothing ran (stale_preview, can_apply false, …). */
+  | "changeset_refused"
   | "consent_given"
   | "consent_refused"
   | "delegated"
@@ -52,7 +54,10 @@ export interface AuditRow {
   action: AuditAction;
   tool?: string;
   risk?: ToolRisk;
-  /** The Revit document or file path the event is about, when the payload has one. */
+  /**
+   * The document or file the event is about, when the payload has one: for a change set the
+   * document's file name (never its folder), for a tool call the path its arguments name.
+   */
   target?: string;
   result: "ok" | "error" | "denied";
   /** Short plain text, at most 200 characters. Never tool output. */
@@ -92,6 +97,37 @@ const whoOf = (e: BusEvent): AuditWho => {
   else if (via?.osUser) out.label = via.osUser;
   return out;
 };
+
+/** The document name of a host change set (its file name, else its title), or a copy's path. */
+const setTarget = (cs: Pick<ChangeSet, "document" | "copy">): string | undefined =>
+  cs.document ? clip(revitDocumentName(cs.document)) || undefined : cs.copy?.path;
+
+/** A name a host chose (undo name), short and on one line, without quote marks that would end it. */
+const hostText = (s: string, max = 80): string => clip(s.replace(/['"\u2018\u2019\u201c\u201d]/g, ""), max);
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Distinct objects (elements) in a host set's rows. */
+function objectCount(cs: ChangeSet): number {
+  const ids = new Set<string>();
+  for (const i of cs.items) ids.add(i.kind === "host" ? `o:${i.objectId}` : i.kind === "revit" ? `e:${i.elementId}` : i.kind === "autocad" ? `a:${i.id}` : `f:${i.path}`);
+  return ids.size;
+}
+
+/**
+ * The detail of an applied host change set made from a preview (K.4.5): "<host> change set,
+ * N objects, tool <name>, <fidelity>, verify <outcome>, undo '<undo name>'". Never the token or
+ * the arguments.
+ */
+function appliedPreviewDetail(cs: ChangeSet): string {
+  const p = cs.preview!;
+  const parts = [`${cs.target} change set`, plural(objectCount(cs), "object"), `tool ${p.tool}`, p.fidelity ?? "executed", `verify ${p.verify?.outcome ?? "not_checked"}`];
+  const failed = cs.items.filter((i) => i.status === "failed").length;
+  if (failed) parts.push(`${failed} failed`);
+  const undo = p.undoName ?? cs.undoName;
+  if (undo) parts.push(`undo '${hostText(undo)}'`);
+  return parts.join(", ");
+}
 
 /** The file path or document a tool call names in its arguments, if it has one. */
 function argTarget(args: unknown): string | undefined {
@@ -146,6 +182,7 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
   const consents = new Map<string, ConsentRequestedPayload>();
   /** tool.call events an artifact event names as its cause: the artifact row says it better. */
   const artifactCalls = new Set<string>();
+  const previews = new Map<string, ChangeSetPreviewedPayload>();
   for (const e of events) {
     if (e.type in ARTIFACT_ACTIONS && e.causedBy) artifactCalls.add(e.causedBy);
     if (e.type === "tool.call") {
@@ -161,6 +198,9 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
     } else if (e.type === "consent.requested") {
       const p = e.payload as ConsentRequestedPayload;
       consents.set(p.consentId, p);
+    } else if (e.type === "changeset.previewed") {
+      const p = e.payload as ChangeSetPreviewedPayload;
+      if (p.callId && !previews.has(p.callId)) previews.set(p.callId, p);
     }
   }
 
@@ -186,13 +226,16 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const parts: string[] = [];
         if (p.permission?.reason) parts.push(p.permission.reason);
         if (p.staged) parts.push("staged in a change set");
+        // A host preview the staged call made: the host, the size, how it was previewed.
+        const pv = p.staged ? previews.get(p.callId) : undefined;
+        if (pv) parts.push(`${pv.target} preview, ${plural(pv.objects, "object")}, ${pv.fidelity}${pv.canApply ? "" : ", can_apply false"}`);
         if (failed && res) parts.push(`failed after ${res.durationMs} ms`);
         add(
           row(e, {
             action: failed ? "tool_failed" : "tool_call",
             tool: p.name,
             risk: p.risk,
-            target: argTarget(p.args),
+            target: (pv?.document ? clip(revitDocumentName(pv.document)) : undefined) || argTarget(p.args),
             result: wasDenied ? "denied" : failed ? "error" : "ok",
             detail: parts.length ? clip(parts.join("; ")) : undefined,
           }),
@@ -226,10 +269,33 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
       case "changeset.discarded": {
         const cs = (e.payload as ChangeSetEventPayload).changeSet;
         const applied = e.type === "changeset.applied";
-        const target = cs.document ? revitDocumentName(cs.document) : cs.copy?.path;
+        const target = setTarget(cs);
+        if (applied && cs.preview && cs.target !== "files") {
+          // A host set applied by its preview token. A read-back that found values that did not land is an error.
+          const partial = cs.preview.verify?.outcome === "partial";
+          add(row(e, { action: "changeset_applied", tool: cs.preview.tool, target, result: partial ? "error" : "ok", detail: clip(appliedPreviewDetail(cs)) }), i);
+          break;
+        }
         const parts = [`${cs.target} change set`, `${cs.items.length} item${cs.items.length === 1 ? "" : "s"}`];
         if (applied && cs.state === "applied-to-copy") parts.push("applied to a copy");
         add(row(e, { action: applied ? "changeset_applied" : "changeset_discarded", target, result: "ok", detail: clip(parts.join(", ")) }), i);
+        break;
+      }
+      case "changeset.refused": {
+        const p = e.payload as ChangeSetRefusedPayload;
+        const why = p.code === "cannot_apply" ? "can_apply false" : p.reason ? `${p.code}: ${p.reason}` : p.code;
+        const parts = [why, `${p.target} change set`];
+        if (p.local) parts.push("not sent");
+        add(
+          row(e, {
+            action: "changeset_refused",
+            tool: p.tool,
+            target: p.document ? clip(revitDocumentName(p.document)) || undefined : undefined,
+            result: "error",
+            detail: clip(parts.join(", ")),
+          }),
+          i,
+        );
         break;
       }
       case "consent.resolved": {

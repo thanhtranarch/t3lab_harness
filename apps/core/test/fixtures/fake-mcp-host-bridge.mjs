@@ -129,11 +129,11 @@ function onCall(id, name, a) {
   if (previews && typeof a.preview_token === "string") {
     const t = tokens.get(a.preview_token);
     const refuse = (reason) => fail(id, { error_code: "stale_preview", reason, message: `The preview is out of date (${reason}).`, nothing_ran: true });
-    if (!t) return refuse("unknown");
-    if (t.used) return refuse("used");
-    if (t.tool !== name) return refuse("tool_mismatch");
+    if (!t) return refuse("unknown_token");
+    if (t.used) return refuse("already_used");
+    if (t.tool !== name) return refuse("other_tool");
     if (t.key !== argsKey(a)) return refuse("arguments_changed");
-    if (t.state !== state) return refuse("document_changed");
+    if (t.state !== state) return refuse("model_changed");
     t.used = true;
     const p = plan(name, a);
     write(name, a, env.FAKE_PARTIAL === "1");

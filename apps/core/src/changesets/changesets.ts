@@ -19,6 +19,10 @@
  *   (repreview) replaces the rows and token.
  *   The project's Revit checks run after a successful Apply. A token applies the whole call, so
  *   rows cannot be left out, and there is no Apply to a copy.
+ * - AutoCAD previews (target "autocad" with set.preview): the same over the AutoCAD add-in's wire
+ *   (T3Lab AutoCAD MCP with "dry_run" in health; its docs/review-before-apply.md), with
+ *   HostChangeItem rows keyed by entity handle. Apply and "Preview again" go to the AutoCAD client
+ *   (option `autocad`), and only while the add-in still lists "dry_run". No project checks run.
  * - Previews over MCP (set.preview.via "mcp"): SketchUp, Archicad and Tekla through their T3Lab
  *   bridges (tools/mcp.ts, hosts/mcpPreview.ts), one set per call with HostChangeItem rows (text ids).
  *   Apply and "Preview again" go through the same bridge's MCP connection (option `mcp`); the
@@ -26,7 +30,7 @@
  *   host's undo name and its read-back check (verify); rows that did not land are marked failed.
  * - Revit and AutoCAD sets without a preview were staged by the add-ins that used to live in
  *   this repo. They can still be read, selected in Revit and discarded, but Apply is refused with
- *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit add-in, AutoCAD) the
+ *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit or AutoCAD add-in) the
  *   write tools go through the Permission Engine instead, one Undo step per call.
  *
  * Every change publishes changeset.updated / applied / discarded with the whole set
@@ -51,6 +55,10 @@ import {
   type ChangeItemContent,
   type ChangeSet,
   type ChangeSetEventPayload,
+  type ChangeSetPreviewedPayload,
+  type ChangeSetRefusedPayload,
+  type PreviewRefusalReason,
+  previewRefusalReason,
   type ChangeSetSettings,
   type ChangeItem,
   type ChangeSetTarget,
@@ -67,7 +75,7 @@ import {
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewDocument, previewRows, refusalOf, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewDocument, previewRows, refusalOf, refusalReason, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
 import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
@@ -133,6 +141,8 @@ export interface ChangeSetsOptions {
   rootFor: (conversationId: string) => string | null;
   /** The external Revit add-in's client: Apply and "Preview again" of Revit previews, "Select in Revit", checks (docs/architecture.md 6.7). */
   revit?: Pick<HostClient, "callTool">;
+  /** The external AutoCAD add-in's client: Apply and "Preview again" of AutoCAD previews (its docs/review-before-apply.md). */
+  autocad?: Pick<HostClient, "callTool">;
   /** The MCP server of a host bridge by id (SketchUp, Archicad, Tekla): Apply and "Preview again" of previews made over MCP. */
   mcp?: (serverId: string) => McpHostCaller | undefined;
   /** Checks that run after each Apply (checks.json per project). */
@@ -404,12 +414,21 @@ export class ChangeSets {
    * Stages one Revit preview (the add-in's dry run of one tool call) as a new set: each previewed
    * call is applied on its own, with its own token. Created and deleted elements are rows too.
    */
-  stagePreview(conversationId: string, document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], from: Actor, runId?: string, target: HostTarget = "revit"): ChangeSet {
+  stagePreview(conversationId: string, document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], from: Actor, runId?: string, target: HostTarget = "revit", callId?: string): ChangeSet {
     this.load(conversationId);
     const t = now();
     const saved: Saved = { set: { id: `cs_${ulid()}`, conversationId, target, state: "open", items: rows.map((r) => this.previewItem(r, from, t, target)), document, preview, createdAt: t, updatedAt: t }, secrets: {} };
     this.sets.set(saved.set.id, saved);
     this.changed(saved, "changeset.updated", from, runId, saved.set.items.map((i) => i.id));
+    // For the audit log (K.4.5): which document the staged call previewed. No rows, arguments or token.
+    this.o.bus.publish<ChangeSetPreviewedPayload>({
+      conversationId, ...(runId ? { runId } : {}), type: "changeset.previewed", from,
+      payload: {
+        changeSetId: saved.set.id, ...(callId ? { callId } : {}), target, document, tool: preview.tool,
+        objects: new Set(saved.set.items.map((i) => (i.kind === "host" ? `o:${i.objectId}` : i.kind === "revit" ? `e:${i.elementId}` : i.id))).size,
+        changesTotal: preview.changesTotal, canApply: preview.canApply, fidelity: preview.fidelity ?? "executed", via: preview.via ?? "wire",
+      },
+    });
     return structuredClone(saved.set);
   }
 
@@ -453,6 +472,7 @@ export class ChangeSets {
     set.preview = {
       ...rest, ...(r.instance ? { port: r.instance.port } : {}), token: fresh.token, canApply: fresh.canApply, changesTotal: fresh.changesTotal, ...(fresh.effects ? { effects: fresh.effects } : {}), warnings: fresh.warnings, errors: fresh.errors, previewedAt: t,
       ...(p.via === "mcp" || p.fidelity ? { fidelity: fresh.fidelity } : {}),
+      ...(fresh.undoName ? { undoName: fresh.undoName } : {}),
     };
     this.changed(saved, "changeset.updated", USER, undefined, set.items.map((i) => i.id));
     return set;
@@ -690,10 +710,14 @@ export class ChangeSets {
     const app = hostAppName(target);
     const what = target === "revit" ? "element" : "object";
     if (!p.canApply || !p.token) {
+      this.refused(saved, "cannot_apply", undefined, true);
       const why = p.errors.map((e) => `${e.objectId ? `${what} ${e.objectId}${e.field ? ` (${e.field})` : ""}: ` : e.elementId !== null ? `${what} ${e.elementId}${e.field ? ` (${e.field})` : ""}: ` : ""}${e.message}`).join("; ");
       throw new ChangeSetError("bad_request", `This preview cannot be applied: ${app} would roll the whole change back${why ? ` (${why})` : ""}. Nothing was changed. Discard it and ask the assistant to fix the change.`);
     }
-    if (p.stale) throw new ChangeSetError("bad_request", `This preview is out of date: ${p.staleReason ? staleReasonText(p.staleReason) : "the model or the arguments changed since it was made"}. Nothing was changed. Press Preview again, check the new changes, then Apply.`);
+    if (p.stale) {
+      this.refused(saved, STALE_PREVIEW, previewRefusalReason(p.staleReason), true);
+      throw new ChangeSetError("bad_request", `This preview is out of date: ${p.staleReason ? staleReasonText(p.staleReason, app) : "the model or the arguments changed since it was made"}. Nothing was changed. Press Preview again, check the new changes, then Apply.`);
+    }
     const defs = this.checkDefs(set);
     const before = defs.some((d) => d.kind === "revit_warnings") ? await this.warningCount(p).catch(() => undefined) : undefined;
     let r: WireCallResult & { instance?: RevitWindow };
@@ -701,6 +725,7 @@ export class ChangeSets {
       // Only a host that advertises review before apply honours the token: one that does not (an
       // add-in replaced by an older one since the preview, or an old MCP bridge that would take
       // preview_token as nothing and write without the check) is refused here, before anything is sent.
+      // An older AutoCAD add-in (1.0.0) likewise ignores arguments it does not know.
       r = await this.callHost(target, p, p.tool, { ...p.args, preview_token: p.token }, { agent: APPLY_AGENT, capability: DRY_RUN });
     } catch (err) {
       const unsure = err instanceof HostAddinError && (err.code === "timeout" || err.code === "closed");
@@ -712,13 +737,17 @@ export class ChangeSets {
       const code = refusal?.code;
       const msg = errorMessage(resultText(r));
       if (code === STALE_PREVIEW) {
+        const reason = refusalReason(r);
         p.stale = true;
         if (refusal?.reason) p.staleReason = refusal.reason;
         else delete p.staleReason;
         this.changed(saved, "changeset.updated", USER);
+        this.refused(saved, STALE_PREVIEW, reason);
         const press = refusal?.reason === "other_document" && set.document ? `Open ${revitDocumentName(set.document)} in Revit, then press Preview again` : "Press Preview again";
-        throw new ChangeSetError("bad_request", `The model or the arguments changed since this preview, so ${app} refused it (stale_preview: ${staleReasonText(refusal?.reason)}). Nothing was changed. ${press}, check the new changes, then Apply.`);
+        throw new ChangeSetError("bad_request", `The model or the arguments changed since this preview, so ${app} refused it (stale_preview: ${staleReasonText(refusal?.reason, app)}). Nothing was changed. ${press}, check the new changes, then Apply.`);
       }
+      // Any other error_code: the host refused and nothing ran.
+      if (code) this.refused(saved, code);
       if (code === DRY_RUN_UNSUPPORTED) throw new ChangeSetError("bad_request", `${msg} Nothing was changed. Discard this preview: the assistant's next call asks you and writes directly.`);
       throw new ChangeSetError("bad_request", code ? `${msg} Nothing was changed.` : `${app} did not apply the change: ${msg}`);
     }
@@ -772,9 +801,13 @@ export class ChangeSets {
     return set;
   }
 
-  /** A call for a preview: over the wire to its Revit window, or over the MCP connection of the bridge that made it. */
+  /** A call for a preview: over the wire to its Revit or AutoCAD window, or over the MCP connection of the bridge that made it. */
   private async callHost(target: HostTarget, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance?: RevitWindow }> {
-    if (p.via !== "mcp") return this.callRevit(p, name, args, o);
+    if (p.via !== "mcp") {
+      if (target === "revit") return this.callRevit(p, name, args, o);
+      if (target === "autocad") return this.callWire(this.o.autocad, "AutoCAD", p, name, args, o);
+      throw new ChangeSetError("bad_request", `${hostAppName(target)} previews are made over MCP; this set names no bridge. Nothing was changed.`);
+    }
     const app = hostAppName(target);
     const server = p.server ? this.o.mcp?.(p.server) : undefined;
     if (!server) throw new HostAddinError("not_running", `${app} is not connected: the T3Lab ${app} bridge (${p.server ?? "unknown"}) is not running in Connections.`);
@@ -782,9 +815,13 @@ export class ChangeSets {
   }
 
   /** A call to the Revit window of a preview; when that port no longer answers, to the one running window. */
-  private async callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
-    const client = this.o.revit;
-    if (!client) throw new ChangeSetError("bad_request", "Revit is not available here.");
+  private callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
+    return this.callWire(this.o.revit, "Revit", p, name, args, o);
+  }
+
+  /** A call over an add-in's wire to the window of a preview; when that port no longer answers, to the one running window. */
+  private async callWire(client: Pick<HostClient, "callTool"> | undefined, app: string, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
+    if (!client) throw new ChangeSetError("bad_request", `${app} is not available here.`);
     try {
       return await client.callTool(name, args, { ...o, ...(p.port !== undefined ? { port: p.port } : {}) });
     } catch (err) {
@@ -896,6 +933,24 @@ export class ChangeSets {
       return { snap, bytes: buf };
     }
     return { snap };
+  }
+
+  /**
+   * changeset.refused for the audit log: Apply was refused and nothing ran. Only a code of the
+   * error_code shape and a known reason word are kept (never the host's text or the token).
+   */
+  private refused(saved: Saved, code: string, reason?: PreviewRefusalReason, local = false): void {
+    const set = saved.set;
+    const p = set.preview;
+    if (!p || set.target === "files") return;
+    const safe = /^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : "refused";
+    this.o.bus.publish<ChangeSetRefusedPayload>({
+      conversationId: set.conversationId, type: "changeset.refused", from: USER,
+      payload: {
+        changeSetId: set.id, target: set.target, ...(set.document ? { document: set.document } : {}), tool: p.tool, code: safe,
+        ...(reason ? { reason } : {}), ...(local ? { local: true } : {}), via: p.via ?? "wire",
+      },
+    });
   }
 
   private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string, changedItemIds?: string[], via?: EventVia): void {

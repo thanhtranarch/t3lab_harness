@@ -1,9 +1,13 @@
 import { revitDocumentName, type ChangeSet } from "@t3lab/protocol";
 import { changeSummary } from "../core/thread";
 import { useT } from "../i18n";
+import { hostNames, isHostSet } from "./hostNames";
 
 /** Elements with a row still waiting for Apply. */
 const pendingElements = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "revit" && i.status === "pending" && !i.excluded ? [i.elementId] : []))).size;
+
+/** Objects of a host set (AutoCAD, SketchUp, Archicad, Tekla) with a row still waiting for Apply. */
+const pendingObjects = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "host" && i.status === "pending" && !i.excluded ? [i.objectId] : []))).size;
 
 /**
  * The change bars above the composer (5.8): one for the chat's file set and one per Revit
@@ -18,10 +22,18 @@ export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; r
         const sum = changeSummary(cs);
         const on = reviewing === cs.id;
         const els = pendingElements(cs);
+        const host = isHostSet(cs) ? hostNames(cs.target) : undefined;
         return (
-          <div key={cs.id} className="change-bar" role="status" aria-label={cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : t("changeBars.fileChanges")}>
-            <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
-            {cs.target === "autocad" ? (
+          <div key={cs.id} className="change-bar" role="status" aria-label={host ? t("changeBars.hostIn", { app: host.app, name: cs.document ? revitDocumentName(cs.document) : host.app }) : cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : t("changeBars.fileChanges")}>
+            <i className={`codicon ${cs.target === "revit" || host ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
+            {host ? (
+              <>
+                <span>
+                  {t.rich("changeBars.host", { changes: <b>{t("run.changes", { count: sum.pending })}</b>, objects: t(host.count, { count: pendingObjects(cs) }), doc: <span className="t3-data" title={cs.document?.path || cs.document?.title || host.app}>{cs.document ? revitDocumentName(cs.document) : host.app}</span> })}
+                </span>
+                <span className="t3-faint hint">{t("changeBars.notInHost", { app: host.app })}</span>
+              </>
+            ) : cs.target === "autocad" ? (
               <>
                 <span>{t.rich("changeBars.autocad", { changes: <b>{t("changeBars.autocadChanges", { count: sum.pending })}</b>, doc: <span className="t3-data">{cs.document ? revitDocumentName(cs.document) : "AutoCAD"}</span> })}</span>
                 <span className="t3-faint hint">{t("changeBars.notInDrawing")}</span>

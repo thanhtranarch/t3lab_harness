@@ -14,6 +14,12 @@ import type { Db } from "../db/database.js";
 
 /** Rows kept in `web_audit` (F.5.3). */
 export const WEB_AUDIT_MAX_ROWS = 5_000;
+/**
+ * Tool calls that sent characters out are kept this long whatever the row cap: the daily data
+ * limit adds them up (`usageSince`), so other rows must not push them out the same day. A local
+ * day is at most 25 hours long.
+ */
+export const WEB_USAGE_KEEP_MS = 26 * 60 * 60_000;
 
 export type WebTokenKind = "access" | "refresh";
 
@@ -222,6 +228,11 @@ export class WebGrantStore {
     return rows.map((r) => r.id).filter((id) => !opts.keep?.has(id));
   }
 
+  /** Replaces a client's redirect URIs (a Gemini client is locked to the URI of its first Allow). */
+  setClientRedirectUris(id: string, redirectUris: readonly string[]): void {
+    this.db.prepare("UPDATE web_client SET redirect_uris_json = ? WHERE id = ?").run(JSON.stringify(redirectUris), id);
+  }
+
   /** Deletes a client; its (revoked) grants and their tokens go with it. */
   deleteClient(id: string): void {
     this.db.prepare("DELETE FROM web_client WHERE id = ?").run(id);
@@ -347,7 +358,9 @@ export class WebGrantStore {
         "INSERT INTO web_audit (ts, grant_id, grant_name, kind, tool, risk, outcome, duration_ms, chars, address) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(iso(now), e.grantId ?? null, e.grantName ?? null, e.kind, e.tool ?? null, e.risk ?? null, e.outcome, e.durationMs ?? null, e.chars ?? null, (e.address ?? "").slice(0, 100));
-    this.db.prepare("DELETE FROM web_audit WHERE id <= (SELECT MAX(id) FROM web_audit) - ?").run(WEB_AUDIT_MAX_ROWS);
+    this.db
+      .prepare("DELETE FROM web_audit WHERE id <= (SELECT MAX(id) FROM web_audit) - ? AND NOT (kind = 'tools/call' AND COALESCE(chars, 0) > 0 AND ts >= ?)")
+      .run(WEB_AUDIT_MAX_ROWS, iso(now - WEB_USAGE_KEEP_MS));
   }
 
   auditRows(limit: number): WebAuditEntry[] {

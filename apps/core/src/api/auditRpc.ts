@@ -28,6 +28,7 @@ export interface AuditDeps {
 /** The event types `buildAuditLog` reads. */
 const AUDIT_EVENT_TYPES = [
   "tool.call", "tool.result", "tool.error", "permission.resolved", "permission.mode", "changeset.applied", "changeset.discarded",
+  "changeset.previewed", "changeset.refused",
   "consent.requested", "consent.resolved", "agent.delegated", "question.answered",
 ] as const;
 

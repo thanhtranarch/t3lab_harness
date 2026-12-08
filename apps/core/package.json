@@ -25,6 +25,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@smithy/node-http-handler": "4.14.2",
     "@t3lab/protocol": "workspace:*",
+    "mermaid": "12.3.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "quickjs-emscripten-core": "0.32.0",

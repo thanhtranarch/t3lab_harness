@@ -100,11 +100,11 @@ describe("schemas", () => {
     expect(ArtifactShellMessageSchema.safeParse({ kind: "ready" }).success).toBe(false);
   });
 
-  it("has the six types, the route, the three events and the RPCs", () => {
+  it("has the six types, the route, the three events and the RPCs (restore: A10)", () => {
     expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html"]);
     expect(ARTIFACT_FRAME_ROUTE).toBe("/artifact-frame");
     expect(EVENT_TYPES).toEqual(expect.arrayContaining(["artifact.created", "artifact.updated", "artifact.deleted"]));
-    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.delete", "artifact.get", "artifact.list"]);
+    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.delete", "artifact.get", "artifact.list", "artifact.restore"]);
   });
 });
 

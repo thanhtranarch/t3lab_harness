@@ -52,9 +52,14 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "disciplines.list",
     // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
     "artifact.list", "artifact.get",
+    // Durable questions of scheduled checks ("Needs you"): read only.
+    "questions.list", "questions.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
+    // Durable questions of scheduled checks (J06): a phone with approve lists them and answers with a
+    // choice (question.respond). Its follow-up runs in the chat's own mode; the answer records the device.
+    "questions.list", "questions.get",
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
@@ -98,7 +103,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // The web connector: the switch, the address, Allow and Revoke are at the PC only (UI token).
-  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit",
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
@@ -125,13 +130,16 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).
   "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
+  // Scheduled checks (J.3.11, J06): made, changed, run and read, and their questions muted or dismissed, at the PC only.
+  // A phone lists and reads their questions (read, approve) and answers with a choice (approve).
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.
   "audit.list", "audit.export",
-  // Deleting an artifact (it empties the text of every version): at the PC only (5.8). Agents create
+  // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
   // artifacts with their tools; there is no artifact.create RPC, so a device has none to call.
-  "artifact.delete",
+  "artifact.delete", "artifact.restore",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

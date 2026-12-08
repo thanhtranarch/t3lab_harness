@@ -1,8 +1,9 @@
 /**
  * What the chat remembers on this PC: the picks of each conversation (agent, provider, model,
- * effort, Visual or CLI), so a chat opens as it was left, also after a restart; and whether the
- * chats panel is open (one setting for Chat, Live graph and Sequence); and which tool rows the chat
- * shows (all, failed only, none; Live graph and Sequence always show every call).
+ * effort, Visual or CLI), so a chat opens as it was left, also after a restart; whether the
+ * chats panel is open (one setting for Chat, Live graph and Sequence); which tool rows the chat
+ * shows (all, failed only, none; Live graph and Sequence always show every call); and whether the
+ * artifact panel opens by itself.
  */
 import { useSyncExternalStore } from "react";
 import { TOOL_ROWS_MODES, type ToolRowsMode } from "./steps";
@@ -71,3 +72,10 @@ function subscribeToolRows(l: () => void): () => void {
 }
 /** The tool-rows choice, live: a change in Settings shows at once in the open chat. */
 export const useToolRows = (): ToolRowsMode => useSyncExternalStore(subscribeToolRows, loadToolRows, loadToolRows);
+const ARTIFACT_OPEN_KEY = "t3.artifactAutoOpen";
+/**
+ * The artifact panel opens by itself when an agent makes an artifact (roadmap/e-artifacts.md
+ * E.6.1), unless the user closed it: closing turns this off, opening a card turns it on again.
+ */
+export const loadArtifactAutoOpen = (): boolean => read<boolean>(ARTIFACT_OPEN_KEY, true);
+export const saveArtifactAutoOpen = (open: boolean): void => write(ARTIFACT_OPEN_KEY, open);

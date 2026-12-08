@@ -25,9 +25,11 @@
  *   asks for client credentials by hand when the server has no DCR — Gemini's "custom apps"
  *   (owner decision 2026-12-07). A client id and a secret shown once (only its SHA-256 is kept);
  *   the token endpoint takes `client_secret_post` or `client_secret_basic` (RFC 6749 2.3.1);
- *   the redirect URIs are the exact ones the user typed. **[ASSUMPTION]** Gemini's redirect URI
- *   is not verified (F.2.3); we never guess it, the user types the one Gemini shows. PKCE S256 and
- *   Allow at the PC are required for both kinds.
+ *   the redirect URIs are the exact ones the user typed, or, with the `gemini` preset (W13),
+ *   Google's redirect relay `WEB_GEMINI_REDIRECT_PATTERNS` until the first Allow locks the client to
+ *   one exact URI. **[ASSUMPTION]** Gemini's redirect URI is not on the Gemini help page (F.2.3);
+ *   the relay comes from Google's Connected apps guide. PKCE S256 and Allow at the PC are required
+ *   for both kinds.
  *
  * - `cimd`: a public client whose `client_id` is an `https://` URL on claude.ai or chatgpt.com
  *   (OAuth Client ID Metadata Documents, roadmap/l-chatgpt-tunnel-cimd.md L.4). No registration:
@@ -39,7 +41,19 @@
  * query string, `private_key_jwt` (a CIMD client is treated as public, like DCR).
  */
 import { randomInt } from "node:crypto";
-import { redirectAllowed, WEB_MCP_PATH, WEB_TOKEN_PREFIX, type WebGrant, type WebMode, type WebPendingRequest } from "@t3lab/protocol";
+import {
+  isRedirectPattern,
+  matchRedirectPattern,
+  redirectAllowed,
+  WEB_GEMINI_REDIRECT_PATTERNS,
+  WEB_MCP_PATH,
+  WEB_TOKEN_PREFIX,
+  type WebClient,
+  type WebClientPreset,
+  type WebGrant,
+  type WebMode,
+  type WebPendingRequest,
+} from "@t3lab/protocol";
 import { challengeFor } from "../aps/pkce.js";
 import { CimdError, CimdResolver, isCimdClientId, type CimdClient } from "./cimd.js";
 import { constantTimeEqual, randomToken, sha256Hex, type WebClientKind, type WebClientRecord, type WebGrantRecord, type WebGrantStore } from "./grants.js";
@@ -324,6 +338,8 @@ export function checkManualRedirectUri(value: unknown): string {
   if (!u.hostname) throw bad("has no host");
   if (u.hash || v.includes("#")) throw bad("must not have a #fragment");
   if (u.username || u.password) throw bad("must not hold a user name or password");
+  // A pattern is only set by the Gemini preset, never typed.
+  if (v.includes("*")) throw bad("must be one exact address, without *");
   return v;
 }
 
@@ -382,13 +398,7 @@ export interface WebOAuthContext {
 }
 
 /** A client as the panel shows it (never the secret). */
-export interface WebClientView {
-  id: string;
-  kind: WebClientKind;
-  name?: string;
-  redirectUris: string[];
-  createdAt: string;
-}
+export type WebClientView = WebClient;
 
 /** The answer of a dynamic client registration (RFC 7591 3.2.1); HTTP 201. */
 export interface WebClientRegistration {
@@ -578,13 +588,21 @@ export class WebOAuthServer {
   /**
    * Makes a confidential client at the PC (UI token only; W07 checks that) for a website that
    * takes client credentials by hand. The secret is returned **once**; only its SHA-256 is kept.
-   * The redirect URIs are the exact ones the user typed (the website shows them).
+   * The redirect URIs are the exact ones the user typed (the website shows them). With the
+   * `gemini` preset they may be left out: Google's redirect relay is accepted
+   * (`WEB_GEMINI_REDIRECT_PATTERNS`, **[ASSUMPTION]**) until the first Allow at the PC locks the
+   * client to the exact URI Gemini used.
    */
-  createClient(input: { name?: string; redirectUris: readonly unknown[] }, now: number): { client: WebClientView; clientSecret: string } {
-    if (!Array.isArray(input.redirectUris) || input.redirectUris.length === 0 || input.redirectUris.length > 5) {
+  createClient(
+    input: { name?: string; redirectUris: readonly unknown[]; preset?: WebClientPreset },
+    now: number,
+  ): { client: WebClientView; clientSecret: string } {
+    const gemini = input.preset === "gemini";
+    if (!Array.isArray(input.redirectUris) || input.redirectUris.length > 5 || (input.redirectUris.length === 0 && !gemini)) {
       throw new WebOAuthError("invalid_redirect_uri", "Give one to five redirect URIs.");
     }
-    const redirectUris = [...new Set(input.redirectUris.map(checkManualRedirectUri))];
+    const typed = input.redirectUris.map(checkManualRedirectUri);
+    const redirectUris = [...new Set(typed.length ? typed : WEB_GEMINI_REDIRECT_PATTERNS)];
     if (this.store.clientCount("manual") >= WEB_OAUTH.maxManualClients) {
       throw new WebOAuthError("temporarily_unavailable", `At most ${WEB_OAUTH.maxManualClients} clients can be made here. Delete one first.`, 429);
     }
@@ -699,10 +717,14 @@ export class WebOAuthServer {
     const given = param(params, "redirect_uri", 2_000);
     let redirectUri: string;
     if (given !== undefined) {
-      if (!client.redirectUris.includes(given)) throw new WebOAuthError("invalid_request", "The redirect URI does not match the registered one.", 400);
+      // Exact match, or (a client made at the PC with the Gemini preset, not locked yet) a URI under
+      // one of the patterns the client holds.
+      const pattern = client.kind === "manual" ? matchRedirectPattern(given) : undefined;
+      const ok = (client.redirectUris.includes(given) && !isRedirectPattern(given)) || (pattern !== undefined && client.redirectUris.includes(pattern));
+      if (!ok) throw new WebOAuthError("invalid_request", "The redirect URI does not match the registered one.", 400);
       redirectUri = given;
     } else {
-      if (client.redirectUris.length !== 1) throw new WebOAuthError("invalid_request", "The parameter redirect_uri is missing.", 400);
+      if (client.redirectUris.length !== 1 || isRedirectPattern(client.redirectUris[0]!)) throw new WebOAuthError("invalid_request", "The parameter redirect_uri is missing.", 400);
       redirectUri = client.redirectUris[0]!;
     }
     // A DCR client: the built-in list may have shrunk since it registered. A client made at the PC
@@ -844,7 +866,19 @@ export class WebOAuthServer {
       createdAt: now,
     };
     const code = randomToken(32);
+    // A Gemini client still on the patterns: lock it to the exact URI the person at the PC allowed.
+    // A sign-in that waited with another URI is refused once the client is locked.
+    const pin = client.kind === "manual" && !client.redirectUris.includes(p.redirectUri);
+    if (pin) {
+      const pattern = matchRedirectPattern(p.redirectUri);
+      if (pattern === undefined || !client.redirectUris.includes(pattern)) {
+        // Never redirect to a URI the client no longer holds: the browser page just ends.
+        this.pending.delete(p.id);
+        throw new WebOAuthError("invalid_request", "This website's address changed since the sign-in started. Start the sign-in again on the website.", 404);
+      }
+    }
     this.store.transaction(() => {
+      if (pin) this.store.setClientRedirectUris(client.id, [p.redirectUri]);
       this.store.addGrant(record);
       this.store.audit({ kind: "oauth.allowed", grantId: record.id, grantName: record.name, outcome: "ok", address: ctx.address }, now);
     });

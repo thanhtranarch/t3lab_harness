@@ -1,6 +1,6 @@
 import { CODE_RUN_TOOL, CODE_SEARCH_TOOL } from "@t3lab/protocol";
 import type { MessageKey } from "../i18n";
-import { orchestrationOfCall, type ThreadState, type ThreadTool } from "./thread";
+import { isArtifactWrite, orchestrationOfCall, type ThreadState, type ThreadTool } from "./thread";
 
 /**
  * Tool calls as steps a person reads: "Installing a Python package: ezdxf", never the raw command.
@@ -167,7 +167,7 @@ export function runStepBlocks(thread: ThreadState, mode: ToolRowsMode): RunStepB
   const quiet = mode !== "all";
   const plain = (id: string) => {
     const tl = thread.tools[id];
-    return !!tl && !thread.delegations[id] && !orchestrationOfCall(thread, id) && tl.status !== "asking" && tl.toolId !== CODE_SEARCH_TOOL && (quiet || tl.toolId !== CODE_RUN_TOOL);
+    return !!tl && !thread.delegations[id] && !orchestrationOfCall(thread, id) && tl.status !== "asking" && tl.toolId !== CODE_SEARCH_TOOL && (quiet || tl.toolId !== CODE_RUN_TOOL) && !isArtifactWrite(tl);
   };
   const byRun = new Map<string, string[]>();
   const lastCalls = new Map<string, string>();

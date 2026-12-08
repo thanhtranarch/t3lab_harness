@@ -21,7 +21,7 @@
  *
  * These helpers read those answers and turn the change list into change set rows.
  */
-import type { HostAddinInstance, HostPreviewFidelity, HostVerify, RevitChangeItem, RevitDocumentRef, RevitPreviewError, RevitPreviewWarning } from "@t3lab/protocol";
+import { HOST_ADDINS, previewRefusalReason, type HostAddinId, type HostAddinInstance, type HostPreviewFidelity, type PreviewRefusalReason, type HostVerify, type RevitChangeItem, type RevitDocumentRef, type RevitPreviewError, type RevitPreviewWarning } from "@t3lab/protocol";
 import { resultText, type WireCallResult, type WireTool } from "./client.js";
 
 /** The health capability of an add-in that previews and applies by token. */
@@ -48,9 +48,13 @@ export const STALE_REASONS: Record<string, string> = {
   other_tool: "the preview was made for another tool",
 };
 
-export function staleReasonText(reason: string | undefined): string {
+export function staleReasonText(reason: string | undefined, app = "Revit"): string {
   if (!reason) return "the model or the arguments changed since the preview";
-  return STALE_REASONS[reason] ?? `the add-in said "${reason}"`;
+  const text = STALE_REASONS[reason];
+  if (!text) return `the add-in said "${reason}"`;
+  const words = text.replace("Revit", app);
+  // AutoCAD works on drawings, not models.
+  return app === "AutoCAD" ? words.replace("the model", "the drawing").replace("another model", "another drawing") : words;
 }
 
 /** A tool has review before apply when its inputSchema lists preview_token (the add-in's tools/list is the source). */
@@ -91,6 +95,8 @@ export interface ParsedPreview {
   token: string | null;
   /** A missing preview_fidelity reads as "executed" (the Revit add-in before K.3). */
   fidelity: HostPreviewFidelity;
+  /** The text the program's undo list will show for the apply (undo_name), when the host sent it. */
+  undoName?: string;
 }
 
 export interface ParsedApply {
@@ -126,6 +132,11 @@ export function refusalOf(r: WireCallResult): Refusal | undefined {
 /** The error_code of a refusal (isError result with JSON text), if any. */
 export function refusalCode(r: WireCallResult): string | undefined {
   return refusalOf(r)?.code;
+}
+
+/** The known reason word of a stale_preview refusal (K.3 rule 9), if the host sent one. */
+export function refusalReason(r: WireCallResult): PreviewRefusalReason | undefined {
+  return previewRefusalReason(refusalOf(r)?.reason);
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : null);
@@ -216,6 +227,7 @@ export function parsePreview(r: WireCallResult): ParsedPreview {
   const token = typeof j.preview_token === "string" && /^pv1:[0-9a-f]{64}$/i.test(j.preview_token) ? j.preview_token : null;
   const e = j.effects as Record<string, unknown> | undefined;
   const effects = e && typeof e === "object" ? { created: num(e.created) ?? 0, modified: num(e.modified) ?? 0, deleted: num(e.deleted) ?? 0 } : undefined;
+  const undoName = str(j.undo_name);
   return {
     changes,
     changesTotal: num(j.changes_total) ?? changes.length,
@@ -225,6 +237,7 @@ export function parsePreview(r: WireCallResult): ParsedPreview {
     canApply: j.can_apply === true && token !== null,
     token,
     fidelity: j.preview_fidelity === "computed" ? "computed" : "executed",
+    ...(undoName ? { undoName } : {}),
   };
 }
 
@@ -289,13 +302,16 @@ export function previewRows(changes: readonly WireChange[], warnings: readonly R
 }
 
 /**
- * The document a call works in: the tool's `revit_document` pin when given, else the window's
- * active document. A path is kept as the path; an unsaved model is known by its title in that window.
+ * The document a call works in: the tool's document pin when given (`revit_document`, AutoCAD
+ * `autocad_document`), else the window's active document. A path is kept as the path; an unsaved
+ * model or drawing ("Drawing1.dwg") is known by its title in that window.
  */
-export function previewDocument(instance: Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">, args: Record<string, unknown>): RevitDocumentRef {
-  const pin = typeof args.revit_document === "string" && args.revit_document.trim() ? args.revit_document.trim() : undefined;
-  const name = pin ?? instance.activeDocument ?? "Revit model";
-  const version = instance.hostVersion?.match(/\d{4}/)?.[0];
+export function previewDocument(instance: Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">, args: Record<string, unknown>, host: HostAddinId = "revit"): RevitDocumentRef {
+  const pinArg = args[HOST_ADDINS[host].documentArg];
+  const pin = typeof pinArg === "string" && pinArg.trim() ? pinArg.trim() : undefined;
+  const name = pin ?? instance.activeDocument ?? (host === "autocad" ? "AutoCAD drawing" : "Revit model");
+  // Revit names its year ("2026"); AutoCAD sends ACADVER ("25.0s (LMS Tech)"), which is not kept as a version.
+  const version = host === "revit" ? instance.hostVersion?.match(/\d{4}/)?.[0] : undefined;
   const isPath = /[\\/]/.test(name);
   const title = isPath ? (name.split(/[\\/]/).pop() || name) : name;
   return { title, ...(isPath ? { path: name } : { session: String(instance.port) }), ...(version ? { version } : {}) };

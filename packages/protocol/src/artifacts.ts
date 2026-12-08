@@ -208,6 +208,8 @@ export const ArtifactRequestSchemas = {
   "artifact.get": z.object({ id: ArtifactIdSchema, version: VersionSchema.optional() }),
   /** Sets deletedAt and empties the text of every version. Desktop only. */
   "artifact.delete": z.object({ id: ArtifactIdSchema }),
+  /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
+  "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
 };
 
 export interface ArtifactResults {
@@ -215,6 +217,8 @@ export interface ArtifactResults {
   /** text is empty when the artifact is deleted. */
   "artifact.get": { artifact: Artifact; versions: ArtifactVersionInfo[]; version: number; text: string };
   "artifact.delete": Artifact;
+  /** The artifact after the write and the new version. */
+  "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
 }
 
 // ---- File names (E.4.4) ------------------------------------------------------------------

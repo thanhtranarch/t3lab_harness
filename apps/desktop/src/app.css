@@ -97,6 +97,11 @@ body { overflow: hidden; }
 /* One line: the pickers give way first, so Send never drops to a line of its own. */
 .box .foot { flex-wrap: nowrap; }
 @media (max-width: 760px) { .box .foot { flex-wrap: wrap; } }
+/* The chat column narrows when a side panel opens, not only when the window does: the box is a
+   size container, so the row follows the column's own width. */
+.composer .box { container: composer / inline-size; }
+@container composer (max-width: 760px) { .box .foot { flex-wrap: wrap; } }
+@container composer (max-width: 900px) { .foot .ctx-meter .t3-data { display: none; } }
 .foot select { min-width: 64px; flex: 0 1 auto; }
 .foot > :not(select):not(.grow) { flex-shrink: 0; }
 .foot .grow { min-width: 0; }
@@ -324,6 +329,7 @@ td > .t3-status { white-space: nowrap; }
 .rv-level--routine { --c: var(--t3-text-3); }
 .rv-id { border: 0; background: none; padding: 0; color: var(--t3-text); cursor: pointer; text-decoration: underline dotted var(--t3-text-3); }
 .rv-id:hover { color: var(--t3-proposal); }
+.review--host .review-head .t3-tag { flex: none; }
 /* Knowledge view (screen 9) */
 .kb-main { grid-row: 2; }
 .kb-main > .empty-view { min-height: 60vh; }
@@ -1075,6 +1081,23 @@ body:has(.remote-pair) { overflow: auto; }
 .publish-url { overflow-wrap: anywhere; }
 .publish-endpoints { margin: var(--t3-sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); }
 .publish-key-form { max-width: 760px; margin-top: var(--t3-sp-4); }
+/* Connections → Web chats (web connector): one column of blocks, values in mono. */
+.web-panel { display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
+.web-panel > .subsection { margin-bottom: 0; }
+.web-panel > .t3-seg { justify-self: start; }
+.web-panel .t3-table th.n { font-family: var(--t3-font-display); }
+.web-notice { margin-top: 0; }
+.web-switch { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.web-block { display: grid; gap: var(--t3-sp-3); }
+.web-command { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.web-command > .t3-data { overflow-wrap: anywhere; }
+.web-url-field, .web-name-field, .web-project, .web-daily { max-width: 420px; }
+.web-help { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-2); }
+.web-ip-facts { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); margin: 0; }
+.web-sets { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
+.web-request { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
+.web-request p { margin: 0; }
+.web-code { font-size: var(--t3-fs-lg); letter-spacing: .2em; }
 /* v1: permission rules, checks after Apply, apply to a copy, issue export (9.3, 5.8) */
 .review { display: flex; flex-direction: column; }
 .review > * { flex: none; }
@@ -1962,3 +1985,17 @@ button.art-card:focus-visible { outline: 2px solid var(--t3-focus, var(--t3-text
 .art-menu__list { position: absolute; right: 0; top: 100%; z-index: 6; display: grid; padding: 4px; min-width: 140px; box-shadow: inset 0 0 0 1px var(--t3-line-strong, var(--t3-line)); background: var(--t3-surface-2); }
 @media (prefers-reduced-motion: no-preference) { .art-panel { animation: art-panel-in 200ms var(--t3-ease) both; } }
 @keyframes art-panel-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+
+/* The artifact panel in the chat's side slot (A10, E.6.1): 480 px beside the chat while the chat
+   keeps at least 420 px; in a narrower chat it covers the chat. Full screen fills <main>. */
+.chat.chat--artifact { container: chat-slot / inline-size; grid-template-columns: minmax(0, 1fr) auto; }
+.chat > .art-panel { grid-column: 2; grid-row: 1 / -1; border-radius: 0; border-left: 1px solid var(--t3-line); background: var(--t3-surface-1); }
+/* Out of the grid flow: auto placement makes the containing block the whole of <main>, not column 2. */
+.chat > .art-panel--full { grid-column: auto; grid-row: auto; border-left: 0; border-radius: inherit; }
+@container chat-slot (max-width: 899px) {
+  .chat > .art-panel { position: absolute; inset: 0; grid-column: auto; grid-row: auto; width: auto; z-index: 5; border-left: 0; border-radius: inherit; }
+}
+.art-confirm { position: absolute; right: var(--t3-sp-5); bottom: var(--t3-sp-5); z-index: 7; display: grid; gap: var(--t3-sp-3); width: min(420px, calc(100% - 2 * var(--t3-sp-5))); padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); background: var(--t3-overlay); box-shadow: var(--t3-shadow-pop); }
+.art-confirm p { margin: 0; }
+.art-confirm__actions { display: flex; justify-content: flex-end; gap: var(--t3-sp-3); }
+.msgs .art-card { margin: var(--t3-sp-2) 0; }

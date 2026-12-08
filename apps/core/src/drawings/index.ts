@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import type { DrawingFile, DrawingSet, VisionPageRead, WorkerScanTable } from "@t3lab/protocol";
-import { insideRoot } from "../tools/files.js";
+import { insideRootReal } from "../tools/files.js";
 import { readPdfText } from "./pdf.js";
 import { indexSheets, type OutlineEntry, type PageText, type TextItem, type VisionSheetFields } from "./sheets.js";
 
@@ -137,7 +137,8 @@ export class DrawingIndex {
   /** Sheet index and page text of one PDF, path relative to the project folder. Callers share one read. */
   async open(rootFolder: string, path: string): Promise<OpenSet> {
     if (!isPdf(path)) throw new Error(`${path} is not a PDF file`);
-    const file = insideRoot(rootFolder, path);
+    // The real path: a symlink or junction in the project folder that points out of it is refused.
+    const file = await insideRootReal(rootFolder, path);
     const s = await stat(file).catch(() => undefined);
     if (!s?.isFile()) throw new Error(`File not found in the project folder: ${path}`);
     if (s.size > MAX_PDF_BYTES) throw new Error(`${path} is ${Math.round(s.size / 1048576)} MB; the limit is ${MAX_PDF_BYTES / 1048576} MB`);

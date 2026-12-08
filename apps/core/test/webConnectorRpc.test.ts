@@ -6,9 +6,21 @@
  * and paired device no). The clock is a parameter: no test sleeps for it.
  */
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEVICE_NEVER_METHODS, POLICY_OFF_MESSAGE, WEB_REDIRECT_URIS, WebConnectorRequestSchemas, type ItPolicy, type ServerMessage, type WebConnectorStatus, type WebPendingRequest } from "@t3lab/protocol";
+import {
+  DEVICE_NEVER_METHODS,
+  POLICY_OFF_MESSAGE,
+  WEB_GEMINI_REDIRECT_PATTERNS,
+  WEB_REDIRECT_URIS,
+  WebConnectorRequestSchemas,
+  type ItPolicy,
+  type ServerMessage,
+  type WebClient,
+  type WebConnectorStatus,
+  type WebPendingRequest,
+} from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { USER_ONLY_METHODS } from "../src/api/server.js";
@@ -22,13 +34,16 @@ import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 import { SELF_TEST_HEADER, type SelfTestFetch } from "../src/web/address.js";
 import { WebGrantStore } from "../src/web/grants.js";
-import { WEB_ACCEPT_NEW_MS, WebConnectorService, type WebConnectorServiceDeps } from "../src/web/service.js";
+import type { RangesFetch } from "../src/web/ranges.js";
+import { WEB_ACCEPT_NEW_MS, WEB_IP_RANGES_FILE, WebConnectorService, type WebConnectorServiceDeps } from "../src/web/service.js";
 
 const PUBLIC = "https://pc.example.ts.net";
 const RESOURCE = `${PUBLIC}/mcp`;
 const REDIRECT = WEB_REDIRECT_URIS[0]!;
 const T0 = Date.UTC(2026, 11, 7, 9, 0, 0);
 const dir = () => mkdtempSync(join(tmpdir(), "t3-webrpc-"));
+/** A stand-in for OpenAI's address list (documentation ranges only). */
+const RANGES = JSON.stringify({ creationTime: "2026-12-04T02:21:41", prefixes: [{ ipv4Prefix: "192.0.2.0/24" }, { ipv6Prefix: "2001:db8:1::/48" }] });
 
 // ---------- Service on its own ----------
 
@@ -43,7 +58,7 @@ interface Rig {
 const rigs: Rig[] = [];
 const afterBoth: (() => Promise<void>)[] = [];
 
-function rig(o: { file?: string | null; fetch?: SelfTestFetch; exec?: WebConnectorServiceDeps["exec"]; env?: NodeJS.ProcessEnv } = {}): Rig {
+function rig(o: { file?: string | null; fetch?: SelfTestFetch; rangesFetch?: RangesFetch; exec?: WebConnectorServiceDeps["exec"]; env?: NodeJS.ProcessEnv } = {}): Rig {
   const db = openDatabase(":memory:");
   const clock = { now: T0 };
   const policy = { allowed: true };
@@ -60,6 +75,7 @@ function rig(o: { file?: string | null; fetch?: SelfTestFetch; exec?: WebConnect
     log: () => {},
     env: o.env ?? { PATH: "" },
     ...(o.fetch ? { fetch: o.fetch } : {}),
+    rangesFetch: o.rangesFetch ?? (async () => Promise.reject(new Error("no network in tests"))),
     ...(o.exec ? { exec: o.exec } : {}),
   });
   const r: Rig = { svc, db, clock, policy, file, port: () => svc.listener.listeningPort! };
@@ -427,7 +443,7 @@ async function boot(o: { policy?: ItPolicy } = {}) {
   tools.add(new FilesServer());
   const c = await startCore(
     { ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" },
-    { db: ":memory:", providers, tools, ...(o.policy ? { policy: o.policy } : {}), remote: { env: { PATH: "" } }, webConnector: { port: 0 } },
+    { db: ":memory:", providers, tools, ...(o.policy ? { policy: o.policy } : {}), remote: { env: { PATH: "" } }, webConnector: { port: 0, rangesFetch: async () => RANGES } },
   );
   cores.push(c);
   const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
@@ -445,11 +461,14 @@ const SAMPLE: Record<string, unknown> = {
   "webConnector.deny": { requestId: "r1" },
   "webConnector.setTools": { toolSets: ["knowledge"] },
   "webConnector.revoke": { grantId: "g1" },
+  "webConnector.setIpFilter": { enabled: false },
+  "webConnector.createClient": { name: "Gemini", preset: "gemini" },
+  "webConnector.deleteClient": { clientId: "t3m_x" },
 };
 
 describe("webConnector.* RPC scopes", () => {
   it("every method is UI-only and on the device never-list", () => {
-    expect(ALL).toHaveLength(13);
+    expect(ALL).toHaveLength(18);
     for (const m of ALL) {
       expect(USER_ONLY_METHODS.has(m as never), m).toBe(true);
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
@@ -510,6 +529,29 @@ describe("webConnector.* RPC scopes", () => {
     expect(off).toMatchObject({ state: "off", listening: false });
   });
 
+  it("makes a Gemini client with a secret shown once, lists it without the secret, and deletes it (W13)", async () => {
+    const { c, ui } = await boot();
+    const made = await ui.call<{ client: WebClient; clientSecret: string }>("webConnector.createClient", { name: "Gemini", preset: "gemini" });
+    expect(made.client).toMatchObject({ kind: "manual", name: "Gemini", redirectUris: [...WEB_GEMINI_REDIRECT_PATTERNS] });
+    expect(made.clientSecret).toMatch(/^t3s_/);
+    const list = await ui.call<WebClient[]>("webConnector.clients");
+    expect(list.map((x) => x.id)).toEqual([made.client.id]);
+    expect(JSON.stringify(list)).not.toContain(made.clientSecret);
+    const st = await ui.call<WebConnectorStatus>("webConnector.status");
+    expect(st.clients.map((x) => x.id)).toEqual([made.client.id]);
+    expect(JSON.stringify(st)).not.toContain(made.clientSecret);
+    // A DCR client is not listed and cannot be deleted here.
+    const dcr = "t3c_registered";
+    c.webConnector.store.addClient({ id: dcr, kind: "dcr", name: "Claude", redirectUris: [REDIRECT], createdAt: Date.now() });
+    expect((await ui.call<WebClient[]>("webConnector.clients")).map((x) => x.id)).toEqual([made.client.id]);
+    await expect(ui.call("webConnector.deleteClient", { clientId: dcr })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("webConnector.createClient", { redirectUris: [] })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("webConnector.createClient", { redirectUris: ["http://x.example.com/cb"] })).rejects.toMatchObject({ code: "bad_request" });
+    expect(await ui.call("webConnector.deleteClient", { clientId: made.client.id })).toEqual({ ok: true });
+    await expect(ui.call("webConnector.deleteClient", { clientId: made.client.id })).rejects.toMatchObject({ code: "not_found" });
+    expect(await ui.call("webConnector.clients")).toEqual([]);
+  });
+
   it("with the IT policy off, every method but status answers the policy text", async () => {
     const { c, ui } = await boot({ policy: { webConnector: "off" } });
     const st = await ui.call<WebConnectorStatus>("webConnector.status");
@@ -544,3 +586,158 @@ async function untilMessage(ui: ReturnType<typeof connect>, type: string): Promi
   }
   throw new Error(`no ${type} message`);
 }
+
+// ---------- The optional OpenAI address filter (W15) ----------
+
+/** POST /mcp tools/list with a chosen Host and X-Forwarded-For (fetch cannot set Host). */
+function mcpVia(r: Rig, token: string, o: { host?: string; forwardedFor?: string } = {}): Promise<{ status: number; text: string }> {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  const headers: Record<string, string> = {
+    host: o.host ?? `127.0.0.1:${r.port()}`,
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    authorization: `Bearer ${token}`,
+    "content-length": String(Buffer.byteLength(body)),
+    ...(o.forwardedFor !== undefined ? { "x-forwarded-for": o.forwardedFor } : {}),
+  };
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port: r.port(), method: "POST", path: "/mcp", headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (d: Buffer) => chunks.push(d));
+      res.on("end", () => resolve({ status: res.statusCode!, text: Buffer.concat(chunks).toString("utf8") }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+const PUBLIC_HOST = new URL(PUBLIC).host;
+const DAY_MS = 24 * 60 * 60_000;
+
+describe("the OpenAI address filter (W15)", () => {
+  it("is off by default: calls through the public address from any address pass, and nothing is fetched", async () => {
+    let fetched = 0;
+    const r = rig({
+      rangesFetch: async () => {
+        fetched++;
+        return RANGES;
+      },
+    });
+    await turnOn(r);
+    r.svc.acceptNew(true);
+    const { access } = signIn(r);
+    expect(r.svc.settings().ipFilter).toEqual({ enabled: false });
+    expect(r.svc.status().ipFilter).toMatchObject({ enabled: false, state: "off", prefixes: 0, refused: 0 });
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "203.0.113.9" })).status).toBe(200);
+    r.clock.now += 2 * DAY_MS;
+    r.svc.tick();
+    expect(fetched).toBe(0);
+  });
+
+  it("on: only OpenAI's addresses pass through the public address; local calls are not filtered; the setting is saved", async () => {
+    const r = rig({ rangesFetch: async () => RANGES });
+    await turnOn(r);
+    r.svc.acceptNew(true);
+    const { access } = signIn(r);
+    const st = await r.svc.setIpFilter(true);
+    expect(st.ipFilter).toMatchObject({ enabled: true, state: "active", prefixes: 2, listCreatedAt: "2026-12-04T02:21:41" });
+    expect(st.error).toBeUndefined();
+    expect(JSON.parse(readFileSync(r.file!, "utf8")).ipFilter).toEqual({ enabled: true });
+    expect(existsSync(join(r.file!, "..", WEB_IP_RANGES_FILE))).toBe(true);
+
+    // In range (the tunnel's right-most X-Forwarded-For entry), IPv4 and IPv6.
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "198.51.100.1, 192.0.2.44" })).status).toBe(200);
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "2001:db8:1::7" })).status).toBe(200);
+    // Out of range: 403 before the token is read, and audited.
+    const out = await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "192.0.2.44, 203.0.113.9" });
+    expect(out.status).toBe(403);
+    expect(out.text).toContain("OpenAI");
+    expect(r.svc.audit(5)[0]).toMatchObject({ kind: "mcp", outcome: "http 403", address: "203.0.113.9" });
+    // Through the public address with no caller address: refused (fail closed).
+    const none = await mcpVia(r, access, { host: PUBLIC_HOST });
+    expect(none.status).toBe(403);
+    expect(none.text).toContain("did not pass the caller's address");
+    // A forwarded call to the loopback name still came through the tunnel.
+    expect((await mcpVia(r, access, { forwardedFor: "203.0.113.9" })).status).toBe(403);
+    // A call on this PC (loopback name, no forwarding header) is not filtered.
+    expect((await mcpVia(r, access)).status).toBe(200);
+    expect(r.svc.status().ipFilter).toMatchObject({ refused: 3, lastRefused: { reason: "outside-ranges" } });
+
+    // Off again: everything passes.
+    await r.svc.setIpFilter(false);
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "203.0.113.9" })).status).toBe(200);
+  });
+
+  it("a failed fetch is never silent: the status shows the error, calls through the public address are refused, and turning it off lets them in", async () => {
+    let fail = true;
+    const r = rig({ rangesFetch: async () => (fail ? Promise.reject(new Error("HTTP 503")) : RANGES) });
+    await turnOn(r);
+    r.svc.acceptNew(true);
+    const { access } = signIn(r);
+    const st = await r.svc.setIpFilter(true);
+    expect(st.ipFilter.state).toBe("refusing-all");
+    expect(st.ipFilter.error).toContain("HTTP 503");
+    expect(st.error).toContain("turn the address filter off");
+    const refused = await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "192.0.2.1" });
+    expect(refused.status).toBe(403);
+    expect(refused.text).toContain("no current copy");
+
+    // Refresh works once the list is reachable again.
+    fail = false;
+    const ok = await r.svc.refreshIpFilter();
+    expect(ok.ipFilter).toMatchObject({ state: "active", prefixes: 2 });
+    expect(ok.ipFilter.error).toBeUndefined();
+    expect(ok.error).toBeUndefined();
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "192.0.2.1" })).status).toBe(200);
+
+    // A copy older than 7 days and a failing fetch: refusing again, until the filter is off.
+    fail = true;
+    r.clock.now += 8 * DAY_MS;
+    await r.svc.refreshIpFilter();
+    expect(r.svc.status().ipFilter.state).toBe("refusing-all");
+    const off = await r.svc.setIpFilter(false);
+    expect(off.error).toBeUndefined();
+    // The filter no longer answers: the call reaches the token check (the access token expired in those 8 days).
+    expect((await mcpVia(r, access, { host: PUBLIC_HOST, forwardedFor: "203.0.113.9" })).status).toBe(401);
+  });
+
+  it("tick fetches the list again after 24 hours while the filter and the connector are on; a failure keeps the old copy", async () => {
+    let n = 0;
+    const answers: (string | Error)[] = [RANGES, new Error("offline")];
+    const r = rig({
+      rangesFetch: async () => {
+        const a = answers[Math.min(n++, answers.length - 1)]!;
+        if (a instanceof Error) throw a;
+        return a;
+      },
+    });
+    await turnOn(r);
+    await r.svc.setIpFilter(true);
+    expect(n).toBe(1);
+    r.svc.tick();
+    expect(n).toBe(1);
+    r.clock.now += DAY_MS;
+    r.svc.tick();
+    expect(n).toBe(2);
+    await new Promise((res) => setImmediate(res));
+    const st = r.svc.status().ipFilter;
+    expect(st).toMatchObject({ state: "active", prefixes: 2 });
+    expect(st.error).toContain("offline");
+    // The connector off: no fetch.
+    await r.svc.setEnabled(false, false);
+    r.clock.now += 2 * 60 * 60_000;
+    r.svc.tick();
+    expect(n).toBe(2);
+  });
+
+  it("the RPCs set the filter and refresh the list (UI token)", async () => {
+    const { ui } = await boot();
+    const on = await ui.call<WebConnectorStatus>("webConnector.setIpFilter", { enabled: true });
+    expect(on.settings.ipFilter).toEqual({ enabled: true });
+    expect(on.ipFilter).toMatchObject({ enabled: true, state: "active", prefixes: 2 });
+    const again = await ui.call<WebConnectorStatus>("webConnector.refreshIpFilter");
+    expect(again.ipFilter.prefixes).toBe(2);
+    const off = await ui.call<WebConnectorStatus>("webConnector.setIpFilter", { enabled: false });
+    expect(off.ipFilter.state).toBe("off");
+  });
+});

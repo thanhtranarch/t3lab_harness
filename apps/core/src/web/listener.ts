@@ -13,6 +13,8 @@
  * - Limits of F.6.2: 1 MB bodies (413), 60 calls a minute and 2 at once per connection (429),
  *   30 requests without a token a minute per address and 300 in all (429), 5 wrong tokens or
  *   codes per address in 10 minutes (429).
+ * - Optional (W15, off by default): `/mcp` through the public address only from OpenAI's published
+ *   addresses (`ipFilter`, checked before the token). Never the only gate.
  * - Nothing here logs a token, a code, a secret, a header or a body.
  *
  * The listener is open only while the main switch is on and the IT policy allows it (`active`);
@@ -28,6 +30,7 @@ import type { WebGrantStore } from "./grants.js";
 import { SELF_TEST_HEADER } from "./address.js";
 import { isCimdClientId } from "./cimd.js";
 import { handleWebMcp, type WebMcpDeps } from "./mcp.js";
+import type { IpCheck } from "./ranges.js";
 import { WEB_OAUTH_PATHS, WebOAuthError, metadata, webIssuer, webResource, wwwAuthenticate, type WebOAuthParams, type WebOAuthServer } from "./oauth.js";
 
 const MINUTE = 60_000;
@@ -56,6 +59,12 @@ export interface WebListenerDeps {
    * carries the same value, so the test can tell this Harness from another server.
    */
   selfTestNonce?: () => string | undefined;
+  /**
+   * The optional OpenAI address filter (W15), asked before the bearer check of `/mcp` for a call
+   * that came through the public address. `address` is the caller's address the tunnel passed, or
+   * undefined when it passed none. Returns undefined while the filter is off.
+   */
+  ipFilter?: (address: string | undefined) => IpCheck | undefined;
   /** Errors the listener could not answer (masked; never a token, header or body). */
   log?: (line: string) => void;
   now?: () => number;
@@ -193,14 +202,17 @@ const mediaType = (req: IncomingMessage) => (req.headers["content-type"] ?? "").
  * every caller shares the tunnel's loopback address and the per-address limits act as totals.
  */
 export function callerAddress(req: IncomingMessage): string {
+  return forwardedAddress(req) ?? (req.socket.remoteAddress ?? "").slice(0, 64);
+}
+
+/** The right-most `X-Forwarded-For` entry of a request the tunnel (on loopback) forwarded, else undefined. */
+export function forwardedAddress(req: IncomingMessage): string | undefined {
   const sock = req.socket.remoteAddress ?? "";
   const loopback = sock === "127.0.0.1" || sock === "::1" || sock === "::ffff:127.0.0.1";
   const fwd = req.headers["x-forwarded-for"];
-  if (loopback && typeof fwd === "string") {
-    const last = fwd.split(",").pop()!.trim();
-    if (/^[0-9A-Fa-f:.]{2,45}$/.test(last)) return last;
-  }
-  return sock.slice(0, 64);
+  if (!loopback || typeof fwd !== "string") return undefined;
+  const last = fwd.split(",").pop()!.trim();
+  return /^[0-9A-Fa-f:.]{2,45}$/.test(last) ? last : undefined;
 }
 
 /** Reads the body, at most `max` bytes (413 above; a Content-Length over it is refused before reading). */
@@ -353,6 +365,16 @@ export class WebConnectorListener {
     if (!origin) return false;
     const pub = new URL(origin).host; // no port when it is 443
     return h === pub || h === `${pub}:443`;
+  }
+
+  /**
+   * The request came through the public address: its Host is not a loopback name (so, after
+   * `hostAllowed`, it is the public host name), or a tunnel forwarded it (`X-Forwarded-For`). A
+   * call made on this PC to `127.0.0.1:<port>` with no forwarding header is not.
+   */
+  viaPublic(req: IncomingMessage): boolean {
+    const host = (req.headers.host ?? "").toLowerCase();
+    return !this.loopbackHosts().includes(host) || req.headers["x-forwarded-for"] !== undefined;
   }
 
   /** An Origin that is present must be the public address (MCP transport security). */
@@ -581,6 +603,15 @@ export class WebConnectorListener {
       challenge = (e) => wwwAuthenticate(publicUrl!, e);
     } catch {
       return sendJson(res, 503, errorBody("temporarily_unavailable", "The web connector has no public address yet."));
+    }
+
+    // The optional OpenAI address filter (W15): before the token is read, only through the public address.
+    if (this.d.ipFilter && this.viaPublic(req)) {
+      const verdict = this.d.ipFilter(forwardedAddress(req));
+      if (verdict && !verdict.ok) {
+        this.d.store.audit({ kind: "mcp", outcome: "http 403", address }, this.now());
+        return sendJson(res, 403, { jsonrpc: "2.0", id: null, error: { code: -32000, message: verdict.message } });
+      }
     }
 
     const auth = req.headers.authorization;

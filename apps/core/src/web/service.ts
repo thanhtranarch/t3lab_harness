@@ -13,12 +13,14 @@
  * - `tick()` (every few seconds, from `start()`): turns "accept new connections" off after 15
  *   minutes, expires unused connections (30 days) and old sign-ins, and tells the UI when the
  *   set of waiting sign-ins changed.
+ * - The optional OpenAI address filter (W15, off by default): `setIpFilter` and `refreshIpFilter`;
+ *   the list is fetched only while the filter is on (or on Refresh) and kept in `web-ip-ranges.json`.
  *
  * The IT policy gate for the RPCs lives in api/webConnectorRpc.ts; this class is the mechanism.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   WEB_CONNECTOR_PORT,
   WebConnectorSettingsSchema,
@@ -26,6 +28,8 @@ import {
   type ToolInfo,
   type ToolServerInfo,
   type WebAuditEntry,
+  type WebClient,
+  type WebClientPreset,
   type WebConnectorSettings,
   type WebConnectorState,
   type WebConnectorStatus,
@@ -43,6 +47,10 @@ import { WebGrantStore } from "./grants.js";
 import { WebConnectorListener } from "./listener.js";
 import { webToolList } from "./mcp.js";
 import { WebOAuthError, WebOAuthServer } from "./oauth.js";
+import { httpsRangesFetch, WebIpRanges, type RangesFetch } from "./ranges.js";
+
+/** The copy of OpenAI's address list, next to `web-connector.json` (W15). */
+export const WEB_IP_RANGES_FILE = "web-ip-ranges.json";
 
 /** "Accept new connections" turns itself off this long after it was turned on (F.5.2). */
 export const WEB_ACCEPT_NEW_MS = 15 * 60_000;
@@ -82,6 +90,8 @@ export interface WebConnectorServiceDeps {
   platform?: NodeJS.Platform;
   /** Tests: the self-test's `fetch`. */
   fetch?: SelfTestFetch;
+  /** Tests: the fetch of OpenAI's address list (W15). */
+  rangesFetch?: RangesFetch;
   /** Tests: the listener's port (0 picks a free one). */
   port?: number;
   now?: () => number;
@@ -94,6 +104,8 @@ export class WebConnectorService {
   readonly store: WebGrantStore;
   readonly oauth: WebOAuthServer;
   readonly listener: WebConnectorListener;
+  /** The optional OpenAI address filter's list (W15). Fetched only while the filter is on. */
+  readonly ranges: WebIpRanges;
   /** Set when the file did not load (the connector stays off). */
   loadError: string | undefined;
 
@@ -111,6 +123,13 @@ export class WebConnectorService {
   constructor(private readonly d: WebConnectorServiceDeps) {
     this.store = d.store;
     this.load();
+    const log = d.log ?? ((x: string) => console.error(`[core] ${x}`));
+    this.ranges = new WebIpRanges({
+      cacheFile: d.file ? join(dirname(d.file), WEB_IP_RANGES_FILE) : null,
+      fetch: d.rangesFetch ?? httpsRangesFetch(),
+      now: () => this.now(),
+      log,
+    });
     this.oauth = new WebOAuthServer({
       store: d.store,
       publicUrl: () => this.data.publicUrl,
@@ -124,8 +143,9 @@ export class WebConnectorService {
         publicUrl: () => this.data.publicUrl,
         active: () => this.active(),
         selfTestNonce: () => this.nonce,
+        ipFilter: (address) => (this.data.ipFilter.enabled ? this.ranges.check(address) : undefined),
         ...(d.masker ? { masker: d.masker } : {}),
-        log: (l) => (d.log ?? ((x) => console.error(`[core] ${x}`)))(l),
+        log,
         now: () => this.now(),
         mcp: {
           tools: d.tools,
@@ -204,7 +224,10 @@ export class WebConnectorService {
     const allowed = this.d.allowed();
     const { tools, omitted } = webToolList({ tools: this.d.tools, settings: () => this.data });
     const tailscale = findTailscale(this.d.env, this.d.platform);
-    const error = this.error ?? this.loadError;
+    const ipFilter = this.ranges.status(this.data.ipFilter.enabled, this.active(), now);
+    if (ipFilter.error && this.d.masker) ipFilter.error = this.d.masker.mask(ipFilter.error);
+    // A filter that refuses every call is the panel's main message too, not only a detail.
+    const error = this.error ?? this.loadError ?? (ipFilter.state === "refusing-all" ? ipFilter.error : undefined);
     return {
       settings: this.settings(),
       allowed,
@@ -215,9 +238,11 @@ export class WebConnectorService {
       ...(this.selfTestResult ? { selfTest: this.selfTestResult } : {}),
       funnel: { available: !!tailscale, command: showCommand(funnelStartArgs(this.listener.listeningPort ?? this.d.port ?? WEB_CONNECTOR_PORT)), ...(this.funnelRunning !== undefined ? { running: this.funnelRunning } : {}) },
       grants: allowed ? this.oauth.grants(now) : [],
+      clients: allowed ? this.clients() : [],
       pending: allowed && this.active() ? this.oauth.pendingRequests(now) : [],
       tools: tools.map((t) => ({ id: t.id, ...(t.title ? { title: t.title } : {}), risk: t.risk })),
       omitted,
+      ipFilter,
       ...(error ? { error: this.d.masker ? this.d.masker.mask(error) : error } : {}),
     };
   }
@@ -268,11 +293,17 @@ export class WebConnectorService {
   /** Housekeeping: the 15-minute "accept new" timer, expiry, and the UI event for waiting sign-ins. */
   tick(): void {
     const now = this.now();
-    if (this.acceptNewUntil !== undefined && this.acceptNewUntil <= now) this.acceptNewUntil = undefined;
+    // The 15 minutes are over: like turning it off by hand, the sign-ins that wait are denied.
+    if (this.acceptNewUntil !== undefined && this.acceptNewUntil <= now) {
+      this.acceptNewUntil = undefined;
+      this.oauth.denyAllPending(now);
+    }
     if (now - this.lastExpire >= EXPIRE_EVERY_MS) {
       this.lastExpire = now;
       this.oauth.expire(now);
     }
+    // The address filter's list: fetched again after 24 hours, only while the filter and the connector are on.
+    if (this.data.ipFilter.enabled && this.active() && this.ranges.due(now)) void this.ranges.refresh();
     this.notifyPending();
   }
 
@@ -392,7 +423,12 @@ export class WebConnectorService {
     if (on) {
       if (!this.active()) throw new WebConnectorError("bad_request", "Turn the web connector on first.");
       this.acceptNewUntil = this.now() + WEB_ACCEPT_NEW_MS;
-    } else this.acceptNewUntil = undefined;
+    } else {
+      // Setup is over: a sign-in still waiting (perhaps a fake one) can no longer be allowed.
+      this.acceptNewUntil = undefined;
+      this.oauth.denyAllPending(this.now());
+      this.notifyPending();
+    }
     return this.status();
   }
 
@@ -407,6 +443,8 @@ export class WebConnectorService {
 
   allow(requestId: string, name: string, mode: WebMode): { grant: WebGrant } {
     if (!this.active()) throw new WebConnectorError("bad_request", "The web connector is off.");
+    // Allow only while new connections are accepted (the timer may have run out since the last tick).
+    if (!this.acceptNewOn()) throw new WebConnectorError("bad_request", 'New connections are off. Turn on "Accept new connections" and start the connection again on the website.');
     try {
       const grant = this.oauth.allow(requestId, { name, mode }, this.now(), { address: "this PC" });
       this.notifyPending();
@@ -435,6 +473,24 @@ export class WebConnectorService {
     return this.status();
   }
 
+  /**
+   * The OpenAI address filter on or off (W15). Turning it on fetches the list when there is no
+   * fresh copy; a failed fetch does not throw: the status says why, and while there is no usable
+   * copy every call through the public address is refused.
+   */
+  async setIpFilter(enabled: boolean): Promise<WebConnectorStatus> {
+    this.data.ipFilter = { ...this.data.ipFilter, enabled };
+    this.save();
+    if (enabled && this.ranges.due(this.now())) await this.ranges.refresh();
+    return this.status();
+  }
+
+  /** Fetches OpenAI's address list now (Refresh). Allowed with the filter off, to see the list before turning it on. */
+  async refreshIpFilter(): Promise<WebConnectorStatus> {
+    await this.ranges.refresh();
+    return this.status();
+  }
+
   revoke(grantId: string): { ok: boolean } {
     const ok = this.oauth.revokeGrant(grantId, this.now(), "revoked on the PC", { address: "this PC" });
     return { ok };
@@ -449,5 +505,35 @@ export class WebConnectorService {
 
   audit(limit: number): WebAuditEntry[] {
     return this.store.auditRows(limit);
+  }
+
+  // ---------- Clients made at the PC (Gemini custom apps, W13) ----------
+
+  /** The clients made at the PC (never a secret). */
+  clients(): WebClient[] {
+    return this.oauth.clients().filter((c) => c.kind === "manual");
+  }
+
+  /** Makes a client with a secret shown once (only its hash is kept). */
+  createClient(input: { name?: string | undefined; preset?: WebClientPreset | undefined; redirectUris: string[] }): { client: WebClient; clientSecret: string } {
+    try {
+      return this.oauth.createClient(
+        { redirectUris: input.redirectUris, ...(input.name ? { name: input.name } : {}), ...(input.preset ? { preset: input.preset } : {}) },
+        this.now(),
+      );
+    } catch (err) {
+      if (err instanceof WebOAuthError && err.status === 429) throw new WebConnectorError("bad_request", err.message);
+      return this.oauthError(err);
+    }
+  }
+
+  /** Deletes a client made at the PC; its connections are revoked first. A DCR client is refused. */
+  deleteClient(clientId: string): { ok: boolean } {
+    const c = this.oauth.clients().find((x) => x.id === clientId);
+    if (!c) throw new WebConnectorError("not_found", "No such client.");
+    if (c.kind !== "manual") throw new WebConnectorError("bad_request", "Only clients made on this PC can be deleted here.");
+    const ok = this.oauth.deleteClient(clientId, this.now());
+    this.notifyPending();
+    return { ok };
   }
 }

@@ -59,7 +59,7 @@ describe("each type picks the right view", () => {
     expect(artifactView("html", "preview")).toBe("frame");
     expect(artifactView("csv", "preview")).toBe("table");
     expect(artifactView("code", "preview")).toBe("code");
-    expect(artifactView("mermaid", "preview")).toBe("code");
+    expect(artifactView("mermaid", "preview")).toBe("frame");
     for (const type of ["markdown", "svg", "html", "csv", "code", "mermaid"] as const) expect(artifactView(type, "source")).toBe("code");
   });
 
@@ -93,17 +93,25 @@ describe("each type picks the right view", () => {
     expect(html).not.toContain("<iframe");
   });
 
-  it("mermaid shows its source (until A11) with a note", () => {
-    const html = panel("mermaid", "graph TD; A-->B");
-    expect(html).toContain("code-block");
-    expect(html).toContain("A--&gt;B");
-    expect(html).toContain("source for now");
-    expect(html).not.toContain("<iframe");
+  it("mermaid goes to the frame (A11): the source is not in the app's document", () => {
+    const html = panel("mermaid", "graph TD; MARKER-->B");
+    expect(html).toContain("<iframe");
+    expect(html).not.toContain("MARKER");
+    expect(html).not.toContain("code-block");
+    expect(html).toContain(">Source<"); // Preview / Source switch
+  });
+
+  it("mermaid's Source view is the text in CodeBlock", () => {
+    const src = renderToStaticMarkup(<ArtifactBody type="mermaid" title="t" text="graph TD; A-->B" mode="source" origin={ORIGIN} scripts={false} theme={theme} />);
+    expect(src).toContain("code-block");
+    expect(src).toContain("A--&gt;B");
+    expect(src).not.toContain("<iframe");
   });
 
   it("shows the Preview / Source switch only where they differ", () => {
     expect(hasPreviewSwitch("markdown")).toBe(true);
     expect(hasPreviewSwitch("code")).toBe(false);
+    expect(hasPreviewSwitch("mermaid")).toBe(true);
     expect(panel("html", "x")).toContain(">Source<");
     expect(panel("code", "x")).not.toContain(">Source<");
   });

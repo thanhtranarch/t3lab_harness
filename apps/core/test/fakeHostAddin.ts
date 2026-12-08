@@ -14,6 +14,12 @@
  *   dry_run / preview_token on another write tool answer dry_run_unsupported; user_edit is a change
  *   by the person in Revit; get_warnings and query_elements read the model. The drawing-set tools
  *   (list_views, create_view, create_sheets …) are in fakeDrawing.ts.
+ * - AutoCAD review before apply (`drawing`, docs/review-before-apply.md of thanhtranarch/t3lab_mcp-cad,
+ *   as its tests/mock_autocad.py does it): entities by handle (text ids); update_entities,
+ *   delete_entities, add_entities and set_layer take dry_run (rows keyed by `id`, preview_fidelity,
+ *   undo_name, a single-use pv1: token kept here) and preview_token (apply with applied_preview and
+ *   verify, or stale_preview with the add-in's reason words); set_layer with make_current and
+ *   run_command answer dry_run_unsupported; user_edit is a change by the person in AutoCAD.
  */
 import { createHash, randomBytes } from "node:crypto";
 import net from "node:net";
@@ -163,6 +169,161 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
   return drawingCall(m, tools, name, args);
 }
 
+/** One entity of the fake AutoCAD drawing. */
+export interface FakeEntity {
+  type: string;
+  layer: string;
+  text?: string;
+}
+
+/** The fake AutoCAD add-in's drawing: entities by handle, the change counter and the issued preview tokens. */
+export interface FakeDrawing {
+  entities: Map<string, FakeEntity>;
+  changes: number;
+  nextHandle: number;
+  tokens: Map<string, { tool: string; hash: string; state: number; expires: number }>;
+  spent: Map<string, string>;
+  /** Fields that do not land on apply (verify answers partial for them), to test the read-back. */
+  dropFields?: string[];
+}
+
+export function fakeDrawing(entities: Record<string, FakeEntity> = { "2F1": { type: "LINE", layer: "0" }, "2F4": { type: "TEXT", layer: "A-ANNO", text: "P.KHÁCH" } }): FakeDrawing {
+  return { entities: new Map(Object.entries(entities).map(([k, v]) => [k, { ...v }])), changes: 0, nextHandle: 0x300, tokens: new Map(), spent: new Map() };
+}
+
+/** The tools of T3Lab AutoCAD MCP with review before apply (a part of its tools_snapshot.json, with its argument names). */
+export const CAD_DRY_RUN_TOOLS: WireTool[] = [
+  { name: "query_entities", description: "Find entities", inputSchema: { type: "object", properties: { layer: { type: "string" } } }, annotations: { readOnlyHint: true } },
+  { name: "update_entities", title: "Modify entities", description: "Modify entities", inputSchema: { type: "object", properties: { handles: { type: "array" }, set: { type: "object" }, items: { type: "array" }, autocad_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "delete_entities", title: "Delete entities", description: "Delete entities", inputSchema: { type: "object", properties: { handles: { type: "array" }, autocad_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: true } },
+  { name: "add_entities", title: "Draw entities", description: "Draw entities", inputSchema: { type: "object", properties: { space: { type: "string" }, items: { type: "array" }, autocad_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "set_layer", title: "Create or edit layer", description: "Create or edit layer", inputSchema: { type: "object", properties: { name: { type: "string" }, make_current: { type: "boolean" }, on: { type: "boolean" }, autocad_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "run_command", title: "Run command", description: "Send a command", inputSchema: { type: "object", properties: { command: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: true } },
+  { name: "user_edit", description: "The person edits the drawing", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } },
+];
+
+/** As ArgsHash.Canonical of the AutoCAD add-in: keys lower-cased and sorted; nulls, dry_run, preview_token and autocad_document left out. */
+function cadArgsHash(args: Record<string, unknown>): string {
+  const canon = (v: unknown, top: boolean): unknown => {
+    if (Array.isArray(v)) return v.map((x) => canon(x, false));
+    if (v && typeof v === "object") {
+      const o: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) if (x !== null && !(top && ["dry_run", "preview_token", "autocad_document"].includes(k.toLowerCase()))) o[k.toLowerCase()] = canon(x, false);
+      return Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+    }
+    return v;
+  };
+  return createHash("sha256").update(JSON.stringify(canon(args, true))).digest("hex");
+}
+
+const UNDO_NAMES: Record<string, string> = { update_entities: "T3Lab: Modify entities", delete_entities: "T3Lab: Delete entities", add_entities: "T3Lab: Draw entities", set_layer: "T3Lab: Create or edit layer" };
+const CAD_PREVIEW = ["update_entities", "delete_entities", "add_entities", "set_layer"];
+
+/** One tools/call on the fake drawing; undefined when the tool is not one of the drawing's. */
+function cadCall(d: FakeDrawing, tools: WireTool[], name: string, args: Record<string, unknown>): { isError?: boolean; body: unknown } | undefined {
+  const dry = args.dry_run === true;
+  const token = typeof args.preview_token === "string" ? args.preview_token : undefined;
+  const tool = tools.find((t) => t.name === name);
+  const previewable = !!(tool?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties?.preview_token;
+  if ((dry || token !== undefined) && tool && tool.annotations?.readOnlyHint !== true && (!previewable || (name === "set_layer" && args.make_current === true))) {
+    return coded("dry_run_unsupported", `${name} has no review before apply${name === "set_layer" ? " with make_current" : ""}. Nothing was run.`, false, "Call it without dry_run / preview_token after the user agreed to the change.");
+  }
+  if (CAD_PREVIEW.includes(name)) {
+    const handles = (Array.isArray(args.handles) ? args.handles : []).map(String);
+    const set = (args.set ?? {}) as Record<string, unknown>;
+    const rows: Record<string, unknown>[] = [];
+    const errors: Record<string, unknown>[] = [];
+    const created = new Map<string, FakeEntity>();
+    if (name === "update_entities" || name === "delete_entities") {
+      for (const h of handles) {
+        const e = d.entities.get(h);
+        if (!e) {
+          errors.push({ id: h, field: null, message: `No object with handle '${h}' in this drawing.` });
+          continue;
+        }
+        if (name === "delete_entities") rows.push({ id: h, category: e.type, name: e.layer, field: "exists", before: true, after: false });
+        else {
+          if (typeof set.layer === "string") rows.push({ id: h, category: e.type, name: e.layer, field: "Layer", before: e.layer, after: set.layer });
+          if (typeof set.text === "string" && e.text !== undefined) rows.push({ id: h, category: e.type, name: e.text, field: "Text", before: e.text, after: set.text });
+        }
+      }
+    } else if (name === "add_entities") {
+      // Handles of created objects are provisional in a preview; the apply's answer has the real ones.
+      let next = d.nextHandle + 0x1000;
+      for (const it of Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : []) {
+        const h = (next++).toString(16).toUpperCase();
+        const entity = { type: String(it.type ?? "LINE").toUpperCase(), layer: String(it.layer ?? "0") };
+        created.set(h, entity);
+        rows.push({ id: h, category: entity.type, name: entity.layer, field: "exists", before: false, after: true });
+      }
+    } else if (args.name === "LOCKED") {
+      // A whole-call failure: one error row with id null, can_apply false, no token.
+      errors.push({ id: null, field: null, message: "Layer LOCKED is locked." });
+    } else {
+      rows.push({ id: `L-${String(args.name)}`, category: "LAYER", name: String(args.name), field: "On", before: true, after: args.on !== false });
+    }
+    const whole = errors.some((e) => e.id === null);
+    const effects = { created: created.size, modified: name === "update_entities" || name === "set_layer" ? new Set(rows.map((r) => r.id)).size : 0, deleted: name === "delete_entities" ? rows.length : 0 };
+    if (dry) {
+      const tok = whole ? null : `pv1:${randomBytes(32).toString("hex")}`;
+      if (tok) d.tokens.set(tok, { tool: name, hash: cadArgsHash(args), state: d.changes, expires: Date.now() + 900_000 });
+      const warnings = errors.length && !whole ? [{ message: `skipped: ${errors.length}`, ids: errors.map((e) => e.id) }] : [];
+      return { body: { dry_run: true, tool: name, preview_fidelity: "executed", changes: rows, changes_total: rows.length, warnings, errors, effects, can_apply: !whole, preview_token: tok, ...(tok ? { expires_in_s: 900 } : {}), undo_name: UNDO_NAMES[name], note: "Nothing was changed." } };
+    }
+    if (token !== undefined) {
+      const ticket = d.tokens.get(token);
+      d.tokens.delete(token);
+      const reason = !ticket ? (d.spent.get(token) ?? "unknown_token") : ticket.tool !== name ? "other_tool" : ticket.hash !== cadArgsHash(args) ? "arguments_changed" : ticket.expires < Date.now() ? "expired" : ticket.state !== d.changes ? "model_changed" : undefined;
+      d.spent.set(token, "already_used");
+      if (reason) {
+        const r = coded("stale_preview", `'Plan.dwg' changed since the preview of ${name}. Nothing was changed.`, true, "Call the tool again with dry_run=true, show the new changes, then apply with the new preview_token.");
+        return { isError: true, body: { ...(r.body as object), reason } };
+      }
+    }
+    if (whole) return { isError: true, body: { error_code: "autocad_error", message: String(errors[0]!.message), nothing_ran: true } };
+    const applied: Record<string, unknown>[] = [];
+    const mismatched: Record<string, unknown>[] = [];
+    for (const r of rows) {
+      const id = String(r.id);
+      if (name === "add_entities") {
+        const h = (d.nextHandle++).toString(16).toUpperCase();
+        d.entities.set(h, created.get(id)!);
+        applied.push({ ...r, id: h });
+        continue;
+      }
+      applied.push(r);
+      if (d.dropFields?.includes(String(r.field))) {
+        mismatched.push({ id, field: r.field, expected: r.after, actual: r.before });
+        continue;
+      }
+      const e = d.entities.get(id);
+      if (name === "delete_entities") d.entities.delete(id);
+      else if (e && r.field === "Layer") e.layer = String(r.after);
+      else if (e && r.field === "Text") e.text = String(r.after);
+    }
+    d.changes += 1;
+    if (token === undefined) return { body: { done: rows.length } };
+    return {
+      body: {
+        applied_preview: true, preview_fidelity: "executed", changes: applied, changes_total: applied.length, warnings: [], errors, effects, undo_name: UNDO_NAMES[name],
+        verify: { checked: applied.length, matched: applied.length - mismatched.length, mismatched, outcome: mismatched.length ? "partial" : "verified" },
+      },
+    };
+  }
+  if (name === "user_edit") {
+    const e = d.entities.get("2F1");
+    if (e) e.layer = "EDITED";
+    d.changes += 1;
+    return { body: { changes: d.changes } };
+  }
+  if (name === "run_command") {
+    d.changes += 1;
+    return { body: { ran: args.command } };
+  }
+  if (name === "query_entities") return { body: { entities: [...d.entities].map(([id, e]) => ({ id, ...e })) } };
+  return undefined;
+}
+
 export interface FakeCall {
   method: string;
   params?: Record<string, unknown>;
@@ -184,7 +345,9 @@ export interface FakeAddinOptions {
   hang?: boolean;
   /** Review before apply on this model (health lists "dry_run"); see the top of this file. */
   model?: FakeModel;
-  /** Health capabilities; default ["dry_run"] with a model, none without. */
+  /** AutoCAD review before apply on this drawing (health lists "dry_run"); see the top of this file. */
+  drawing?: FakeDrawing;
+  /** Health capabilities; default ["dry_run"] with a model or drawing, none without. */
   capabilities?: string[];
 }
 
@@ -219,7 +382,7 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
           const base = { app: o.app ?? "T3LabRevit", version: o.version ?? (o.token ? "1.2.0" : "1.1.0"), pid: 4242, port: (server.address() as net.AddressInfo).port };
           if (o.token && !authorized) reply({ result: { ...base, protocol: 1, auth_required: true, authorized: false } });
           else {
-            const capabilities = o.capabilities ?? (o.model ? ["dry_run"] : undefined);
+            const capabilities = o.capabilities ?? (o.model || o.drawing ? ["dry_run"] : undefined);
             reply({ result: { ...base, revit: "2026 (test)", autocad: "R25.1 (test)", active_document: o.activeDocument ?? "A.rvt", calls: 0, queue: { busy: false, waiting: 0 }, ...(o.token ? { protocol: 1, auth_required: true, authorized: true } : {}), ...(capabilities ? { capabilities } : {}) } });
           }
           continue;
@@ -233,7 +396,7 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
           if (o.hang) continue;
           const name = String(req.params?.name ?? "");
           const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
-          const fromModel = o.model ? modelCall(o.model, o.tools ?? [], name, args) : undefined;
+          const fromModel = o.model ? modelCall(o.model, o.tools ?? [], name, args) : o.drawing ? cadCall(o.drawing, o.tools ?? [], name, args) : undefined;
           if (fromModel) {
             reply({ result: { content: [{ type: "text", text: typeof fromModel.body === "string" ? fromModel.body : JSON.stringify(fromModel.body) }], ...(fromModel.isError ? { isError: true } : {}) } });
             continue;

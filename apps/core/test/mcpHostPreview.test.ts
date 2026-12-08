@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Actor, HostChangeItem } from "@t3lab/protocol";
+import { buildAuditLog, type Actor, type HostChangeItem } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
@@ -48,7 +48,7 @@ async function setup(o: { id?: string; env?: Record<string, string> } = {}) {
   const calls = (): Logged[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Logged) : []).filter((c) => c.name !== "get_status" && c.name !== "health");
   const writes = () => calls().filter((c) => c.name === "set_properties" || c.name === "delete_objects" || c.name === "tag_objects");
   const model = async () => (JSON.parse((await server.call("get_objects", {}, direct)).text) as { state: number; objects: Record<string, { props: Record<string, unknown> }> });
-  return { server, changes, conv, ctx, direct, calls, writes, model };
+  return { server, changes, conv, ctx, direct, calls, writes, model, store, bus };
 }
 
 const rowsOf = (items: unknown[]) => (items as HostChangeItem[]).map((i) => [i.kind, i.objectId, i.parameter, i.before, i.after, i.status]);
@@ -158,7 +158,7 @@ describe("review before apply over MCP (bridge lists dry_run)", () => {
     const first = s.changes.get(changeSet).preview!.token;
     // The person edits the project in Archicad after the preview.
     await s.server.call("user_edit", {}, s.direct);
-    await expect(s.changes.apply(changeSet)).rejects.toThrow(/changed since this preview, so Archicad refused it \(stale_preview: the add-in said "document_changed"\)\. Nothing was changed\. Press Preview again/);
+    await expect(s.changes.apply(changeSet)).rejects.toThrow(/changed since this preview, so Archicad refused it \(stale_preview: the model changed in Archicad since the preview\)\. Nothing was changed\. Press Preview again/);
     expect(s.changes.get(changeSet)).toMatchObject({ state: "open", preview: { stale: true } });
     expect((await s.model()).objects["007"]!.props.Tag).toBe("Edited by hand");
     await expect(s.changes.apply(changeSet)).rejects.toThrow(/out of date.*Preview again/);
@@ -176,7 +176,7 @@ describe("review before apply over MCP (bridge lists dry_run)", () => {
     // The token is single use: the same token again is refused by the bridge.
     const token = again.preview!.token!;
     const reuse = await s.server.hostCall("set_properties", { ids: ["007"], values: { Tag: "Fire doors" }, preview_token: token });
-    expect(JSON.parse(reuse.content![0]!.text!)).toMatchObject({ error_code: "stale_preview", reason: "used" });
+    expect(JSON.parse(reuse.content![0]!.text!)).toMatchObject({ error_code: "stale_preview", reason: "already_used" });
   });
 
   it("verify partial: the rows that did not land are failed and the set says so", async () => {
@@ -279,5 +279,62 @@ describe("hosts that do not advertise dry_run", () => {
     expect(out.previewUnavailable).toBeUndefined();
     expect(s.writes()).toEqual([{ name: "set_properties", arguments: { ids: ["007"], values: { Tag: "x" } } }]);
     expect(s.changes.list(s.conv.id)).toEqual([]);
+  });
+});
+
+describe("audit rows for host change sets (K05, K.4.5)", () => {
+  const AUDIT_TYPES = ["tool.call", "changeset.previewed", "changeset.refused", "changeset.applied", "changeset.discarded"] as const;
+  type S = Awaited<ReturnType<typeof setup>>;
+  /** A staged call as the runner records it: the tool.call event, then the preview staged with its call id. */
+  async function stagedCall(s: S, callId: string, name: string, args: Record<string, unknown>) {
+    s.bus.publish({ conversationId: s.conv.id, runId: "run_1", type: "tool.call", from: AGENT, payload: { callId, toolId: `${s.server.id}__${name}`, server: s.server.id, name, args, risk: "write", staged: true } });
+    const ctx: CallContext = { ...s.ctx, hostPreview: { stage: (doc, p, rows, target) => s.changes.stagePreview(s.conv.id, doc, p, rows, AGENT, "run_1", target, callId) } };
+    return JSON.parse((await s.server.call(name, args, ctx)).text) as { changeSet: string };
+  }
+  const audit = (s: S) => buildAuditLog(s.store.events(s.conv.id, 0, AUDIT_TYPES));
+
+  it("staged, refused as stale (model_changed), refused again without asking the host, applied: one row each, no token, no folder", async () => {
+    const s = await setup({ id: "t3lab-archicad", env: { FAKE_DOC: "D:\\Projects\\Client X\\Hall.pln" } });
+    const { changeSet } = await stagedCall(s, "call_1", "set_properties", { ids: ["007"], values: { Tag: "Fire doors" } });
+    const tokens = [s.changes.get(changeSet).preview!.token!];
+    await s.server.call("user_edit", {}, s.direct);
+    await expect(s.changes.apply(changeSet)).rejects.toThrow(/stale_preview/);
+    expect(s.changes.get(changeSet).preview).toMatchObject({ stale: true, staleReason: "model_changed" });
+    await expect(s.changes.apply(changeSet)).rejects.toThrow(/out of date/);
+    const again = await s.changes.repreview(changeSet);
+    expect(again.preview!.staleReason).toBeUndefined();
+    tokens.push(again.preview!.token!);
+    await s.changes.apply(changeSet);
+
+    const rows = audit(s);
+    expect(rows.map((r) => [r.action, r.tool, r.target, r.result, r.detail])).toEqual([
+      ["tool_call", "set_properties", "Hall.pln", "ok", "staged in a change set; archicad preview, 1 object, executed"],
+      ["changeset_refused", "set_properties", "Hall.pln", "error", "stale_preview: model_changed, archicad change set"],
+      ["changeset_refused", "set_properties", "Hall.pln", "error", "stale_preview: model_changed, archicad change set, not sent"],
+      ["changeset_applied", "set_properties", "Hall.pln", "ok", "archicad change set, 1 object, tool set_properties, executed, verify verified, undo 'T3Lab: set_properties'"],
+    ]);
+    // Preview again gives no row; the new events and the rows carry no token and no folder.
+    expect(JSON.stringify(s.store.events(s.conv.id, 0, ["changeset.previewed", "changeset.refused"]))).not.toContain("pv1:");
+    for (const t of tokens) expect(JSON.stringify(rows)).not.toContain(t);
+    expect(JSON.stringify(rows)).not.toContain("Client X");
+  });
+
+  it("a partial read-back makes the apply row an error", async () => {
+    const s = await setup({ id: "t3lab-tekla", env: { FAKE_PARTIAL: "1", FAKE_FIDELITY: "computed" } });
+    const { changeSet } = await stagedCall(s, "call_2", "set_properties", { ids: ["A1F3", "007"], values: { Tag: "Level 2" } });
+    await s.changes.apply(changeSet);
+    const row = audit(s).find((r) => r.action === "changeset_applied")!;
+    expect(row).toMatchObject({ result: "error", detail: "tekla change set, 2 objects, tool set_properties, computed, verify partial, 1 failed, undo 'T3Lab: set_properties'" });
+  });
+
+  it("can_apply false: a refused row, and the host is not called", async () => {
+    const s = await setup();
+    const { changeSet } = await stagedCall(s, "call_3", "set_properties", { ids: ["007"], values: { Locked: "x" } });
+    await expect(s.changes.apply(changeSet)).rejects.toThrow(/cannot be applied/);
+    expect(audit(s).map((r) => [r.action, r.detail])).toEqual([
+      ["tool_call", "staged in a change set; sketchup preview, 0 objects, executed, can_apply false"],
+      ["changeset_refused", "can_apply false, sketchup change set, not sent"],
+    ]);
+    expect(s.writes().filter((c) => c.arguments.preview_token !== undefined)).toEqual([]);
   });
 });

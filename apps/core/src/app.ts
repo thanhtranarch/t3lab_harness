@@ -22,6 +22,9 @@ import { ProviderRegistry, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
+import { ScheduleStore } from "./schedules/store.js";
+import { ScheduleService, agentRefusal, modelStateFrom, probeHost } from "./schedules/service.js";
+import { scheduleExecutor } from "./schedules/executor.js";
 import { AgentInstallService } from "./agents/install.js";
 import { CliPathService } from "./clients/cliPath.js";
 import { loadMcpConfig } from "./tools/config.js";
@@ -74,7 +77,6 @@ import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 import { Hub } from "./hub/hub.js";
-import { ScheduleStore } from "./schedules/store.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
@@ -101,6 +103,7 @@ import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
 import { WebConnectorService } from "./web/service.js";
 import { WebGrantStore } from "./web/grants.js";
 import type { SelfTestFetch } from "./web/address.js";
+import type { RangesFetch } from "./web/ranges.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
@@ -131,6 +134,8 @@ export interface Core {
   tools: ToolHost;
   runner: Runner;
   hub: Hub;
+  /** Schedules, their runs and durable questions (T34): the one store ask_later and the RPCs share. */
+  schedules: ScheduleStore;
   /** Port of the Hub listener (5.4). */
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
@@ -155,6 +160,8 @@ export interface Core {
   webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
+  /** Scheduled checks: the 60 s timer and Run now (roadmap/j-scheduled-checks.md J.3.3); the store is `schedules`. */
+  scheduleService: ScheduleService;
   /** The post-run learning review (7.6), off by default. */
   learning: LearningReview;
   /** Artifacts of the chats (roadmap/e-artifacts.md). */
@@ -186,8 +193,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
-  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test. */
-  webConnector?: { port?: number; fetch?: SelfTestFetch };
+  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test and for the address list. */
+  webConnector?: { port?: number; fetch?: SelfTestFetch; rangesFetch?: RangesFetch };
   /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
   discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -511,6 +518,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
     revit: hostClients.revit,
+    autocad: hostClients.autocad,
     // Previews made over MCP (SketchUp, Archicad, Tekla bridges) are applied over the same connection.
     mcp: (serverId) => {
       const s = toolHost.get(serverId);
@@ -659,9 +667,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const pipelines = new PipelineStore(opts.db ? undefined : join(cfg.dataDir, "pipelines.json"));
   const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
   // Schedules and their durable questions (T34): ask_later files questions here.
-  const schedules = new ScheduleStore(db);
+  const scheduleStore = new ScheduleStore(db);
   hub = new Hub({
-    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings, schedules,
+    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings, schedules: scheduleStore,
     onToken: (t) => masker.add(t),
     relay: () => relay,
     port: () => hubListener?.port ?? 0,
@@ -673,6 +681,34 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);
+  // Scheduled checks (J.3.3, J.3.4, J.3.8): one timer per Core. The preconditions read the policy,
+  // the agents and the Hub's "Can be delegated to", the provider's live model list, the project
+  // folder and the running hosts. The run's work is the checks step (J05) and then the agent step
+  // (J04); the service records the run's outcome once.
+  const hubRef = hub;
+  const scheduleAgentRefusal = (id: string) => agentRefusal(id, { descriptor: (x) => agents.get(x)?.descriptor, blocked: (x) => agents.blocked(x), delegatable: (d) => hubRef.delegatable(d) });
+  const schedules = new ScheduleService({
+    store: scheduleStore,
+    chats: store,
+    bus,
+    policyAllows: () => policy.schedules(),
+    agentRefusal: scheduleAgentRefusal,
+    modelState: (a) => modelStateFrom(providers, a),
+    projectFolder: (id) => store.getProject(id)?.rootFolder ?? null,
+    hostState: (host, document) =>
+      probeHost({
+        scan: (h) => hostClients[h].scan(),
+        bridge: (h) => {
+          const bridge = tools.get(`t3lab-${h}`);
+          return bridge ? { listTools: () => bridge.listTools(), call: (name, args) => bridge.call(name, args, { conversationId: "", rootFolder: null }) } : undefined;
+        },
+      }, host, document),
+    executor: scheduleExecutor({
+      runner, store, bus, schedules: scheduleStore, checks,
+      projectRoot: (id) => store.getProject(id)?.rootFolder ?? undefined,
+      revit: (name, args) => hostClients.revit.callTool(name, args, { lane: "auto", agent: "Schedules" }),
+    }),
+  }).start();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -703,6 +739,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}),
     ...(opts.webConnector?.port !== undefined ? { port: opts.webConnector.port } : {}),
     ...(opts.webConnector?.fetch ? { fetch: opts.webConnector.fetch } : {}),
+    ...(opts.webConnector?.rangesFetch ? { rangesFetch: opts.webConnector.rangesFetch } : {}),
   });
   if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);
@@ -722,6 +759,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
+    schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal },
     ops, artifacts });
   corePort = server.port;
   // Opens the connector's loopback listener only when the user left it on and the policy allows it.
@@ -827,6 +865,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools,
     runner,
     hub,
+    schedules: scheduleStore,
     hubPort: hubListener.port,
     fallback,
     scanTables,
@@ -841,10 +880,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     skillProposals,
     learning,
     artifacts,
+    scheduleService: schedules,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
+        ["schedules", () => schedules.stop()],
         ["team", () => team.stop()],
         ["learning", () => learning.close()],
         ["policy watcher", () => policyWatcher?.close()],
