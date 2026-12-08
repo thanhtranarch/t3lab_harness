@@ -139,6 +139,15 @@ export type ArtifactReadArgs = z.infer<typeof ArtifactReadArgsSchema>;
 
 export const ArtifactListArgsSchema = z.object({});
 
+/** `artifacts.export` (E.4.4): a version of an artifact of this chat as a file in the project folder. */
+export const ArtifactExportArgsSchema = z.object({
+  id: ArtifactIdSchema,
+  /** Relative to the project folder. A `.pdf` path renders a `markdown` artifact as PDF. */
+  path: z.string().trim().min(1).max(500),
+  version: VersionSchema.optional(),
+});
+export type ArtifactExportArgs = z.infer<typeof ArtifactExportArgsSchema>;
+
 // ---- Replace patch -----------------------------------------------------------------------
 
 export type ApplyReplaceResult =
@@ -210,6 +219,8 @@ export const ArtifactRequestSchemas = {
   "artifact.delete": z.object({ id: ArtifactIdSchema }),
   /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
   "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
+  /** A `markdown` version as a PDF file (E.4.4, A17), for the UI to save as a download. Reads only. */
+  "artifact.exportPdf": z.object({ id: ArtifactIdSchema, version: VersionSchema.optional() }),
 };
 
 export interface ArtifactResults {
@@ -219,6 +230,17 @@ export interface ArtifactResults {
   "artifact.delete": Artifact;
   /** The artifact after the write and the new version. */
   "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
+  "artifact.exportPdf": ArtifactPdfFile;
+}
+
+/** The answer of artifact.exportPdf: the bytes (base64) and a safe file name. */
+export interface ArtifactPdfFile {
+  name: string;
+  mime: "application/pdf";
+  size: number;
+  pages: number;
+  version: number;
+  base64: string;
 }
 
 // ---- File names (E.4.4) ------------------------------------------------------------------
@@ -232,6 +254,19 @@ const LANGUAGE_EXT: Record<string, string> = {
   yaml: "yaml", yml: "yml", xml: "xml", css: "css", html: "html", lisp: "lsp", autolisp: "lsp", vb: "vb", vbnet: "vb",
   dynamo: "dyn", kotlin: "kt", swift: "swift", lua: "lua", r: "r", toml: "toml", ini: "ini", markdown: "md", md: "md",
 };
+
+/**
+ * `html` with a `<meta http-equiv="Content-Security-Policy">` as the first element of its `<head>`
+ * (a head is added when the page has none), for a saved or exported page (E.4.4).
+ */
+export function htmlWithMetaCsp(html: string, csp: string): string {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replace(/"/g, "&quot;")}">`;
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length);
+  const root = /<html(?:\s[^>]*)?>/i.exec(html);
+  if (root) return html.slice(0, root.index + root[0].length) + `<head>${meta}</head>` + html.slice(root.index + root[0].length);
+  return `<!doctype html><html><head>${meta}</head><body>${html}</body></html>`;
+}
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 

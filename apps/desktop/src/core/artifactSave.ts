@@ -1,4 +1,4 @@
-import { artifactFileName, type ArtifactType } from "@t3lab/protocol";
+import { artifactFileName, htmlWithMetaCsp, type ArtifactType } from "@t3lab/protocol";
 
 /**
  * "Save as file" for an artifact (roadmap/e-artifacts.md, E.4.4, task A09). The text is saved as
@@ -26,15 +26,9 @@ export const SAVED_HTML_CSP = [
   "form-action 'none'",
 ].join("; ");
 
-const META = `<meta http-equiv="Content-Security-Policy" content="${SAVED_HTML_CSP}">`;
-
 /** `html` with the meta CSP first in its `<head>` (a head is added when the page has none). */
 export function withMetaCsp(html: string): string {
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + META + html.slice(head.index + head[0].length);
-  const root = /<html(?:\s[^>]*)?>/i.exec(html);
-  if (root) return html.slice(0, root.index + root[0].length) + `<head>${META}</head>` + html.slice(root.index + root[0].length);
-  return `<!doctype html><html><head>${META}</head><body>${html}</body></html>`;
+  return htmlWithMetaCsp(html, SAVED_HTML_CSP);
 }
 
 const MIME: Record<ArtifactType, string> = {
@@ -49,7 +43,15 @@ const MIME: Record<ArtifactType, string> = {
 export interface ArtifactFile {
   name: string;
   mime: string;
-  content: string;
+  content: string | Uint8Array<ArrayBuffer>;
+}
+
+/** A file the Core sent as base64 (artifact.exportPdf, A17), ready for saveArtifactFile. */
+export function base64File(f: { name: string; mime: string; base64: string }): ArtifactFile {
+  const bin = atob(f.base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { name: f.name, mime: f.mime, content: bytes };
 }
 
 export function artifactFile(a: { title: string; type: ArtifactType; language?: string | undefined }, text: string): ArtifactFile {

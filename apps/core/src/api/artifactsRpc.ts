@@ -1,15 +1,17 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10), for the desktop UI. A paired device with the read scope may list and read
+ * artifact.delete and artifact.restore (A10), artifact.exportPdf (A17: a markdown version as PDF bytes for a
+ * download), for the desktop UI. A paired device with the read scope may list and read
  * (DEVICE_SCOPE_METHODS); delete and restore are the person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
  * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
  * through these RPCs.
  */
-import { ArtifactRequestSchemas, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
+import { ArtifactRequestSchemas, artifactFileName, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
 import type { z } from "zod";
 import { ArtifactError, type ArtifactService } from "../artifacts/service.js";
+import { documentPdf } from "../reports/docPdf.js";
 
 export const isArtifactRpc = (m: string) => m.startsWith("artifact.");
 
@@ -56,6 +58,17 @@ export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: s
         const q = p as P<"artifact.restore">;
         const old = s.get(q.id, { version: q.version });
         return s.update(null, { id: q.id, text: old.text, baseVersion: old.artifact.latestVersion }, { author: USER }) satisfies ArtifactResults["artifact.restore"];
+      }
+      case "artifact.exportPdf": {
+        const q = p as P<"artifact.exportPdf">;
+        const r = s.get(q.id, q.version !== undefined ? { version: q.version } : {});
+        if (r.artifact.deletedAt) throw new ArtifactRpcError("bad_request", "This artifact was deleted; its text is gone.");
+        if (r.artifact.type !== "markdown") throw new ArtifactRpcError("bad_request", `Only a markdown artifact can be saved as PDF; this one is ${r.artifact.type}.`);
+        const { pdf, pages } = documentPdf({ title: r.artifact.title, content: r.text });
+        return {
+          name: artifactFileName(r.artifact.title, "markdown").replace(/\.md$/, ".pdf"),
+          mime: "application/pdf", size: pdf.length, pages, version: r.version, base64: pdf.toString("base64"),
+        } satisfies ArtifactResults["artifact.exportPdf"];
       }
       default:
         throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);

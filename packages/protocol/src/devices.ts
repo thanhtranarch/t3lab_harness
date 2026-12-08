@@ -51,7 +51,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     // Discipline profiles (ARC, CnS, MEP, Prefab): read only.
     "disciplines.list",
     // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
-    "artifact.list", "artifact.get",
+    // A markdown one as PDF is the same text in another form (A17).
+    "artifact.list", "artifact.get", "artifact.exportPdf",
     // Durable questions of scheduled checks ("Needs you"): read only.
     "questions.list", "questions.get",
   ],

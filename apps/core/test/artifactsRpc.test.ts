@@ -145,6 +145,47 @@ describe("artifact.restore (A10)", () => {
   });
 });
 
+describe("artifact.exportPdf (A17)", () => {
+  it("gives a markdown version as PDF bytes with a safe file name; refuses other types and deleted ones", async () => {
+    const { c, conv, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const f = (await ui.call("artifact.exportPdf", { id })) as ArtifactResults["artifact.exportPdf"];
+    expect(f).toMatchObject({ name: "Door-report.pdf", mime: "application/pdf", version: 2 });
+    const bytes = Buffer.from(f.base64, "base64");
+    expect(bytes.length).toBe(f.size);
+    expect(f.pages).toBeGreaterThanOrEqual(1);
+    expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(((await ui.call("artifact.exportPdf", { id, version: 1 })) as ArtifactResults["artifact.exportPdf"]).version).toBe(1);
+    // Nothing is written or published: it only reads.
+    expect(c.store.events(conv.id, 0, ["artifact.updated"])).toHaveLength(1);
+
+    const csv = c.artifacts.create(conv.id, { title: "Doors", type: "csv", text: "a,b\n1,2\n" }, { author: MODEL }).artifact.id;
+    await expect(ui.call("artifact.exportPdf", { id: csv })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.exportPdf", { id, version: 9 })).rejects.toMatchObject({ code: "not_found" });
+    await ui.call("artifact.delete", { id });
+    await expect(ui.call("artifact.exportPdf", { id })).rejects.toMatchObject({ code: "bad_request" });
+    ui.ws.close();
+  });
+
+  it("a device with read may export; without read it may not; the CLI token may not", async () => {
+    const { c, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const reader = await pairDevice(c, ui, ["read"]);
+    expect(((await reader.call("artifact.exportPdf", { id })) as ArtifactResults["artifact.exportPdf"]).mime).toBe("application/pdf");
+    reader.ws.close();
+    const noRead = await pairDevice(c, ui, ["approve", "send"]);
+    await expect(noRead.call("artifact.exportPdf", { id })).rejects.toMatchObject({ code: "forbidden" });
+    noRead.ws.close();
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    await expect(cli.call("artifact.exportPdf", { id })).rejects.toMatchObject({ code: "forbidden" });
+    cli.ws.close();
+    ui.ws.close();
+  });
+});
+
 describe("who may call the artifact RPCs (5.8)", () => {
   it("a device with read lists and reads, and cannot delete or restore", async () => {
     const { c, conv, id } = await boot();
@@ -186,7 +227,7 @@ describe("who may call the artifact RPCs (5.8)", () => {
   });
 
   it("the allow-lists: list and get under read only; delete desktop only and on the never-list", () => {
-    expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["artifact.list", "artifact.get"]));
+    expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["artifact.list", "artifact.get", "artifact.exportPdf"]));
     for (const s of ["approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[s].filter((m) => m.startsWith("artifact."))).toEqual([]);
     for (const m of ["artifact.delete", "artifact.restore"] as const) {
       expect(DEVICE_NEVER_METHODS).toContain(m);
