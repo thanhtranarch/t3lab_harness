@@ -41,8 +41,10 @@ const ms = (s: string | null | undefined) => (s ? Date.parse(s) : undefined);
  * `dcr`: a public client made by Dynamic Client Registration (no secret; redirect URIs only from
  * the built-in list). `manual`: a confidential client the user made at the PC for a website
  * without DCR (Gemini's custom apps): a secret shown once, and the redirect URIs the user typed.
+ * `cimd`: a public client whose id is its metadata document URL (no secret); the row is written
+ * when the user presses Allow, and the redirect URIs are those of the document then.
  */
-export type WebClientKind = "dcr" | "manual";
+export type WebClientKind = "dcr" | "manual" | "cimd";
 
 export interface WebClientRecord {
   id: string;
@@ -129,7 +131,7 @@ interface AuditRow {
 
 const toClient = (r: ClientRow): WebClientRecord => ({
   id: r.id,
-  kind: r.kind === "manual" ? "manual" : "dcr",
+  kind: r.kind === "manual" ? "manual" : r.kind === "cimd" ? "cimd" : "dcr",
   name: r.name ?? undefined,
   redirectUris: JSON.parse(r.redirect_uris_json) as string[],
   secretSha256: r.secret_sha256 ?? undefined,
@@ -176,6 +178,19 @@ export class WebGrantStore {
       .run(c.id, c.kind, c.name ?? null, JSON.stringify(c.redirectUris), c.secretSha256 ?? null, iso(c.createdAt));
   }
 
+  /**
+   * Adds a client, or updates the name and redirect URIs of the one with this id (its grants
+   * stay: no delete-and-insert).
+   */
+  upsertClient(c: WebClientRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO web_client (id, kind, name, redirect_uris_json, secret_sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, redirect_uris_json = excluded.redirect_uris_json`,
+      )
+      .run(c.id, c.kind, c.name ?? null, JSON.stringify(c.redirectUris), c.secretSha256 ?? null, iso(c.createdAt));
+  }
+
   client(id: string): WebClientRecord | undefined {
     const r = this.db.prepare("SELECT * FROM web_client WHERE id = ?").get(id) as ClientRow | undefined;
     return r && toClient(r);
@@ -190,17 +205,20 @@ export class WebGrantStore {
   }
 
   /**
-   * DCR clients created before `before`, oldest first (clients made at the PC are never cleaned up), leaving out `keep` (clients with a sign-in still
-   * waiting). `never`: only clients that never had a grant (sign-in never finished); otherwise
-   * every client with no live grant (never allowed, or every grant revoked).
+   * DCR and CIMD clients (or only `kinds`) created before `before`, oldest first (clients made at
+   * the PC are never cleaned up), leaving out `keep` (clients with a sign-in still waiting).
+   * `never`: only clients that never had a grant (sign-in never finished); otherwise every client
+   * with no live grant (never allowed, or every grant revoked).
    */
-  idleClients(before: number, opts: { keep?: ReadonlySet<string>; never?: boolean } = {}): string[] {
+  idleClients(before: number, opts: { keep?: ReadonlySet<string>; never?: boolean; kinds?: readonly ("dcr" | "cimd")[] } = {}): string[] {
     const cond = opts.never
       ? "NOT EXISTS (SELECT 1 FROM web_grant g WHERE g.client_id = c.id)"
       : "NOT EXISTS (SELECT 1 FROM web_grant g WHERE g.client_id = c.id AND g.revoked_at IS NULL)";
+    const kinds = (opts.kinds ?? ["dcr", "cimd"]).filter((k) => k === "dcr" || k === "cimd");
+    if (!kinds.length) return [];
     const rows = this.db
-      .prepare(`SELECT c.id FROM web_client c WHERE c.kind = 'dcr' AND c.created_at < ? AND ${cond} ORDER BY c.created_at, c.id`)
-      .all(iso(before)) as { id: string }[];
+      .prepare(`SELECT c.id FROM web_client c WHERE c.kind IN (${kinds.map(() => "?").join(", ")}) AND c.created_at < ? AND ${cond} ORDER BY c.created_at, c.id`)
+      .all(...kinds, iso(before)) as { id: string }[];
     return rows.map((r) => r.id).filter((id) => !opts.keep?.has(id));
   }
 
