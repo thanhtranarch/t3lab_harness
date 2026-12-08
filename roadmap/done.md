@@ -47,6 +47,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#92](https://github.com/thanhtranarch/t3lab_harness/pull/92) | T17, T18 | Agents file issues through an approved tool; Issues board with columns, filters and edit form. |
 | [#93](https://github.com/thanhtranarch/t3lab_harness/pull/93) | T09, T15 | Disciplines tab in Builder; discipline badge and group in agent lists. |
 | [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) | S03 | Drawing-set skills add elevations and sections when the add-in supports them; fallback table otherwise. |
+| [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) | W12 | Research note on ChatGPT Secure MCP Tunnel (dropped), IP ranges (optional filter) and CIMD (do now). |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
