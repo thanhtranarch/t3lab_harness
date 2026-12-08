@@ -170,7 +170,7 @@ describe("mention resolution", () => {
     const s = await composer.suggest(project.id, "a101", 12);
     expect(s.filter((x) => x.kind === "file").map((x) => x.path)).toEqual(["zz/more/a101.txt", "notes/a101-notes.md"]);
     const all = await composer.suggest(project.id, "", 12);
-    expect(all.map((x) => x.path)).not.toContain("model.rvt");
+    expect(all.map((x) => ("path" in x ? x.path : undefined))).not.toContain("model.rvt");
     expect(all.some((x) => x.kind === "knowledge" && x.kbName === "Specs")).toBe(true);
     expect((await composer.suggest(project.id, "a-101", 12)).map((x) => x.kind)).toEqual(["file", "knowledge"]);
     expect(rankPaths(["b/Phòng.md", "phong-x/a.md"], "phong", (x) => x, 5)).toEqual(["b/Phòng.md", "phong-x/a.md"]);

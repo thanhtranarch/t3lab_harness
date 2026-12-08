@@ -26,7 +26,7 @@ import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, Kn
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
-import { AttachmentRefSchema, MAX_ATTACHMENTS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
+import { AttachmentRefSchema, MAX_ATTACHMENTS, MENTION_KINDS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
@@ -65,6 +65,9 @@ import type { ItPolicyState } from "./itPolicy.js";
 import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
+import { ClientRequestIdSchema } from "./idempotency.js";
+import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
+import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
@@ -155,18 +158,18 @@ const RoutingTableSchema = z.object({
   fallback: RouteTargetSchema.optional(),
 });
 
+/** Optional idempotency key: defined in idempotency.ts (so agentTeams.ts and planner.ts can use it), re-exported here. */
+export { ClientRequestIdSchema };
 /**
- * Optional idempotency key (docs/review-opencode-harnessrouter.md P3). A client that resends a
- * request after a reconnect or a double click with the same key gets the first result back; the
- * action does not run twice. Keys live for 10 minutes in the Core, across connections.
+ * Methods that take `clientRequestId`. Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): a phone
+ * that retries teamChat.attach, teamChat.setLead, planner.accept or planner.control gets the first answer.
  */
-export const ClientRequestIdSchema = z.string().min(8).max(100).regex(/^[A-Za-z0-9_.:-]+$/).optional();
-/** Methods that take `clientRequestId`. */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
-  "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional() }),
+  /** `teamId` (agent teams, N02): the new chat is a team chat of that team, its lead answers (agentTeams.ts). */
+  "conversation.create": z.object({ title: z.string().min(1).max(200).optional(), projectId: z.string().optional(), teamId: z.string().min(1).max(100).optional() }),
   "conversation.list": z.object({ projectId: z.string().optional() }),
   "conversation.search": z.object({ projectId: z.string().min(1).max(100), query: z.string().trim().min(1).max(200) }),
   "project.list": z.object({}),
@@ -183,8 +186,10 @@ export const RequestSchemas = {
   "chat.send": z.object({
     clientRequestId: ClientRequestIdSchema,
     conversationId: z.string(),
-    /** The agent that answers; the native agent when left out. */
+    /** The agent that answers; the native agent when left out. In a team chat only the chat's lead (agentTeams.ts). */
     agentId: z.string().min(1).max(100).optional(),
+    /** Team chats: the agent id of the member the message is addressed to with `@`; the lead gives it to them. */
+    memberId: z.string().min(1).max(100).optional(),
     /** Provider account and model: required by agents that let the user choose (the native agent). */
     accountId: z.string().optional(),
     model: z.string().min(1).optional(),
@@ -601,7 +606,13 @@ export const RequestSchemas = {
     attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
   }),
   /** The `@` picker: project files (same rules and ignore list as the files tool) and knowledge documents. UI only. */
-  "composer.suggest": z.object({ projectId: z.string(), query: z.string().max(200).default(""), limit: z.number().int().min(1).max(50).default(12) }),
+  "composer.suggest": z.object({
+    projectId: z.string(),
+    query: z.string().max(200).default(""),
+    limit: z.number().int().min(1).max(50).default(12),
+    /** The groups to fill (agent teams: Agents and Teams after Files and Knowledge). Left out: all. */
+    kinds: z.array(z.enum(MENTION_KINDS)).min(1).max(MENTION_KINDS.length).optional(),
+  }),
   /**
    * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
    * disk comes back as a text attachment holding its text layer; an Excel or Word file from disk
@@ -671,7 +682,7 @@ export const RequestSchemas = {
    * first call the Core pushes { type: "inbox" } with each subagents.finished event. UI token only.
    */
   "inbox.list": z.object({}),
-  /** Marks finished subagent runs (orchestration ids) as seen: they leave the inbox. UI token only. */
+  /** Marks finished subagent runs (orchestration ids) and plans (InboxPlan.id) as seen: they leave the inbox. UI token only. */
   "inbox.seen": z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(INBOX_LIMITS.seenIds) }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
@@ -814,6 +825,10 @@ export const RequestSchemas = {
   ...DisciplinesRequestSchemas,
   /** Posting a report or a run summary to a Microsoft Teams channel through a Workflows webhook (teamsCard.ts). UI only. */
   ...NotifyRequestSchemas,
+  /** Agent teams: team definitions (agentTeams.*) and a chat's team (teamChat.*) (agentTeams.ts, roadmap/n-agent-teams-plan.md NP.1.1). */
+  ...AgentTeamsRequestSchemas,
+  /** "Plan with a team" sessions (planner.ts). */
+  ...PlannerRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -835,6 +850,8 @@ export interface Conversation {
   title: string;
   createdAt: string;
   updatedAt: string;
+  /** Agent teams: the chat's role in a team (a team chat's lead, a member's chat, a planning chat). Unset: an ordinary chat. */
+  team?: ConversationTeam;
 }
 
 export interface ConversationSearchHit {
@@ -863,7 +880,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -929,7 +946,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "tools.list": ToolInfo[];
   "tools.call": { text: string; isError: boolean; durationMs: number; conversationId: string };
   /** pending: permission requests; questions: ask_user questions still open (both from every chat). */
-  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[]; /** Cloud fallback consent cards still open (4.5); answered with consent.respond. */ consents?: BusEvent<ConsentRequestedPayload>[] };
+  "approvals.subscribe": { pending: BusEvent<PermissionRequestedPayload>[]; questions: BusEvent<QuestionAskedPayload>[]; /** Memory proposals still waiting, from every chat. */ proposals?: BusEvent<MemoryProposedPayload>[]; /** Cloud fallback consent cards still open (4.5); answered with consent.respond. */ consents?: BusEvent<ConsentRequestedPayload>[]; /** Agent teams (N03): plan proposals waiting for Accept, from every planning chat. */ plans?: BusEvent<PlannerProposedPayload>[] };
   "tools.servers": ToolServerInfo[];
   "mcpCatalog.list": McpCatalogItem[];
   "mcpCatalog.connect": McpCatalogItem;
@@ -1115,4 +1132,6 @@ export type ServerMessage =
   | { type: "webConnector"; pending: WebPendingRequest[] }
   /** A subagent run ended (subagents.finished), after inbox.list (UI token only). */
   | { type: "inbox"; event: BusEvent }
+  /** The whole status of one team chat, after teamChat.status (UI token, device with read); at most one push per chat per 250 ms. */
+  | { type: "team"; status: TeamChatStatus }
   | { type: "hello"; version: string };

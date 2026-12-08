@@ -213,10 +213,10 @@ export class Composer {
   async suggest(projectId: string, query: string, limit: number): Promise<MentionSuggestion[]> {
     const project = this.store.getProject(projectId);
     if (!project) throw new ComposerError("not_found", "Project not found");
-    const docs: MentionSuggestion[] = (this.kb?.list(projectId) ?? []).flatMap((b) =>
+    const docs: Extract<MentionSuggestion, { kind: "knowledge" }>[] = (this.kb?.list(projectId) ?? []).flatMap((b) =>
       b.documents.map((d) => ({ kind: "knowledge" as const, documentId: d.id, kbId: b.id, kbName: b.name, path: d.path, name: baseName(d.path), ...(d.title ? { title: d.title } : {}), pages: d.pages, status: d.status })),
     );
-    const files: MentionSuggestion[] = project.rootFolder
+    const files: Extract<MentionSuggestion, { kind: "file" }>[] = project.rootFolder
       ? (await this.listFiles(project.rootFolder)).map((f) => ({ kind: "file" as const, path: f.path, name: baseName(f.path), size: f.size, format: f.format }))
       : [];
     const kbHits = rankPaths(docs, query, (d) => `${d.kind === "knowledge" ? `${d.kbName} ${d.title ?? ""} ` : ""}${d.path}`, Math.ceil(limit / 3));

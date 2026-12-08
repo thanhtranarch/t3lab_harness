@@ -14,7 +14,7 @@ import {
   type AttachmentRef,
   type DrawingRef,
   type KnowledgeHit,
-  type MentionSuggestion,
+  type AttachableMention,
   type MessageAttachment,
   type Skill,
 } from "@t3lab/protocol";
@@ -178,7 +178,7 @@ export function menuKey(key: string): "down" | "up" | "pick" | "close" | undefin
 }
 
 /** What one `@` suggestion attaches. */
-export function mentionRef(s: MentionSuggestion): AttachmentRef {
+export function mentionRef(s: AttachableMention): AttachmentRef {
   return s.kind === "file" ? { kind: "file", path: s.path } : { kind: "knowledge", documentId: s.documentId };
 }
 
