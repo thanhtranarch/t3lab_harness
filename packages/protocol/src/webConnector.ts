@@ -227,8 +227,9 @@ export interface WebPendingRequest {
   expiresAt: string;
 }
 
-export type WebAuditKind = "oauth.register" | "oauth.allowed" | "oauth.denied" | "token.refresh" | "tools/list" | "tools/call" | "revoked";
-export type WebAuditOutcome = "ok" | "error" | "denied" | "waiting" | "http 401" | "http 403" | "http 429";
+/** `mcp`: any other request to `/mcp` (initialize, ping) and a refused one (401, 403, 413, 429). */
+export type WebAuditKind = "oauth.register" | "oauth.allowed" | "oauth.denied" | "token.refresh" | "tools/list" | "tools/call" | "mcp" | "revoked";
+export type WebAuditOutcome = "ok" | "error" | "denied" | "waiting" | "http 401" | "http 403" | "http 413" | "http 429";
 
 /** One row of `web_audit`: never the arguments or the result text. */
 export interface WebAuditEntry {
