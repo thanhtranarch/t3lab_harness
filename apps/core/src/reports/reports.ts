@@ -67,6 +67,15 @@ export class ReportService {
     return { id: cs.id, title: `Change set: ${where}`, source, createdAt, author, issues: changeSetIssues(cs) };
   }
 
+  /** Saves a file next to the report exports; returns its path. */
+  saveFile(name: string, data: Buffer): string {
+    if (!this.o.dir) throw new ReportError("bad_request", "The exports folder is not available.");
+    mkdirSync(this.o.dir, { recursive: true });
+    const file = join(this.o.dir, name);
+    writeFileSync(file, data);
+    return file;
+  }
+
   export(source: ReportSource, format: ReportFormat): ReportFile {
     const r = this.build(source);
     const data = format === "csv" ? Buffer.from(issuesCsv(r), "utf8") : format === "pdf" ? issuesPdf(r) : issuesBcf(r);

@@ -42,6 +42,7 @@ import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js"
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
+import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
@@ -759,6 +760,8 @@ export const RequestSchemas = {
   ...AgentInstallRequestSchemas,
   /** The project menu: open the folder in a program, project scripts (projectMenu.ts). */
   ...ProjectMenuRequestSchemas,
+  /** The audit log across chats and its CSV export (audit.ts). UI only. */
+  ...AuditRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -808,7 +811,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
