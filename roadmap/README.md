@@ -27,6 +27,7 @@ Read this page first. Open another file only when you need it.
 | [f-web-chats.md](f-web-chats.md) | Appendix F — claude.ai and ChatGPT use the Harness as a connector, cards W01–W12 (F.10.2) |
 | [g-deploy.md](g-deploy.md) | Appendix G — install without admin and without download warnings, cards D01–D10 (G.6) |
 | [h-providers.md](h-providers.md) | Appendix H — provider management as list and detail, cards P01–P06 (H.6) |
+| [l-chatgpt-tunnel-cimd.md](l-chatgpt-tunnel-cimd.md) | Appendix L — research note W12: ChatGPT Secure MCP Tunnel, OpenAI egress ranges, CIMD; proposes W13–W15 |
 | [../docs/user/](../docs/user/README.md) | User guide (how to use the app, one page per feature) — not a plan |
 | [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
 
