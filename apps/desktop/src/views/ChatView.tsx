@@ -19,6 +19,7 @@ import { AgentInstallDialog } from "./AgentInstallDialog";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
 import { NoFolderButton } from "./ProjectBar";
@@ -297,6 +298,8 @@ export function ChatView() {
   /** Agents that can answer now (the chat's choices); allAgents also has the off and missing ones for the picker. */
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
   const [allAgents, setAllAgents] = useState<AgentDescriptor[]>([]);
+  /** Discipline profiles, for the codes of the picker's "Disciplines" group: read only when an agent has a discipline. */
+  const disciplines = useCoreData("disciplines.list", allAgents.some((a) => a.discipline) ? {} : undefined).data;
   /** Apps that can use T3Lab (Connections → Use T3Lab in other apps), for the picker's last group. */
   const [mcpApps, setMcpApps] = useState<McpClientInfo[]>([]);
   /** A picker option that is not a ready agent: its action shows in the composer. */
@@ -1582,7 +1585,7 @@ export function ChatView() {
             <div className="foot">
               {(allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
                 <AgentPicker ref={agentPicker} value={agentId} all={allAgents} apps={mcpApps} title={auto ? t("route.autoNote") : agent?.description}
-                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})}
+                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})} {...(disciplines ? { disciplines } : {})}
                   label={(a) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`}
                   onChange={(v) => {
                     const p = parsePick(v);

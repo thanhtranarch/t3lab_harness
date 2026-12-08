@@ -59,6 +59,8 @@ export interface AgentDescriptor {
   editable?: boolean;
   /** A remote A2A agent (kind "remote"): where it runs and what its card says. Removed with agents.removeA2a. */
   remote?: RemoteAgentInfo;
+  /** An agent preset made from a discipline profile (Builder → Disciplines): the profile id. */
+  discipline?: string;
 }
 
 /** What the UI shows about a remote (A2A) agent. */
