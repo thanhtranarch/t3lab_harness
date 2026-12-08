@@ -21,6 +21,18 @@ knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not 
 `%LOCALAPPDATA%\T3Lab\Harness\data\`, also with the MSI. Secrets stay in each user's Windows
 Credential Manager.
 
+Two caches sit in that data folder. `cache\v8\` is the Core's compile cache: the next start is faster. `pdf-text\` holds the PDF text of drawing sets: at most 1 GB, the least recently used files go first. Deleting the data folder removes both. They can be deleted at any time; the app makes them again.
+
+The speed settings are environment variables, read from the environment the app starts in. They are optional:
+
+| Variable | Effect |
+|---|---|
+| `T3_NO_COMPILE_CACHE=1` | Turns off the compile cache (`cache\v8\` is not used). |
+| `T3_ORT_THREADS=<n>` | Threads for the knowledge worker's embedding and OCR (both). |
+| `T3_EMBED_THREADS=<n>`, `T3_OCR_THREADS=<n>` | Threads for embedding only, or OCR only. They win over `T3_ORT_THREADS`. |
+
+Without them, each uses half of the physical cores, at least 1 and at most 4. A value below 1, or one that is not a number, is ignored.
+
 ## 2. Silent install and uninstall (MSI)
 
 ```bat
