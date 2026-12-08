@@ -69,7 +69,7 @@ feature work, opus/fable = design-heavy.
 | T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟢 | `claude/bim-t60-eval-questions`, [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | [Q6](decisions.md) |
 | J01 | Schedule and question model (pure) | 3 | sonnet | — | 🟢 | `claude/sched-j01-model`, [#99](https://github.com/thanhtranarch/t3lab_harness/pull/99) | [J](j-scheduled-checks.md) |
 | J02 | Schedule and question store | 3 | sonnet | J01 | 🟢 | `claude/sched-j02-store`, [#106](https://github.com/thanhtranarch/t3lab_harness/pull/106) | [J](j-scheduled-checks.md) |
-| J03 | Schedule service: timer, preconditions, catch-up, tray | 3 | opus/fable | J02 | 🟡 | agent running | [J](j-scheduled-checks.md) |
+| J03 | Schedule service: timer, preconditions, catch-up, tray | 3 | opus/fable | J02 | 🔵 | `claude/sched-j03-service`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); Rust not compiled | [J](j-scheduled-checks.md) |
 | J04 | Scheduled run: read-only tool set, `ask_later`, lane `auto` | 3 | opus/fable | J02 | 🟢 | `claude/sched-j04-run`, [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) | [J](j-scheduled-checks.md) |
 | J05 | Checks step without a model | 3 | sonnet | J02, T29 | 🟢 | `claude/sched-j05-checks`, [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | [J](j-scheduled-checks.md) |
 | J06 | Answers and follow-up runs, RPC and scopes | 3 | sonnet | J04, T25 | 🟡 | agent running | [J](j-scheduled-checks.md) |
