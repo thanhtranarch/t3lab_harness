@@ -176,9 +176,9 @@ feature work, opus/fable = design-heavy.
 | N02f | Docs for N02 | 4 | haiku | N02b–N02d | 🔵 in working branch (PR #118) | `claude/n02f-docs` | [NP](n-agent-teams-plan.md) |
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🔵 in working branch (PR #118) | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
 | N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | 🔵 in working branch (PR #118) | `claude/n03b` | [NP](n-agent-teams-plan.md) |
-| N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | 🟡 agent running | `claude/n03c` | [NP](n-agent-teams-plan.md) |
+| N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | 🔵 in working branch (PR #118) | `claude/n03c` | [NP](n-agent-teams-plan.md) |
 | N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03e | Docs for N03 | 4 | haiku | N03c | 🟡 agent running | `claude/n03e-docs` | [NP](n-agent-teams-plan.md) |
 | N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | ✅ main (#117) | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
 | N04b | Grid view on the desktop | 4 | sonnet | N04a | ✖ dropped (QN15: owner removed Grid); reverted from the working branch | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
 | N04c | Phone and tablet team view (team list, member chats one at a time; no grid) | 4 | sonnet | N04a, N02c, U08 | 🔵 in working branch (PR #118) | `claude/n04c-phone-team` | [NP](n-agent-teams-plan.md) |
