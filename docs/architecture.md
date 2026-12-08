@@ -2259,6 +2259,12 @@ Same pattern with a .NET plug-in:
     gets `createdBy` = the agent's label and `source: { kind: "agent", conversationId, runId }`;
     a finding with the same title (case and spaces aside) and the same element ids as one already
     in the project, or earlier in the call, is skipped.
+  - **Issues board** (`apps/desktop/src/views/IssuesBoard.tsx`, Models → Issues, `#issues`):
+    `issues.list` in four columns by status; filters for discipline, owner and source kind; a
+    status select per card and a side form that sends only the changed fields with
+    `issues.update`. "Select in Revit" uses `clash.showInRevit` for an issue made from a clash and
+    the add-in's `set_selection` (through `tools.call`) for the others. Export reuses the issue
+    report buttons (CSV / PDF / BCF). No drag and drop.
 
 #### PDF, CAD files and others
 
