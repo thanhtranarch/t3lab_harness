@@ -103,6 +103,9 @@ const CHECK_LABEL: Record<string, MessageKey> = {
   canary: "diagnostics.check_canary",
 };
 
+/** The message key of an attack page's label (en + vi): `diagnostics.attack_<id>` with `-` as `_`. */
+export const attackLabelKey = (id: string): MessageKey => `diagnostics.attack_${id.replace(/-/g, "_")}` as MessageKey;
+
 const STATUS: Record<ProbeStatus, { cls: string; key: MessageKey }> = {
   pass: { cls: "t3-status--ok", key: "diagnostics.probePass" },
   fail: { cls: "t3-status--err", key: "diagnostics.probeFail" },
@@ -153,7 +156,15 @@ export function ArtifactSandboxCheck() {
     stop.current = true;
   }, []);
 
-  const label = (r: ProbeRow) => (r.kind === "attack" ? r.id : t(CHECK_LABEL[r.id] ?? "diagnostics.probeTitle"));
+  /** The words of a row; an attack page without a label of its own shows its file name. */
+  const words = (r: ProbeRow) => {
+    if (r.kind !== "attack") return t(CHECK_LABEL[r.id] ?? "diagnostics.probeTitle");
+    const k = attackLabelKey(r.id);
+    const v = t(k);
+    return v === k ? r.id : v;
+  };
+  /** The copied report keeps the file name: it is what a release check refers to. */
+  const label = (r: ProbeRow) => (r.kind === "attack" ? r.id : words(r));
 
   async function run() {
     if (!origin) return;
@@ -291,9 +302,9 @@ export function ArtifactSandboxCheck() {
               </thead>
               <tbody>
                 <tr className="probe__group"><td colSpan={3} className="t3-label">{t("diagnostics.probeGroupPage")}</td></tr>
-                {checks.map((r) => <ProbeRowView key={r.id} r={r} label={label(r)} running={phase === "running"} />)}
+                {checks.map((r) => <ProbeRowView key={r.id} r={r} label={words(r)} running={phase === "running"} />)}
                 <tr className="probe__group"><td colSpan={3} className="t3-label">{t("diagnostics.probeGroupAttacks")}</td></tr>
-                {attacks.map((r) => <ProbeRowView key={r.id} r={r} label={label(r)} sub={attackText.get(r.id)} running={phase === "running"} />)}
+                {attacks.map((r) => <ProbeRowView key={r.id} r={r} label={words(r)} sub={attackText.get(r.id)} id={r.id} running={phase === "running"} />)}
                 <tr>
                   <td className="t3-muted">{t("diagnostics.probeWebview")}</td>
                   <td colSpan={2} className="t3-data probe__ua">{typeof navigator !== "undefined" ? navigator.userAgent : ""}</td>
@@ -307,7 +318,7 @@ export function ArtifactSandboxCheck() {
   );
 }
 
-function ProbeRowView({ r, label, sub, running }: { r: ProbeRow; label: string; sub?: string | undefined; running: boolean }) {
+function ProbeRowView({ r, label, sub, id, running }: { r: ProbeRow; label: string; sub?: string | undefined; id?: string; running: boolean }) {
   const t = useT();
   const s = probeRowStatus(r);
   // While the check runs, a row not reached yet shows nothing rather than "No answer".
@@ -321,8 +332,8 @@ function ProbeRowView({ r, label, sub, running }: { r: ProbeRow; label: string; 
   return (
     <tr>
       <td>
-        {r.kind === "attack" ? <span className="t3-data">{label}</span> : label}
-        {sub && <div className="t3-faint probe__sub">{sub}</div>}
+        {label}
+        {(id || sub) && <div className="t3-faint probe__sub">{id && <span className="t3-data">{id}</span>}{id && sub ? ": " : ""}{sub}</div>}
       </td>
       <td>{pending ? <span className="t3-faint">…</span> : <span className={`t3-status ${STATUS[s].cls}`}>{t(STATUS[s].key)}</span>}</td>
       <td className="probe__detail">

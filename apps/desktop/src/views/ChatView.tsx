@@ -9,6 +9,7 @@ import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filt
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
+import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
@@ -1194,23 +1195,25 @@ export function ChatView() {
     saveArtifactAutoOpen(false);
     setOpenArt(null);
   };
-  /** Code blocks already opened as an artifact in this chat ("<chat>\n<type>\n<text>" → id): a second click opens the same one. */
+  /** Code blocks made into an artifact a moment ago, before its event is in the thread ("<chat>\n<type>\n<text>" → id). */
   const blockArts = useRef(new Map<string, string>());
   /**
    * "Open as artifact" on a code block of an answer (roadmap/e-artifacts.md A16): the user makes
    * the artifact (artifact.create, the PC only) and it opens in the side slot once its event arrives.
+   * A block that already became an artifact opens that one, also after a reload: it is found by the
+   * hash of its text among the chat's artifacts (U01).
    */
-  const openAsArtifact = (type: FenceArtifactType, code: string): Promise<unknown> => {
-    if (!current) return Promise.reject(new Error(t("artifact.openAsNoChat")));
+  const openAsArtifact = async (type: FenceArtifactType, code: string): Promise<unknown> => {
+    if (!current) throw new Error(t("artifact.openAsNoChat"));
     const key = `${current}\n${type}\n${code}`;
     const made = blockArts.current.get(key);
-    const known = made ? thread.artifacts?.[made] : undefined;
-    if (known && !known.deleted) return Promise.resolve(openArtifact({ id: known.id }));
+    if (made && !thread.artifacts?.[made]?.deleted) return openArtifact({ id: made });
+    const known = findArtifactForBlock(thread.artifacts, type, await textSha256(code));
+    if (known) return openArtifact({ id: known.id });
     const title = fenceArtifactTitle(type, code) ?? t("artifact.fromChat", { type: t(ARTIFACT_TYPE_KEY[type]) });
-    return core.call("artifact.create", { conversationId: current, title, type, text: code }).then((r) => {
-      blockArts.current.set(key, r.artifact.id);
-      openArtifact({ id: r.artifact.id });
-    });
+    const r = await core.call("artifact.create", { conversationId: current, title, type, text: code });
+    blockArts.current.set(key, r.artifact.id);
+    openArtifact({ id: r.artifact.id });
   };
   // A source or the Context Inspector the user opens takes the slot from the artifact.
   useEffect(() => {

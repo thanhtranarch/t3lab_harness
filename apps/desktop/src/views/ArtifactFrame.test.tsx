@@ -43,6 +43,13 @@ describe("ArtifactFrame markup", () => {
     expect(evil).not.toContain("onerror");
   });
 
+  it("fills its space until the page reports a height (scripts off never does)", () => {
+    expect(html).toContain(`class="art-frame art-frame--fill"`);
+    const md = renderToStaticMarkup(<ArtifactFrame origin={ORIGIN} type="markdown" html="<p>x</p>" scripts={false} theme={theme} title="t" />);
+    expect(md).toContain("art-frame--fill");
+    expect(md).not.toMatch(/<iframe[^>]*style=/);
+  });
+
   it("has a Stop action", () => {
     expect(html).toMatch(/<button[^>]*>Stop<\/button>/);
   });

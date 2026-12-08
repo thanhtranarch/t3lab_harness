@@ -96,7 +96,7 @@ export function ArtifactFrame({ origin, type, html, scripts, theme, title, onSto
   if (!origin) return <p className="t3-muted art-frame__note">{t("artifact.desktopOnly")}</p>;
 
   return (
-    <div className="art-frame">
+    <div className={height === undefined ? "art-frame art-frame--fill" : "art-frame"}>
       <div className="art-frame__bar">
         {error && <span className="art-frame__error t3-status t3-status--err" role="alert">{error}</span>}
         {stopped ? (
