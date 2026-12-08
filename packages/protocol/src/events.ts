@@ -75,6 +75,8 @@ export const EVENT_TYPES = [
   "artifact.created",
   "artifact.updated",
   "artifact.deleted",
+  "schedule.changed",
+  "schedule.run",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

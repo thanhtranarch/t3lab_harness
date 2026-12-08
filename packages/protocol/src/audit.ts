@@ -8,7 +8,8 @@ import type { ArtifactEventPayload } from "./artifacts.js";
 import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
-import type { AgentDelegatedPayload, QuestionAnsweredPayload } from "./hub.js";
+import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
 import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
 
@@ -29,12 +30,18 @@ export type AuditAction =
   | "artifact_created"
   | "artifact_updated"
   | "artifact_deleted"
-  | "artifact_exported";
+  | "artifact_exported"
+  | "schedule_changed"
+  | "schedule_run"
+  | "question_asked";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system" | "device";
   id: string;
   label?: string;
+  /** Durable answers: the device and Windows user that answered (T25). */
+  device?: string;
+  windowsUser?: string;
 }
 
 export interface AuditRow {
@@ -95,6 +102,24 @@ function argTarget(args: unknown): string | undefined {
     if (typeof v === "string" && v.trim()) return clip(v);
   }
   return undefined;
+}
+
+/** "<choice label>: <note>" for a durable answer, else the free text of an ask_user answer. */
+function answerDetail(p: QuestionAnsweredPayload): string | undefined {
+  const main = p.choiceLabel ?? p.answer;
+  const text = [main, p.note].filter((x): x is string => !!x && !!x.trim()).join(": ");
+  return text ? clip(text) : undefined;
+}
+
+function scheduleRunDetail(p: ScheduleRunPayload): string {
+  const due = p.dueLocal ?? p.dueAt;
+  if (p.phase === "started") return `started, due ${due}`;
+  if (p.phase === "skipped") return `skipped: ${p.skipReason ?? "unknown"}`;
+  const parts: string[] = [];
+  if (p.checks) parts.push(`${p.checks.failed} check${p.checks.failed === 1 ? "" : "s"} failed`);
+  if (p.questions !== undefined) parts.push(`${p.questions} question${p.questions === 1 ? "" : "s"}`);
+  if (p.tokens !== undefined) parts.push(p.tokens >= 1000 ? `${Math.round(p.tokens / 1000)} k tokens` : `${p.tokens} tokens`);
+  return `${p.state ?? "done"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
 
 function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | "who">): AuditRow {
@@ -246,7 +271,32 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const p = e.payload as QuestionAnsweredPayload;
         // A timed-out or cancelled question was not answered by anyone: no row.
         if (p.status !== "answered") break;
-        add(row(e, { action: "question_answered", result: "ok", detail: p.answer ? clip(p.answer) : undefined }), i);
+        const r = row(e, { action: "question_answered", target: p.document ? clip(p.document) : undefined, result: "ok", detail: answerDetail(p) });
+        if (p.who) {
+          r.who = { kind: "user", id: p.who.id };
+          if (p.who.label) r.who.label = p.who.label;
+          if (p.who.device) r.who.device = p.who.device;
+          if (p.who.windowsUser) r.who.windowsUser = p.who.windowsUser;
+        }
+        add(r, i);
+        break;
+      }
+      case "question.asked": {
+        const p = e.payload as QuestionAskedPayload;
+        // Only durable questions are audited; a blocking ask_user question is not (as before).
+        if (!p.durable) break;
+        add(row(e, { action: "question_asked", target: p.document ? clip(p.document) : undefined, result: "ok", detail: clip(p.question) }), i);
+        break;
+      }
+      case "schedule.changed": {
+        const p = e.payload as ScheduleChangedPayload;
+        add(row(e, { action: "schedule_changed", target: p.projectId, result: "ok", detail: clip(`${p.change}: ${p.title}${p.when ? `, ${p.when}` : ""}`) }), i);
+        break;
+      }
+      case "schedule.run": {
+        const p = e.payload as ScheduleRunPayload;
+        const skipped = p.phase === "skipped";
+        add(row(e, { action: "schedule_run", target: p.target ? clip(p.target) : undefined, result: skipped ? "error" : "ok", detail: clip(scheduleRunDetail(p)) }), i);
         break;
       }
       default:

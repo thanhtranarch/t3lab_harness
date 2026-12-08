@@ -283,6 +283,58 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX web_audit_ts ON web_audit(ts);
    CREATE INDEX web_audit_grant ON web_audit(grant_id, ts);`,
+  // Scheduled checks and durable questions (J02). A question is unique among the open ones of a
+  // schedule by its key. Runs and questions go with their schedule; schedules go with their project.
+  `CREATE TABLE schedule (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     title TEXT NOT NULL,
+     enabled INTEGER NOT NULL,
+     conversation_id TEXT,
+     body_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX schedule_project ON schedule(project_id);
+   CREATE TABLE schedule_run (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+     due_at TEXT NOT NULL,
+     state TEXT NOT NULL,
+     skip_reason TEXT,
+     run_id TEXT,
+     checks_json TEXT,
+     questions_json TEXT NOT NULL DEFAULT '[]',
+     usage_json TEXT,
+     started_at TEXT,
+     ended_at TEXT
+   );
+   CREATE INDEX schedule_run_schedule ON schedule_run(schedule_id, due_at);
+   CREATE INDEX schedule_run_state ON schedule_run(state);
+   CREATE TABLE question (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+     project_id TEXT NOT NULL,
+     schedule_run_id TEXT NOT NULL,
+     conversation_id TEXT NOT NULL,
+     run_id TEXT,
+     check_id TEXT,
+     key TEXT NOT NULL,
+     text TEXT NOT NULL,
+     choices_json TEXT NOT NULL,
+     objects_json TEXT,
+     seen INTEGER NOT NULL DEFAULT 1,
+     state TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     answer_json TEXT,
+     muted_until TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX question_open_key ON question(schedule_id, key) WHERE state = 'open';
+   CREATE INDEX question_state ON question(state, created_at);
+   CREATE INDEX question_project ON question(project_id, state);
+   CREATE INDEX question_key ON question(schedule_id, key);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

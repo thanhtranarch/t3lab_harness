@@ -74,6 +74,7 @@ import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 import { Hub } from "./hub/hub.js";
+import { ScheduleStore } from "./schedules/store.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
@@ -657,8 +658,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Hub 2: saved pipelines and the delegate model, as JSON files in the data folder (memory only in tests).
   const pipelines = new PipelineStore(opts.db ? undefined : join(cfg.dataDir, "pipelines.json"));
   const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
+  // Schedules and their durable questions (T34): ask_later files questions here.
+  const schedules = new ScheduleStore(db);
   hub = new Hub({
-    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
+    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings, schedules,
     onToken: (t) => masker.add(t),
     relay: () => relay,
     port: () => hubListener?.port ?? 0,

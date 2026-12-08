@@ -119,7 +119,7 @@ describe("Hub MCP server (5.4)", () => {
   it("gives an ACP agent the four tools over stdio; agents_list leaves out the caller and Google sign-ins; knowledge keeps its citations", async () => {
     const { core: c, ui, conv } = await boot();
     const r1 = await send(ui, c, conv.id, "hub tools", "fake");
-    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,subagents_run,group_chat,handoff,memory_search,memory_save,history_search,skill_propose,artifact_create,artifact_update,artifact_read");
+    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,subagents_run,group_chat,handoff,memory_search,memory_save,history_search,skill_propose,artifact_create,artifact_update,artifact_read,ask_later");
 
     const r2 = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
     const listed = answerOf(c, r2);

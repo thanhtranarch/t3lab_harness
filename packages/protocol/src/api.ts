@@ -47,6 +47,7 @@ import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
 import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
+import { ScheduleRequestSchemas, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
@@ -778,6 +779,8 @@ export const RequestSchemas = {
   ...ConnSettingsRequestSchemas,
   /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
   ...ArtifactRequestSchemas,
+  /** Scheduled checks and their questions (schedules.ts). */
+  ...ScheduleRequestSchemas,
   /** MCP server health and restart (mcpHealth.ts). */
   ...McpHealthRequestSchemas,
   /** Installing a known agent's CLI from fixed package names (agentInstall.ts). */
@@ -841,7 +844,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
