@@ -25,6 +25,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Eval group "disciplines".** `evals/bim/disciplines.json` adds 12 items; the BIM eval set is version 2, with 90 items in 9 groups.
 - **XLSX writer.** `writeXlsx` in `apps/core/src/reports/xlsx.ts` writes a workbook with several sheets, a bold header row and numbers as numbers, with no extra package. No tool uses it yet.
 - **Correction to the 0.2.0 note on Revit change sets.** Change sets need T3Lab Revit MCP 1.2.0 or later. The release that **Install** downloads is still the one pinned in `packages/protocol/src/addins.lock.json` (1.0.0), so until the pin moves, an installed add-in asks before each change, as an older add-in does.
+- **Drawing-set skills.** Seven built-in skills make the views and sheets of a set in Revit after you agree to a plan table: overall plans, reflected ceiling plans, unit plans, toilet plans, staircase plans and 3D, enlarged plans by room name, and the door and window schedules. Names, scales, sheet series and margins are arguments. Existing views and sheets are skipped, never overwritten; sections and interior elevations that exist are placed on request and missing ones are listed, since the Revit add-in cannot make them yet. Guide: [docs/user/drawing-set-skills.md](docs/user/drawing-set-skills.md).
 
 ## [0.2.0] - 2026-12-02
 
