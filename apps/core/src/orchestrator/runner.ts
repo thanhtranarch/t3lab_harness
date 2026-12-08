@@ -548,6 +548,9 @@ export class Runner {
   /** Agent teams: what a run in a team, member or planning chat starts with (none: chats run as ordinary chats). */
   private teams: TeamRuns | undefined;
 
+  /** The active profile's toolResultChars: a tool may cut a very long result at this before it is stored. */
+  private readonly resultChars: () => number | undefined;
+
   constructor(
     private readonly store: Store,
     private readonly bus: EventBus,
@@ -558,6 +561,7 @@ export class Runner {
   ) {
     this.agents = opts.agents ?? new AgentRegistry();
     this.guardSettings = opts.guards ?? (() => DEFAULT_GUARDS);
+    this.resultChars = () => opts.nativeSettings?.()?.toolResultChars;
     this.prices = opts.prices;
     this.changes = opts.changes;
     this.priority = opts.priority ?? "chat";
@@ -1254,7 +1258,7 @@ export class Runner {
           }
         : {});
       const issueStaging = webStaged && changes ? { issueStaging: { stage: (drafts: IssueDraft[]) => changes.stageIssues(writeTo, drafts, model, base.runId) } } : {};
-      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...issueStaging, ...hubCtx, ...kb, ...(scheduled ? { lane: "auto" as const } : {}) };
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...issueStaging, ...hubCtx, ...kb, ...(this.resultChars() ? { maxResultChars: this.resultChars()! } : {}), ...(scheduled ? { lane: "auto" as const } : {}) };
       let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
