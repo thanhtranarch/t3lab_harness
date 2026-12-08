@@ -6,8 +6,14 @@ summary: README "Download and update".
 
 ## In short
 
-> **Current path (owner decision, 2026-12-02): no GitHub Actions.** All workflows (`.github/workflows/*`,
-> `.github/actions/windows-build`) were removed. Releases are built and signed on the release PC with
+> **CI is back (owner decision, 2026-12-08).** `.github/workflows/ci.yml` runs the Linux checks (typecheck,
+> tests, licences, Python worker, `cargo test`) and an **unsigned** Windows build (`scripts/build-windows.ps1
+> -Portable -Msi -NoUpdater`) on pull requests and on main, on GitHub-hosted runners within the free minutes.
+> The setup exe, the MSI and the portable zip are attached to the run as the artifact
+> `t3lab-harness-windows-unsigned` (kept 14 days) for testing; SmartScreen warns because they are not signed.
+>
+> **Releases (owner decision, 2026-12-02): no release workflows.** The release workflows and
+> `.github/actions/windows-build` stay removed. Releases are built and signed on the release PC with
 > `scripts/release-local.ps1`, then published as a **GitHub Release** with the installers attached, next to
 > the pull request ("Release from this PC" below). The sections further down that describe
 > `release.yml`, CI jobs and the self-hosted runner are kept as background; the release scripts they call
