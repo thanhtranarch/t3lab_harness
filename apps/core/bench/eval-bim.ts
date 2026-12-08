@@ -26,7 +26,7 @@ import { pinnedSnapshotServer } from "../src/hosts/snapshot.js";
 import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { loadConfig } from "../src/config.js";
 import { DrawingIndex } from "../src/drawings/index.js";
-import { compareBimRuns, compareLines, loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
+import { bimDrafts, compareBimRuns, compareLines, loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
 import { OpenAICompatibleAdapter } from "../src/providers/openaiCompatible.js";
 import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
 import { CustomServers } from "../src/providers/servers.js";
@@ -113,6 +113,8 @@ async function main(): Promise<number> {
     for (const p of problems) console.error(p);
     const n = set.groups.reduce((s, g) => s + g.items.length, 0);
     console.log(problems.length ? `${problems.length} problem(s)` : `OK: ${n} items in ${set.groups.length} groups; every reference passes its checks.`);
+    const drafts = bimDrafts(set);
+    if (drafts.length) console.log(`${drafts.length} draft item(s) wait for review: ${drafts.join(", ")}`);
     return problems.length ? 1 : 0;
   }
   if (o.table) {

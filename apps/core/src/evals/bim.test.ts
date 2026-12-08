@@ -8,7 +8,7 @@ import { DrawingIndex } from "../drawings/index.js";
 import { ProviderRegistry } from "../providers/registry.js";
 import { DrawingsServer } from "../tools/drawings.js";
 import { ToolHost } from "../tools/host.js";
-import { answerScope, argsMatch, buildRequest, compareBimRuns, compareLines, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimItemResult, type BimRunFile } from "./bim.js";
+import { answerScope, argsMatch, bimDrafts, buildRequest, compareBimRuns, compareLines, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimItemResult, type BimRunFile } from "./bim.js";
 
 const setDir = join(fileURLToPath(new URL("../../../../", import.meta.url)), "evals", "bim");
 const set = loadBimSet(setDir);
@@ -48,10 +48,19 @@ class ReferenceModel implements ProviderAdapter {
 }
 
 describe("the BIM eval set (evals/bim)", () => {
-  it("has 9 task groups of about 10 items, and is valid: every reference passes, an empty reply fails", () => {
-    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines"]);
+  it("has 10 task groups of about 10 items, 100 in all, and is valid: every reference passes, an empty reply fails", () => {
+    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work"]);
+    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(100);
     for (const g of set.groups) expect(g.items.length).toBeGreaterThanOrEqual(8);
     expect(validateBimSet(set, new Set(specs.map((s) => s.name)))).toEqual([]);
+  });
+
+  it("marks the daily-work items as drafts for the owner, one team each, all four teams", () => {
+    const daily = set.groups.find((g) => g.group === "daily-work")!;
+    expect(daily.items).toHaveLength(10);
+    expect(bimDrafts(set)).toEqual(daily.items.map((i) => i.id));
+    expect(daily.items.every((i) => i.draft === true)).toBe(true);
+    expect(new Set(daily.items.map((i) => i.team))).toEqual(new Set(["ARC", "CnS", "MEP", "Prefab"]));
   });
 
   it("offers the real tool schemas of the Harness", () => {
@@ -73,9 +82,9 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(results.every((r) => r.ttftMs !== undefined && r.outputTokens === 40)).toBe(true);
     const summary = summarizeBim(set, results);
     expect(summary).toMatchObject({ items: items.length, passed: items.length, score: 1, errors: 0 });
-    expect(summary.groups).toHaveLength(9);
+    expect(summary.groups).toHaveLength(10);
     // Tool items send tools; the others send none.
-    expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(set.groups.find((g) => g.group === "tool-use")!.items.length);
+    expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(items.filter((i) => i.tools?.length).length);
 
     const run: BimRunFile = {
       set: { name: set.name, version: set.version },
@@ -91,7 +100,7 @@ describe("the BIM eval set (evals/bim)", () => {
     };
     const table = resultsTable(set, [run]);
     expect(table.split("\n")).toHaveLength(3);
-    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (90/90) |");
+    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (100/100) |");
   });
 
   it("reports an error as score 0 and keeps going", async () => {
