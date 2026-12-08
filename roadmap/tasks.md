@@ -162,7 +162,7 @@ feature work, opus/fable = design-heavy.
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | 🟡 building (N01a–N01d) | see N01a… | [N](n-agent-teams.md) |
 | N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ⬜ | — | [N](n-agent-teams.md) |
 | N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ⬜ | — | [N](n-agent-teams.md) |
-| N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | 🟡 building (N04a–N04e) | see N04a… | [N](n-agent-teams.md) |
+| N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ✖ dropped (QN15: owner removed Grid); N04a and the phone team view N04c stay for teams | see N04a, N04c | [N](n-agent-teams.md) |
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🔵 in working branch | `claude/n-plan` | [N](n-agent-teams.md) |
 | N01a | Contract for all of N: protocol types, scopes, events, policy fields, RPC stubs, marked i18n/CSS sections | 4 | opus | — | 🔵 in working branch | `claude/n01a-contract` | [NP](n-agent-teams-plan.md) |
 | N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
@@ -180,10 +180,10 @@ feature work, opus/fable = design-heavy.
 | N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | 🔵 in working branch | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
-| N04b | Grid view on the desktop | 4 | sonnet | N04a | 🔵 in working branch | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
-| N04c | Phone and tablet team view | 4 | sonnet | N04a, N02c, U08 | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N04d | "Open in grid" buttons | 4 | sonnet | N04b, N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N04e | Docs for N04 | 4 | haiku | N04b, N04c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N04b | Grid view on the desktop | 4 | sonnet | N04a | ✖ dropped (QN15: owner removed Grid); reverted from the working branch | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
+| N04c | Phone and tablet team view (team list, member chats one at a time; no grid) | 4 | sonnet | N04a, N02c, U08 | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N04d | "Open in grid" buttons | 4 | sonnet | N04b, N02d | ✖ dropped (QN15: owner removed Grid) | — | [NP](n-agent-teams-plan.md) |
+| N04e | Docs for the phone team view (no grid) | 4 | haiku | N04c | ⬜ | — | [NP](n-agent-teams-plan.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

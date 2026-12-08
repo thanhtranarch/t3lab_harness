@@ -10,6 +10,8 @@ Read with: `docs/architecture.md` 4.3 (vendor rules), 5.4 (Hub), 5.6 (patterns a
 Sections: NP.0 decisions and names · NP.1 routes · NP.2 flows and state machines · NP.3 data model ·
 NP.4 safety rules · NP.5 build breakdown · NP.6 open questions.
 
+> **Update 2026-12-08 (QN15):** the owner removed the Grid view. N04b and N04d are dropped and the grid parts of NP.1, NP.2.9 and NP.5 no longer apply. N04a (`watchChat`) and the phone team view N04c (one member chat at a time) stay.
+
 ## NP.0 Decisions and names (read first)
 
 Three things are already called "team" in the code. The new feature must not reuse their names:
