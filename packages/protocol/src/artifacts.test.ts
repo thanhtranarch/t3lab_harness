@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARTIFACT_FRAME_CANARY_ROUTE,
   ARTIFACT_FRAME_ROUTE,
   ARTIFACT_MAX_BYTES,
   ARTIFACT_MAX_BYTES_MERMAID,
@@ -104,7 +105,8 @@ describe("schemas", () => {
     expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html"]);
     expect(ARTIFACT_FRAME_ROUTE).toBe("/artifact-frame");
     expect(EVENT_TYPES).toEqual(expect.arrayContaining(["artifact.created", "artifact.updated", "artifact.deleted"]));
-    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.delete", "artifact.get", "artifact.list", "artifact.restore"]);
+    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.delete", "artifact.get", "artifact.list", "artifact.probeCanary", "artifact.restore"]);
+    expect(ARTIFACT_FRAME_CANARY_ROUTE).toBe("/artifact-frame/canary");
   });
 });
 

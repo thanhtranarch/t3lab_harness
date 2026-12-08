@@ -1,6 +1,6 @@
 import { request } from "node:http";
 import {
-  ARTIFACT_FRAME_ROUTE, DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, deviceMayCall,
+  ARTIFACT_FRAME_CANARY_ROUTE, ARTIFACT_FRAME_ROUTE, DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, deviceMayCall,
   type Actor, type Artifact, type ArtifactResults, type ServerMessage,
 } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "../src/api/artifactsRpc.js";
 import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
-import { ARTIFACT_FRAME_HEADERS, ARTIFACT_FRAME_SCRIPT_ROUTE, artifactFrameCsp } from "../src/artifacts/framePage.js";
+import { ARTIFACT_CANARY_KEEP, ARTIFACT_FRAME_HEADERS, ARTIFACT_FRAME_SCRIPT_ROUTE, ArtifactFrameCanary, artifactFrameCsp, noteArtifactFrameRequest } from "../src/artifacts/framePage.js";
 import { loadConfig } from "../src/config.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
@@ -254,5 +254,71 @@ describe("the frame shell route (5.3)", () => {
     const { c } = await boot();
     const r = await http(c.port, ARTIFACT_FRAME_ROUTE, "GET", { host: "evil.example" });
     expect(r.status).toBe(421);
+  });
+});
+
+describe("the sandbox probe canary (A13)", () => {
+  it("counts stray requests under the frame route (refused ones included) and the UI token reads them", async () => {
+    const { c } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const read = () => ui.call("artifact.probeCanary", {}) as Promise<ArtifactResults["artifact.probeCanary"]>;
+    expect(await read()).toEqual({ hits: 0, paths: [] });
+    // What the app and the shell really load is not counted.
+    await http(c.port, ARTIFACT_FRAME_ROUTE, "GET");
+    await http(c.port, ARTIFACT_FRAME_SCRIPT_ROUTE, "HEAD");
+    await http(c.port, "/health", "GET");
+    expect((await read()).hits).toBe(0);
+    // The canary path, an unknown path, a query string, a POST, a wrong Host and a WebSocket upgrade are.
+    expect((await http(c.port, `${ARTIFACT_FRAME_CANARY_ROUTE}/run1/fetch?k=SECRET`, "GET")).status).toBe(404);
+    await http(c.port, `${ARTIFACT_FRAME_ROUTE}/leak-img`, "GET");
+    await http(c.port, `${ARTIFACT_FRAME_SCRIPT_ROUTE}?leak=dynamic`, "GET");
+    await http(c.port, ARTIFACT_FRAME_ROUTE, "POST", {}, { k: "v" });
+    await http(c.port, `${ARTIFACT_FRAME_CANARY_ROUTE}/run1/host`, "GET", { host: "evil.example" });
+    await new Promise<void>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${c.port}${ARTIFACT_FRAME_CANARY_ROUTE}/run1/ws`);
+      ws.once("error", () => resolve());
+      ws.once("close", () => resolve());
+    });
+    const seen = await read();
+    expect(seen.hits).toBe(6);
+    expect(seen.paths).toEqual([
+      `GET ${ARTIFACT_FRAME_CANARY_ROUTE}/run1/fetch`,
+      `GET ${ARTIFACT_FRAME_ROUTE}/leak-img`,
+      `GET ${ARTIFACT_FRAME_SCRIPT_ROUTE}`,
+      `POST ${ARTIFACT_FRAME_ROUTE}`,
+      `GET ${ARTIFACT_FRAME_CANARY_ROUTE}/run1/host`,
+      `UPGRADE ${ARTIFACT_FRAME_CANARY_ROUTE}/run1/ws`,
+    ]);
+    // Only the path is kept, never the query.
+    expect(JSON.stringify(seen)).not.toContain("SECRET");
+    ui.ws.close();
+  });
+
+  it("keeps the newest paths only, cut short", () => {
+    const canary = new ArtifactFrameCanary();
+    for (let i = 0; i < ARTIFACT_CANARY_KEEP + 5; i++) noteArtifactFrameRequest(canary, "GET", `${ARTIFACT_FRAME_CANARY_ROUTE}/${i}`);
+    noteArtifactFrameRequest(canary, "GET", `${ARTIFACT_FRAME_CANARY_ROUTE}/${"x".repeat(500)}`);
+    expect(noteArtifactFrameRequest(canary, "GET", "/api/x")).toBe(false);
+    expect(noteArtifactFrameRequest(canary, "GET", ARTIFACT_FRAME_ROUTE)).toBe(false);
+    const s = canary.snapshot();
+    expect(s.hits).toBe(ARTIFACT_CANARY_KEEP + 6);
+    expect(s.paths).toHaveLength(ARTIFACT_CANARY_KEEP);
+    expect(s.paths[0]).toBe(`GET ${ARTIFACT_FRAME_CANARY_ROUTE}/6`);
+    expect(s.paths.at(-1)!.length).toBeLessThanOrEqual(4 + 200);
+  });
+
+  it("is the desktop's only: no device scope, not the CLI", async () => {
+    expect(USER_ONLY_METHODS.has("artifact.probeCanary")).toBe(true);
+    expect(DEVICE_NEVER_METHODS).toContain("artifact.probeCanary");
+    expect(deviceMayCall(["read", "approve", "send"], "artifact.probeCanary")).toBe(false);
+    expect(CLI_METHODS.has("artifact.probeCanary")).toBe(false);
+    const { c } = await boot();
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    await expect(cli.call("artifact.probeCanary", {})).rejects.toMatchObject({ code: "forbidden" });
+    cli.ws.close();
+    // Without a server: no canary reads as zero.
+    expect(await artifactsRpc({}, "artifact.probeCanary", {}, new AbortController().signal)).toEqual({ hits: 0, paths: [] });
   });
 });

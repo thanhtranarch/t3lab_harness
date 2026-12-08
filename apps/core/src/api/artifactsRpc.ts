@@ -1,6 +1,6 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10), for the desktop UI. A paired device with the read scope may list and read
+ * artifact.delete and artifact.restore (A10), artifact.probeCanary (A13), for the desktop UI. A paired device with the read scope may list and read
  * (DEVICE_SCOPE_METHODS); delete and restore are the person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
@@ -9,6 +9,7 @@
  */
 import { ArtifactRequestSchemas, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
 import type { z } from "zod";
+import type { ArtifactFrameCanary } from "../artifacts/framePage.js";
 import { ArtifactError, type ArtifactService } from "../artifacts/service.js";
 
 export const isArtifactRpc = (m: string) => m.startsWith("artifact.");
@@ -29,7 +30,12 @@ function rpcCode(code: ArtifactError["code"]): RpcError["code"] {
   return code === "not_found" ? "not_found" : "bad_request";
 }
 
-export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: string, raw: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+export async function artifactsRpc(d: { artifacts?: ArtifactService; canary?: ArtifactFrameCanary }, method: string, raw: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+  // The sandbox probe's canary count (Settings → Diagnostics); it needs no artifact store.
+  if (method === "artifact.probeCanary") {
+    if (!ArtifactRequestSchemas["artifact.probeCanary"].safeParse(raw).success) throw new ArtifactRpcError("bad_request", "Invalid params");
+    return (d.canary?.snapshot() ?? { hits: 0, paths: [] }) satisfies ArtifactResults["artifact.probeCanary"];
+  }
   const s = d.artifacts;
   if (!s) throw new ArtifactRpcError("internal", "Artifacts are not available in this setup");
   const schema = (ArtifactRequestSchemas as Record<string, z.ZodTypeAny>)[method];

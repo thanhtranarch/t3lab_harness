@@ -35,6 +35,11 @@ export const ARTIFACT_IMAGE_SCHEMES = ["data:", "blob:"] as const;
 
 /** The Core route of the frame shell (E.5.2). */
 export const ARTIFACT_FRAME_ROUTE = "/artifact-frame";
+/**
+ * The canary of the sandbox probe (A13): the probe's attacks aim here. The Core counts every
+ * request under it (and every other stray request under the frame route); the count must stay 0.
+ */
+export const ARTIFACT_FRAME_CANARY_ROUTE = "/artifact-frame/canary";
 
 /** Byte limit for a type. */
 export function artifactMaxBytes(type: ArtifactType): number {
@@ -210,6 +215,8 @@ export const ArtifactRequestSchemas = {
   "artifact.delete": z.object({ id: ArtifactIdSchema }),
   /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
   "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
+  /** What the canary of the frame route saw since the Core started (A13). The person at the PC only. */
+  "artifact.probeCanary": z.object({}),
 };
 
 export interface ArtifactResults {
@@ -219,6 +226,8 @@ export interface ArtifactResults {
   "artifact.delete": Artifact;
   /** The artifact after the write and the new version. */
   "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
+  /** `hits` counts every stray request; `paths` are the newest (path only, no query, at most 100). */
+  "artifact.probeCanary": { hits: number; paths: string[] };
 }
 
 // ---- File names (E.4.4) ------------------------------------------------------------------
