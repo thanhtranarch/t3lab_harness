@@ -1,15 +1,20 @@
 /**
  * Phone views for "a paired phone may run everything" (docs/architecture.md 9.7): the agent and
  * model picker, the actions sheet, the Revit change set review as cards, the batch write review
- * and the batch list and report. Pure views: the containers in RemoteRuns.tsx call the Core.
+ * and the batch list and report, and the artifact card and full-screen view. Pure views: the
+ * containers in RemoteRuns.tsx and RemoteChat.tsx call the Core.
  */
 import {
   batchCopyFolder, batchCounts, revitDocumentName,
   type AgentDescriptor, type BatchFile, type BatchRun, type ChangeSet, type ModelInfo, type ProviderAccount, type RevitChangeItem,
 } from "@t3lab/protocol";
 import { useState, type ReactNode } from "react";
-import { changeSummary } from "../core/thread";
+import type { FrameTheme } from "../core/artifactTheme";
+import { changeSummary, type ThreadArtifact } from "../core/thread";
 import { formatDuration, useT, t, type MessageKey } from "../i18n";
+import { ArtifactCard } from "../views/ArtifactCard";
+import { ArtifactPanel } from "../views/ArtifactPanel";
+import type { ArtifactVersionText } from "../views/ArtifactSlot";
 
 /** A bottom sheet over the phone view: a title, a close button and its body. */
 export function RemoteSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -389,6 +394,64 @@ export function BatchWriteReviewView({ b, busy, error, onExclude, onApply, onDis
         </button>
         <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={onDiscard}>{t("common.discard")}</button>
       </div>
+    </div>
+  );
+}
+
+/** What the phone's artifact card and view need of one artifact of the chat (ThreadArtifact). */
+export type PhoneArtifact = Pick<ThreadArtifact, "id" | "title" | "type" | "latestVersion" | "deleted" | "versions">;
+
+/**
+ * The card of one artifact version in a phone chat (roadmap/e-artifacts.md 5.8, A18): the PC's
+ * card (icon, title, type, version, agent). A tap opens the full-screen view; a deleted one is muted.
+ */
+export function RemoteArtifactCard({ artifact, version, agent, onOpen }: { artifact: PhoneArtifact; version: number; agent?: string | undefined; onOpen: () => void }) {
+  const by = artifact.versions.find((v) => v.version === version)?.by ?? agent;
+  return (
+    <div className="remote-art-card">
+      <ArtifactCard title={artifact.title} type={artifact.type} version={version} {...(by ? { agent: by } : {})} deleted={!!artifact.deleted} onOpen={onOpen} />
+    </div>
+  );
+}
+
+export interface RemoteArtifactViewProps {
+  artifact: PhoneArtifact;
+  /** The shown version and its text (useArtifactVersionText). */
+  shown: ArtifactVersionText;
+  /** The page's own origin: the shell is served by the Core the phone reached (E.5.8). */
+  origin: string | undefined;
+  theme: FrameTheme;
+  pdfBusy?: boolean;
+  error?: string | undefined;
+  onVersion: (version: number) => void;
+  onSavePdf: () => void;
+  onClose: () => void;
+}
+
+/**
+ * One artifact full screen on a phone (E.5.8, A18): the PC's panel with versions, Preview / Source,
+ * Copy, Save and Save as PDF for markdown, but no Delete and no Restore (those are at the PC), and
+ * `html` always without scripts ("Scripts run on the PC only") until the probe passes on phones.
+ */
+export function RemoteArtifactView({ artifact, shown, origin, theme, pdfBusy, error, onVersion, onSavePdf, onClose }: RemoteArtifactViewProps) {
+  const t = useT();
+  return (
+    <div className="remote-review remote-art">
+      <ArtifactPanel
+        artifact={{ id: artifact.id, title: artifact.title, type: artifact.type, latestVersion: artifact.latestVersion, ...(shown.language ? { language: shown.language } : {}), ...(shown.deleted ? { deletedAt: "deleted" } : {}) }}
+        versions={shown.versions}
+        version={shown.version}
+        text={shown.text}
+        loadError={shown.loadError}
+        origin={origin}
+        theme={theme}
+        scripts={false}
+        htmlNote={t("artifact.phoneScripts")}
+        onVersion={onVersion}
+        {...(!shown.deleted && artifact.type === "markdown" ? { onSavePdf, pdfBusy: !!pdfBusy } : {})}
+        onClose={onClose}
+      />
+      {error && <p className="hint err remote-art__err" role="alert">{error}</p>}
     </div>
   );
 }

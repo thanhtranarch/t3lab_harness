@@ -78,7 +78,9 @@ const TYPES: Record<string, string> = {
 
 /**
  * The strict Content Security Policy of the web app: only its own scripts, styles, fonts and
- * workers; sockets only back to the same host. No inline script, no framing, no plugins.
+ * workers; sockets only back to the same host. No inline script, no plugins, and nobody may frame
+ * the app. It may frame its own origin only: the artifact frame shell (roadmap/e-artifacts.md 5.7,
+ * 5.8, A18), which `default-src 'self'` allowed already and `frame-src 'self'` makes explicit.
  */
 export function contentSecurityPolicy(host: string): string {
   return [
@@ -88,6 +90,7 @@ export function contentSecurityPolicy(host: string): string {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self' ws://${host} wss://${host.replace(/:443$/, "")}`,
+    "frame-src 'self'",
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",

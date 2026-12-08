@@ -156,6 +156,8 @@ export interface PermissionRequestedPayload {
   via?: { agentId: string; label: string; conversationId: string; runId: string };
   /** A remote caller (A2A, 9.8) started the run: who (the key's name) and which published agent. Only Allow once / Deny are offered. */
   remote?: { caller: string; agent: string };
+  /** A website asked through the web connector (roadmap/f-web-chats.md F.4.3): the connection's name. Only Allow once / Deny are offered. */
+  web?: { connection: string };
   /** Code Mode: the harness__code_run call whose script asks. */
   parentCallId?: string;
   /** The call asks every time (destructive, execute, network, file-level host tools …): only Allow once / Deny are offered. */

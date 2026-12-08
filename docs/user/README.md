@@ -8,34 +8,48 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - [Welcome page](welcome-page.md)
 - Install and update (not written yet)
-- Add a model: API keys and local servers (not written yet)
+- [Add a model: API keys, local servers and cloud accounts](models-and-providers.md)
 
 ## Everyday work
 
-- Chat, agents and the composer (not written yet)
-- Permissions and change sets (review before files are written) (not written yet)
+- [Agents: the Assistant, Your Codex, Your Claude Code and others](agents.md)
+- Chat and the composer (not written yet)
+- [Permissions and approvals (Ask, Read-only, Auto-approve)](permissions-and-approvals.md)
+- [Change sets: review before anything is written](change-sets.md)
+- [Audit log](audit-log.md)
 - Knowledge and memory (not written yet)
 
 ## BIM programs (Revit, AutoCAD ...)
 
 - The Revit and AutoCAD add-ins (not written yet)
+- [Issues: a task board for problems in a model](issues.md)
 - Drawings, models and clashes (not written yet)
 
 ## Projects and skills
 
 - Projects and project folders (not written yet)
 - Skills (not written yet)
+- [Artifacts: reports, tables, charts and pages made in a chat](artifacts.md)
 - [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
+- [Scheduled checks and "Needs you"](scheduled-checks.md)
 
 ## Phone and sharing
 
-- Phone and the installable app (not written yet)
+- [Phone: pair a device and approve from it](phone-pairing.md)
 - Team sync (not written yet)
 
 ## Web chats (claude.ai, ChatGPT, Gemini)
 
-- Web chats: turn on, public address, Allow and Revoke (not written yet)
+- [Web chats: turn on, public address, Allow, Read-only and Ask, Revoke](web-chats.md)
 - [Gemini custom apps](gemini-custom-apps.md)
+
+## Other agents and apps
+
+- [The t3lab command: let other agents and apps use T3Lab tools](t3lab-cli.md)
+
+## Problems
+
+- [Diagnostics: logs, DevTools and the artifact sandbox check](diagnostics.md)
 
 ## Admin (IT policy)
 

@@ -654,6 +654,10 @@ Why this is still a good product even with these limits: API keys and local mode
 "chat with any model" need. Agent runtimes cover the "use my Claude Code / Codex / Gemini CLI
 together" need, which is the special value of the Harness.
 
+The web connector (9.9) is the other direction: a chat website calls tools of the Harness. It uses
+**no plan credential** of any vendor: the website's own plan pays for the chat, and the Harness holds
+no sign-in, token or session of the vendor. The vendor only gets a connector address and the tool results.
+
 ### 4.4 Provider accounts
 
 One provider can have several accounts (for example "Anthropic – personal key" and "Anthropic –
@@ -991,6 +995,7 @@ Event types (v1):
 | `context.compacted` | Compaction happened |
 | `plan.updated` | Agent's task list changed (ACP agents report plans) |
 | `changeset.updated` / `changeset.applied` / `changeset.discarded` | See 5.8. A proposed change to files (later the Revit model) was added, applied or dropped. The payload is the whole set without file text |
+| `artifact.created` / `artifact.updated` / `artifact.deleted` | See 5.9. An artifact got its first version, a new version, or was deleted. The payload is `{ artifactId, title, type, version, bytes, sha256 }` and never holds the text |
 
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
@@ -1803,6 +1808,79 @@ add-in's wire and reads `health`.)
   removes `osUser` and `machine` (the device's own id and name stay); A2A output and the CSV do not
   copy `meta`.
 
+
+### 5.9 Artifacts
+
+An **artifact** is one standalone piece of content an agent makes in a chat (a report, a table, a
+chart, a diagram, a small page, a script). It shows in a panel next to the chat and has versions.
+It is inert: it cannot call a tool. The design is `roadmap/e-artifacts.md`; this section says what
+is built (tasks A01–A13, A15–A17, A19, A20).
+
+- **Types and limits** (`packages/protocol/src/artifacts.ts`). Six types: `markdown`, `code`,
+  `csv`, `svg`, `mermaid`, `html`. One version holds at most 256 KB of UTF-8 (`mermaid`: 32 KB); a
+  title at most 120 characters on one line; 50 versions are kept per artifact (the oldest are
+  dropped, numbers are never reused); 200 artifacts per chat. `csv` is shown up to 5000 rows and 50
+  columns. `applyReplace` is the replace patch: each `old` must occur exactly once, or nothing
+  changes.
+- **Store** (`apps/core/src/artifacts/store.ts`, `service.ts`). Tables `artifact` and
+  `artifact_version` in the Core's SQLite file, per chat; a version row never changes. Every write
+  is one transaction, and the event is published right after it. `ArtifactService` checks the
+  limits and refuses text that looks like a key (`scanText`, also with invisible characters
+  removed). The events `artifact.created`, `artifact.updated` and `artifact.deleted` (5.3) carry
+  the id, title, type, version, size and SHA-256, never the text. The author of a version is the
+  actor of the call (the model or agent), or the user.
+- **Agent tools** (`apps/core/src/tools/artifacts.ts`, server `artifacts`): `create`, `update`
+  (full `text` or `replace` edits, optional `baseVersion`), `read`, `list` and `export` (a version
+  as a file in the project folder; risk classes in 9.3). `export` writes `html` with a
+  `<meta>` CSP as the first element of its head, and a `.pdf` path makes a PDF of a `markdown`
+  artifact (`documentPdf` in `apps/core/src/reports/docPdf.ts`). External
+  agents (Claude Code, Codex over ACP) get `artifact_create`, `artifact_update` and
+  `artifact_read` from the Hub (`HUB_ARTIFACT_TOOL_DEFS` in `apps/core/src/hub/tools.ts`): the same
+  tools, limits and checks, for the chat of the run.
+- **Frame** (`apps/core/src/artifacts/framePage.ts`). The Core serves a static shell page at
+  `/artifact-frame` (the same bytes for everyone: no data, no token). The app frames it with
+  `sandbox="allow-scripts"` and never `allow-same-origin`, so it has an opaque origin. The app
+  sends the content by `postMessage`; the shell puts it in a second frame (`srcdoc`) under its own
+  CSP. Both CSPs have `default-src 'none'`, `connect-src 'none'`, `frame-src 'none'` and images,
+  fonts and media only from `data:` and `blob:`; the content frame has no script at all unless the
+  type is `html` and scripts are on. The app watches the shell's beat (five missed beats remove the
+  frame) and clamps its height (`apps/desktop/src/core/artifactFrameBridge.ts`). Mermaid is a
+  bundled copy of the `mermaid` package loaded from the Core on the first diagram, run with
+  `securityLevel: "strict"` and HTML labels off. A best-effort WebRTC guard removes the WebRTC
+  globals in a frame that runs scripts.
+- **Drawn in the app, not in the frame:** `code` (as a `CodeBlock`) and `csv` (as a table, with Copy
+  that pastes into Excel). `markdown` becomes safe HTML first (`artifactMarkdown.ts`: the whole
+  text is escaped, only a short list of tags is added, links show their text and URL and are never
+  `<a>`, images only as `data:` rasters), then goes to the frame with scripts off.
+- **RPC** (`apps/core/src/api/artifactsRpc.ts`): `artifact.list`, `artifact.get` and
+  `artifact.exportPdf` (a paired device with the read scope may call these); `artifact.delete`,
+  `artifact.restore`, `artifact.create` ("Open as artifact" on a code block, written by the user)
+  and `artifact.probeCanary` are for the person at the desktop only. The `t3lab` CLI token calls
+  none of them. Delete empties the text of every version and, in the same transaction, rewrites the
+  stored `tool.call`, `permission.requested`, `message.created` and `tool.result` events of that
+  artifact so the text is gone from them too (`artifacts/scrub.ts`; the event gets
+  `meta.redacted`).
+- **UI** (`apps/desktop/src/views/ArtifactCard.tsx`, `ArtifactPanel.tsx`, `ArtifactSlot.tsx`,
+  `ArtifactFrame.tsx`, `ArtifactSettings.tsx`). A card in the thread where the tool row was; the
+  panel opens in the chat's side slot (one side panel at a time) and opens by itself for an
+  artifact the running run made, unless the user closed it. The panel has the version switcher with
+  "Restore this version", Preview / Source, Copy, Save as file, Save as PDF (markdown only), full
+  screen and Delete. Saving an `html` artifact warns first and writes it with the meta CSP. Settings
+  → General → Artifacts has "Run scripts in HTML artifacts", off by default (`artifactPrefs.ts`).
+- **Run summary and audit.** The run summary has an "Artifacts (N)" row (`summarizeRun`). The audit
+  log has the rows `artifact_created`, `artifact_updated`, `artifact_deleted` and `artifact_exported`
+  (`packages/protocol/src/audit.ts`).
+- **Proof.** Tests written from the threat model (`apps/core/test/artifactSecurity.test.ts`, the
+  Chromium tests `artifactSecurity.chromium.test.ts` and `artifactFrame.chromium.test.ts`, which run
+  only with `T3_PLAYWRIGHT`, and 28 attack pages in `apps/core/test/fixtures/artifacts/`). Settings →
+  About → Diagnostics → "Artifact sandbox check" (`apps/desktop/src/core/artifactProbe.ts`) runs the probe
+  page and the attack pages in the real app window, and reads the canary at `/artifact-frame/canary`
+  through `artifact.probeCanary`; a row passes only when the frame reports the attack as blocked and
+  the Core saw no request. **Not yet proven:** that check has not been run in WebView2 on Windows
+  (the owner's step before a release; see `docs/release.md`).
+- **Not built:** React artifacts, a project-wide artifact list, sharing, artifacts from pipelines and batches,
+  and the phone view (the frame is desktop only).
+
 ---
 
 ## 6. MCP manager
@@ -2078,10 +2156,11 @@ flowchart LR
   2026-12-07, see 5.8):** a write tool whose schema has `preview_token` is previewed (`dry_run: true`)
   and staged as a Revit change set instead of run; Apply sends the same arguments with the
   `preview_token`; `stale_preview` shows its reason and offers Preview again; project checks run after
-  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test also
-  checks the add-in's own snapshot from the unreleased branch `claude/revit-r01-preview-token`, commit
-  5057a38 (`fixtures/addins/revit-r01-5057a38.tools_snapshot.json`, a byte copy of its
-  `bridge/tools_snapshot.json`; see `fixtures/addins/README.md`; not the lock's release). The roll-back
+  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test
+  (`apps/core/test/hostContract.test.ts`, K06) checks each host's snapshot of release v1.0.0 as
+  re-published on 2026-12-08 with review before apply (Revit, AutoCAD, SketchUp, Archicad, Tekla;
+  byte copies of their `bridge/tools_snapshot.json`, see `fixtures/addins/README.md`): a tool with
+  `preview_token` lists `dry_run`, and the Harness stages exactly those tools. The roll-back
   inside Revit is not verified until tested in Revit.
 - **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
   ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).
@@ -3102,6 +3181,9 @@ Projection:
   Published A2A agents (9.8, off by default) answer on the same two listeners under `/a2a/`, with
   their own caller keys; the UI, CLI and device tokens open nothing there, and a caller key opens
   nothing else.
+  The web connector (9.9, off by default) adds a fourth loopback listener on **47383** for the
+  tunnel the user sets up; it serves only `/mcp` and the OAuth routes, with its own tokens (`t3w_`).
+  The UI, CLI, device, Hub and A2A tokens open nothing there.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -3117,6 +3199,13 @@ Each tool has a **risk class** from the catalogue (or guessed and editable for u
 | `destructive` | delete elements, overwrite/delete files | Ask every time |
 | `execute` | run command, run script | Ask every time |
 | `network` | fetch URL, upload to cloud | Ask (shows destination) |
+
+**Artifact tools (5.9).** `artifacts.create` and `artifacts.update` are `write` with
+`selfApproval`: they show no approval card in any mode and run in Read-only too, because an
+artifact writes no file, no model and no memory (a deny rule the user wrote still stops them).
+`artifacts.read` and `artifacts.list` are `read`. `artifacts.export` is `write`, staged and with
+`fileWrite`, like `files.write`: in Ask the file waits in the change set for review, and auto-approved
+it is written through the change set with Undo.
 
 The permission prompt shows: who asks (agent), which tool, the arguments in readable form,
 and the choices **Allow once / Allow for this conversation / Always allow in this project /
@@ -3192,7 +3281,7 @@ reason in `tool.call` (`permission`), and the approval event carries the reason.
 `policy.json` in the data folder. The same file can turn off remote clients, the LAN listener,
 external agents (or allow a list), CLI access, extensions, the MCP catalogue (or a list), cloud
 providers (or a list), cloud fallback, in-app updates and publishing agents over A2A (`a2aPublish`,
-9.8), sets the proxy and root certificate (10.4), and carries a `contact` text. Schema:
+9.8), the web connector (`webConnector`, 9.9), sets the proxy and root certificate (10.4), and carries a `contact` text. Schema:
 `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict). A broken file fails closed: everything
 it can turn off is off and the mode is Read-only (the v1 rule "a broken file counts as Read-only",
 widened). The Core reads the files again when they change (`PolicyWatcher`: fs.watch on the folder
@@ -3308,6 +3397,12 @@ runner: only Node's heap cap applies, and the test result says "Sandbox: none".
   results carry it: PDF and drawing sets, tables, knowledge, APS, clash, Revit and AutoCAD text,
   any MCP or user tool, and every `network` tool), its `network` and `execute` calls ask even when
   a rule allows them ("always allowed"), in every mode.
+- **Artifacts (5.9)** are model-written content, so they are never drawn in the app page. They
+  run in a frame with an opaque origin and a CSP without network, and the text is refused if it
+  looks like a key. Two things are not fully closed: a page with scripts can still send data out
+  over WebRTC (CSP has no control over it; the frame's guard is best effort), so scripts in HTML
+  artifacts are **off by default** (Settings → General → Artifacts); and the proof that the sandbox holds in
+  the real Windows WebView2 is the owner's run of the check in Settings → About → Diagnostics.
 - Memories need user approval (7.5).
 - **Safety scanner [DECISION 2026-12-02]** (`scanText()` in `packages/protocol/src/scan.ts`,
   pure, the same in the Core and the UI): instruction overrides ("ignore previous
@@ -3438,6 +3533,54 @@ Security effects to tell the user and IT:
 - On the LAN listener the traffic is plain http. Use it on a trusted office network, or Tailscale.
 - Text from a caller is data to the model like any user message; prompt injection by a caller is
   limited by the mode and the approvals at the PC, not removed.
+
+### 9.9 Web connector (claude.ai, ChatGPT, Gemini) — off by default
+
+A remote MCP server in the Core that a chat website calls from the internet, so the user can chat
+with their own plan while the website's model uses the Harness tools of **one project**. It is the
+only feature that accepts calls from outside the PC. Code: `packages/protocol/src/webConnector.ts`,
+`apps/core/src/web/` (`service.ts`, `listener.ts`, `oauth.ts`, `grants.ts`, `mcp.ts`, `writes.ts`,
+`address.ts`, `cimd.ts`, `ranges.ts`), `apps/core/src/api/webConnectorRpc.ts`; UI: Connections →
+**Web chats** (`apps/desktop/src/views/WebChatsPanel.tsx`). User guide: docs/user/web-chats.md.
+
+**[DECISION]**
+
+| Topic | Design |
+|---|---|
+| Off by default | `enabled: false` in `web-connector.json`. The switch needs the notice ("project data leaves this PC"). Nothing listens until it is on and the IT policy allows it. |
+| Where | Its own listener on `127.0.0.1:47383` (`WEB_CONNECTOR_PORT`), never `0.0.0.0`. A tunnel the user runs forwards to this port only. Public address: Tailscale Funnel (`tailscale funnel --bg`, run only on a button press) or an address the user has (`https`, port 443, no path but `/mcp`, public host); a self-test fetches `/.well-known/oauth-protected-resource` and checks a random header value comes back. Routes: `POST /mcp` (Streamable HTTP, stateless, JSON answers), the two metadata documents and `/oauth/*`. `Host` must be the public or a loopback name; an `Origin`, if present, must be the public address. Bodies up to 1 MB. |
+| Sign-in | OAuth 2.1 with PKCE S256 and refresh rotation. Clients: Dynamic Client Registration (only the redirect URI `https://claude.ai/api/mcp/auth_callback`), CIMD (a `client_id` URL on `claude.ai` or `chatgpt.com`, fetched with SSRF checks, no proxy), or a client made at the PC with a secret (Gemini custom apps, `t3m_` / `t3s_`, redirect relay pinned at the first Allow). Tokens `t3w_`: SQLite keeps only SHA-256. Access 1 h, refresh 30 d, code 60 s. A reused refresh token or code revokes the connection. |
+| Allow at the PC | A new sign-in works only while "Accept new connections" is on (15 min, never saved) and only after **Allow** in the app, with a 6-character code shown in the browser page and in the card. A request lives 5 minutes, at most 3 wait. `webConnector.*` RPCs are UI token only (`USER_ONLY_METHODS`, `DEVICE_NEVER_METHODS`): no phone, no CLI. A connection unused for 30 days expires. |
+| Tools | `webExposedTools`: the ticked sets (knowledge, drawings, excel, issues = the clash list: default on; files, revit read, changes: off), at most 39 plus `harness_status`. Never exposed: Hub tools, risk `execute` or `network`, Builder, skills, extensions. Each call goes through `Runner.callTool` (caller `web`), so the permission engine, the masker and change sets apply, and is recorded in the chat "Web · <name>". |
+| Modes | `read-only` (default) or `ask`; never Auto-approve. The effective mode is the strictest of the connector's mode, the connection's own mode (set only at Allow), the user's default mode and the IT policy's `maxMode` (`webMode`, `webEffectiveMode`). In Read-only, tools that change something are not listed and `webCallVerdict` denies them. |
+| Writes (Ask) | Offered only for tools that stage (`staged`): project file write, Excel export, and host (Revit / AutoCAD) tools with a preview that change the open document, not file operations. A call always asks (Allow once / Deny; a stored rule, a change set or the chat mode never skips it), runs under its own abort signal, and only stages into a change set; the website has no tool to apply or discard. After 100 s without an answer it gets the "waiting" text (not an error), the card stays and a later Allow still stages. Revoke, the main switch or the policy deny the waiting cards. State is in memory (`WebWriteTracker`): after a restart nothing waits. **Gap: `issues.add` is not offered** (it cannot be staged). |
+| `harness_status` | Always offered, read only: project, mode, Revit and AutoCAD open or not, this connection's writes that wait or ended, its open change sets. |
+| Limits | Per connection 60 calls a minute and 2 at once (HTTP 429), 2,000,000 characters a day (changeable), results cut at 100,000 characters (`clipResult`, after the masker). Without a token: 30 a minute per address, 300 in all; 5 wrong tokens or codes per address in 10 minutes. |
+| Audit | `web_audit` (last 5,000 rows): time, connection, kind, tool, risk, outcome, duration, characters, caller address; never arguments or result text. Shown in Web chats → Recent calls. |
+| Address filter (W15) | Optional, off: `/mcp` through the public address only from the prefixes of OpenAI's published list (`WEB_OPENAI_RANGES_URL`), fetched at run time, refreshed after 24 h, unusable after 7 days (then every call is refused, and the panel says so). Needs a tunnel that passes the caller address (`X-Forwarded-For` from loopback). It also blocks Claude. Never the only gate. |
+| Company control | `webConnector: "off"` in the IT policy (docs/it-deployment.md): listener closed, switch and Funnel refused, tokens refused, waiting sign-ins and writes denied. Not tied to `remoteClients`. `LOCKED_POLICY` has it off. |
+| RPCs | `webConnector.status`, `setEnabled`, `setAddress`, `funnel`, `test`, `acceptNew`, `pending`, `allow`, `deny`, `setTools`, `revoke`, `revokeAll`, `audit`, `setIpFilter`, `refreshIpFilter`, `clients`, `createClient`, `deleteClient`. |
+
+**Not verified.** The connector is tested with automated tests and fake clients only. Roadmap task
+W01 (a real tunnel with real claude.ai and ChatGPT accounts) is not done, so these are untested:
+the vendors' menus and the first real sign-in and call; ChatGPT's sign-in (expected through CIMD;
+its redirect URI is not on the DCR list); the Funnel flags and the format of `tailscale funnel
+status --json` (`[ASSUMPTION]` in `address.ts`); whether Funnel passes the caller address; Gemini's
+redirect relay (`[ASSUMPTION]` in `webConnector.ts`); staged writes into a real Revit or AutoCAD
+document. Vendor facts are in roadmap/f-web-chats.md and roadmap/l-chatgpt-tunnel-cimd.md.
+
+Security effects to tell the user and IT:
+
+- Tool results go to the website's company and stay in that chat. T3Lab cannot take them back.
+- Read-only stops changes, not reading: what the ticked sets and the project hold can be read by
+  the connected website's model, and text in a drawing or file is data to that model like any
+  other (prompt injection is limited by the mode and the approvals at the PC, not removed).
+- The public address is reachable by anyone on the internet. What protects it is the sign-in
+  (Allow at the PC, PKCE, short tokens, rate limits), not the address being secret. Revoke a
+  connection you do not recognise; turn off the switch to close the listener.
+- Cloudflare Tunnel ends TLS at Cloudflare, which can read the traffic. Tailscale Funnel is also a
+  third party. A company that does not allow this keeps the connector off with the policy.
+- The PC must stay on with the Harness open.
 
 ---
 

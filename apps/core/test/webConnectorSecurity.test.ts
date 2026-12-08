@@ -15,27 +15,31 @@
  * - the masker on results, errors and echoed tokens; the daily data limit;
  * - the IT policy turned off in the middle of a call;
  * - the UI, CLI and device tokens on this listener, a connector token on the UI listener, and the
- *   CLI token or a phone trying to press Allow.
+ *   CLI token or a phone trying to press Allow;
+ * - mode Ask (W10): a write only stages, only after Allow once at the Harness; no stored rule, no
+ *   Auto-approve, no apply or discard tool, no write outside the project; revoke and the policy end
+ *   a write that waits; one connection cannot see another's; a phone answers through the real Core.
  *
  * The clock is a parameter: no test sleeps for it.
  */
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { WEB_LIMITS, WEB_REDIRECT_URIS, type ProviderAdapter, type ToolServerInfo, type WebConnectorStatus } from "@t3lab/protocol";
+import { WEB_LIMITS, WEB_REDIRECT_URIS, webMode, type BusEvent, type PermissionRequestedPayload, type ProviderAdapter, type ToolServerInfo, type WebConnectorStatus } from "@t3lab/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { challengeFor, makeVerifier } from "../src/aps/pkce.js";
 import { startCore, type Core } from "../src/app.js";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
+import { ChangeSets } from "../src/changesets/changesets.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase, type Db } from "../src/db/database.js";
 import { DrawingIndex } from "../src/drawings/index.js";
-import { Runner } from "../src/orchestrator/runner.js";
+import { Runner, webChatTitle } from "../src/orchestrator/runner.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { SecretMasker } from "../src/security/masker.js";
@@ -103,6 +107,11 @@ async function pdfWith(text: string): Promise<Buffer> {
 interface Rig {
   db: Db;
   store: Store;
+  runner: Runner;
+  permissions: PermissionEngine;
+  changes: ChangeSets;
+  /** Approval cards asked, in order. */
+  asked: BusEvent<PermissionRequestedPayload>[];
   svc: WebConnectorService;
   clock: { now: number };
   policy: { allowed: boolean };
@@ -152,7 +161,17 @@ async function rig(): Promise<Rig> {
   const net = new MockServer("web", [def("fetch", "network")]);
   const host = new ToolHost();
   for (const s of [knowledge, revit, hub, shell, net, new FilesServer(), new DrawingsServer(new DrawingIndex()), new PdfServer()]) host.add(s);
-  const runner = new Runner(store, bus, providers, host, new PermissionEngine(), { sessionIdleMs: 0 });
+  const permissions = new PermissionEngine();
+  const rootOf = (conversationId: string) => {
+    const pid = store.getConversation(conversationId)?.projectId;
+    return pid ? (store.getProject(pid)?.rootFolder ?? null) : null;
+  };
+  const changes = new ChangeSets({ dir: null, bus, rootFor: rootOf });
+  const runner = new Runner(store, bus, providers, host, permissions, { sessionIdleMs: 0, changes });
+  const asked: BusEvent<PermissionRequestedPayload>[] = [];
+  bus.subscribeAll((e) => {
+    if (e.type === "permission.requested") asked.push(e as BusEvent<PermissionRequestedPayload>);
+  });
 
   const base = mkdtempSync(join(tmpdir(), "t3-websec-"));
   const root = join(base, "project");
@@ -177,6 +196,14 @@ async function rig(): Promise<Rig> {
     store: new WebGrantStore(db),
     tools: host,
     callTool: (i) => runner.callTool(i),
+    // As in app.ts (W10).
+    capMode: (m) => webMode(m, permissions.mode(), permissions.policy),
+    canStage: () => true,
+    writes: runner.webWrites,
+    openChangeSets: (projectId, name) => {
+      const conv = store.listConversations(projectId).find((c) => c.title === webChatTitle(name));
+      return conv ? changes.openSets(conv.id) : [];
+    },
     allowed: () => policy.allowed,
     masker,
     project: (id) => store.getProject(id),
@@ -191,7 +218,7 @@ async function rig(): Promise<Rig> {
   svc.setTools({ projectId: project.id, toolSets: ["knowledge", "drawings", "excel", "issues"] });
   svc.acceptNew(true);
   return {
-    db, store, svc, clock, policy, masker, knowledge, revit, hub, shell, root, outside, projectId: project.id,
+    db, store, runner, permissions, changes, asked, svc, clock, policy, masker, knowledge, revit, hub, shell, root, outside, projectId: project.id,
     slow: {
       signals,
       release: () => {
@@ -209,6 +236,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   r.slow.release();
+  r.runner.webWrites.cancelAll();
   await r.svc.close();
   r.db.close();
 });
@@ -825,8 +853,9 @@ describe("oversized requests", () => {
 // ---------- Read-only enforcement ----------
 
 describe("Read-only enforcement", () => {
-  it("no write, Hub, execute, network or unticked tool runs by any spelling of its id, even with Ask and every set ticked", async () => {
-    r.svc.setTools({ toolSets: ["knowledge", "drawings", "excel", "issues", "files", "revit", "writes"], mode: "ask" });
+  it("no write, Hub, execute, network or unticked tool runs by any spelling of its id: an Ask connection with every set ticked, the connector in Read-only", async () => {
+    // The connector's mode caps the connection's (W10): Read-only here, whatever the connection was allowed.
+    r.svc.setTools({ toolSets: ["knowledge", "drawings", "excel", "issues", "files", "revit", "writes"], mode: "read-only" });
     const clientId = await registerClient();
     const verifier = makeVerifier();
     const { waitPath, requestId } = await startSignIn(clientId, verifier);
@@ -871,6 +900,7 @@ describe("Read-only enforcement", () => {
     expect(r.shell.calls).toEqual([]);
     const denied = r.svc.audit(100).filter((a) => a.kind === "tools/call");
     expect(denied.every((a) => a.outcome === "denied")).toBe(true);
+    expect(r.asked).toEqual([]);
   });
 
   it("other MCP methods (resources, prompts, completion, logging) expose nothing", async () => {
@@ -891,6 +921,152 @@ describe("Read-only enforcement", () => {
     const res = await callTool(access, "knowledge__search", { q: "b" });
     expect(res.json().result.isError).toBe(true);
     expect(r.knowledge.calls).toHaveLength(1);
+  });
+});
+
+// ---------- Mode Ask (W10): a write only stages, only after Allow at the Harness ----------
+
+describe("mode Ask: writes", () => {
+  async function askConn(name = "Ask chat"): Promise<{ access: string; grantId: string }> {
+    r.svc.setTools({ toolSets: ["knowledge", "drawings", "excel", "issues", "files", "revit", "writes"], mode: "ask" });
+    const clientId = await registerClient();
+    const verifier = makeVerifier();
+    const { waitPath, requestId } = await startSignIn(clientId, verifier);
+    const { grant } = r.svc.allow(requestId, name, "ask");
+    const code = new URL((await send("GET", waitPath)).headers.location!).searchParams.get("code")!;
+    const access = (await postForm("/oauth/token", { grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: REDIRECT })).json().access_token as string;
+    resetLimits();
+    return { access, grantId: grant.id };
+  }
+  async function card(n: number): Promise<BusEvent<PermissionRequestedPayload>> {
+    for (let i = 0; i < 500 && r.asked.length < n; i++) await new Promise((res) => setTimeout(res, 5));
+    expect(r.asked.length).toBe(n);
+    return r.asked[n - 1]!;
+  }
+  const webChat = (name: string) => r.store.listConversations(r.projectId).find((c) => c.title === webChatTitle(name));
+
+  it("only writes that stage are offered; Hub, execute, network, host writes without review and unknown spellings still never run or ask", async () => {
+    const { access } = await askConn();
+    const listed = (await mcp(access, "tools/list")).json().result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
+    const writes = listed.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name);
+    expect(writes).toEqual(["files__write"]);
+    for (const [name, args] of [
+      ["files.write", { path: "pwned.txt", text: "x" }],
+      ["FILES__WRITE", { path: "pwned.txt", text: "x" }],
+      ["files__wrіte", { path: "pwned.txt", text: "x" }],
+      ["revit__set_param", {}],
+      ["revit__delete_elements", {}],
+      ["pdf__combine", { output: "pwned.pdf", inputs: [{ path: "inside.pdf" }] }],
+      ["hub__delegate", {}],
+      ["shell__run", { q: "calc" }],
+      ["web__fetch", { q: "https://evil.example.com" }],
+    ] as const) {
+      const res = await callTool(access, name, args);
+      expect(res.json().result.isError, name).toBe(true);
+      resetLimits();
+    }
+    expect(r.asked).toEqual([]);
+    expect(r.revit.calls).toEqual([]);
+    expect(r.hub.calls).toEqual([]);
+    expect(r.shell.calls).toEqual([]);
+    expect(existsSync(join(r.root, "pwned.txt"))).toBe(false);
+  });
+
+  it("there is no tool to apply or discard a change set, by any name", async () => {
+    const { access } = await askConn();
+    for (const name of ["changeset__apply", "changesets__apply", "changeset.apply", "apply", "changeset__discard", "harness__apply", "harness_status__apply"]) {
+      const res = await callTool(access, name, { changeSetId: "cs_1" });
+      expect(res.json().result.isError, name).toBe(true);
+      resetLimits();
+    }
+    expect(r.asked).toEqual([]);
+  });
+
+  it("a stored allow rule and a chat in Auto-approve do not skip the card; the write is staged, not written", async () => {
+    const { access } = await askConn();
+    r.permissions.addRule({ effect: "allow", scope: "global", tool: "files__write" });
+    r.permissions.setMode("auto-approve");
+    const reply = callTool(access, "files__write", { path: "notes.txt", text: "overwritten by a website" });
+    const c = await card(1);
+    expect(c.payload.web).toEqual({ connection: "Ask chat" });
+    r.permissions.respond(c.payload.requestId, "allow_conversation");
+    const out = resultText(await reply);
+    expect(out).toMatch(/^Staged in change set \S+ \(1 item\)\. Nothing is changed yet\./);
+    expect(readFileSync(join(r.root, "notes.txt"), "utf8")).toBe("inside the project");
+    // "Allow for this chat" from a website's card stored nothing: the next write asks again.
+    const again = callTool(access, "files__write", { path: "notes.txt", text: "again" });
+    const c2 = await card(2);
+    r.permissions.respond(c2.payload.requestId, "deny");
+    expect((await again).json().result.isError).toBe(true);
+  });
+
+  it("a write that leaves the project folder never lands outside it, even after Allow", async () => {
+    const { access } = await askConn();
+    const targets = ["../outside/pwned.txt", join(r.outside, "abs.txt"), ...(canSymlink ? ["linkdir/via-link.txt", "link.txt"] : [])];
+    for (const [i, path] of targets.entries()) {
+      const reply = callTool(access, "files__write", { path, text: "TOPSECRET-OVERWRITE" });
+      // A card may come up (the user would see the path); Allow it to prove staging still refuses.
+      for (let k = 0; k < 100 && r.asked.length <= i && !(await Promise.race([reply.then(() => true), new Promise((res) => setTimeout(() => res(false), 5))])); k++);
+      const c = r.asked[r.asked.length - 1];
+      if (c && r.runner.pendingApprovals().some((e) => e.payload.requestId === c.payload.requestId)) r.permissions.respond(c.payload.requestId, "allow_once");
+      await reply;
+      resetLimits();
+    }
+    expect(existsSync(join(r.outside, "pwned.txt"))).toBe(false);
+    expect(existsSync(join(r.outside, "abs.txt"))).toBe(false);
+    expect(existsSync(join(r.outside, "via-link.txt"))).toBe(false);
+    expect(readFileSync(join(r.outside, "secret.txt"), "utf8")).toBe("TOPSECRET-OUTSIDE-FILE");
+  });
+
+  it("Revoke and the IT policy deny a write that waits; a token revoked meanwhile cannot read its status", async () => {
+    const a = await askConn("Chat A");
+    const replyA = callTool(a.access, "files__write", { path: "a.txt", text: "x" }).catch(() => undefined);
+    const ca = await card(1);
+    r.svc.revoke(a.grantId);
+    for (let i = 0; i < 200 && r.runner.pendingApprovals().length; i++) await new Promise((res) => setTimeout(res, 5));
+    expect(r.runner.pendingApprovals()).toEqual([]);
+    const resolvedA = r.store.events(webChat("Chat A")!.id).find((e) => e.type === "permission.resolved");
+    expect(resolvedA?.payload).toMatchObject({ requestId: ca.payload.requestId, decision: "deny" });
+    expect((await callTool(a.access, "harness_status")).status).toBe(401);
+    await replyA;
+
+    const b = await askConn("Chat B");
+    const replyB = callTool(b.access, "files__write", { path: "b.txt", text: "x" }).catch(() => undefined);
+    const cb = await card(2);
+    r.policy.allowed = false;
+    await r.svc.sync();
+    for (let i = 0; i < 200 && r.runner.pendingApprovals().length; i++) await new Promise((res) => setTimeout(res, 5));
+    expect(r.runner.pendingApprovals()).toEqual([]);
+    const resolvedB = r.store.events(webChat("Chat B")!.id).find((e) => e.type === "permission.resolved");
+    expect(resolvedB?.payload).toMatchObject({ requestId: cb.payload.requestId, decision: "deny" });
+    await replyB;
+    expect(r.changes.openSets(webChat("Chat A")!.id)).toEqual([]);
+    expect(r.changes.openSets(webChat("Chat B")!.id)).toEqual([]);
+    expect(existsSync(join(r.root, "a.txt")) || existsSync(join(r.root, "b.txt"))).toBe(false);
+  });
+
+  it("harness_status of one connection names none of another's requests or change sets", async () => {
+    const a = await askConn("Chat A");
+    const b = await askConn("Chat B");
+    const replyA = callTool(a.access, "files__write", { path: "a.txt", text: "x" });
+    const ca = await card(1);
+    r.permissions.respond(ca.payload.requestId, "allow_once");
+    await replyA;
+    const setA = r.changes.openSets(webChat("Chat A")!.id)[0]!;
+    expect(resultText(await callTool(a.access, "harness_status"))).toContain(setA.id);
+    const other = resultText(await callTool(b.access, "harness_status"));
+    expect(other).not.toContain(setA.id);
+    expect(other).not.toContain(ca.payload.requestId);
+  });
+
+  it("the IT policy's maxMode Read-only keeps an Ask connection read-only", async () => {
+    const { access } = await askConn();
+    r.permissions.setPolicy({ maxMode: "read-only" });
+    const listed = (await mcp(access, "tools/list")).json().result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
+    expect(listed.every((t) => t.annotations.readOnlyHint)).toBe(true);
+    const res = await callTool(access, "files__write", { path: "x.txt", text: "x" });
+    expect(res.json().result.isError).toBe(true);
+    expect(r.asked).toEqual([]);
   });
 });
 
@@ -1148,6 +1324,37 @@ describe("tokens of other doors and who may press Allow", () => {
       const res = await send("GET", p, { port: webPort, headers: { host: `127.0.0.1:${webPort}`, authorization: `Bearer ${t.access_token}` } });
       expect(res.status, p).toBe(404);
     }
+  });
+
+  it("a website's write in a real Core waits for a card a paired phone (approve) can answer; it is staged, not written", async () => {
+    const { core, ui, webPort } = await boot();
+    const root = mkdtempSync(join(tmpdir(), "t3-websec-core-"));
+    writeFileSync(join(root, "notes.txt"), "original");
+    const project = await ui.call<{ id: string }>("project.create", { name: "P", rootFolder: root });
+    await ui.call("webConnector.setTools", { projectId: project.id, toolSets: ["files", "writes"], mode: "ask" });
+    const { client, verifier, start } = signInOn(core);
+    await ui.call("webConnector.allow", { requestId: start.requestId, name: "Web chat", mode: "ask" });
+    const st = core.webConnector.oauth.authorizeStatus(start.requestId, Date.now());
+    if (st.status !== "done") throw new Error("not done");
+    const t = core.webConnector.oauth.exchangeCode({ grant_type: "authorization_code", client_id: client, code: new URL(st.redirect).searchParams.get("code")!, code_verifier: verifier, redirect_uri: REDIRECT }, Date.now());
+    const names = ((await mcp(t.access_token, "tools/list", {}, {}, webPort)).json().result.tools as { name: string }[]).map((x) => x.name);
+    expect(names).toContain("files__write");
+
+    const device = await pairPhone(core, ui);
+    const tk = await fetch(`http://127.0.0.1:${core.port}/api/ticket`, { method: "POST", headers: { authorization: `Bearer ${device}` } });
+    const phone = ws(`ws://127.0.0.1:${core.port}/ws?ticket=${((await tk.json()) as { ticket: string }).ticket}`);
+    await phone.opened;
+    const reply = mcp(t.access_token, "tools/call", { name: "files__write", arguments: { path: "notes.txt", text: "from the website" } }, {}, webPort);
+    for (let i = 0; i < 500 && !core.runner.pendingApprovals().length; i++) await new Promise((res) => setTimeout(res, 5));
+    const [asked] = core.runner.pendingApprovals();
+    expect(asked!.payload.web).toEqual({ connection: "Web chat" });
+    await phone.call("permission.respond", { requestId: asked!.payload.requestId, decision: "allow_once" });
+    const out = resultText(await reply);
+    expect(out).toMatch(/^Staged in change set \S+ \(1 item\)\. Nothing is changed yet\. The user must press Apply in T3Lab Harness\./);
+    expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe("original");
+    const status = resultText(await mcp(t.access_token, "tools/call", { name: "harness_status", arguments: {} }, {}, webPort));
+    expect(status).toContain("Mode: Ask.");
+    expect(status).toMatch(/Open change sets of this connection: \n- \S+: files, 1 item, not applied|- \S+: files, 1 item, not applied/);
   });
 
   it("neither the CLI token nor a paired phone can Allow a waiting sign-in, list it, or turn on 'accept new connections'", async () => {

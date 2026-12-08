@@ -6,10 +6,22 @@
  *   in Read-only too; a deny rule the user wrote still stops them. An artifact writes no file,
  *   no model and no memory; the safety is the sandboxed frame that shows it.
  * - read and list: risk "read". They return only text runs wrote, so no externalContent.
+ * - export (E.4.4, A17): a version as a file in the project folder. risk "write", staged, with
+ *   fileWrite, exactly as files.write: in Ask it waits in the change set for review, auto-approved
+ *   it is written through the change set with Undo. `.html` gets the meta CSP; a `.pdf` path renders
+ *   a `markdown` artifact through documentPdf.
  * - The tool descriptions are the only instruction to the model.
  */
-import { ARTIFACT_MAX_BYTES, ARTIFACT_MAX_BYTES_MERMAID, ARTIFACT_MAX_VERSIONS, ARTIFACT_TITLE_MAX, ARTIFACT_TYPES, ArtifactReadArgsSchema, type Actor, type ToolServerInfo } from "@t3lab/protocol";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import {
+  ARTIFACT_MAX_BYTES, ARTIFACT_MAX_BYTES_MERMAID, ARTIFACT_MAX_VERSIONS, ARTIFACT_TITLE_MAX, ARTIFACT_TYPES, ArtifactExportArgsSchema, ArtifactReadArgsSchema,
+  htmlWithMetaCsp, protectedWritePath, type Actor, type ArtifactType, type ToolServerInfo,
+} from "@t3lab/protocol";
+import { artifactContentCsp } from "../artifacts/framePage.js";
 import { ArtifactError, type ArtifactService, type ArtifactWho } from "../artifacts/service.js";
+import { documentPdf } from "../reports/docPdf.js";
+import { insideRootReal } from "./files.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 const ok = (text: string): ToolOutput => ({ text, isError: false });
@@ -83,7 +95,40 @@ export const ARTIFACT_TOOL_DEFS: ToolDef[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     risk: "read",
   },
+  {
+    name: "export",
+    title: "Export an artifact to the project folder",
+    description:
+      "Saves an artifact of this chat as a file in the project folder, for example a report as docs/report.md or a table as schedules/doors.csv. " +
+      "The user reviews the file in the change set before it reaches the folder. A path ending in .pdf makes a PDF of a markdown artifact. " +
+      "An .html page is saved with a Content-Security-Policy that blocks the network. Without `version`, the latest.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id,
+        path: { type: "string", description: "File path relative to the project folder, with the extension (.md, .csv, .svg, .mmd, .html, .pdf, or the code's own)" },
+        version: { type: "integer", minimum: 1 },
+      },
+      required: ["id", "path"],
+      additionalProperties: false,
+    },
+    risk: "write",
+    staged: true,
+    fileWrite: { args: ["path"], undo: true },
+  },
 ];
+
+/**
+ * What an export writes: the text as it is, `html` with the frame's content CSP (scripts on, as the
+ * save dialog warns) first in its head, and for a `.pdf` path a `markdown` artifact as PDF.
+ */
+export function exportContent(a: { title: string; type: ArtifactType }, text: string, path: string, author?: string): { data: string | Buffer } | { error: string } {
+  if (/\.pdf$/i.test(path)) {
+    if (a.type !== "markdown") return { error: `Only a markdown artifact can be exported as PDF; this one is ${a.type}. Use its own extension.` };
+    return { data: documentPdf({ title: a.title, content: text, ...(author ? { author } : {}) }).pdf };
+  }
+  return { data: a.type === "html" ? htmlWithMetaCsp(text, artifactContentCsp(true)) : text };
+}
 
 export class ArtifactsServer implements ToolServer {
   readonly id = "artifacts";
@@ -132,12 +177,43 @@ export class ArtifactsServer implements ToolServer {
           if (!all.length) return ok("No artifacts in this chat.");
           return ok(all.map((a) => `${a.id} ${a.type}${a.language ? ` (${a.language})` : ""} v${a.latestVersion} "${a.title}"`).join("\n"));
         }
+        case "export":
+          return await this.export(args, ctx);
         default:
           return fail(`Unknown tool: ${name}`);
       }
     } catch (err) {
       if (err instanceof ArtifactError) return fail(err.message);
       throw err;
+    }
+  }
+
+  /** As files.write: staged in Ask, through the change set with Undo when auto-approved. */
+  private async export(args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    const p = ArtifactExportArgsSchema.safeParse(args);
+    if (!p.success) return fail(p.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; "));
+    if (!ctx.rootFolder) return fail("No project folder is set. Set one in the project settings.");
+    const { id: artId, path, version } = p.data;
+    const r = this.service.get(artId, { conversationId: ctx.conversationId, ...(version ? { version } : {}) });
+    if (r.artifact.deletedAt) return fail(`${r.artifact.id} was deleted by the user; its text is gone.`);
+    // The runner refuses these before the call (writeTargets); the tool checks again for any other caller.
+    const why = protectedWritePath(path);
+    if (why) return fail(`Protected path ${path}: ${why}`);
+    try {
+      const file = await insideRootReal(ctx.rootFolder, path);
+      const out = exportContent(r.artifact, r.text, path, ctx.actorLabel);
+      if ("error" in out) return fail(out.error);
+      const what = `${r.artifact.id} v${r.version}`;
+      if (ctx.staging) return ok(`${what}: ${await ctx.staging.stage(path, out.data)}`);
+      if (ctx.undoWrite) {
+        const w = await ctx.undoWrite(path, out.data);
+        return { text: `${what}: ${w.text}`, isError: false, undo: w.undo };
+      }
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, out.data);
+      return ok(`Wrote ${what} to ${path}`);
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err));
     }
   }
 

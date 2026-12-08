@@ -12,8 +12,9 @@
  * also when the tag is the pinned one: the add-in repositories re-publish the zip under the same tag
  * (gh release upload --clobber), so a tag's hash can change. When the tag is newer, or the same tag
  * now has another SHA-256, it takes the size, reads the version from the zip's manifest.json, copies the zip's
- * tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>.tools_snapshot.json (the old
- * copy is removed) and rewrites the lock. Prints one line per host and, last, a JSON summary
+ * tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>-<sha7>.tools_snapshot.json
+ * (<sha7>: the first 7 hex digits of the zip's SHA-256, so a re-published tag gets a new name; the
+ * old copy is removed) and rewrites the lock. Prints one line per host and, last, a JSON summary
  * {"changed": [...]} for the workflow. The contract test (apps/core/test/hostContract.test.ts)
  * then shows whether the Harness's tool mapping still fits the new release (a recent known release,
  * not what users get).
@@ -86,7 +87,7 @@ export function bumpEntry(old, { tag, sha256, size, version, host }) {
     sha256,
     size,
     version,
-    snapshotFixture: `${host}-${tag}.tools_snapshot.json`,
+    snapshotFixture: `${host}-${tag}-${sha256.slice(0, 7)}.tools_snapshot.json`,
   };
 }
 

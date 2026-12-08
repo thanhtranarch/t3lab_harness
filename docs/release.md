@@ -33,6 +33,9 @@ bought one), and the GitHub CLI signed in: `gh auth login --hostname github.com 
    `v<version>-local.<yyyyMMdd.HHmm>`; `-Tag` sets another, `-Replace` uploads over an existing release,
    `-SkipBuild` reuses the last build. The notes are the CHANGELOG section of the version, else `[Unreleased]`.
 3. Link the release in the pull request.
+4. Install the build on Windows, open Settings → About → Diagnostics → **Artifact sandbox check**, press
+   Run check and wait for "All … checks passed" (WebView2 proof of the artifact sandbox, roadmap/e-artifacts.md
+   E.5.9). Paste "Copy results" or a screenshot into the pull request. Any failed row blocks the release.
 
 The repo is private: Release files download only for people signed in to GitHub with access to the
 repo. The in-app updater still reads `latest.json` from the web host (below); a local release does not

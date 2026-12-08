@@ -5,8 +5,8 @@ built, what the owner must decide, and what comes next. Other docs describe how 
 
 | | |
 |---|---|
-| Updated | 2026-12-07 (wave 5) |
-| Working branch | `claude/admiring-euler-cc4xux` (restarted from `main` after #45 merged) |
+| Updated | 2026-12-08 (all waves built; owner items left) |
+| Working branch | `claude/admiring-euler-cc4xux`, restarted from `main` after #63 and #114 merged (2026-12-08) |
 | Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
 
 ## Files
@@ -66,25 +66,14 @@ Read this page first. Open another file only when you need it.
 - **Mục tiêu:** T3Lab Harness là **một cổng (gateway)** cho 4 nhóm **CnS, ARC, MEP, Prefab**: dùng
   chung skills, phê duyệt (approval) và nhật ký (audit log); nối tới Revit, AutoCAD, Tekla,
   SketchUp, Archicad, PDF + Excel, Teams + tasks.
-- **Trên `main`:** sản phẩm nền (release 0.2.0). Chi tiết: Phụ lục A.
-- **Đã merge (#45):** subagents, check point trên site, welcome screen, project menu, và toàn bộ kế
-  hoạch (folder `roadmap/` này).
-- **Wave 1 đã merge hết:** audit log model #47, đọc Excel #48, 8 skill theo bộ môn #49, eval
-  "disciplines" #50, ghi XLSX #51. Tiếp theo: T06 (docs), T10 (audit RPC), T19, T20 (Excel).
-- **Bộ skill làm bộ bản vẽ (mới, Phụ lục I):** overall, unit (căn hộ), toilet, staircase, enlarged
-  plan theo tên phòng, ceiling (RCP), door/window schedule. Lập bảng kế hoạch trước, chỉ tạo
-  view/sheet khi người dùng đồng ý. Đã build xong 7 skill trên branch local (S01), chờ push thành PR. Section và mặt đứng nội thất cần thêm tool
-  vào add-in Revit (S02, chờ QS2).
-- **Web chats:** owner chọn **(a) connector**: claude.ai / ChatGPT gọi tool của Harness qua remote
-  MCP. Thiết kế xong (Phụ lục F), 12 task W01–W12; W01 cần tài khoản thật của owner (QW3, QW4).
-- **Deploy không cần admin:** installer per-user. Không ký code, không chi tiền (QX1), nên bản tải về vẫn
-  có cảnh báo SmartScreen. Kênh miễn phí không cảnh báo: MSIX qua Microsoft Store (D09), winget (D08). Phụ lục G.
-- **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P06 đã
-  xong và test trên branch local `claude/providers-list-detail`, chờ owner đồng ý push thành PR.
-- **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
-- **BIM programs:** cả 5 MCP (Revit, AutoCAD, Tekla, SketchUp, Archicad) đã release v1.0.0 và có trên `main` (#52, #53). Revit v1.0.0 có 67 tool nhưng chưa có review before apply (`preview_token`) → T12 vẫn chờ Q3.
-- **Open source:** sẽ mở mã nguồn khi sản phẩm hoàn thiện (QW2); đến lúc đó repo vẫn private. T50 "Sign in with ChatGPT" và ký code miễn phí qua SignPath (QD8) chờ tới lúc mở.
-- **Quyết định 2026-12-07:** không ký code, không chi tiền cho bất kỳ khoản nào (QX1); phần cần tiền bị loại bỏ. Các câu hỏi còn lại owner giao toàn quyền cho Claude, đã trả lời hết trong [decisions.md](decisions.md).
+- **Ngày 2026-12-08:** mọi task Claude làm được đã build xong và **đã merge vào `main`** (PR gộp #63 và
+  [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114); QX2: một PR cho cả harness). Build Vercel đã bật lại (T59).
+- **Add-in:** owner đã merge review before apply cho cả 5 add-in (Revit #9, CAD #15, SketchUp #3, Archicad #3,
+  Tekla #2) và tạo section / mặt đứng nội thất trong Revit (#8). Release v1.0.0 của các add-in đã được đăng lại với code mới; K06 xong trong #114.
+- **Còn chờ owner:** test review before apply trong từng phần mềm, test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test` trên Windows (trên Linux đã qua 69/69),
+  tài khoản claude.ai / ChatGPT thật (W01), chạy thử artifact trên iPhone và Android (A18), Microsoft Store (D14).
+  T50 chờ mở mã nguồn.
+- **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel bật lại trong #114 (T59, owner nói "proceed" 2026-12-08).
 
 ## Goal
 
@@ -108,49 +97,35 @@ contract (B.4.4).
 | Area | Status | Tasks | Next |
 |---|---|---|---|
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit |
-| Subagents (`subagents_run`) | ✅ #45 | T41, T13 | T13 rule tests |
-| Welcome screen, project menu | ✅ #45 · user guide page ✅ · ⬜ gaps vs T3 Code (D.3) | T43–T47, T54–T57 | Owner test on Windows; T54–T56 |
-| Drawing sets (overall, unit, toilet, staircase …) | ✅ design (I) · 🔵 seven skills built | T53, S01–S05 | S01 as a PR (owner OK to push); QS1, QS2 |
-| Disciplines (CnS, ARC, MEP, Prefab) | ✅ skills #49, evals #50 · ⬜ profiles | T03, T04, T07–T09 | T07 |
-| Audit log | ✅ model #47 · ⬜ RPC, view, export | T01, T10, T11, T25 | T10 |
-| Excel | ✅ read #48, XLSX writer #51 · ⬜ export tool, attachments | T02, T05, T19–T21 | T19, T20 |
-| Approval | ✅ engine · ⏸ Revit writes need a release with `preview_token` | T12, T13, T26–T28 | Q3 |
-| Revit | ✅ Revit MCP v1.0.0 pinned (67 tools, #52) · ⏸ review before apply | T12, S02 | Q3, QS2 |
-| AutoCAD | ✅ CAD MCP v1.0.0 pinned (#52) · ⬜ review before apply | T36, L5 | — |
-| Tekla | ✅ released, catalogue entry with install (#52) · ✅ research (C.2) · ⬜ skills | T37, T38, T40 | T40 |
-| SketchUp, Archicad | ✅ released, catalogue entries with install (#53); research (C.1) | T39 | Skills per discipline (later) |
-| PDF | ✅ | — | Revision compare (later) |
-| Teams + tasks | ⬜ | T16–T18, T22–T24 | Q1 |
-| Evals | ✅ 90 items (+12 discipline items, #50) · ⏸ no real runs yet | T04, T30, T35 | Q6 |
-| Artifacts (as in Claude) | ✅ design (E) · ⬜ build | T48, A01–A20 | QA1–QA6, then A01–A05 |
-| Web chats as a connector (claude.ai, ChatGPT) | ✅ API keys · ✅ connector design (F) · ⬜ build · ⏸ Sign in with ChatGPT until the open-source release | T49, W01–W12, T50 | W01 with the owner (QW3, QW4); W02, W04, W05 |
-| Install without admin, no download warning | ✅ per-user installer · ✅ plan (G) · ⬜ signing | T51, D01–D10 | D01, D02; QD1–QD5 |
-| Provider management: list and detail | ✅ design (H) · 🔵 P01–P06 built and tested on `claude/providers-list-detail` | T52, P01–P06 | One draft PR (owner OK to push) |
-| Product site | ✅ check points (#45) · ❄ otherwise | T42 | — |
+| Subagents, welcome screen, project menu | ✅ #45 | T41, T43–T47, T54–T56 | Owner test on Windows |
+| User guide (`docs/user/`) | ✅ 15 pages (#114) | T57 | A page with each new feature |
+| Drawing sets (overall, unit, toilet, staircase …) | ✅ skills; ✅ Revit sections / elevations / callouts (t3lab_mcp-revit#8) | T53, S01–S05 | Revit release, then a Revit test |
+| Disciplines, profiles, evals | ✅ | T03, T04, T07–T09, T30, T35, T60 | Owner: a real eval run (T60) |
+| Audit log, Excel, approval, issues, Teams + tasks | ✅ (#63) | T01, T02, T05, T10–T29, T31–T33 | Owner test on Windows |
+| Review before apply in the hosts | ✅ Harness side (#63); ✅ add-ins merged (Revit #9, CAD #15, SketchUp #3, Archicad #3, Tekla #2) | T12, T36, K01–K06, R01, AC01, SU01, AR01, TK01 | ✅ K06 (#114); owner tests in each host |
+| Artifacts (as in Claude) | ✅ A01–A20 (#63, #114) | A01–A20 | Owner: WebView2 probe on Windows, phone probe |
+| Web chats as a connector (claude.ai, ChatGPT, Gemini) | ✅ W02–W13, W15 · ✖ W16 | W01–W16, T49, T50 | ⏸ W01 owner accounts; T50 at the open-source release |
+| Scheduled checks | ✅ J01–J08 | J01–J08, T34 | Owner test on Windows |
+| Install without admin, no download warning | ✅ per-user installer, winget, free channels · ✖ paid signing (QX1) | D01–D14 | ⏸ D04, D11 on a clean Windows PC; D14 Store |
+| Provider management: list and detail | ✅ | P01–P06 | — |
+| Product site | ✅ check points · ❄ otherwise · ✅ Vercel builds back on (#114) | T42, T59 | — |
 
 ## Next steps, in order
 
 Owner request (2026-12-07): **build every task in this roadmap, wave by wave, and keep this folder up to date.**
-Each wave starts the tasks whose inputs are done or in a PR (stacked on that PR's branch). Tasks that wait for an
-owner answer (⏸ Q…) or a Windows PC stay blocked and are listed below. Vercel builds are paused (T59).
+All waves are built. Everything Claude can do is merged (#63) or in the one draft PR #114 (QX2).
 
 | Wave | Tasks | Status |
 |---|---|---|
-| 1–4 (done) | P01–P06, S01, T06, T07, T10, T11, T13, T19, T20, T25, T40, A01–A03, A05, W02, W04, W05, D01, D02, T58 | 🟢 draft PRs #55–#72 |
-| 5 (now) | A04 (code), T08, W03, A06, T16, T21, T26, T27, T30, T32, S05, T54–T56 | 🟡 being built |
-| 6 | T09, T15, T17, T18, T22, T29, T33, A07, A15, A19, A20, W06, T28 | ⬜ after wave 5 |
-| 7 | T14, T24, A08–A11, W07–W09, W13, T34, T35, T36 design notes | ⬜ |
-| 9 | J01–J08, K01–K06, AC01, SU01, AR01, TK01 (from T34, T36) | ⬜ |
-| 8 | A12–A14, A16–A18, W10, W11, W12, S04, T23, T24, T31, R01, S02, T60, D05, D08, D09, D10 | ⬜ |
+| 1–7 | P, S, T, A01–A12, A15, A19, A20, W02–W09, W12, W13, W15, J01–J06, K01–K05, D05, D08–D10 | ✅ merged in #63 |
+| 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06 | ✅ merged in #114 |
+| Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
+| Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
 
-**Decisions (2026-12-07):** QX1 — no code signing and no paid services; anything that needs money is removed
-(D01–D03, D06 dropped; #67 closed). The owner gave Claude full authority on every other question; all are answered
-in [decisions.md](decisions.md). New tasks: R01 (review before apply in the Revit add-in, answers Q3) and T60 (eval
-questions, Q6). Unblocked: T23, T31, W10, S02, D04, D05, D07–D10.
-
-**Still needs the owner (cannot be done by Claude):** a release of `t3lab_mcp-revit` after R01 and S02 (then T12,
-S03); real claude.ai / ChatGPT accounts for W01; running the eval on a local model (T60); a clean Windows PC for D04,
-D07 and the A04 WebView proof; `cargo test` for Rust changes; T50 waits for the open-source release.
+**Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
+ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
+Android phone for the A18 probe; `cargo test` on Windows (Linux run: 69/69 pass, 2026-12-08); the Microsoft Store listing (D14); a real eval run
+(T60). T50 waits for the open-source release.
 
 ## Phases
 

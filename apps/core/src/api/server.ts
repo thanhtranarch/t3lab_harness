@@ -47,7 +47,7 @@ import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type Disciplines
 import type { DisciplineStore } from "../disciplines/store.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
-import { serveArtifactFrame } from "../artifacts/framePage.js";
+import { ArtifactFrameCanary, noteArtifactFrameRequest, serveArtifactFrame } from "../artifacts/framePage.js";
 import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
 import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
 import type { WebConnectorService } from "../web/service.js";
@@ -129,6 +129,8 @@ export interface ServerDeps {
   ops?: OpsService;
   /** Artifacts of the chats: list and get (a device with read too), delete (USER_ONLY). Never in CLI_METHODS. */
   artifacts?: ArtifactService;
+  /** The sandbox probe canary (A13); tests pass their own. Left out: a new one. */
+  artifactCanary?: ArtifactFrameCanary;
   /** Posting to a Microsoft Teams channel (notify.teams.*). */
   notify?: NotifyService;
   /** Scheduled checks and durable questions (J.3.11). Editing, run now, mute and dismiss are USER_ONLY_METHODS. */
@@ -302,8 +304,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
-  // Restoring a version writes a new one as the user: desktop only too.
-  "artifact.delete", "artifact.restore",
+  // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
+  // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
+  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -455,6 +458,8 @@ const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
   /** clientRequestId results, shared by every connection (P3). */
   const idempotency = new IdempotencyCache();
+  /** Stray requests under the artifact frame route; read by artifact.probeCanary (A13). */
+  const artifactCanary = d.artifactCanary ?? new ArtifactFrameCanary();
   const policy = d.policy ?? new OrgPolicy();
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
@@ -471,6 +476,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   }
 
   const onRequest = (l: Listener) => (req: IncomingMessage, res: ServerResponse) => {
+    // The sandbox probe's canary (A13): stray requests under the frame route, before any refusal.
+    noteArtifactFrameRequest(artifactCanary, req.method, req.url);
     const caller = classify(req, l, remote?.tailscaleHost());
     if (!caller.ok) {
       json(res, 421, { error: "This address is not allowed" });
@@ -573,6 +580,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 48 * 1024 * 1024 });
 
   const onUpgrade = (l: Listener) => (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    noteArtifactFrameRequest(artifactCanary, req.method, req.url, true);
     const caller = classify(req, l, remote?.tailscaleHost());
     if (!caller.ok) return refuse(socket, "421 Misdirected Request");
     if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
@@ -863,7 +871,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isArtifactRpc(method)) {
         try {
-          return await artifactsRpc({ ...(d.artifacts ? { artifacts: d.artifacts } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+          return await artifactsRpc({ ...(d.artifacts ? { artifacts: d.artifacts } : {}), canary: artifactCanary }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ArtifactRpcError) throw new RpcFailure(err.code, err.message);
           throw err;

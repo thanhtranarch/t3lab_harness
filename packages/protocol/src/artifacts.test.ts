@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARTIFACT_FRAME_CANARY_ROUTE,
   ARTIFACT_FRAME_ROUTE,
   ARTIFACT_MAX_BYTES,
   ARTIFACT_MAX_BYTES_MERMAID,
   ARTIFACT_TYPES,
   ArtifactCreateArgsSchema,
   ArtifactEventPayloadSchema,
+  ArtifactExportArgsSchema,
   ArtifactRequestSchemas,
   ArtifactShellMessageSchema,
   ArtifactUpdateArgsSchema,
   applyReplace,
+  fenceArtifactTitle,
+  fenceArtifactType,
   artifactFileName,
   checkArtifactText,
+  htmlWithMetaCsp,
 } from "./artifacts.js";
 import { EVENT_TYPES } from "./events.js";
 
@@ -104,7 +109,8 @@ describe("schemas", () => {
     expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html"]);
     expect(ARTIFACT_FRAME_ROUTE).toBe("/artifact-frame");
     expect(EVENT_TYPES).toEqual(expect.arrayContaining(["artifact.created", "artifact.updated", "artifact.deleted"]));
-    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.delete", "artifact.get", "artifact.list", "artifact.restore"]);
+    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.create", "artifact.delete", "artifact.exportPdf", "artifact.get", "artifact.list", "artifact.probeCanary", "artifact.restore"]);
+    expect(ARTIFACT_FRAME_CANARY_ROUTE).toBe("/artifact-frame/canary");
   });
 });
 
@@ -130,5 +136,44 @@ describe("artifactFileName", () => {
     expect(artifactFileName("../../etc/passwd", "html")).toBe("etc-passwd.html");
     expect(artifactFileName("CON", "csv")).toBe("CON_.csv");
     expect(artifactFileName("x".repeat(300), "csv").length).toBeLessThanOrEqual(84);
+  });
+});
+
+describe("Open as artifact on a fenced block (A16)", () => {
+  it("maps only the five languages, any case", () => {
+    expect(["html", "HTML", "htm", "svg", "mermaid", "mmd", "markdown", "md", "csv", " Csv "].map(fenceArtifactType)).toEqual(
+      ["html", "html", "html", "svg", "mermaid", "mermaid", "markdown", "markdown", "csv", "csv"],
+    );
+    for (const l of ["", "ts", "python", "json", "xml", "code", "toString", "__proto__", "constructor"]) expect(fenceArtifactType(l), l).toBeUndefined();
+  });
+
+  it("takes a title the block names itself", () => {
+    expect(fenceArtifactTitle("markdown", "intro\n\n## Door schedule ##\n# Later")).toBe("Door schedule");
+    expect(fenceArtifactTitle("html", "<html><head><title>Fire &amp; doors</title></head></html>")).toBe("Fire & doors");
+    expect(fenceArtifactTitle("svg", "<svg><title>\n  Plan\n  L2 </title></svg>")).toBe("Plan L2");
+    expect(fenceArtifactTitle("mermaid", "---\ntitle: Flow of sheets\n---\ngraph TD")).toBe("Flow of sheets");
+    expect(fenceArtifactTitle("markdown", "no heading here")).toBeUndefined();
+    expect(fenceArtifactTitle("html", "<title>  </title>")).toBeUndefined();
+    expect(fenceArtifactTitle("csv", "# a,b")).toBeUndefined();
+    expect(fenceArtifactTitle("markdown", `# ${"x".repeat(300)}`)!.length).toBe(120);
+  });
+});
+
+describe("export (A17)", () => {
+  it("checks the export arguments", () => {
+    const id = "art_00000000000000000000000001";
+    expect(ArtifactExportArgsSchema.parse({ id, path: " out/report.md " })).toEqual({ id, path: "out/report.md" });
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "" }).success).toBe(false);
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "a.md", version: 0 }).success).toBe(false);
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "a.md", extra: 1 }).success).toBe(true);
+  });
+
+  it("puts the meta CSP first in the head, or adds a head", () => {
+    const csp = "default-src 'none'";
+    const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
+    expect(htmlWithMetaCsp('<html lang="vi"><head><title>T</title></head><body>x</body></html>', csp)).toBe(`<html lang="vi"><head>${meta}<title>T</title></head><body>x</body></html>`);
+    expect(htmlWithMetaCsp("<html><body>x</body></html>", csp)).toBe(`<html><head>${meta}</head><body>x</body></html>`);
+    expect(htmlWithMetaCsp("<p>x</p>", csp)).toBe(`<!doctype html><html><head>${meta}</head><body><p>x</p></body></html>`);
+    expect(htmlWithMetaCsp("<p>x</p>", 'a"b')).toContain('content="a&quot;b"');
   });
 });

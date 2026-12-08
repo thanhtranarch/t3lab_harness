@@ -87,6 +87,8 @@ export interface ThreadTool {
   via?: string;
   /** A remote A2A caller started the run (9.8): only Allow once / Deny. */
   remote?: { caller: string; agent: string };
+  /** A website asked through the web connector (F.4.3): only Allow once / Deny. */
+  web?: { connection: string };
   /** The call asks every time (9.3): the card offers only Allow once / Deny. */
   alwaysAsk?: boolean;
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
@@ -582,7 +584,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       if (p.via && !state.tools[p.callId]) {
         return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.web ? { web: p.web } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) });
     }
     case "permission.mode": {
       const p = e.payload as PermissionModeChangedPayload;
