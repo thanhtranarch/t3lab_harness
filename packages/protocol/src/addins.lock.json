@@ -5,25 +5,25 @@
       "repo": "thanhtranarch/t3lab_mcp-revit",
       "tag": "v1.0.0",
       "asset": "T3LabRevitMCP.zip",
-      "sha256": "3e7c5c2ec303dac673bbaeaebbc9f3a8de554b8f3f6b1fe1a5494f55d800b19a",
-      "size": 15770269,
+      "sha256": "504ff75ddee12d71ce18cd781d777a6ec94000a329d82b0d4f08dec053ff54cd",
+      "size": 15939972,
       "version": "1.0.0",
       "minVersion": "1.0.0",
       "minProtocol": 0,
       "maxProtocol": 1,
-      "snapshotFixture": "revit-v1.0.0.tools_snapshot.json"
+      "snapshotFixture": "revit-v1.0.0-504ff75.tools_snapshot.json"
     },
     "autocad": {
       "repo": "thanhtranarch/t3lab_mcp-cad",
       "tag": "v1.0.0",
       "asset": "T3LabCAD.zip",
-      "sha256": "357900a2cd5c12ec7c55703d7aeceecbe800a47648eed267d2d97e522e6ecee4",
-      "size": 632652,
+      "sha256": "aa05142c7eae64266901c75c102de9c1d5f3431a0a25da6c73123e803e1ff128",
+      "size": 700081,
       "version": "1.0.0",
       "minVersion": "1.0.0",
       "minProtocol": 0,
       "maxProtocol": 1,
-      "snapshotFixture": "autocad-v1.0.0.tools_snapshot.json"
+      "snapshotFixture": "autocad-v1.0.0-aa05142.tools_snapshot.json"
     }
   }
 }

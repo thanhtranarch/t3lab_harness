@@ -40,6 +40,9 @@ import {
   protectedWritePath,
   remoteCallVerdict,
   webCallVerdict,
+  webStagedText,
+  webWaitingText,
+  WEB_LIMITS,
   type WebMode,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -53,6 +56,7 @@ import type { ToolHost } from "../tools/host.js";
 import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
+import { WebWriteTracker } from "../web/writes.js";
 import type { PreviewRow } from "../hosts/preview.js";
 import { mcpPreviewHost } from "../hosts/mcpPreview.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
@@ -180,6 +184,8 @@ export interface DirectCallInput {
 }
 
 export interface RunnerOptions {
+  /** How long a website's write waits for approval before the "waiting" answer (web connector, F.4.3). Default `WEB_LIMITS.approvalWaitMs`; tests shorten it. */
+  webApprovalWaitMs?: number;
   /** Model turns per run of the native agent, so a tool loop cannot run forever. */
   maxSteps?: number;
   /** Agents besides the native one (tests, and external agents from step 5). */
@@ -437,8 +443,12 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
-  /** A call from a website (web connector): decided by `webCallVerdict` in this mode; never Auto-approve. */
-  web?: { mode: WebMode };
+  /**
+   * A call from a website (web connector): decided by `webCallVerdict` in this mode; never
+   * Auto-approve. A write only stages, asks with Allow once / Deny only, and tells `onAsk` the
+   * request id of its approval card and `onAnswer` the user's answer (F.4.3).
+   */
+  web?: { mode: WebMode; connection: string; onAsk?: (requestId: string) => void; onAnswer?: (d: PermissionDecision) => void };
 }
 
 /**
@@ -495,6 +505,9 @@ export class Runner {
   private sweepTimer: NodeJS.Timeout | undefined;
   /** Called once a run ended and its end event is stored, after the run's own afterRun callbacks. */
   private readonly endListeners: ((e: RunEndInfo) => void)[] = [];
+  /** Writes from websites (web connector, F.4.3): what waits for approval, for `harness_status`, and the switch that ends them. */
+  readonly webWrites = new WebWriteTracker();
+  private readonly webApprovalWaitMs: number;
 
   constructor(
     private readonly store: Store,
@@ -513,6 +526,7 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     this.autoModel = opts.autoModel;
+    this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
     this.sessionIdleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
     if (this.sessionIdleMs > 0) {
@@ -1063,6 +1077,10 @@ export class Runner {
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
       // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
+      // A write from a website is only ever staged (a change set or a host preview): one that cannot be staged here never runs.
+      if (tc.web && tool.risk !== "read" && !asStaged && tc.web.mode === "ask" && !tool.selfApproval) {
+        return { decision: "deny", source: "mode", reason: "A website's change is only ever staged for review, and this one cannot be staged here (the tool has no review before apply now, or the project has no folder). Nothing was changed." };
+      }
       if (tc.web) return webCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, tc.web.mode);
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
@@ -1100,7 +1118,8 @@ export class Runner {
         // Nobody is at the PC during a scheduled run: what would ask is refused, never left waiting.
         if (scheduled) return `Not allowed in a scheduled run: ${tool.server}.${tool.name} would need the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`;
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
-        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
+        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
+        tc.web?.onAnswer?.(d);
         if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
       }
       return undefined;
@@ -1208,10 +1227,11 @@ export class Runner {
     const where = { ...(delegated ? { conversationId: home.conversationId, runId: tc.base.runId } : tc.base), ...(parent ? { parentId: parent.eventId } : {}) };
     const via = delegated && run ? { via: { agentId: run.agentId, label: run.label, conversationId: run.conversationId, runId: run.runId } } : {};
     const project = projectId !== undefined ? projectId : (this.store.getConversation(home.conversationId)?.projectId ?? null);
-    // A remote caller's request is answered once: no rule is stored from it.
-    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote ? { once: true } : {}), ...(req.alwaysAsk ? { alwaysAsk: true } : {}) });
+    // A remote caller's or a website's request is answered once: no rule is stored from it.
+    const { requestId, decision } = this.permissions!.ask(home.conversationId, req.toolId, tc.signal, { projectId: project, risk: req.risk, ...(req.remote || req.web ? { once: true } : {}), ...(req.alwaysAsk ? { alwaysAsk: true } : {}) });
     const asked = this.bus.publish<PermissionRequestedPayload>({ ...where, type: "permission.requested", from: SYSTEM, to: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, ...req, ...via } });
     this.openApprovals.set(requestId, asked);
+    if (req.web) tc.web?.onAsk?.(requestId);
     // Time spent waiting for the user does not count for the wall clock (of the parents either).
     const resume = this.waitForUser(run);
     let d: PermissionDecision;
@@ -1354,7 +1374,7 @@ export class Runner {
    * permission engine and is recorded in a per-project "Agent CLI" chat.
    * Tool ids may be given as `files__read`, `files.read`, or `read` if unique.
    */
-  async callTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+  async callTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string; waiting?: boolean }> {
     if (input.caller === "web" || input.web) return this.callWebTool(input);
     const toolId = this.resolveToolId(input.toolId);
     let conv = input.conversationId ? this.store.getConversation(input.conversationId) : undefined;
@@ -1385,7 +1405,7 @@ export class Runner {
    * `webCallVerdict`. The tool id must be exact (no `files.read` or bare-name forms), and only the
    * connector's one project is used: naming a chat is refused.
    */
-  private async callWebTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+  private async callWebTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string; waiting?: boolean }> {
     const web = input.web;
     if (input.caller !== "web" || !web) throw new SendError("forbidden", "A web connector call needs its connection.");
     if (input.conversationId) throw new SendError("forbidden", "A web connector call is recorded in its own chat; it cannot name another.");
@@ -1396,12 +1416,55 @@ export class Runner {
     const conv = this.store.listConversations(project.id).find((c) => c.title === title) ?? this.store.createConversation(title, project.id);
     const actor: Actor = { kind: "agent", id: `web:${web.grantId}`, label: `${web.name} (web)` };
     const base = { conversationId: conv.id, runId: `web_${ulid()}` };
-    const out = await this.runTool(
-      { base, rootFolder: project.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, web: { mode: web.mode } },
-      actor,
-      { id: `web_${ulid()}`, name: input.toolId, args: input.args },
-    );
-    return { ...out, conversationId: conv.id };
+    const call = { id: `web_${ulid()}`, name: input.toolId, args: input.args };
+    const rootFolder = project.rootFolder ?? null;
+    const tool = this.tools?.find(input.toolId);
+    if (!tool || tool.risk === "read" || web.mode !== "ask") {
+      const out = await this.runTool({ base, rootFolder, signal: input.signal ?? new AbortController().signal, home: base, web: { mode: web.mode, connection: web.name } }, actor, call);
+      return { ...out, conversationId: conv.id };
+    }
+    // A write (mode Ask, F.4.3): it runs under its own signal, not the website's request, so the
+    // approval card stays open when the website stops waiting; revoke and the policy end it.
+    const t0 = Date.now();
+    const w = this.webWrites.begin(web.grantId, tool.id);
+    const before = new Set((this.changes?.openSets(conv.id) ?? []).map((x) => `${x.id}:${x.updatedAt}:${x.items.length}`));
+    let denied = false;
+    const done = this.runTool(
+      {
+        base, rootFolder, signal: w.signal, home: base,
+        web: {
+          mode: web.mode, connection: web.name,
+          onAsk: (requestId) => this.webWrites.asked(w.id, requestId),
+          onAnswer: (d) => {
+            if (d === "deny") denied = true;
+            else this.webWrites.resumed(w.id);
+          },
+        },
+      },
+      actor, call, true,
+    ).then((out) => {
+      // The change set this call staged in: the open set of the chat that changed.
+      const set = out.isError ? undefined : (this.changes?.openSets(conv.id) ?? []).filter((x) => !before.has(`${x.id}:${x.updatedAt}:${x.items.length}`)).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
+      this.webWrites.end(w.id, set ? "staged" : denied || /^Not allowed:/.test(out.text) ? "denied" : "failed", set?.id);
+      return set ? { ...out, text: `${webStagedText(set.id, set.items.length)}\n\n${out.text}` } : out;
+    }, (err: unknown) => {
+      this.webWrites.end(w.id, "failed");
+      throw err;
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const wait = new Promise<"wait">((res) => {
+      timer = setTimeout(() => res("wait"), this.webApprovalWaitMs);
+    });
+    try {
+      const r = await Promise.race([done, wait]);
+      if (r !== "wait") return { ...r, conversationId: conv.id };
+    } finally {
+      clearTimeout(timer);
+    }
+    // Nobody answered in 100 seconds: the website gets the "waiting" text (not an error); the card
+    // stays open, and a later Allow still stages the write (`harness_status` reports it).
+    done.catch(() => {});
+    return { text: webWaitingText(this.webWrites.requestOf(w.id) ?? w.id), isError: false, waiting: true, durationMs: Date.now() - t0, conversationId: conv.id };
   }
 
   private resolveToolId(given: string): string {

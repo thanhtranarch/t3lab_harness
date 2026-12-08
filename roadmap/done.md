@@ -70,7 +70,26 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#111](https://github.com/thanhtranarch/t3lab_harness/pull/111) | W14 | Web connector CIMD client ids and RFC 9207 iss |
 | [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) | J04 | Scheduled runs with read-only tools, ask_later, lane auto |
 | [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | J05 | Schedule checks step without a model |
-| [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | all (QX2) | Combined: #55–#113 closed into #63; then J03, J06, K02, K04, K05, A10–A12, W08, W09, W13, W15 merged with J03–J05 wiring, AutoCAD host panel, IP filter UI, composer wrap |
+| [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | all (QX2) | Merged to main 2026-12-08. Combined: #55–#113 closed into #63; then J03, J06, K02, K04, K05, A10–A12, W08, W09, W13, W15 merged with J03–J05 wiring, AutoCAD host panel, IP filter UI, composer wrap |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A16 | "Open as artifact" on html, svg, mermaid, markdown and csv code blocks |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A17 | Artifact export through the change set, and markdown as PDF |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J07 | Scheduled checks view: Needs you list and schedule editor |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | W10 | Web connector writes in Ask mode, staged in a change set |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J08 | Night run end-to-end test, user guide page; checks-step questions now announced |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | W11 | Web connector docs: user guide, architecture 9.9, IT policy field |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A13 | Artifact sandbox probe in Settings → Diagnostics (Chromium proven; WebView2 run is the owner's) |
+| [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | R01 | Revit review before apply merged to the add-in's main |
+| [t3lab_mcp-revit#8](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/8) | S02 | Revit sections, interior elevations and callouts merged |
+| [t3lab_mcp-cad#15](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/15) | AC01 | AutoCAD wire token and previews merged |
+| [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | SU01 | SketchUp previews merged |
+| [t3lab_mcp-archicad#3](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/3) | AR01 | Archicad previews merged (settings reload fix) |
+| [t3lab_mcp-tekla#2](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/2) | TK01 | Tekla previews merged |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A14 | Artifacts docs: architecture 5.9, events, risk classes, user page |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A18 | Artifacts on a paired phone: cards, full-screen view, html scripts off |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | T57 | User guide: nine more pages (providers, agents, approvals, change sets, issues, audit log, phone, CLI, diagnostics) |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | T59 | Vercel git deployments back on (owner: proceed, 2026-12-08) |
+| (check) | — | `cargo test` in `apps/desktop/src-tauri` on Linux (Ubuntu 24.04, GTK/WebKit dev libs installed) at #114's head: 69 passed, 0 failed. Windows-only code paths (`cfg(windows)`) are not compiled here. |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

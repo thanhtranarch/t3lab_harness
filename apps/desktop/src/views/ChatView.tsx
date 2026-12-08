@@ -8,7 +8,7 @@ import { usePolicy } from "../core/policy";
 import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
-import { ArtifactCard } from "./ArtifactCard";
+import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
@@ -37,7 +37,7 @@ import { UiBlockView } from "./UiBlocks";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
-import { EPHEMERAL_EVENT_TYPES } from "@t3lab/protocol";
+import { EPHEMERAL_EVENT_TYPES, fenceArtifactTitle } from "@t3lab/protocol";
 import { ChatTabs, ConsentCard, PanelToggle, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
@@ -49,7 +49,7 @@ import { createChat } from "../core/newChat";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
-import { AnswerTable, CodeBlock } from "./AnswerBlocks";
+import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
 import { RunSteps } from "./RunSteps";
 import { Segmented } from "./Segmented";
@@ -1194,6 +1194,24 @@ export function ChatView() {
     saveArtifactAutoOpen(false);
     setOpenArt(null);
   };
+  /** Code blocks already opened as an artifact in this chat ("<chat>\n<type>\n<text>" → id): a second click opens the same one. */
+  const blockArts = useRef(new Map<string, string>());
+  /**
+   * "Open as artifact" on a code block of an answer (roadmap/e-artifacts.md A16): the user makes
+   * the artifact (artifact.create, the PC only) and it opens in the side slot once its event arrives.
+   */
+  const openAsArtifact = (type: FenceArtifactType, code: string): Promise<unknown> => {
+    if (!current) return Promise.reject(new Error(t("artifact.openAsNoChat")));
+    const key = `${current}\n${type}\n${code}`;
+    const made = blockArts.current.get(key);
+    const known = made ? thread.artifacts?.[made] : undefined;
+    if (known && !known.deleted) return Promise.resolve(openArtifact({ id: known.id }));
+    const title = fenceArtifactTitle(type, code) ?? t("artifact.fromChat", { type: t(ARTIFACT_TYPE_KEY[type]) });
+    return core.call("artifact.create", { conversationId: current, title, type, text: code }).then((r) => {
+      blockArts.current.set(key, r.artifact.id);
+      openArtifact({ id: r.artifact.id });
+    });
+  };
   // A source or the Context Inspector the user opens takes the slot from the artifact.
   useEffect(() => {
     if (source || inspecting) setOpenArt(null);
@@ -1383,7 +1401,7 @@ export function ChatView() {
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
-                    : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} />
+                    : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} {...(replay ? {} : { onOpenArtifact: (type: FenceArtifactType) => openAsArtifact(type, b.code) })} />
                       : b.kind === "table" ? <AnswerTable key={`${i}.${j}`} rows={b.rows} />
                       : <AnswerText key={`${i}.${j}`} text={b.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />))
                 ) : (

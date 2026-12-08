@@ -571,6 +571,17 @@ td > .t3-status { white-space: nowrap; }
 .remote-box textarea { font-size: 16px; } /* 16 px keeps iOS from zooming in on focus */
 .remote-review { display: grid; min-height: 0; overflow: hidden; }
 .remote-review .review { grid-column: auto; grid-row: auto; border-left: 0; background: var(--t3-surface-1); }
+/* Artifacts on a phone (A18): the card in the chat, and one artifact full screen in the chat's place. */
+.remote-art-card { margin: var(--t3-sp-3) 0; }
+.remote-art { grid-template-rows: minmax(0, 1fr) auto; }
+.remote-art > .art-panel { display: flex; flex-direction: column; width: auto; border-radius: 0; background: var(--t3-surface-1); animation: none; }
+.remote-art .art-panel__head { padding: var(--t3-sp-4); }
+.remote-art .art-panel__body { flex: 1 1 auto; padding: var(--t3-sp-4); }
+/* With scripts off the frame reports no height: it fills the rest of the screen instead. */
+.remote-art .art-body--frame { grid-template-rows: minmax(0, 1fr); }
+.remote-art .art-panel__warn { padding: 6px var(--t3-sp-4); }
+.remote-art .art-panel__note { font-weight: 600; color: var(--t3-text); }
+.remote-art__err { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4); }
 .remote-approval { display: grid; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-6); }
 .remote-approval-chat { justify-self: start; }
 .remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
@@ -1089,6 +1100,7 @@ body:has(.remote-pair) { overflow: auto; }
 .web-notice { margin-top: 0; }
 .web-switch { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
 .web-block { display: grid; gap: var(--t3-sp-3); }
+.web-mode { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; margin-top: var(--t3-sp-3); }
 .web-command { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
 .web-command > .t3-data { overflow-wrap: anywhere; }
 .web-url-field, .web-name-field, .web-project, .web-daily { max-width: 420px; }
@@ -1616,6 +1628,8 @@ body:has(.remote-pair) { overflow: auto; }
 .copy-btn .codicon { font-size: 13px; }
 .code-block { margin: var(--t3-sp-3) 0; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); white-space: normal; }
 .code-block-head { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--t3-line); }
+.code-block-actions { display: inline-flex; align-items: center; gap: 2px; }
+.code-block-error { padding: var(--t3-sp-2) var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
 .code-block pre { margin: 0; padding: var(--t3-sp-4) var(--t3-sp-5); overflow: auto; white-space: pre; }
 .md-table { margin: var(--t3-sp-3) 0; display: grid; justify-items: start; gap: 2px; white-space: normal; }
 .md-table-scroll { max-width: 100%; overflow: auto; }
@@ -1948,6 +1962,19 @@ body:has(.remote-pair) { overflow: auto; }
 .art-scripts-warn { display: grid; gap: var(--t3-sp-3); margin-top: var(--t3-sp-4); max-width: 100ch; }
 .art-scripts-warn__actions { display: flex; gap: var(--t3-sp-3); }
 
+/* Settings → Diagnostics → Artifact sandbox check (A13): the frame under test and the result table. */
+.probe { display: grid; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
+.probe .section { margin: 0; }
+.probe__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
+.probe__frame { height: 240px; max-width: 720px; overflow: hidden; }
+.probe__table td { vertical-align: top; }
+.probe__table td:nth-child(2) { white-space: nowrap; }
+.probe__group td { padding-top: var(--t3-sp-5); }
+.probe__table tbody tr.probe__group:hover td { background: none; }
+.probe__sub { margin-top: 2px; }
+.probe__detail { overflow-wrap: anywhere; max-width: 60ch; }
+.probe__ua { overflow-wrap: anywhere; color: var(--t3-text-2); }
+
 /* Artifact card and panel (A09). Tile surface, 1 px lines, no shadow stack. */
 .art-card { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--t3-sp-4); width: 100%; max-width: 520px; padding: var(--t3-sp-4) var(--t3-sp-5); background: var(--t3-surface-1); box-shadow: inset 0 0 0 1px var(--t3-line); border-radius: var(--t3-r-lg); cursor: pointer; }
 button.art-card:hover { background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line-strong, var(--t3-line)); }
@@ -1999,3 +2026,56 @@ button.art-card:focus-visible { outline: 2px solid var(--t3-focus, var(--t3-text
 .art-confirm p { margin: 0; }
 .art-confirm__actions { display: flex; justify-content: flex-end; gap: var(--t3-sp-3); }
 .msgs .art-card { margin: var(--t3-sp-2) 0; }
+
+/* Scheduled checks and "Needs you" (roadmap/j-scheduled-checks.md, J07) */
+.sched-main { grid-row: 2; }
+.sched-narrow-pick { display: none; }
+@media (max-width: 860px) { .sched-narrow-pick { display: block; margin-bottom: var(--t3-sp-6); } }
+.sched-detail, .sched-needs { max-width: 110ch; }
+.sched-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-5); }
+.sched-head .t3-title { margin: 0; }
+.sched-policy { margin-bottom: var(--t3-sp-5); }
+.sched-item { display: flex; flex-direction: column; gap: 2px; }
+.sched-item-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sched-count { padding: 0 6px; border-radius: var(--t3-r-pill); background: var(--t3-warn); color: var(--t3-text-inverse); font-size: var(--t3-fs-sm); }
+span.side-section { display: block; }
+.sched-switch-row { display: inline-flex; align-items: center; gap: var(--t3-sp-4); }
+.sched-group-head.sched-switch-row { display: flex; }
+.sched-form { display: flex; flex-direction: column; gap: var(--t3-sp-6); margin-top: var(--t3-sp-8); }
+.sched-group { display: flex; flex-direction: column; align-items: flex-start; gap: var(--t3-sp-4); padding-top: var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
+.sched-group-head { margin: 0; }
+.sched-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--t3-sp-5); align-self: stretch; }
+.sched-field { display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.sched-field--wide { flex: 1; min-width: 24ch; align-self: stretch; }
+.sched-field > .t3-input, .sched-field > select { min-width: 14ch; }
+.sched-num { width: 12ch; }
+.sched-time { width: 19ch; }
+.sched-prompt { width: 100%; resize: vertical; font: inherit; }
+.sched-inline-hint { padding-bottom: 6px; }
+.sched-days { display: inline-flex; gap: 2px; }
+.sched-day { min-width: 40px; height: 30px; padding: 0 8px; border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; font: inherit; }
+.sched-day:hover { background: var(--t3-surface-2); }
+.sched-day[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); border-color: transparent; }
+.sched-field[aria-invalid="true"] .sched-day, .sched-checks[aria-invalid="true"] { outline: 1px solid var(--t3-error); outline-offset: 2px; }
+.sched-checks { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-1); align-self: stretch; }
+.sched-runs-only { display: flex; align-items: center; gap: 6px; color: var(--t3-text-2); }
+.sched-runs-wrap { margin-top: var(--t3-sp-6); }
+.sched-runs-wrap > .t3-label { display: block; margin-bottom: var(--t3-sp-3); }
+.sched-runs { width: 100%; }
+.sched-runs th, .sched-runs td { padding: 6px 8px; vertical-align: top; text-align: left; }
+.sched-runs td.n, .sched-runs th.n { text-align: right; white-space: nowrap; }
+.sched-run-result { color: var(--t3-text-2); }
+.sched-needs > .lead { margin: var(--t3-sp-3) 0 var(--t3-sp-6); }
+.sched-q-group { margin-top: var(--t3-sp-6); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.sched-q-group-head { margin: 0; }
+.sched-q-project { text-transform: none; letter-spacing: 0; }
+.sched-q { padding: var(--t3-sp-5); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.sched-q-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16em; overflow: auto; }
+.sched-q--closed .sched-q-text { color: var(--t3-text-2); }
+.sched-q-meta { display: flex; flex-wrap: wrap; gap: var(--t3-sp-5); font-size: var(--t3-fs-sm); }
+.sched-q-choices { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3); }
+.sched-q-note .t3-input { width: 100%; }
+.sched-q-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.sched-mute { display: inline-flex; align-items: center; gap: 2px; }
+.sched-mute-days { height: 24px; padding: 0 6px; font-size: var(--t3-fs-sm); }
+.sched-q-closed { margin: 0; }

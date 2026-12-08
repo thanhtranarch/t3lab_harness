@@ -64,6 +64,10 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |
+| Scheduled check, a schedule (checks that run on a timer) | Kiểm tra theo lịch, lịch kiểm tra ("Đổi lịch kiểm tra" in the audit log) |
+| Run now | Chạy ngay |
+| Needs you (the list of questions scheduled runs leave) | Cần bạn trả lời |
+| Mute (a question, for N days) / Dismiss | Tạm ẩn / Bỏ qua |
 | Context, Context Inspector | Ngữ cảnh, Trình xem ngữ cảnh |
 | Composer | Khung soạn |
 | Source, citation, passage | Nguồn, trích dẫn, đoạn |

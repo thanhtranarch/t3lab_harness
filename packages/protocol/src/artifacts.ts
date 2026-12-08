@@ -35,6 +35,11 @@ export const ARTIFACT_IMAGE_SCHEMES = ["data:", "blob:"] as const;
 
 /** The Core route of the frame shell (E.5.2). */
 export const ARTIFACT_FRAME_ROUTE = "/artifact-frame";
+/**
+ * The canary of the sandbox probe (A13): the probe's attacks aim here. The Core counts every
+ * request under it (and every other stray request under the frame route); the count must stay 0.
+ */
+export const ARTIFACT_FRAME_CANARY_ROUTE = "/artifact-frame/canary";
 
 /** Byte limit for a type. */
 export function artifactMaxBytes(type: ArtifactType): number {
@@ -139,6 +144,15 @@ export type ArtifactReadArgs = z.infer<typeof ArtifactReadArgsSchema>;
 
 export const ArtifactListArgsSchema = z.object({});
 
+/** `artifacts.export` (E.4.4): a version of an artifact of this chat as a file in the project folder. */
+export const ArtifactExportArgsSchema = z.object({
+  id: ArtifactIdSchema,
+  /** Relative to the project folder. A `.pdf` path renders a `markdown` artifact as PDF. */
+  path: z.string().trim().min(1).max(500),
+  version: VersionSchema.optional(),
+});
+export type ArtifactExportArgs = z.infer<typeof ArtifactExportArgsSchema>;
+
 // ---- Replace patch -----------------------------------------------------------------------
 
 export type ApplyReplaceResult =
@@ -210,6 +224,21 @@ export const ArtifactRequestSchemas = {
   "artifact.delete": z.object({ id: ArtifactIdSchema }),
   /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
   "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
+  /**
+   * "Open as artifact" on a code block of a chat (A16): a new artifact written by the user. The
+   * person at the PC only; agents use their tools. The service checks the type's limit and keys.
+   */
+  "artifact.create": z.object({
+    conversationId: z.string().min(1).max(100),
+    title: ArtifactTitleSchema,
+    type: ArtifactTypeSchema,
+    text: ArtifactTextSchema,
+    language: ArtifactLanguageSchema.optional(),
+  }),
+  /** A `markdown` version as a PDF file (E.4.4, A17), for the UI to save as a download. Reads only. */
+  "artifact.exportPdf": z.object({ id: ArtifactIdSchema, version: VersionSchema.optional() }),
+  /** What the canary of the frame route saw since the Core started (A13). The person at the PC only. */
+  "artifact.probeCanary": z.object({}),
 };
 
 export interface ArtifactResults {
@@ -219,6 +248,60 @@ export interface ArtifactResults {
   "artifact.delete": Artifact;
   /** The artifact after the write and the new version. */
   "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
+  /** The new artifact and its v1. */
+  "artifact.create": { artifact: Artifact; version: ArtifactVersionInfo };
+  "artifact.exportPdf": ArtifactPdfFile;
+  /** `hits` counts every stray request; `paths` are the newest (path only, no query, at most 100). */
+  "artifact.probeCanary": { hits: number; paths: string[] };
+}
+
+// ---- "Open as artifact" on a fenced code block (A16) ---------------------------------------
+
+/** The fence languages that may become an artifact, and the type each becomes. */
+const FENCE_TYPES: Record<string, Exclude<ArtifactType, "code">> = {
+  html: "html", htm: "html", xhtml: "html",
+  svg: "svg",
+  mermaid: "mermaid", mmd: "mermaid",
+  markdown: "markdown", md: "markdown",
+  csv: "csv",
+};
+
+/**
+ * The artifact type a fenced block of an answer becomes with "Open as artifact": html, svg,
+ * mermaid, markdown or csv (by the fence's language, any case). Any other block gets none.
+ */
+export function fenceArtifactType(lang: string): Exclude<ArtifactType, "code"> | undefined {
+  const key = lang.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(FENCE_TYPES, key) ? FENCE_TYPES[key] : undefined;
+}
+
+const decodeEntities = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+
+/**
+ * A title the block names itself: the first `# heading` of Markdown, the `<title>` of HTML or
+ * SVG, the `title` line of a Mermaid diagram. One line, at most ARTIFACT_TITLE_MAX characters;
+ * undefined when the block names none (the UI then uses "<Type> from the chat").
+ */
+export function fenceArtifactTitle(type: ArtifactType, text: string): string | undefined {
+  let found: string | undefined;
+  if (type === "markdown") found = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(text)?.[1];
+  else if (type === "html" || type === "svg") {
+    const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1];
+    found = m === undefined ? undefined : decodeEntities(m.replace(/<[^>]*>/g, ""));
+  } else if (type === "mermaid") found = /^[ \t]*title[ \t]*:?[ \t]+(.+)$/m.exec(text)?.[1];
+  const one = found?.replace(/\s+/g, " ").trim();
+  return one ? one.slice(0, ARTIFACT_TITLE_MAX).trim() : undefined;
+}
+
+/** The answer of artifact.exportPdf: the bytes (base64) and a safe file name. */
+export interface ArtifactPdfFile {
+  name: string;
+  mime: "application/pdf";
+  size: number;
+  pages: number;
+  version: number;
+  base64: string;
 }
 
 // ---- File names (E.4.4) ------------------------------------------------------------------
@@ -232,6 +315,19 @@ const LANGUAGE_EXT: Record<string, string> = {
   yaml: "yaml", yml: "yml", xml: "xml", css: "css", html: "html", lisp: "lsp", autolisp: "lsp", vb: "vb", vbnet: "vb",
   dynamo: "dyn", kotlin: "kt", swift: "swift", lua: "lua", r: "r", toml: "toml", ini: "ini", markdown: "md", md: "md",
 };
+
+/**
+ * `html` with a `<meta http-equiv="Content-Security-Policy">` as the first element of its `<head>`
+ * (a head is added when the page has none), for a saved or exported page (E.4.4).
+ */
+export function htmlWithMetaCsp(html: string, csp: string): string {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replace(/"/g, "&quot;")}">`;
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length);
+  const root = /<html(?:\s[^>]*)?>/i.exec(html);
+  if (root) return html.slice(0, root.index + root[0].length) + `<head>${meta}</head>` + html.slice(root.index + root[0].length);
+  return `<!doctype html><html><head>${meta}</head><body>${html}</body></html>`;
+}
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 

@@ -481,4 +481,24 @@ describe("static web app", () => {
   it("the CSP lets sockets go only back to the same host", () => {
     expect(contentSecurityPolicy("10.0.0.5:47382")).toContain("connect-src 'self' ws://10.0.0.5:47382 wss://10.0.0.5:47382;");
   });
+
+  it("the phone page may frame its own origin only (the artifact frame shell, A18), and nobody may frame it", () => {
+    const dirs = new Map(contentSecurityPolicy("10.0.0.5:47382").split("; ").map((d) => [d.split(" ")[0]!, d.slice(d.indexOf(" ") + 1)]));
+    expect(dirs.get("frame-src")).toBe("'self'");
+    expect(dirs.get("frame-ancestors")).toBe("'none'");
+    expect(dirs.get("script-src")).toBe("'self'");
+    expect(dirs.has("child-src")).toBe(false);
+  });
+
+  it("the web app page may frame the artifact shell of its own origin, and the shell lets that origin frame it", async () => {
+    const c = await boot();
+    const page = await http({ port: c.port, path: "/" });
+    expect(String(page.headers["content-security-policy"])).toContain("frame-src 'self'");
+    const shell = await http({ port: c.port, path: "/artifact-frame" });
+    expect(shell.status).toBe(200);
+    // The shell lets the page's own origin frame it, and its scripts come from that same origin.
+    const shellCsp = String(shell.headers["content-security-policy"]);
+    expect(shellCsp).toMatch(/frame-ancestors 'self'/);
+    expect(shellCsp).toContain(`script-src 'unsafe-inline' http://127.0.0.1:${c.port}/artifact-frame/`);
+  });
 });

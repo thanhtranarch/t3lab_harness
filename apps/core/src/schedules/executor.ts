@@ -10,6 +10,7 @@
  * The outcome (state, agent run id, usage, check counts) is returned to the service, which records
  * the run and publishes `schedule.run` "ended" once.
  */
+import type { Actor, QuestionAskedPayload } from "@t3lab/protocol";
 import type { ChecksStore, RevitRead } from "../checks/checks.js";
 import { runChecksStep } from "./checksStep.js";
 import { startScheduledRun, type ScheduledRunDeps } from "./run.js";
@@ -24,6 +25,8 @@ export interface ScheduleExecutorDeps extends ScheduledRunDeps {
   log?: (line: string) => void;
 }
 
+const SCHEDULER: Actor = { kind: "system", id: "schedules", label: "Schedules" };
+
 export function scheduleExecutor(d: ScheduleExecutorDeps): ScheduleExecutor {
   return async ({ schedule, run, conversationId, signal }): Promise<ScheduleExecutionResult> => {
     const s = schedule.conversationId === conversationId ? schedule : { ...schedule, conversationId };
@@ -34,6 +37,16 @@ export function scheduleExecutor(d: ScheduleExecutorDeps): ScheduleExecutor {
         { schedule: s, scheduleRunId: run.id, conversationId, signal },
       );
       checks = step.counts;
+      // New check questions are announced as ask_later's are: the "Needs you" list and the audit row
+      // question_asked (J.3.10). Without this a check question had no audit row.
+      for (const id of step.filed) {
+        const q = d.schedules.getQuestion(id);
+        if (!q) continue;
+        d.bus.publish<QuestionAskedPayload>({
+          conversationId, type: "question.asked", from: SCHEDULER, to: { kind: "user", id: "user", label: "You" },
+          payload: { questionId: q.id, question: q.text, options: q.choices.map((c) => c.label), agentLabel: "Schedules", expiresAt: q.expiresAt, durable: true, ...(q.objects?.document ? { document: q.objects.document } : {}) },
+        });
+      }
     }
     if (signal.aborted) return { state: "failed", ...(checks ? { checks } : {}) };
     if (!s.agent) return { state: "done", ...(checks ? { checks } : {}) };

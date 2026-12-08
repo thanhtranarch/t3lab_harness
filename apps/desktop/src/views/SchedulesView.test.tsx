@@ -1,0 +1,222 @@
+import type { AgentDescriptor, CheckDef, ProviderAccount, Question, Schedule, ScheduleRun } from "@t3lab/protocol";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { fmtDuration } from "../core/runView";
+import { setLanguagePref } from "../i18n";
+import { NeedsYouView, QuestionCard, ScheduleEditorView, ScheduleList, ScheduleRunsView } from "./SchedulesView";
+import { closedLine, draftOf, emptyDraft, groupQuestions, inputOf, revitIds, runResult, scheduleAgents, whenLine } from "./schedulesModel";
+
+const NOW = new Date(2026, 11, 8, 9, 30);
+const iso = (h: number, m = 0, day = 8) => new Date(2026, 11, day, h, m).toISOString();
+const caps = { choosesModel: false, tools: true, images: false, reasoning: false };
+
+const agents: AgentDescriptor[] = [
+  { id: "native", name: "Assistant", kind: "native", description: "", caps: { ...caps, choosesModel: true }, status: "ready", delegatable: true },
+  { id: "claude-code", name: "Your Claude Code", kind: "acp", description: "", caps, status: "ready", delegatable: true },
+  // Signs in with a Google account: never listed, even with its switch on (rule 9).
+  { id: "gemini", name: "Your Gemini CLI", kind: "acp", description: "", caps, status: "ready", delegatable: true, googleLogin: true },
+  { id: "codex", name: "Your Codex", kind: "acp", description: "", caps, status: "ready", delegatable: false },
+  { id: "off", name: "Turned off", kind: "acp", description: "", caps, status: "unavailable", delegatable: true, enabled: false },
+] as AgentDescriptor[];
+
+const accounts: ProviderAccount[] = [{ id: "acc-1", kind: "anthropic", label: "My key", credential: "keychain" } as ProviderAccount];
+const checks: CheckDef[] = [
+  { id: "sheets", name: "Sheet numbers", enabled: true, kind: "revit_naming", target: "sheets", field: "number", pattern: "^A\\d{3}$", scope: "document" },
+  { id: "warn", name: "No new warnings", enabled: false, kind: "revit_warnings", maxNew: 0 },
+];
+
+const schedule: Schedule = {
+  id: "sch_01", projectId: "p1", title: "Nightly model check", enabled: true,
+  when: { kind: "daily", time: "02:00", days: [1, 2, 3, 4, 5] },
+  target: { kind: "model", host: "revit", document: "Tower.rvt" },
+  checks: ["sheets"],
+  agent: { agentId: "native", accountId: "acc-1", model: "listed-model", prompt: "Review doors" },
+  limits: { maxTokens: 200_000, maxMinutes: 30, maxQuestionsPerRun: 10 },
+  catchUp: "once", conversationId: "c1",
+  createdBy: { kind: "user", id: "local" }, createdAt: iso(1), updatedAt: iso(1),
+};
+
+const q = (id: string, patch: Partial<Question> = {}): Question => ({
+  id, source: { scheduleId: "sch_01", scheduleRunId: "r1", conversationId: "c1", checkId: "sheets" },
+  key: "a".repeat(64), text: "Sheet numbers: 3 of 40 fail in Tower.rvt", seen: 1, state: "open", expiresAt: iso(2, 0, 15),
+  choices: [
+    { id: "fix", label: "Open a chat to fix", followUp: "Fix the failures" },
+    { id: "mute", label: "Ignore for 7 days", mute: { days: 7 } },
+    { id: "ok", label: "Not a problem" },
+  ],
+  objects: { host: "revit", document: "Tower.rvt", ids: [101, "102", "x"] },
+  createdAt: iso(2), updatedAt: iso(2), ...patch,
+});
+
+describe("the schedule editor", () => {
+  it("lists only agents that may run unattended: never a Google-login agent", () => {
+    expect(scheduleAgents(agents).map((a) => a.id)).toEqual(["native", "claude-code"]);
+    const html = renderToStaticMarkup(<ScheduleEditorView draft={{ ...emptyDraft(), agentOn: true }} checks={checks} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+    expect(html).toContain(">Assistant</option>");
+    expect(html).toContain(">Your Claude Code</option>");
+    expect(html).not.toContain("Gemini");
+    expect(html).not.toContain("Your Codex");
+    // The assistant picks its model from the provider's list; nothing is hard-coded.
+    expect(html).toContain(">My key</option>");
+    expect(html).toContain("Pick a provider first");
+  });
+
+  it("shows a saved agent that is no longer allowed as not allowed, with a warning", () => {
+    const html = renderToStaticMarkup(<ScheduleEditorView draft={{ ...emptyDraft(), agentOn: true, agentId: "gemini" }} agents={agents} accounts={[]} onChange={() => {}} onSave={() => {}} />);
+    expect(html).toContain("Your Gemini CLI (not allowed)");
+    expect(html).toContain("cannot run on a schedule");
+  });
+
+  it("lists the provider's models and keeps a saved model that is gone", () => {
+    const draft = { ...draftOf(schedule), model: "gone-model" };
+    const html = renderToStaticMarkup(<ScheduleEditorView draft={draft} agents={agents} accounts={accounts} models={[{ id: "listed-model", displayName: "Listed", caps: {} } as never]} onChange={() => {}} onSave={() => {}} />);
+    expect(html).toContain(">Listed</option>");
+    expect(html).toContain("gone-model (no longer listed)");
+  });
+
+  it("says schedules run only while the app runs, and shows the picked checks", () => {
+    const html = renderToStaticMarkup(<ScheduleEditorView draft={draftOf(schedule)} checks={checks} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+    expect(html).toContain("Schedules run only while T3Lab Harness runs (in the tray).");
+    expect(html).toContain("Sheet numbers");
+    expect(html).toContain("(off in the project)");
+    expect(html).toContain('value="Tower.rvt"');
+    expect(html).toContain("Save schedule");
+    expect(html).toContain('aria-pressed="true">Mon<');
+    expect(html).toContain('aria-pressed="false">Sat<');
+  });
+
+  it("turns a draft into the input of schedules.set and back", () => {
+    const r = inputOf(draftOf(schedule), "p1", { choosesModel: true });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const { createdBy: _c, createdAt: _a, updatedAt: _u, conversationId: _v, ...want } = schedule;
+    expect(r.input).toEqual(want);
+    // An external agent sends no model.
+    const ext = inputOf({ ...draftOf(schedule), agentId: "claude-code" }, "p1", { choosesModel: false });
+    expect(ext.ok && ext.input.agent).toEqual({ agentId: "claude-code", prompt: "Review doors" });
+  });
+
+  it("refuses an incomplete draft with the field and a message", () => {
+    const base = { ...emptyDraft(), title: "x" };
+    const cases: [Partial<typeof base>, string][] = [
+      [{ title: " " }, "title"],
+      [{ days: [] }, "days"],
+      [{ whenKind: "every", hours: "25" }, "hours"],
+      [{ checksMode: "some", checkIds: [] }, "checkIds"],
+      [{ checksMode: "none" }, "checksMode"],
+      [{ agentOn: true, prompt: "check" }, "model"],
+      [{ agentOn: true, accountId: "a", model: "m", prompt: "" }, "prompt"],
+      [{ maxQuestionsPerRun: "11" }, "maxQuestionsPerRun"],
+      [{ maxCost: "-1" }, "maxCost"],
+    ];
+    for (const [patch, field] of cases) {
+      const r = inputOf({ ...base, ...patch }, "p1", { choosesModel: true });
+      expect(r.ok ? "ok" : r.field, JSON.stringify(patch)).toBe(field);
+    }
+    expect(inputOf({ ...base, whenKind: "every", hours: "6" }, "p1").ok).toBe(true);
+  });
+});
+
+describe("the schedule list and runs", () => {
+  it("names the when in words", () => {
+    expect(whenLine(schedule.when)).toBe("Daily at 02:00, Mon–Fri");
+    expect(whenLine({ kind: "daily", time: "07:30", days: [1, 3] })).toBe("Daily at 07:30, Mon, Wed");
+    expect(whenLine({ kind: "daily", time: "07:30", days: [1, 2, 3, 4, 5, 6, 7] })).toBe("Daily at 07:30");
+    expect(whenLine({ kind: "every", hours: 4 })).toBe("Every 4 h");
+  });
+
+  it("shows Needs you with its count and the project's schedules", () => {
+    const html = renderToStaticMarkup(<ScheduleList schedules={[schedule, { ...schedule, id: "sch_02", title: "Folder files", enabled: false }]} selected="needs" openCount={3} onSelect={() => {}} />);
+    expect(html).toContain("Needs you");
+    expect(html).toContain('aria-label="3 open questions">3<');
+    expect(html).toContain("Nightly model check");
+    expect(html).toContain("t3-status--ring\">Off<");
+  });
+
+  it("lists recent runs with their result or skip reason", () => {
+    const runs: ScheduleRun[] = [
+      { id: "r2", scheduleId: "sch_01", dueAt: iso(2), state: "done", checks: { passed: 4, failed: 1, errors: 0 }, questions: ["q_1", "q_2"], usage: { tokens: 41_200, ms: 95_000 } },
+      { id: "r1", scheduleId: "sch_01", dueAt: iso(2, 0, 7), state: "skipped", skipReason: "host_not_running", questions: [] },
+    ];
+    expect(runResult(runs[0]!)).toBe("1 of 5 checks failed, 2 questions, 41,200 tokens");
+    const html = renderToStaticMarkup(<ScheduleRunsView runs={runs} now={NOW} />);
+    expect(html).toContain("02:00");
+    expect(html).toContain("7/12 02:00");
+    expect(html).toContain("the program was not running");
+    expect(html).toContain(fmtDuration(95_000));
+    expect(renderToStaticMarkup(<ScheduleRunsView runs={[]} />)).toContain("No runs yet.");
+  });
+});
+
+describe("the Needs you list", () => {
+  it("shows an open question with its choices, note, Open chat, Select in Revit, mute and dismiss", () => {
+    const html = renderToStaticMarkup(<QuestionCard q={q("q_1", { seen: 3 })} now={NOW} />);
+    expect(html).toContain("Sheet numbers: 3 of 40 fail in Tower.rvt");
+    expect(html).toContain("Open a chat to fix");
+    expect(html).toContain('title="Opens a chat run with this task"');
+    expect(html).toContain('title="Not asked again for 7 days"');
+    expect(html).toContain("Not a problem");
+    expect(html).toContain("Note for the answer (optional)");
+    expect(html).toContain("Open chat");
+    expect(html).toContain("Select in Revit");
+    expect(html).toContain(">Mute<");
+    expect(html).toContain(">Dismiss<");
+    expect(html).toContain("Found in 3 runs");
+    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>[^<]*Not a problem/);
+    expect(revitIds(q("q_1"))).toEqual([101, 102]);
+  });
+
+  it("after an answer shows who chose what, and the follow-up run", () => {
+    const answered = q("q_2", { state: "answered", answer: { choiceId: "fix", note: "Level 3 only", answeredBy: { kind: "user", id: "local", label: "thanh", windowsUser: "thanh" }, answeredAt: iso(8, 15) } });
+    expect(closedLine(answered, NOW)).toBe("Open a chat to fix, answered by thanh at 08:15");
+    const html = renderToStaticMarkup(<QuestionCard q={answered} now={NOW} ui={{ followUp: { conversationId: "c1", runId: "run1" } }} />);
+    expect(html).toContain("answered by thanh at 08:15");
+    expect(html).toContain("Note: Level 3 only");
+    expect(html).toContain("A chat run started with this answer.");
+    // A closed question has no choices left.
+    expect(html).not.toContain(">Not a problem<");
+  });
+
+  it("shows expired and muted questions as closed", () => {
+    const expired = q("q_3", { state: "expired", expiresAt: iso(2, 0, 7) });
+    const muted = q("q_4", { state: "dismissed", dismissed: { by: { kind: "user", id: "device:1", label: "Phone", device: "Thanh's phone" }, at: iso(7), mutedUntil: iso(7, 0, 15) } });
+    const dismissed = q("q_5", { state: "dismissed", dismissed: { by: { kind: "user", id: "local", label: "You" }, at: iso(7) } });
+    expect(closedLine(expired, NOW)).toBe("Expired 7/12 02:00 without an answer");
+    expect(closedLine(muted, NOW)).toBe("Muted by Thanh's phone until 15/12 07:00");
+    expect(closedLine(dismissed, NOW)).toBe("Dismissed by You at 07:00");
+    const html = renderToStaticMarkup(<NeedsYouView groups={groupQuestions([expired, muted], [schedule])} show="closed" counts={{ open: 0, closed: 2 }} now={NOW} onShow={() => {}} />);
+    expect(html).toContain("Nightly model check");
+    expect(html).toContain("Expired 7/12 02:00 without an answer");
+    expect(html).toContain("Muted by Thanh&#x27;s phone until 15/12 07:00");
+    expect(html).not.toContain(">Dismiss<");
+  });
+
+  it("groups by schedule, newest first, and says when nothing needs you", () => {
+    const groups = groupQuestions([q("q_a", { createdAt: iso(1) }), q("q_b", { createdAt: iso(3) }), q("q_c", { source: { scheduleId: "sch_09", scheduleRunId: "r", conversationId: "c9" } })], [schedule]);
+    expect(groups.map((g) => g.title)).toEqual(["Nightly model check", "Deleted schedule"]);
+    expect(groups[0]!.questions.map((x) => x.id)).toEqual(["q_b", "q_a"]);
+    const empty = renderToStaticMarkup(<NeedsYouView groups={[]} show="open" counts={{ open: 0, closed: 0 }} onShow={() => {}} />);
+    expect(empty).toContain("Nothing needs you.");
+  });
+
+  it("names the project of a schedule from another project", () => {
+    const html = renderToStaticMarkup(<NeedsYouView groups={groupQuestions([q("q_1")], [schedule])} show="open" counts={{ open: 1, closed: 0 }} projects={{ p1: "Tower A" }} currentProjectId="p2" onShow={() => {}} />);
+    expect(html).toContain("in Tower A");
+  });
+});
+
+describe("in Vietnamese", () => {
+  it("the editor and a question card use the glossary terms", async () => {
+    await setLanguagePref("vi", { remember: false });
+    try {
+      const editor = renderToStaticMarkup(<ScheduleEditorView draft={{ ...draftOf(schedule), agentId: "claude-code" }} checks={checks} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+      for (const s of ["Lịch chỉ chạy khi T3Lab Harness đang chạy", "Bước agent", "Lưu lịch", ">T2<", "Có thể được giao việc"]) expect(editor).toContain(s);
+      expect(whenLine(schedule.when)).toBe("Hằng ngày lúc 02:00, T2–T6");
+      const card = renderToStaticMarkup(<QuestionCard q={q("q_1")} now={NOW} />);
+      for (const s of ["Mở chat", "Chọn trong Revit", "Tạm ẩn", "Bỏ qua"]) expect(card).toContain(s);
+      expect(card).not.toContain("Open chat");
+    } finally {
+      await setLanguagePref("en", { remember: false });
+    }
+  });
+});
