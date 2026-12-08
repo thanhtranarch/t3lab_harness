@@ -56,6 +56,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#101](https://github.com/thanhtranarch/t3lab_harness/pull/101) | T12 | Revit review before apply by capability, using the R01 snapshot; stale and unsupported cases handled. |
 | [#102](https://github.com/thanhtranarch/t3lab_harness/pull/102) | T22, T23, T24 | Teams posting: Adaptive Card builder, webhook sender with keychain URL and rate limits, Connections and Post dialog. |
 | [#103](https://github.com/thanhtranarch/t3lab_harness/pull/103) | W06 | Web connector listener (loopback, limits, OAuth routes) and stateless MCP endpoint through the Runner. |
+| [#104](https://github.com/thanhtranarch/t3lab_harness/pull/104) | A08 | ArtifactFrame component, off-by-default scripts switch with warning, best-effort WebRTC guard. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
