@@ -165,10 +165,10 @@ feature work, opus/fable = design-heavy.
 | N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | 🟡 building (N04a–N04e) | see N04a… | [N](n-agent-teams.md) |
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🔵 in working branch | `claude/n-plan` | [N](n-agent-teams.md) |
 | N01a | Contract for all of N: protocol types, scopes, events, policy fields, RPC stubs, marked i18n/CSS sections | 4 | opus | — | 🔵 in working branch | `claude/n01a-contract` | [NP](n-agent-teams-plan.md) |
-| N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🟡 agent running | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
+| N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
 | N01c | Builder → Team tab (list, map, member form, template dialog) | 4 | sonnet | N01a | 🟡 agent running | `claude/n01c-team-tab` | [NP](n-agent-teams-plan.md) |
 | N01d | Docs for N01 | 4 | haiku | N01b, N01c | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | 🟡 agent running | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
 | N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | ⬜ | — | [NP](n-agent-teams-plan.md) |

@@ -108,6 +108,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N04a | Shared chat subscription `CoreClient.watchChat` (counted per chat, per-watcher seq dedupe); phone chat pane uses it | `claude/n04a-watchchat` → working branch | 2026-12-08 |
 | N01a | Agent-teams contract: protocol types and schemas (`agentTeams.ts`, `planner.ts`), events, device scopes, policy fields `agentTeams` / `agentTeamMaxParallel` (TS + Rust), RPC stubs, marked i18n/CSS sections | `claude/n01a-contract` → working branch | 2026-12-08 |
 | N04b | Grid rail view: 2/4/6 panes of live chats, focus keys, approvals strip per pane, layout saved per project | `claude/n04b-grid` → working branch | 2026-12-08 |
+| N01b | Team store (`agent-teams.json`), `AgentTeamService` validation and live member info, BIM coordination template (five presets + team), `agentTeams.*` RPC with policy gate and trimmed device list | `claude/n01b-store` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
