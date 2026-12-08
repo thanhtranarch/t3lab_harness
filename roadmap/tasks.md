@@ -177,8 +177,8 @@ feature work, opus/fable = design-heavy.
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🔵 in working branch (PR #118) | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
 | N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | 🔵 in working branch (PR #118) | `claude/n03b` | [NP](n-agent-teams-plan.md) |
 | N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | 🔵 in working branch (PR #118) | `claude/n03c` | [NP](n-agent-teams-plan.md) |
-| N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N03e | Docs for N03 | 4 | haiku | N03c | 🟡 agent running | `claude/n03e-docs` | [NP](n-agent-teams-plan.md) |
+| N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | 🔵 in working branch (PR #118) | `claude/n03d` | [NP](n-agent-teams-plan.md) |
+| N03e | Docs for N03 | 4 | haiku | N03c | 🔵 in working branch (PR #118) | `claude/n03e-docs` | [NP](n-agent-teams-plan.md) |
 | N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | ✅ main (#117) | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
 | N04b | Grid view on the desktop | 4 | sonnet | N04a | ✖ dropped (QN15: owner removed Grid); reverted from the working branch | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
 | N04c | Phone and tablet team view (team list, member chats one at a time; no grid) | 4 | sonnet | N04a, N02c, U08 | 🔵 in working branch (PR #118) | `claude/n04c-phone-team` | [NP](n-agent-teams-plan.md) |
@@ -199,7 +199,7 @@ feature work, opus/fable = design-heavy.
 | O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
 | O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
-| O15 | Docs for O | 4 | haiku | each task | ⬜ | — | [O](o-rust-perf.md) |
+| O15 | Docs for O | 4 | haiku | each task | 🔵 in working branch (PR #118) | `claude/o15-docs` | [O](o-rust-perf.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

@@ -134,6 +134,9 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N03c | Planner UI: New chat ▾ → Plan with a team and `/plan`, banner, proposal card (Accept, existing team, Revise), progress card with the six controls per the state table, lock text in the team chat, Inbox kind Plans, phone plan cards in the team view slot | `claude/n03c` → working branch | 2026-12-08 |
 | O02+ | Paging follow-up: first page pins events of unfinished runs; load older keeps streaming text; Hub child chats stay unpaged (summaries need whole chats) | `claude/o02b` → working branch | 2026-12-08 |
 | O07 | Knowledge index: one transaction per batch, faster `fold`, files read four at a time, unchanged chunks keep their vectors (a one-line change embeds 1 chunk); ONNX threads = half the physical cores, 1–4, env overrides. Keyword index of 86 MB: 14.3 → 5.7–6.4 s (quiet), CPU 8.3 → 5.5 s | `claude/o07-perf` → working branch | 2026-12-08 |
+| N03e | Planner docs (user guide, architecture, IT policy); the agentTeams policy now also refuses runs in a planning chat | `claude/n03e-docs` → working branch | 2026-12-08 |
+| N03d | Team scenario test over the socket on the mock (template team, subagents, approval, lead change, plan propose/accept/run); `record-demo.mjs --teams`; demo fixture gains one team, one team chat and one finished plan | `claude/n03d` → working branch | 2026-12-08 |
+| O15 | Performance docs: native parts and why, event paging, storage speed, large MCP results, knowledge index speed, cache folders and thread env vars; CHANGELOG | `claude/o15-docs` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
