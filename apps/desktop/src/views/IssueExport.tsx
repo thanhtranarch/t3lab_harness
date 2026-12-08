@@ -22,6 +22,7 @@ const FORMATS: { id: ReportFormat; label: string; title: MessageKey }[] = [
   { id: "csv", label: "CSV", title: "issues.csvTitle" },
   { id: "pdf", label: "PDF", title: "issues.pdfTitle" },
   { id: "bcf", label: "BCF", title: "issues.bcfTitle" },
+  { id: "xlsx", label: "XLSX", title: "issues.xlsxTitle" },
 ];
 
 export interface ExportButtonsViewProps {
@@ -32,7 +33,7 @@ export interface ExportButtonsViewProps {
   onExport: (f: ReportFormat) => void;
 }
 
-/** "Export issues: CSV PDF BCF" — quiet buttons; the view's primary action stays Apply. */
+/** "Export issues: CSV PDF BCF XLSX" — quiet buttons; the view's primary action stays Apply. */
 export function ExportButtonsView({ label: labelProp, busy, note, error, onExport }: ExportButtonsViewProps) {
   const t = useT();
   const label = labelProp ?? t("summary.exportIssues");

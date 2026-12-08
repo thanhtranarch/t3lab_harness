@@ -42,7 +42,7 @@ export interface IssueReport {
   issues: IssueRow[];
 }
 
-export type ReportFormat = "csv" | "pdf" | "bcf";
+export type ReportFormat = "csv" | "pdf" | "bcf" | "xlsx";
 export const ReportSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("changeset"), id: z.string().min(1).max(100) }),
   z.object({ kind: z.literal("batch"), id: z.string().min(1).max(100) }),
@@ -85,8 +85,8 @@ export interface ReportFile {
   issues: number;
 }
 
-export const REPORT_MIME: Record<ReportFormat, string> = { csv: "text/csv;charset=utf-8", pdf: "application/pdf", bcf: "application/octet-stream" };
-export const REPORT_EXT: Record<ReportFormat, string> = { csv: "csv", pdf: "pdf", bcf: "bcfzip" };
+export const REPORT_MIME: Record<ReportFormat, string> = { csv: "text/csv;charset=utf-8", pdf: "application/pdf", bcf: "application/octet-stream", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+export const REPORT_EXT: Record<ReportFormat, string> = { csv: "csv", pdf: "pdf", bcf: "bcfzip", xlsx: "xlsx" };
 
 /** Issues of check results: one per failure, or one per failed check without element rows. */
 export function checkIssues(results: readonly CheckResult[], where?: string): IssueRow[] {
@@ -187,6 +187,21 @@ const csvCell = (v: unknown): string => {
 };
 
 export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description"] as const;
+
+/** One row of the Issues sheet of an xlsx report: the CSV columns, with numbers kept as numbers. */
+export function issueSheetRow(i: IssueRow, n: number): (string | number | null)[] {
+  return [n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? null, i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? null, i.description];
+}
+
+/** Counts of the Summary sheet: by status, then by discipline (the row's category or label; "(none)" when empty), in the order first met. */
+export function issueSummaryCounts(r: IssueReport): { status: [string, number][]; discipline: [string, number][] } {
+  const count = (key: (i: IssueRow) => string) => {
+    const m = new Map<string, number>();
+    for (const i of r.issues) m.set(key(i), (m.get(key(i)) ?? 0) + 1);
+    return [...m];
+  };
+  return { status: count((i) => i.status), discipline: count((i) => i.category?.trim() || "(none)") };
+}
 
 /** The issue list as CSV (UTF-8 with a BOM so Excel reads Vietnamese text, CRLF lines). */
 export function issuesCsv(r: IssueReport): string {

@@ -13,6 +13,7 @@ import { guidFrom } from "../src/reports/bcf.js";
 import { issuesPdf, wrap } from "../src/reports/pdf.js";
 import { readPdfText } from "../src/drawings/pdf.js";
 import { ReportService } from "../src/reports/reports.js";
+import { readXlsx } from "../src/knowledge/office.js";
 import { IssueStore } from "../src/issues/store.js";
 import { readZip } from "../src/reports/zip.js";
 
@@ -192,7 +193,7 @@ function sequence(el: X, order: [string, number, number][]) {
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INF = 1e9;
 
-describe("issue report export (CSV / PDF / BCF 2.1)", () => {
+describe("issue report export (CSV / PDF / BCF 2.1 / XLSX)", () => {
   it("IFC GUIDs: compress / expand and Revit's UniqueId rule", () => {
     expect(compressGuid("00000000-0000-0000-0000-000000000000")).toBe("0000000000000000000000");
     expect(compressGuid("ffffffffffffffffffffffffffffffff")).toBe("3$$$$$$$$$$$$$$$$$$$$$");
@@ -284,6 +285,28 @@ describe("issue report export (CSV / PDF / BCF 2.1)", () => {
     // 1001 (from its UniqueId) and 1002 (IfcGUID parameter).
     expect(withIfc).toBe(2);
     expect(guidFrom("a")).toBe(guidFrom("a"));
+  });
+
+  it("xlsx: sheet Issues with the CSV columns and sheet Summary with counts by status and discipline", () => {
+    const issues = new IssueStore(null);
+    const base = { description: "d", priority: "normal" as const, elements: [{ elementId: 5, file: "A.rvt" }], source: { kind: "manual" as const }, createdBy: "You" };
+    issues.add("p1", [
+      { ...base, title: "One", status: "open", labels: ["Architecture"] },
+      { ...base, title: "=Two", status: "open", labels: ["MEP"] },
+      { ...base, title: "Three", status: "closed", labels: ["MEP"] },
+    ]);
+    const reports = new ReportService({ dir: null, issues });
+    const f = reports.export({ kind: "issues", id: "p1" }, "xlsx");
+    expect(f).toMatchObject({ mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", issues: 3 });
+    expect(f.name.endsWith(".xlsx")).toBe(true);
+    const book = readXlsx(Buffer.from(f.base64, "base64"));
+    expect(book.map((s) => s.name)).toEqual(["Issues", "Summary"]);
+    const grid = (i: number) => book[i]!.rows.map((r) => r.cells);
+    expect(grid(0)[0]).toEqual(["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description"]);
+    expect(grid(0)).toHaveLength(4);
+    expect(grid(0)[2]!.slice(0, 9)).toEqual(["2", "=Two", "Open", "Issue", "A.rvt", "5", "", "", "MEP"]);
+    const summary = grid(1).map((r) => r.join("|"));
+    expect(summary).toEqual(expect.arrayContaining(["All issues|3", "Open|2", "Closed|1", "Architecture|1", "MEP|2"]));
   });
 
   it("check results only, a batch report, and a set without checks", async () => {

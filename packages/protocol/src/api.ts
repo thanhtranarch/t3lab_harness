@@ -216,7 +216,7 @@ export const RequestSchemas = {
   /** Saves a project's checks. UI token only. */
   "checks.set": z.object({ projectId: z.string().min(1).max(100), checks: ChecksSchema }),
   /** Issue report of a change set, a batch or a set's check results as CSV, PDF or BCF 2.1. Also for a device with the read scope. */
-  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf"]) }),
+  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf", "xlsx"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
   /** The per-agent switch. Turning an agent on needs acceptNotice the first time. UI only. */

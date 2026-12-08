@@ -5,12 +5,13 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { batchIssues, changeSetIssues, projectIssueRows, checkIssues, issuesCsv, REPORT_EXT, REPORT_MIME, revitDocumentName, type IssueReport, type ReportFile, type ReportFormat, type ReportSource } from "@t3lab/protocol";
+import { batchIssues, changeSetIssues, projectIssueRows, checkIssues, ISSUE_CSV_COLUMNS, issueSheetRow, issueSummaryCounts, issuesCsv, REPORT_EXT, REPORT_MIME, revitDocumentName, type IssueReport, type ReportFile, type ReportFormat, type ReportSource } from "@t3lab/protocol";
 import type { BatchService } from "../batch/batch.js";
 import type { IssueStore } from "../issues/store.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import { issuesBcf } from "./bcf.js";
 import { issuesPdf } from "./pdf.js";
+import { writeXlsx } from "./xlsx.js";
 
 export class ReportError extends Error {
   constructor(readonly code: "not_found" | "bad_request", message: string) {
@@ -27,6 +28,24 @@ export interface ReportServiceOptions {
   issues?: IssueStore;
   /** The author name in BCF topics and the PDF. */
   author?: string;
+}
+
+/** Sheet "Issues" (the CSV columns) and sheet "Summary" (counts by status and by discipline). */
+function issuesXlsx(r: IssueReport): Buffer {
+  const { status, discipline } = issueSummaryCounts(r);
+  const summary: (string | number | null)[][] = [
+    ["All issues", r.issues.length],
+    [],
+    ["By status", null],
+    ...status.map(([k, n]): (string | number)[] => [k, n]),
+    [],
+    ["By discipline", null],
+    ...discipline.map(([k, n]): (string | number)[] => [k, n]),
+  ];
+  return writeXlsx([
+    { name: "Issues", header: [...ISSUE_CSV_COLUMNS], rows: r.issues.map(issueSheetRow), widths: [5, 40, 9, 9, 24, 11, 24, 24, 16, 24, 24, 7, 60] },
+    { name: "Summary", header: ["Summary", "Count"], rows: summary, widths: [28, 10] },
+  ]);
 }
 
 const safeName = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "report";
@@ -69,7 +88,7 @@ export class ReportService {
 
   export(source: ReportSource, format: ReportFormat): ReportFile {
     const r = this.build(source);
-    const data = format === "csv" ? Buffer.from(issuesCsv(r), "utf8") : format === "pdf" ? issuesPdf(r) : issuesBcf(r);
+    const data = format === "csv" ? Buffer.from(issuesCsv(r), "utf8") : format === "pdf" ? issuesPdf(r) : format === "xlsx" ? issuesXlsx(r) : issuesBcf(r);
     const name = `${safeName(r.title)}-${r.createdAt.slice(0, 10)}.${REPORT_EXT[format]}`;
     let file: string | undefined;
     if (this.o.dir) {

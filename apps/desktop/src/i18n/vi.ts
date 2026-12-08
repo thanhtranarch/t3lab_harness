@@ -687,6 +687,7 @@ export const vi: Catalogue = {
     csvTitle: "Danh sách issue dạng CSV (mở bằng Excel)",
     pdfTitle: "Danh sách issue dạng PDF để gửi cho nhóm",
     bcfTitle: "File BCF 2.1 cho Revit, Navisworks, BIMcollab hoặc Solibri: mỗi issue một topic, kèm đối tượng",
+    xlsxTitle: "Danh sách issue dạng sổ Excel: trang Issues và trang Summary (số lượng theo trạng thái và bộ môn)",
     items: { other: "{count} mục" },
     alsoSaved: "cũng đã lưu thành {file}",
     copyRevitTitle: "Lưu một bản sao của model với các thay đổi này; tài liệu đang mở không thay đổi",

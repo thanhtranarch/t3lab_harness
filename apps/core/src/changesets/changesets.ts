@@ -201,7 +201,7 @@ export class ChangeSets {
     return {
       stage: async (path, text) => {
         const item = await this.stage(conversationId, path, text, from, runId);
-        return `Staged ${item.path} (${text.length} characters, ${item.op === "create" ? "new file" : `+${item.added} −${item.removed} lines`}) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.`;
+        return `Staged ${item.path} (${text.length} ${typeof text === "string" ? "characters" : "bytes"}, ${item.op === "create" ? "new file" : `+${item.added} −${item.removed} lines`}) in this chat's change set. It is not in the project folder yet: the user reviews it and presses Apply or Discard. Reads in this chat already see the staged text.`;
       },
       read: (path) => this.stagedText(conversationId, path),
       paths: () => this.stagedItems(conversationId).map((i) => i.path),
@@ -220,11 +220,11 @@ export class ChangeSets {
   }
 
   /** Puts a file write in the conversation's open change set instead of the project folder. */
-  stage(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  stage(conversationId: string, path: string, text: string | Buffer, from: Actor, runId?: string): Promise<FileChangeItem> {
     return this.serial(conversationId, () => this.stageNow(conversationId, path, text, from, runId));
   }
 
-  private async stageNow(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  private async stageNow(conversationId: string, path: string, text: string | Buffer, from: Actor, runId?: string): Promise<FileChangeItem> {
     const root = this.root(conversationId);
     const file = await insideRootReal(root, path);
     const rel = slash(relative(root, file));
@@ -240,7 +240,8 @@ export class ChangeSets {
       set.items.push(item);
     }
     const before = saved.secrets[item.id]!.before.copied ? this.take(set, item.id, "before") : null;
-    const stats = diffStats(lineDiff(before, text));
+    // Bytes (an .xlsx from excel.export) have no lines to compare.
+    const stats = typeof text === "string" ? diffStats(lineDiff(before, text)) : { added: 0, removed: 0 };
     this.put(set, item.id, "after", text);
     saved.secrets[item.id]!.afterHash = sha(text);
     Object.assign(item, { afterSize: Buffer.byteLength(text), added: stats.added, removed: stats.removed, excluded: false, from, updatedAt: now() });
@@ -254,11 +255,11 @@ export class ChangeSets {
    * `writing`) are saved first, then the file is written, then the item becomes applied. A crash in
    * between is settled when the set is loaded (see `recover`).
    */
-  writeWithUndo(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  writeWithUndo(conversationId: string, path: string, text: string | Buffer, from: Actor, runId?: string): Promise<FileChangeItem> {
     return this.serial(conversationId, () => this.writeWithUndoNow(conversationId, path, text, from, runId));
   }
 
-  private async writeWithUndoNow(conversationId: string, path: string, text: string, from: Actor, runId?: string): Promise<FileChangeItem> {
+  private async writeWithUndoNow(conversationId: string, path: string, text: string | Buffer, from: Actor, runId?: string): Promise<FileChangeItem> {
     const root = this.root(conversationId);
     const file = await insideRootReal(root, path);
     const rel = slash(relative(root, file));
@@ -269,7 +270,7 @@ export class ChangeSets {
     if (snap.copied) this.put(set, id, "before", bytes!);
     this.put(set, id, "after", text);
     saved.secrets[id] = { before: snap, afterHash: sha(text), writing: true };
-    const stats = diffStats(lineDiff(snap.copied ? bytes!.toString("utf8") : null, text));
+    const stats = typeof text === "string" ? diffStats(lineDiff(snap.copied ? bytes!.toString("utf8") : null, text)) : { added: 0, removed: 0 };
     const item: FileChangeItem = {
       id, kind: "file", path: rel, op: snap.exists ? "replace" : "create", mode: "written", status: "pending", excluded: false, from,
       beforeSize: snap.size, afterSize: Buffer.byteLength(text), added: stats.added, removed: stats.removed, updatedAt: now(),
@@ -279,7 +280,7 @@ export class ChangeSets {
     this.save(saved);
     try {
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, text, "utf8");
+      await writeFile(file, text);
     } catch (err) {
       item.status = "failed";
       item.message = errorText(err);
@@ -410,8 +411,9 @@ export class ChangeSets {
     const sec = saved.secrets[item.id]!;
     const beforeBytes = sec.before.copied ? this.takeBytes(saved.set, item.id, "before") : null;
     const before = beforeBytes ? strictText(beforeBytes) : null;
-    const after = this.take(saved.set, item.id, "after");
-    const note = sec.before.exists && !sec.before.copied ? "The old file was too large or not text, so it is not shown." : beforeBytes && before === null ? "The old file is not UTF-8 text, so it is not shown. Undo still restores its exact bytes." : after === null ? "The new text is no longer kept." : undefined;
+    const afterBytes = this.takeBytes(saved.set, item.id, "after");
+    const after = afterBytes ? strictText(afterBytes) : null;
+    const note = afterBytes && after === null ? "The new file is not text (for example an Excel workbook), so it is not shown." : sec.before.exists && !sec.before.copied ? "The old file was too large or not text, so it is not shown." : beforeBytes && before === null ? "The old file is not UTF-8 text, so it is not shown. Undo still restores its exact bytes." : after === null ? "The new text is no longer kept." : undefined;
     return { before, after, ...(note ? { note } : {}) };
   }
 
@@ -458,10 +460,10 @@ export class ChangeSets {
           item.message = snap.exists ? "The file changed on disk after this change was staged, so it was not written. Ask again to stage a new version." : "The file was deleted after this change was staged, so it was not written.";
           continue;
         }
-        const text = this.take(set, item.id, "after");
+        const text = this.takeBytes(set, item.id, "after");
         if (text === null) throw new Error("The staged text is missing.");
         await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, text, "utf8");
+        await writeFile(file, text);
         item.status = "applied";
       } catch (err) {
         item.status = "failed";
@@ -508,10 +510,10 @@ export class ChangeSets {
           item.message = `${item.path} already exists in the copy folder, so it was not overwritten.`;
           continue;
         }
-        const text = this.take(set, item.id, "after");
+        const text = this.takeBytes(set, item.id, "after");
         if (text === null) throw new Error("The staged text is missing.");
         await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, text, "utf8");
+        await writeFile(file, text);
         item.status = "copied";
         copied.push(item.path);
       } catch (err) {
@@ -740,7 +742,8 @@ export class ChangeSets {
     const rel = slash(relative(root, insideRoot(root, path)));
     const set = this.open(conversationId);
     const item = this.stagedItems(conversationId).find((i) => pkey(i.path) === pkey(rel));
-    return set && item ? (this.take(set, item.id, "after") ?? undefined) : undefined;
+    const bytes = set && item ? this.takeBytes(set, item.id, "after") : null;
+    return bytes ? (strictText(bytes) ?? undefined) : undefined;
   }
 
   private root(conversationId: string): string {

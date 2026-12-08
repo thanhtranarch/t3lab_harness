@@ -686,6 +686,7 @@ export const en = {
     csvTitle: "Issue list as CSV (opens in Excel)",
     pdfTitle: "Issue list as a PDF to send to the team",
     bcfTitle: "BCF 2.1 file for Revit, Navisworks, BIMcollab or Solibri: one topic per issue, with the element",
+    xlsxTitle: "Issue list as an Excel workbook: sheet Issues and sheet Summary (counts by status and discipline)",
     items: { one: "{count} item", other: "{count} items" },
     alsoSaved: "also saved as {file}",
     copyRevitTitle: "Save a copy of the model with these changes; the open document stays unchanged",

@@ -72,15 +72,16 @@ const failed: CheckResult = {
 const passed: CheckResult = { checkId: "json", name: "JSON parses", kind: "json_parse", status: "passed", message: "2 files checked", failures: [], failed: 0, checked: 2, ranAt: "2026-11-27T00:00:00Z" };
 
 describe("export buttons and check results", () => {
-  it("CSV, PDF and BCF as quiet buttons, never a second primary", () => {
+  it("CSV, PDF, BCF and XLSX as quiet buttons, never a second primary", () => {
     const html = renderToStaticMarkup(<ExportButtonsView onExport={noop} note="5 items" />);
     expect(html).toContain(">CSV<");
     expect(html).toContain(">PDF<");
     expect(html).toContain(">BCF<");
+    expect(html).toContain(">XLSX<");
     expect(html).not.toContain("t3-btn--primary");
     expect(html).toContain("5 items");
     const busy = renderToStaticMarkup(<ExportButtonsView onExport={noop} busy="pdf" />);
-    expect(busy.match(/disabled=""/g)).toHaveLength(3);
+    expect(busy.match(/disabled=""/g)).toHaveLength(4);
     expect(t(SET_STATE["applied-to-copy"])).toBe("Applied to a copy");
   });
 
