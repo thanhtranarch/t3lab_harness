@@ -1,5 +1,6 @@
 import type { DrawingRef, ImageAttachment, Project } from "@t3lab/protocol";
 import type { DraftAttachment } from "./composer";
+import type { LinkNote, LinkRefusal } from "./promptLink";
 import { createContext, useContext } from "react";
 
 export type View = "chat" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
@@ -11,6 +12,9 @@ export interface Draft {
   /** `@` mentions and files from disk, as chips (step 17). */
   attachments: DraftAttachment[];
 }
+
+/** What the banner of an opened prompt link shows: notes about parts that were ignored, or why the link was refused. */
+export type LinkBanner = { kind: "opened"; agent?: string; notes: LinkNote[] } | { kind: "refused"; reason: LinkRefusal };
 
 export interface SkillDraft {
   projectId: string;
@@ -67,6 +71,9 @@ export interface AppState {
   openDrawing(ref: DrawingRef): void;
   /** Adds an image to the chat draft and shows the chat. */
   attachToChat(image: ImageAttachment, text?: string): void;
+  /** Set while the draft in the new chat came from a `t3lab://` link (F04): the banner above the composer. */
+  linkBanner: LinkBanner | undefined;
+  dismissLinkBanner(): void;
 }
 
 export const AppStateContext = createContext<AppState | null>(null);

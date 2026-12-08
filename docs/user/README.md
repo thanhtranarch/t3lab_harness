@@ -16,6 +16,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - Chat and the composer (not written yet)
 - [Permissions and approvals (Ask, Read-only, Auto-approve)](permissions-and-approvals.md)
 - [Change sets: review before anything is written](change-sets.md)
+- [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
 - [Audit log](audit-log.md)
 - Knowledge and memory (not written yet)
 

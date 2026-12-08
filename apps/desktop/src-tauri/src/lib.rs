@@ -8,6 +8,7 @@
 //! tray menu stops the Core with its agents and MCP servers. A Core that exits on its own after it
 //! was ready is restarted (1 s, 3 s, 10 s; at most 3 times in 5 minutes) with the same UI token.
 
+mod links;
 mod core_process;
 mod diagnostics;
 mod secrets;
@@ -370,7 +371,7 @@ fn core_busy(app: &AppHandle) -> Option<bool> {
     }
 }
 
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -437,8 +438,19 @@ fn on_main_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
 pub fn run() {
     diagnostics::install_panic_hook();
     let app = tauri::Builder::default()
+        // First: a second start (a click on a t3lab:// link) hands its arguments to this app and exits.
+        // The link only fills a draft (links.rs); the window comes to the front.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            diagnostics::info("a second start was forwarded to the running app");
+            match links::link_from_args(&args) {
+                Some(link) => links::deliver(app, link),
+                None => show_main_window(app),
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new(), generation: Mutex::new(0), restarts: Mutex::new(Vec::new()) })
         .manage(updates::UpdateState::default())
+        .manage(links::PendingLink::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Folder and file pickers for "Browse…"; the capability allows only `open` (no save, message or ask).
         .plugin(tauri_plugin_dialog::init())
@@ -468,6 +480,32 @@ pub fn run() {
                 std::env::consts::OS
             ));
             core_process::migrate_old_data_dir(&handle);
+
+            // Prompt links (F04). Started by a link: Windows and Linux pass it as an argument, macOS
+            // as an open-URL event. A development build registers the scheme itself; installers do
+            // it from tauri.conf.json (plugins.deep-link).
+            if let Some(link) = links::link_from_args(&std::env::args().collect::<Vec<_>>()) {
+                if let Ok(mut slot) = app.state::<links::PendingLink>().0.lock() {
+                    *slot = Some(link);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let h = handle.clone();
+                app.deep_link().on_open_url(move |event| {
+                    if let Some(link) = event.urls().iter().find_map(|u| links::accept(u.as_str())) {
+                        links::deliver(&h, link);
+                    }
+                });
+            }
+            #[cfg(all(debug_assertions, any(target_os = "linux", windows)))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(e) = app.deep_link().register_all() {
+                    diagnostics::warn(&format!("could not register the t3lab:// scheme: {e}"));
+                }
+            }
 
             // The window is built here, not from the config, so DevTools can follow the setting.
             let env = diagnostics::devtools_env(std::env::var("T3_DEVTOOLS").ok().as_deref());
@@ -500,6 +538,7 @@ pub fn run() {
             core_endpoint,
             core_status,
             core_restart,
+            links::link_take_pending,
             secret_set,
             secret_exists,
             secret_delete,
@@ -588,6 +627,16 @@ mod tests {
         let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
         assert!(perms.contains(&"dialog:allow-open"), "{perms:?}");
         assert!(!perms.iter().any(|p| *p == "dialog:default" || *p == "dialog:allow-save"), "{perms:?}");
+    }
+
+    /// Prompt links (F04): the installers register `t3lab://`, and the UI may not call the deep-link
+    /// plugin (the shell hands links over through its own command and event).
+    #[test]
+    fn the_installers_register_the_t3lab_scheme_and_the_ui_gets_no_deep_link_permission() {
+        assert_eq!(config()["plugins"]["deep-link"]["desktop"]["schemes"], serde_json::json!(["t3lab"]));
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert!(!perms.iter().any(|p| p.starts_with("deep-link")), "{perms:?}");
     }
 
     #[test]
