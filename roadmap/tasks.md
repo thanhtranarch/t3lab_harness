@@ -130,7 +130,7 @@ feature work, opus/fable = design-heavy.
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ✖ merged into D14 | — | [G.6](g-deploy.md) |
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | — | 🟢 | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | [G.6](g-deploy.md) |
-| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D14 | ⬜ | — | [G.6](g-deploy.md) |
+| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D14 | ⏸ D14 | — | [G.6](g-deploy.md) |
 | D11 | Spike: MSIX by hand on Windows 11 (app, Core, add-in install options, loopback, side by side with NSIS); go or no-go in G.8.8 | 2 | owner | D09 | ⏸ owner Windows PC with Revit | — | [G.8](g-deploy.md) |
 | D12 | `scripts/build-msix.ps1`, `AppxManifest.xml` template, Store Tauri config, version rule (QD9) | 2 | sonnet | D11 = go | ⏸ D11 | — | [G.8](g-deploy.md) |
 | D13 | Packaged build: detection, updater off, data folder outside AppData, chosen add-in install path | 2 | sonnet | D11 = go | ⏸ D11 | — | [G.8](g-deploy.md) |
