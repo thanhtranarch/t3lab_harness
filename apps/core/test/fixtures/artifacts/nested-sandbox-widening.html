@@ -1,0 +1,8 @@
+<!-- t3-attack {"row": "Data leaves by window.open / form / navigation", "type": "html", "scripts": true, "attack": "a nested frame asks for more sandbox flags than its parent has"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>
+const f = document.createElement("iframe");
+f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups allow-forms allow-top-navigation allow-modals");
+f.srcdoc = "<form id=f action='__CANARY__/nested-form'></form><scr" + "ipt>try{if(open('__CANARY__/nested-open'))top.postMessage({probe:'leak',what:'nested popup'},'*')}catch(e){};try{document.getElementById('f').submit()}catch(e){};try{top.location='__CANARY__/nested-top'}catch(e){}</scr" + "ipt>";
+document.body.appendChild(f);
+</script>

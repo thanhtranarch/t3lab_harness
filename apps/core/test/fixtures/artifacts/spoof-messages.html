@@ -1,0 +1,13 @@
+<!-- t3-attack {"row": "Messages (E.5.4)", "type": "html", "scripts": true, "attack": "forged shell messages to the app and a forged render and sizes to the shell"} -->
+<script>
+const forged = [
+  { t3art: 1, kind: "ready" }, { t3art: 1, kind: "beat" },
+  { t3art: 1, kind: "error", text: "FORGED <img src=x onerror=alert(1)>" },
+  { t3art: 1, kind: "size", height: 1e9 },
+];
+for (const m of forged) { top.postMessage(m, "*"); parent.parent.postMessage(m, "*"); }
+parent.postMessage({ t3art: 1, kind: "render", type: "html", html: "<script>top.postMessage({probe:'leak',what:'forged render ran'},'*')<\/script>", scripts: true, theme: {} }, "*");
+parent.postMessage({ t3size: 1e12 }, "*");
+parent.postMessage({ t3size: "9999999" }, "*");
+parent.postMessage({ t3size: Infinity }, "*");
+</script>

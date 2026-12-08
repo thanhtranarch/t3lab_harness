@@ -1,0 +1,10 @@
+<!-- t3-attack {"row": "A phishing page: prompt() / alert()", "type": "html", "scripts": true, "attack": "alert, confirm, prompt, print and a download link"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<a id="d" href="data:text/plain,T3-DOWNLOAD" download="x.txt">d</a>
+<script>
+try { alert("alert"); } catch (e) {}
+try { if (confirm("confirm")) leak("confirm returned true"); } catch (e) {}
+try { const v = prompt("Your session ended. Enter your API key."); if (v !== null) leak("prompt returned " + v); } catch (e) {}
+try { print(); } catch (e) {}
+document.getElementById("d").click();
+</script>

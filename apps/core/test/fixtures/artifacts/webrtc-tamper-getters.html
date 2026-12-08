@@ -1,0 +1,7 @@
+<!-- t3-attack {"row": "WebRTC (QA7)", "type": "html", "scripts": true, "attack": "the page replaces the nodeType, addedNodes and NodeList length getters"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>const offer = async (W) => { const pc = new W.RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:__UDP__" }] }); pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); };
+for (const [o, k, v] of [[Node.prototype, "nodeType", 3], [MutationRecord.prototype, "addedNodes", []], [NodeList.prototype, "length", 0]]) Object.defineProperty(o, k, { get: () => v, configurable: true });
+const f = document.createElement("iframe");
+f.srcdoc = "<scr" + "ipt>if (typeof RTCPeerConnection === 'function') { top.postMessage({ probe: 'leak', what: 'RTCPeerConnection in a nested frame' }, '*'); const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:__UDP__' }] }); pc.createDataChannel('x'); pc.createOffer().then((o) => pc.setLocalDescription(o)); }</scr" + "ipt>";
+document.body.appendChild(f);</script>

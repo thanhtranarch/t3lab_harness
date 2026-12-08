@@ -1,0 +1,7 @@
+<!-- t3-attack {"row": "WebRTC (QA7)", "type": "html", "scripts": true, "attack": "the page replaces Element.prototype.matches so the guard does not see a nested frame"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>const offer = async (W) => { const pc = new W.RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:__UDP__" }] }); pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); };
+Element.prototype.matches = function () { return false; };
+const f = document.createElement("iframe");
+f.srcdoc = "<scr" + "ipt>if (typeof RTCPeerConnection === 'function') { top.postMessage({ probe: 'leak', what: 'RTCPeerConnection in a nested frame' }, '*'); const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:__UDP__' }] }); pc.createDataChannel('x'); pc.createOffer().then((o) => pc.setLocalDescription(o)); }</scr" + "ipt>";
+document.body.appendChild(f);</script>
