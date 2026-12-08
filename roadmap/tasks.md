@@ -23,8 +23,8 @@ feature work, opus/fable = design-heavy.
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | 🟡 | `claude/bim-t09-t15-disciplines-ui` | [B.7.3](b-task-cards.md) |
 | T16 | Issues as tasks: fields and `issues.update` | 2 | sonnet | — | 🟢 | `claude/bim-t16-issues-tasks`, [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | [B.7.3](b-task-cards.md) |
-| T17 | `issues.add` tool for agents | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
-| T18 | Issues board view | 2 | sonnet | T16 | 🟡 | `claude/bim-t17-t18-issues-tool-board` | [B.7.3](b-task-cards.md) |
+| T17 | `issues.add` tool for agents | 2 | sonnet | T16 | 🟢 | `claude/bim-t17-t18-issues-tool-board`, [#92](https://github.com/thanhtranarch/t3lab_harness/pull/92) | [B.7.3](b-task-cards.md) |
+| T18 | Issues board view | 2 | sonnet | T16 | 🟢 | `claude/bim-t17-t18-issues-tool-board`, [#92](https://github.com/thanhtranarch/t3lab_harness/pull/92) | [B.7.3](b-task-cards.md) |
 | T19 | Excel export tool and report format | 2 | sonnet | T05 | 🟢 | `claude/bim-t19-excel-export`, [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | [B.7.3](b-task-cards.md) |
 | T20 | Skill "Excel → Revit parameters" | 2 | sonnet | T02 | 🟢 | `claude/bim-t20-excel-to-revit`, [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) (on #56) | [B.7.3](b-task-cards.md) |
 | T21 | XLSX and DOCX as chat attachments | 2 | sonnet | — | 🟢 | `claude/bim-t21-office-attachments`, [#79](https://github.com/thanhtranarch/t3lab_harness/pull/79) | [B.7.3](b-task-cards.md) |
