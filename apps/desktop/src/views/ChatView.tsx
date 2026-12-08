@@ -279,10 +279,11 @@ export function ChatView() {
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
   const currentRef = useRef(current);
   currentRef.current = current;
+  const liveRef = useRef<ThreadState>(emptyThread);
+  liveRef.current = liveThread;
   const convEventsRef = useRef<BusEvent[]>([]);
   convEventsRef.current = convEvents;
   /** The streaming events since the last stored one: they are put back on top when older events refold the thread. */
-  const tail = useRef<BusEvent[]>([]);
   const olderBusy = useRef(false);
   const keepScroll = useRef<{ height: number; top: number }>();
   const skipBottom = useRef(false);
@@ -915,12 +916,10 @@ export function ChatView() {
     setReplay(null);
     olderBusy.current = false;
     keepScroll.current = undefined;
-    tail.current = [];
     setHasOlder(false);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
-      tail.current = EPHEMERAL_EVENT_TYPES.has(e.type) ? [...tail.current, e] : [];
       if (!EPHEMERAL_EVENT_TYPES.has(e.type)) setConvEvents((x) => (x.some((y) => y.id === e.id) ? x : [...x, e]));
       if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
       if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
@@ -940,7 +939,7 @@ export function ChatView() {
     const box = scroller.current;
     const at = current;
     try {
-      const page = await loadOlderPage(core, at, convEventsRef.current, tail.current);
+      const page = await loadOlderPage(core, at, convEventsRef.current, liveRef.current);
       if (at !== currentRef.current || !page) return;
       keepScroll.current = box ? rememberScroll(box) : undefined;
       convEventsRef.current = page.events;

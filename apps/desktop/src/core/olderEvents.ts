@@ -27,19 +27,31 @@ export function restoreScroll(box: ScrollBox, kept: { height: number; top: numbe
 }
 
 /**
- * Loads the page before `have` and returns the merged list with the thread folded from it. `tail` are the
- * streaming events since the last stored one (a message being written), put back on top. Undefined when
- * there is nothing older.
+ * The refolded thread with the messages being written put back: their text lives only in memory (deltas
+ * are not stored), so the fold of stored events alone would cut them. Each streaming message of `live`
+ * replaces its counterpart, or is added at the end when the fold has none.
+ */
+export function keepStreaming(next: ThreadState, live: ThreadState): ThreadState {
+  const writing = live.messages.filter((m) => m.streaming);
+  if (!writing.length) return next;
+  const ids = new Set(next.messages.map((m) => m.id));
+  const byId = new Map(writing.map((m) => [m.id, m]));
+  return { ...next, messages: [...next.messages.map((m) => byId.get(m.id) ?? m), ...writing.filter((m) => !ids.has(m.id))] };
+}
+
+/**
+ * Loads the page before `have` and returns the merged list with the thread folded from it, keeping the
+ * messages `live` is still writing. Undefined when there is nothing older.
  */
 export async function loadOlderPage(
   core: Pick<CoreClient, "hasOlder" | "loadOlder">,
   conversationId: string,
   have: readonly BusEvent[],
-  tail: readonly BusEvent[] = [],
+  live: ThreadState,
 ): Promise<{ events: BusEvent[]; thread: ThreadState } | undefined> {
   if (!core.hasOlder(conversationId)) return undefined;
   const older = await core.loadOlder(conversationId);
   if (!older.length) return undefined;
   const events = mergeOlderEvents(have, older);
-  return { events, thread: foldEvents(events, tail) };
+  return { events, thread: keepStreaming(foldEvents(events), live) };
 }

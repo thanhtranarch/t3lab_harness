@@ -117,7 +117,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   const scroller = useRef<HTMLDivElement>(null);
   const idRef = useRef(conversationId);
   const stored = useRef<BusEvent[]>([]);
-  const tail = useRef<BusEvent[]>([]);
+  const liveRef = useRef<ThreadState>(emptyThread);
   const olderBusy = useRef(false);
   const keepScroll = useRef<{ height: number; top: number }>();
   const skipBottom = useRef(false);
@@ -140,14 +140,12 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     let off: (() => void) | undefined;
     let live = true;
     stored.current = [];
-    tail.current = [];
     olderBusy.current = false;
     keepScroll.current = undefined;
     setHasOlder(false);
     core.watchChat(conversationId, (e) => {
       setThread((s) => reduceThread(s, e));
-      if (EPHEMERAL_EVENT_TYPES.has(e.type)) tail.current = [...tail.current, e];
-      else (stored.current.push(e), (tail.current = []));
+      if (!EPHEMERAL_EVENT_TYPES.has(e.type)) stored.current.push(e);
       if (FALLBACK_EVENTS.has(e.type)) setFbEvents((l) => (l.some((x) => x.id === e.id) ? l : [...l, e]));
     }).then((stop) => { if (live) (off = stop, setHasOlder(core.hasOlder(conversationId))); else stop(); }, (e: Error) => live && setError(e.message));
     core.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
@@ -187,7 +185,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     setOlderLoading(true);
     const box = scroller.current;
     try {
-      const page = await loadOlderPage(core, conversationId, stored.current, tail.current);
+      const page = await loadOlderPage(core, conversationId, stored.current, liveRef.current);
       if (conversationId !== idRef.current || !page) return;
       stored.current = page.events;
       keepScroll.current = box ? rememberScroll(box) : undefined;
@@ -203,6 +201,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     }
   }, [core, conversationId]);
   idRef.current = conversationId;
+  liveRef.current = thread;
 
   useLayoutEffect(() => {
     const keep = keepScroll.current;

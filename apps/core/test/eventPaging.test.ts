@@ -48,6 +48,26 @@ describe("event pages (O02)", () => {
     expect(seqs(older.events)).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 
+  it("the first page keeps run.started of every run that has not ended, however old", () => {
+    const store = new Store(openDatabase(":memory:"));
+    const bus = new EventBus(store);
+    const chat = store.createConversation("t");
+    const pub = (type: string, runId?: string) => bus.publish({ conversationId: chat.id, ...(runId ? { runId } : {}), type, from, payload: {} } as never);
+    pub("run.started", "done1"); // seq 1: ended below, not pinned
+    pub("run.started", "live1"); // seq 2: still running
+    pub("model.queued", "live1"); // seq 3
+    pub("run.finished", "done1"); // seq 4
+    pub("run.started", "dead1"); // seq 5
+    pub("run.failed", "dead1"); // seq 6
+    for (let i = 0; i < 20; i++) pub("tool.call", "live1");
+    const page = store.eventsPage(chat.id, { limit: 10 });
+    expect(seqs(page.events).slice(0, 2)).toEqual([2, 3]);
+    expect(page.events.slice(2).every((e) => e.seq > 16)).toBe(true);
+    expect(page.beforeSeq).toBe(17); // the cursor is the page proper, pinned events do not move it
+    const older = store.eventsPage(chat.id, { limit: 10, beforeSeq: 17 });
+    expect(seqs(older.events)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  });
+
   it("filters types in SQL and keeps the order", () => {
     const { store, chat } = seed(10, [3, 7]);
     expect(seqs(store.events(chat.id, 0, ["permission.mode"]))).toEqual([3, 7]);
