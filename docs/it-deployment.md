@@ -183,6 +183,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
 | `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, every post is still the user's click after a preview, and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
+| `agentTeams` | `"on"`, `"off"` | Agent teams (Builder → Team). `"off"`: no team can be saved or made from a template (the Core refuses both). On the Team tab, New team, From template…, Save team and Remove team are off and the managed note shows; saved teams stay readable. Team chats and planning with a team, when they come in later releases, stop under this switch too. A broken policy file turns it off. `"on"` is the same as a missing field. See [agent teams](user/agent-teams.md). |
+| `agentTeamMaxParallel` | integer, 1 to 6 | The most members of a team the lead may give work to at the same time. It caps the team's own "Members working at once" setting. Team runs are not in this release yet, so the value is checked and kept but has no effect yet. A missing field means the team's own setting (default 4). |
 
 Example (a design office with local models only):
 
