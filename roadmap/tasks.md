@@ -96,7 +96,7 @@ feature work, opus/fable = design-heavy.
 | A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | 🟢 | `claude/artifacts-a09-panel`, [#109](https://github.com/thanhtranarch/t3lab_harness/pull/109) | [E.8.2](e-artifacts.md) |
 | A10 | Artifacts: thread state and `ChatView` wiring | Now | sonnet | A07, A09 | 🔵 | `claude/artifacts-a10-thread`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); adds `artifact.restore` | [E.8.2](e-artifacts.md) |
 | A11 | Artifacts: Mermaid in the frame | Now | sonnet | A04, A08, QA3 | 🔵 | `claude/artifacts-a11-mermaid`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); mermaid 12.3.0 | [E.8.2](e-artifacts.md) |
-| A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
+| A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | 🔵 | `claude/artifacts-a12-security`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); fixed 2 holes | [E.8.2](e-artifacts.md) |
 | A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A14 | Artifacts: docs sync for phase 1 | Now | haiku | A01–A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A15 | Artifacts: Hub tools for external agents | 2 | sonnet | A06 | 🟢 | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | [E.8.2](e-artifacts.md) |
