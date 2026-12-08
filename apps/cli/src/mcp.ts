@@ -87,9 +87,9 @@ export function runMcp(io: McpIo): Promise<number> {
    * A call to the Core. A lost connection is opened again: when the Core cannot be reached, or the
    * call was never sent on the closed connection, it is tried once more after a second with the
    * endpoint read again. A call that was already sent when the connection closed is not repeated
-   * (a write might have run).
+   * (a write might have run), unless it only reads (`readOnly`): then sending it again is safe.
    */
-  const call = async <T>(f: (r: Rpc) => Promise<T>): Promise<T> => {
+  const call = async <T>(f: (r: Rpc) => Promise<T>, readOnly = false): Promise<T> => {
     for (let attempt = 0; ; attempt++) {
       let r: Rpc;
       try {
@@ -108,7 +108,7 @@ export function runMcp(io: McpIo): Promise<number> {
         if (err instanceof CoreUnreachable) {
           r.close();
           rpc = undefined;
-          if (err instanceof CoreNotSent && attempt === 0) {
+          if ((readOnly || err instanceof CoreNotSent) && attempt === 0) {
             await wait(io.retryMs ?? 1000);
             continue;
           }
@@ -122,7 +122,7 @@ export function runMcp(io: McpIo): Promise<number> {
   const fail = (id: JsonRpc["id"], code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
   const listTools = async () => {
-    const tools: ToolInfo[] = await call((r) => r.call("tools.list", {}));
+    const tools: ToolInfo[] = await call((r) => r.call("tools.list", {}), true);
     return [
       ...AGENT_TOOLS,
       ...tools.map((t) => ({
