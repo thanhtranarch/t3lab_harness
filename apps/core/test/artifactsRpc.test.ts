@@ -1,0 +1,231 @@
+import { request } from "node:http";
+import {
+  ARTIFACT_FRAME_ROUTE, DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, deviceMayCall,
+  type Actor, type Artifact, type ArtifactResults, type ServerMessage,
+} from "@t3lab/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { startCore, type Core } from "../src/app.js";
+import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "../src/api/artifactsRpc.js";
+import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
+import { ARTIFACT_FRAME_HEADERS, ARTIFACT_FRAME_SCRIPT_ROUTE, artifactFrameCsp } from "../src/artifacts/framePage.js";
+import { loadConfig } from "../src/config.js";
+import { MockAdapter } from "../src/providers/mock.js";
+import { ProviderRegistry } from "../src/providers/registry.js";
+import { ToolHost } from "../src/tools/host.js";
+
+const MODEL: Actor = { kind: "model", id: "p:test-model", label: "test-model" };
+const TEXT = "# Door report\n\nSECRET-BODY-TEXT: 12 doors without a fire rating";
+
+let core: Core | undefined;
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+});
+
+async function boot() {
+  const providers = new ProviderRegistry();
+  providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
+  core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools: new ToolHost() });
+  const project = core.store.createProject("P");
+  const conv = core.store.createConversation("C", project.id);
+  const made = core.artifacts.create(conv.id, { title: "Door report", type: "markdown", text: TEXT }, { author: MODEL });
+  core.artifacts.update(conv.id, { id: made.artifact.id, replace: [{ old: "12 doors", new: "13 doors" }] }, { author: MODEL });
+  return { c: core, conv, id: made.artifact.id };
+}
+
+function connect(url: string) {
+  const ws = new WebSocket(url);
+  const inbox: ServerMessage[] = [];
+  const waiters: (() => void)[] = [];
+  ws.on("message", (d) => {
+    inbox.push(JSON.parse(String(d)));
+    waiters.splice(0).forEach((w) => w());
+  });
+  let next = 1;
+  const call = (method: string, params: unknown = {}) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = next++;
+      const check = () => {
+        const m = inbox.find((x) => "id" in x && x.id === id);
+        if (!m) return void waiters.push(check);
+        "error" in m ? reject(Object.assign(new Error(m.error.message), { code: m.error.code })) : resolve((m as { result: unknown }).result);
+      };
+      ws.send(JSON.stringify({ id, method, params }));
+      check();
+    });
+  const open = new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("error", reject);
+  });
+  return { ws, call, open };
+}
+
+function http(port: number, path: string, method: string, headers: Record<string, string> = {}, body?: unknown) {
+  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = request({ host: "127.0.0.1", port, path, method, headers: { ...(data ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
+      let b = "";
+      res.on("data", (c) => (b += String(c)));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: b }));
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+async function pairDevice(c: Core, ui: ReturnType<typeof connect>, scopes?: string[]) {
+  const { code } = (await ui.call("devices.pairStart")) as { code: string };
+  const paired = await http(c.port, "/api/pair", "POST", {}, { code, name: "Phone" });
+  const { token, device } = JSON.parse(paired.body) as { token: string; device: { id: string } };
+  if (scopes) await ui.call("devices.update", { id: device.id, scopes });
+  const t = await http(c.port, "/api/ticket", "POST", { authorization: `Bearer ${token}` });
+  const { ticket } = JSON.parse(t.body) as { ticket: string };
+  const dev = connect(`ws://127.0.0.1:${c.port}/ws?ticket=${ticket}`);
+  await dev.open;
+  return dev;
+}
+
+describe("artifact RPCs from the desktop (A07)", () => {
+  it("lists, reads a version and deletes; delete empties the text and publishes artifact.deleted", async () => {
+    const { c, conv, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+
+    const list = (await ui.call("artifact.list", { conversationId: conv.id })) as ArtifactResults["artifact.list"];
+    expect(list).toMatchObject([{ id, title: "Door report", type: "markdown", latestVersion: 2 }]);
+
+    const latest = (await ui.call("artifact.get", { id })) as ArtifactResults["artifact.get"];
+    expect(latest).toMatchObject({ version: 2, text: TEXT.replace("12 doors", "13 doors") });
+    expect(latest.versions.map((v) => v.version)).toEqual([1, 2]);
+    const v1 = (await ui.call("artifact.get", { id, version: 1 })) as ArtifactResults["artifact.get"];
+    expect(v1).toMatchObject({ version: 1, text: TEXT });
+
+    // Bad params and missing artifacts.
+    await expect(ui.call("artifact.get", { id: "nope" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.get", { id, version: 9 })).rejects.toMatchObject({ code: "not_found" });
+    await expect(ui.call("artifact.get", { id: "art_00000000000000000000000000" })).rejects.toMatchObject({ code: "not_found" });
+
+    const gone = (await ui.call("artifact.delete", { id })) as Artifact;
+    expect(gone.deletedAt).toBeTruthy();
+    const after = (await ui.call("artifact.get", { id })) as ArtifactResults["artifact.get"];
+    expect(after.text).toBe("");
+    expect(((await ui.call("artifact.get", { id, version: 1 })) as ArtifactResults["artifact.get"]).text).toBe("");
+    // The listing keeps the deleted one, marked.
+    expect(((await ui.call("artifact.list", { conversationId: conv.id })) as Artifact[])[0]!.deletedAt).toBe(gone.deletedAt);
+    const del = c.store.events(conv.id, 0, ["artifact.deleted"])[0];
+    expect(del).toMatchObject({ conversationId: conv.id, from: { kind: "user" } });
+    expect(JSON.stringify(del!.payload)).not.toContain("SECRET-BODY-TEXT");
+    // A second delete is refused.
+    await expect(ui.call("artifact.delete", { id })).rejects.toMatchObject({ code: "bad_request" });
+    ui.ws.close();
+  });
+});
+
+describe("who may call the artifact RPCs (5.8)", () => {
+  it("a device with read lists and reads, and cannot delete", async () => {
+    const { c, conv, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const dev = await pairDevice(c, ui, ["read"]);
+    expect(((await dev.call("artifact.list", { conversationId: conv.id })) as Artifact[]).map((a) => a.id)).toEqual([id]);
+    expect(((await dev.call("artifact.get", { id })) as ArtifactResults["artifact.get"]).text).toContain("SECRET-BODY-TEXT");
+    await expect(dev.call("artifact.delete", { id })).rejects.toMatchObject({ code: "forbidden" });
+    // Still there.
+    expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
+    dev.ws.close();
+    ui.ws.close();
+  });
+
+  it("a device with approve and send but not read cannot list or read the text", async () => {
+    const { c, conv, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const dev = await pairDevice(c, ui, ["approve", "send"]);
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }]] as const) {
+      await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
+    }
+    dev.ws.close();
+    ui.ws.close();
+  });
+
+  it("the CLI token can call none of them", async () => {
+    const { c, conv, id } = await boot();
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }]] as const) {
+      await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
+    }
+    expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
+    cli.ws.close();
+  });
+
+  it("the allow-lists: list and get under read only; delete desktop only and on the never-list", () => {
+    expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["artifact.list", "artifact.get"]));
+    for (const s of ["approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[s].filter((m) => m.startsWith("artifact."))).toEqual([]);
+    expect(DEVICE_NEVER_METHODS).toContain("artifact.delete");
+    expect(deviceMayCall(["read", "approve", "send"], "artifact.delete")).toBe(false);
+    expect(USER_ONLY_METHODS.has("artifact.delete")).toBe(true);
+    expect([...CLI_METHODS].filter((m) => m.startsWith("artifact."))).toEqual([]);
+  });
+});
+
+describe("artifactsRpc without the server", () => {
+  const signal = new AbortController().signal;
+  it("routes only artifact.* and refuses unknown methods and a missing service", async () => {
+    expect(isArtifactRpc("artifact.list")).toBe(true);
+    expect(isArtifactRpc("artifacts.list")).toBe(false);
+    await expect(artifactsRpc({}, "artifact.list", { conversationId: "c" }, signal)).rejects.toMatchObject({ code: "internal" });
+    const { c } = await boot();
+    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.create", {}, signal)).rejects.toBeInstanceOf(ArtifactRpcError);
+    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.create", {}, signal)).rejects.toMatchObject({ code: "unknown_method" });
+  });
+});
+
+describe("the frame shell route (5.3)", () => {
+  it("answers without a token, with the headers, the same bytes whatever the query", async () => {
+    const { c } = await boot();
+    const origin = `http://127.0.0.1:${c.port}`;
+    const page = await http(c.port, ARTIFACT_FRAME_ROUTE, "GET");
+    expect(page.status).toBe(200);
+    expect(page.headers["content-type"]).toMatch(/^text\/html/);
+    expect(page.headers["content-security-policy"]).toBe(artifactFrameCsp(origin));
+    for (const [k, v] of Object.entries(ARTIFACT_FRAME_HEADERS)) expect(page.headers[k.toLowerCase()], k).toBe(v);
+    const withQuery = await http(c.port, `${ARTIFACT_FRAME_ROUTE}?token=ui-token&id=x`, "GET");
+    expect(withQuery.body).toBe(page.body);
+    // No token, no artifact text in the page.
+    expect(page.body).not.toContain("ui-token");
+    expect(page.body).not.toContain("SECRET-BODY-TEXT");
+
+    const script = await http(c.port, ARTIFACT_FRAME_SCRIPT_ROUTE, "GET");
+    expect(script.status).toBe(200);
+    expect(script.headers["content-type"]).toMatch(/^text\/javascript/);
+    expect(script.headers["content-security-policy"]).toBe(artifactFrameCsp(origin));
+    expect(script.body).not.toContain("SECRET-BODY-TEXT");
+
+    expect((await http(c.port, ARTIFACT_FRAME_ROUTE, "POST")).status).toBe(405);
+    expect((await http(c.port, `${ARTIFACT_FRAME_ROUTE}/other.js`, "GET")).status).toBe(404);
+  });
+
+  it("is served to a remote caller too (tailscale serve forwards to loopback)", async () => {
+    const { c } = await boot();
+    const r = await http(c.port, ARTIFACT_FRAME_ROUTE, "GET", { "x-forwarded-for": "100.64.0.9" });
+    expect(r.status).toBe(200);
+    // No Tailscale name known here, so the origin is the loopback Host the tunnel used.
+    expect(r.headers["content-security-policy"]).toBe(artifactFrameCsp(`http://127.0.0.1:${c.port}`));
+    // The rest of the web app still needs its own checks: an RPC without a token is refused.
+    const ws = new WebSocket(`ws://127.0.0.1:${c.port}/ws`);
+    const closed = await new Promise<boolean>((resolve) => {
+      ws.once("open", () => resolve(false));
+      ws.once("error", () => resolve(true));
+      ws.once("close", () => resolve(true));
+    });
+    expect(closed).toBe(true);
+  });
+
+  it("a Host the Core does not answer to gets nothing", async () => {
+    const { c } = await boot();
+    const r = await http(c.port, ARTIFACT_FRAME_ROUTE, "GET", { host: "evil.example" });
+    expect(r.status).toBe(421);
+  });
+});

@@ -43,6 +43,7 @@ import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.j
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
+import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
@@ -753,6 +754,8 @@ export const RequestSchemas = {
   ...A2aPublishRequestSchemas,
   /** Who is doing what, limits and the chat queue (ops.ts). */
   ...OpsRequestSchemas,
+  /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
+  ...ArtifactRequestSchemas,
   /** MCP server health and restart (mcpHealth.ts). */
   ...McpHealthRequestSchemas,
   /** Installing a known agent's CLI from fixed package names (agentInstall.ts). */
@@ -808,7 +811,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ArtifactResults, McpHealthResults, AgentInstallResults, ProjectMenuResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
