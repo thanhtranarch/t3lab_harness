@@ -7,6 +7,7 @@ import { foldEvents, mergeOlderEvents, reduceThread, emptyThread } from "./threa
 type Req = { id: number; method: string; params: Record<string, unknown> };
 
 const CHAT = "c1";
+const EPHEMERAL_SEQ = 99_999;
 let history: BusEvent[] = [];
 const msg = (seq: number): BusEvent =>
   ({ id: `m${seq}`, conversationId: CHAT, seq, type: "message.created", ts: new Date(1_700_000_000_000 + seq * 1000).toISOString(), runId: "r", from: { kind: "user", id: "me" }, payload: { messageId: `m${seq}`, role: "user", text: `text ${seq}` } }) as unknown as BusEvent;
@@ -128,7 +129,7 @@ describe("older events (O02)", () => {
     const box = { scrollHeight: 4000, scrollTop: 40 };
     expect(nearTop(box)).toBe(true);
     const kept = rememberScroll(box);
-    const page = await loadOlderPage(c, CHAT, shown);
+    const page = await loadOlderPage(c, CHAT, shown, foldEvents(shown));
     expect(page).toBeDefined();
     expect(page!.thread.messages).toHaveLength(EVENT_PAGE_SIZE + 50);
     expect(page!.thread.messages[0]!.id).toBe("m1");
@@ -137,6 +138,24 @@ describe("older events (O02)", () => {
     restoreScroll(box, kept);
     expect(box.scrollTop).toBe(1540);
     expect(nearTop(box)).toBe(false);
-    expect(await loadOlderPage(c, CHAT, page!.events)).toBeUndefined(); // nothing older now
+    expect(await loadOlderPage(c, CHAT, page!.events, page!.thread)).toBeUndefined(); // nothing older now
+  });
+
+  it("loading older while a message streams keeps the text written so far, also across stored events", async () => {
+    history = Array.from({ length: EVENT_PAGE_SIZE + 50 }, (_, i) => msg(i + 1));
+    const { c } = await setup();
+    const shown: BusEvent[] = [];
+    c.onEvent((e) => shown.push(e));
+    await c.subscribe(CHAT);
+    const delta = (text: string): BusEvent => ({ id: `d-${text}`, conversationId: CHAT, seq: 0, type: "message.delta", ts: "2023-11-14T00:00:00.000Z", runId: "r", from: { kind: "agent", id: "a" }, payload: { messageId: "live", text } }) as unknown as BusEvent;
+    // Two deltas, a stored event (a tool call) between them, one more delta: all of it is in memory only.
+    const stored = [...shown, delta("Hello "), { ...msg(EPHEMERAL_SEQ), id: "tc", type: "tool.call", payload: { callId: "k", toolId: "t", args: {} } } as unknown as BusEvent, delta("wor"), delta("ld")];
+    const live = stored.reduce(reduceThread, emptyThread);
+    expect(live.messages.find((m) => m.id === "live")?.text).toBe("Hello world");
+    const page = await loadOlderPage(c, CHAT, shown, live);
+    const written = page!.thread.messages.find((m) => m.id === "live");
+    expect(written).toMatchObject({ text: "Hello world", streaming: true });
+    expect(page!.thread.messages[0]!.id).toBe("m1");
+    expect(page!.thread.messages.filter((m) => m.id === "live")).toHaveLength(1);
   });
 });
