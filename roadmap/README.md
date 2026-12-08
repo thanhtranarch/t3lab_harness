@@ -71,7 +71,7 @@ Read this page first. Open another file only when you need it.
   (QX2: một PR cho cả harness).
 - **Add-in:** owner đã merge review before apply cho cả 5 add-in (Revit #9, CAD #15, SketchUp #3, Archicad #3,
   Tekla #2) và tạo section / mặt đứng nội thất trong Revit (#8). Cần **release mới** của các add-in để làm K06.
-- **Còn chờ owner:** release add-in (K06), test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test`,
+- **Còn chờ owner:** release add-in (K06), test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test` trên Windows (trên Linux đã qua 69/69),
   tài khoản claude.ai / ChatGPT thật (W01), chạy thử artifact trên iPhone và Android (A18), Microsoft Store (D14).
   T50 chờ mở mã nguồn.
 - **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel bật lại trong #114 (T59, owner nói "proceed" 2026-12-08).
@@ -125,7 +125,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 
 **Still needs the owner (cannot be done by Claude):** new releases of the five add-ins (then K06); real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
-Android phone for the A18 probe; `cargo test` for Rust changes; the Microsoft Store listing (D14); a real eval run
+Android phone for the A18 probe; `cargo test` on Windows (Linux run: 69/69 pass, 2026-12-08); the Microsoft Store listing (D14); a real eval run
 (T60). T50 waits for the open-source release.
 
 ## Phases
