@@ -7,6 +7,7 @@ import "@vscode/codicons/dist/codicon.css";
 import "../../../design/design-system/tokens.css";
 import "../../../design/design-system/components.css";
 import "./app.css";
+import "./remote/responsive.css";
 import { StrictMode, Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./views/StartupError";

@@ -60,6 +60,11 @@ export interface AgentPrompt {
   lean?: boolean;
   /** Auto model: the pool to pick this message's model from (the native agent; accountId and model are then not set). */
   autoPool?: ModelPool;
+  /**
+   * Text added after the harness instructions for this run only (agent teams: the lead's roster
+   * brief, a member's role). The native agent appends it; external agents get it in front of the message instead.
+   */
+  instructionsExtra?: string;
 }
 
 export interface EmitInput<P = unknown> {

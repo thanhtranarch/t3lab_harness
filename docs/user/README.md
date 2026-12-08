@@ -13,6 +13,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 ## Everyday work
 
 - [Agents: the Assistant, Your Codex, Your Claude Code and others](agents.md)
+- [Agent teams: a lead, its members and the BIM coordination template](agent-teams.md)
 - Chat and the composer (not written yet)
 - [Permissions and approvals (Ask, Read-only, Auto-approve)](permissions-and-approvals.md)
 - [Change sets: review before anything is written](change-sets.md)

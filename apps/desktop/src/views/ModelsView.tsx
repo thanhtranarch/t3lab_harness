@@ -7,7 +7,8 @@ import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
 import { IssuesBoard } from "./IssuesBoard";
 import { useT } from "../i18n";
-import { Lead } from "./Sections";
+import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
+import type { ReactNode } from "react";
 
 // three.js and web-ifc (with its WebAssembly) load only when an IFC model opens.
 const IfcViewer = lazy(() => import("./IfcViewer").then((m) => ({ default: m.IfcViewer })));
@@ -58,66 +59,67 @@ export function ModelsView() {
   );
 
   const side = (
-    <div className="mdl-files">
+    <>
       <div className="side-head">
         <span className="t3-label">{t("models.ifcModels")}</span>
         <button className="t3-icon-btn" title={t("models.lookAgain")} onClick={() => setReload((n) => n + 1)} disabled={!project?.rootFolder}>
           <i className="codicon codicon-refresh" aria-hidden="true" />
         </button>
       </div>
-      <div className="side-body">
+      <div className={`side-body${tab === "model" && open?.kind === "ifc" ? " mdl-files" : ""}`}>
         {project && !project.rootFolder && <NoFolderNote className="side-empty" text={t("models.noFolder")} />}
         {listError && <p className="hint err side-empty">{listError}</p>}
         {files?.length === 0 && <p className="t3-muted side-empty">{t("models.noIfc")}</p>}
         {files?.map((f) => (
-          <button key={f.path} className="item" aria-current={open?.kind === "ifc" && open.path === f.path} title={f.path} onClick={() => setOpen({ kind: "ifc", path: f.path })}>
+          <button key={f.path} className="item" aria-current={open?.kind === "ifc" && open.path === f.path} title={f.path} onClick={() => (setOpen({ kind: "ifc", path: f.path }), setTab("model"))}>
             <span className="item-title">{fileName(f.path)}</span>
             <span className="item-sub t3-faint t3-data">{f.path.includes("/") ? `${f.path.slice(0, f.path.lastIndexOf("/"))}, ` : ""}{fileSize(f.size)}</span>
           </button>
         ))}
         {open?.kind === "aps" && (
-          <button className="item" aria-current="true" title={open.name}>
+          <button className="item" aria-current="true" title={open.name} onClick={() => setTab("model")}>
             <span className="item-title">{open.name}</span>
             <span className="item-sub t3-faint">{t("models.cloudModel")}</span>
           </button>
         )}
       </div>
-    </div>
+    </>
   );
 
-  return (
-    <main className="main-span mdl" aria-label={t("models.models")}>
-      <div className="t3-tile mdl-head">
-        <div className="t3-tabs" role="tablist" aria-label={t("models.models")}>
-          <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
-          <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
-          <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
-          <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
-        </div>
-      </div>
-      {tab === "model" && (
-        <div className="mdl-body">
-          {open?.kind === "ifc" && project ? (
-            <Suspense fallback={<div className="mdl-grid"><aside className="t3-tile mdl-side">{side}</aside><section className="t3-tile empty">{t("models.loading3d")}</section></div>}>
-              <IfcViewer key={`${project.id}:${open.path}`} projectId={project.id} path={open.path} side={side} {...(focus ? { focus } : {})} />
-            </Suspense>
-          ) : (
-            <div className="mdl-grid">
-              <aside className="t3-tile mdl-side">{side}</aside>
-              {open?.kind === "aps" ? (
-                <ApsViewer urn={open.urn} name={open.name} />
-              ) : (
-                <section className="t3-tile empty-view">
-                  <div>
-                    <h1 className="t3-display">{t("common.model")}</h1>
-                    <Lead text={t("models.emptyText")} />
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+  const tabs = (
+    <div className="t3-tabs" role="tablist" aria-label={t("models.models")}>
+      <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
+      <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
+      <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
+      <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
+    </div>
+  );
+  // Every tab is the same shell: the side list, the header, the tab row, then the tab's body. A
+  // model fills the tile; the other tabs scroll.
+  const shell = (sideList: ReactNode, body: ReactNode, fill = false) => (
+    <ViewShell view="models" label={t("models.models")} sideLabel={t("models.filesTree")} side={sideList} fill={fill} className="mdl">
+      {tab === "model" && open
+        ? <ViewHeader title={t("models.models")} sub={<span className="t3-data">{open.kind === "ifc" ? open.path : open.name}</span>} />
+        : tab === "model"
+          ? <ViewHeader title={t("models.models")} lead={t("models.emptyText")} />
+          : <ViewHeader title={t("models.models")} />}
+      <ViewTabs>{tabs}</ViewTabs>
+      <ViewBody>{body}</ViewBody>
+    </ViewShell>
+  );
+
+  if (tab === "clashes" && project) return <ClashesPanel project={project} hasIfc={!!files?.length} onShowInModel={showInModel} frame={(s, main) => shell(s, main)} />;
+  if (tab === "model" && open?.kind === "ifc" && project) {
+    return (
+      <Suspense fallback={shell(side, <ViewEmpty>{t("models.loading3d")}</ViewEmpty>, true)}>
+        <IfcViewer key={`${project.id}:${open.path}`} projectId={project.id} path={open.path} frame={(tree, main) => shell(<>{side}{tree}</>, main, true)} {...(focus ? { focus } : {})} />
+      </Suspense>
+    );
+  }
+  if (tab === "model") return shell(side, open?.kind === "aps" ? <ApsViewer urn={open.urn} name={open.name} /> : null, true);
+  return shell(
+    side,
+    <>
       {tab === "docs" && project && (
         <AutodeskDocs
           project={project}
@@ -134,8 +136,7 @@ export function ModelsView() {
           }}
         />
       )}
-      {tab === "clashes" && project && <ClashesPanel project={project} hasIfc={!!files?.length} onShowInModel={showInModel} />}
       {tab === "issues" && project && <IssuesBoard project={project} />}
-    </main>
+    </>,
   );
 }

@@ -56,7 +56,7 @@ feature work, opus/fable = design-heavy.
 | T47 | Project menu: UI | Now | sonnet | T45 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
 | T48 | Artifacts: design and task list | Now | fable | — | ✅ Appendix E | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [E](e-artifacts.md) |
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | ✅ Appendix F | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [F](f-web-chats.md) |
-| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | 🔵 merged in working branch, switched off (QX4) | `claude/t50-sign-in-chatgpt` | [F](f-web-chats.md) |
+| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ✅ main (#116), switched off (QX4) | `claude/t50-sign-in-chatgpt` | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
 | T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ✅ | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [D.3](d-welcome-project-menu.md) |
@@ -147,15 +147,43 @@ feature work, opus/fable = design-heavy.
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ✅ | `claude/bim-s03-sections-elevations`, [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ✅ | `claude/bim-s04-drawing-set-evals`, [#107](https://github.com/thanhtranarch/t3lab_harness/pull/107) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | ✅ | `claude/bim-s05-drawing-sets-docs`, [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
-| F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | 🔵 merged in working branch | `claude/f01-inbox` | [M](m-app-features.md) |
-| F02 | BCF import into the issue board | 4 | sonnet | T16 | 🔵 merged in working branch | `claude/f02-bcf-import` | [M](m-app-features.md) |
-| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🔵 merged in working branch | `claude/f03-project-file`, `claude/f03-defaults` | [M](m-app-features.md) |
-| F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | 🔵 merged in working branch | `claude/f04-prompt-links` | [M](m-app-features.md) |
-| U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | 🔵 merged in working branch | `claude/u01-artifact-fixes` | [M](m-app-features.md) |
-| U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🔵 merged in working branch | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
-| U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | 🔵 merged in working branch | `claude/u03-schedules-live` | [M](m-app-features.md) |
-| U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | 🔵 merged in working branch | `claude/u04-ui-review` | [M](m-app-features.md) |
+| F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | ✅ main (#116) | `claude/f01-inbox` | [M](m-app-features.md) |
+| F02 | BCF import into the issue board | 4 | sonnet | T16 | ✅ main (#116) | `claude/f02-bcf-import` | [M](m-app-features.md) |
+| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | ✅ main (#116) | `claude/f03-project-file`, `claude/f03-defaults` | [M](m-app-features.md) |
+| F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | ✅ main (#116) | `claude/f04-prompt-links` | [M](m-app-features.md) |
+| U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | ✅ main (#116) | `claude/u01-artifact-fixes` | [M](m-app-features.md) |
+| U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | ✅ main (#116) | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
+| U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | ✅ main (#116) | `claude/u03-schedules-live` | [M](m-app-features.md) |
+| U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ✅ main (#116) | `claude/u04-ui-review` | [M](m-app-features.md) |
 | U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | ⬜ | — | [M](m-app-features.md) |
+| U06 | Connections list: three groups, 32 px rows, one status rule, live and cached status; fixes for Agents, MCP, Design apps and Web chats status | 4 | fable | U04 | 🔵 in working branch | `claude/conn-list` (#116), `claude/view-shell` | [M](m-app-features.md) |
+| U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell`, `claude/view-arrange` | [M](m-app-features.md) |
+| U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🔵 in working branch | `claude/responsive-remote` | [M](m-app-features.md) |
+| N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | 🔵 in working branch (N01a–N01d) | see N01a… | [N](n-agent-teams.md) |
+| N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | 🟡 building (N02a–N02f) | see N02a… | [N](n-agent-teams.md) |
+| N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ⬜ | — | [N](n-agent-teams.md) |
+| N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ✖ dropped (QN15: owner removed Grid); N04a and the phone team view N04c stay for teams | see N04a, N04c | [N](n-agent-teams.md) |
+| NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🔵 in working branch | `claude/n-plan` | [N](n-agent-teams.md) |
+| N01a | Contract for all of N: protocol types, scopes, events, policy fields, RPC stubs, marked i18n/CSS sections | 4 | opus | — | 🔵 in working branch | `claude/n01a-contract` | [NP](n-agent-teams-plan.md) |
+| N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
+| N01c | Builder → Team tab (list, map, member form, template dialog) | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01c-team-tab` | [NP](n-agent-teams-plan.md) |
+| N01d | Docs for N01 | 4 | haiku | N01b, N01c | 🔵 in working branch | `claude/n01d-docs` | [NP](n-agent-teams-plan.md) |
+| N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | 🔵 in working branch | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
+| N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | 🟡 agent running | `claude/n02b-hub` | [NP](n-agent-teams-plan.md) |
+| N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | 🟡 agent running | `claude/n02c-teamchat` | [NP](n-agent-teams-plan.md) |
+| N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🟡 agent running | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
+| N02e | Live status on the team map | 4 | sonnet | N01c, N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N02f | Docs for N02 | 4 | haiku | N02b–N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | 🔵 in working branch | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
+| N04b | Grid view on the desktop | 4 | sonnet | N04a | ✖ dropped (QN15: owner removed Grid); reverted from the working branch | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
+| N04c | Phone and tablet team view (team list, member chats one at a time; no grid) | 4 | sonnet | N04a, N02c, U08 | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N04d | "Open in grid" buttons | 4 | sonnet | N04b, N02d | ✖ dropped (QN15: owner removed Grid) | — | [NP](n-agent-teams-plan.md) |
+| N04e | Docs for the phone team view (no grid) | 4 | haiku | N04c | ⬜ | — | [NP](n-agent-teams-plan.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

@@ -133,7 +133,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
           return (
             <li key={i.id} className="review-item" aria-current={i.id === item?.id}>
               {i.mode === "staged" && open && i.status === "pending" ? (
-                <input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.path })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
+                <label className="review-tick"><input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.path })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} /></label>
               ) : (
                 <span className="review-check" />
               )}
@@ -243,7 +243,7 @@ function IssueChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet
           return (
             <li key={i.id} className="review-item" aria-current={i.id === item?.id}>
               {open && i.status === "pending" ? (
-                <input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.draft.title })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
+                <label className="review-tick"><input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.draft.title })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} /></label>
               ) : (
                 <span className="review-check" />
               )}

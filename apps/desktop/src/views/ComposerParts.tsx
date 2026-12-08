@@ -1,4 +1,4 @@
-import type { DrawingRef, MentionSuggestion, MessageAttachment, Skill } from "@t3lab/protocol";
+import type { DrawingRef, AttachableMention, MessageAttachment, Skill } from "@t3lab/protocol";
 import { COMMANDS, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
 import type { MessageKey } from "../i18n";
@@ -66,7 +66,7 @@ export function MessageChips({ items, onOpenRef }: { items: MessageAttachment[];
   );
 }
 
-export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: MentionSuggestion } | { kind: "skill"; skill: Skill };
+export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: AttachableMention } | { kind: "skill"; skill: Skill };
 
 const SOURCE: Record<Skill["source"], MessageKey> = { project: "composer.srcProject", user: "composer.srcMine", "built-in": "composer.srcBuiltIn" };
 

@@ -1,5 +1,6 @@
 import { DEVICE_RUN_EVERYTHING_NOTE, DEVICE_SCOPES, DEVICE_SCOPE_HINT, DEVICE_SCOPE_LABEL, ROUTE_LABEL, pairingUrl, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDate, type MessageKey, useT, t } from "../i18n";
 import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
@@ -145,14 +146,10 @@ export function DevicesSettings() {
   useEffect(refresh, [refresh]);
 
   // While a code is on screen: count down, and show the new device as soon as it pairs.
-  useEffect(() => {
-    if (!pairing) return;
-    const t = setInterval(() => {
-      setNow(Date.now());
-      refresh();
-    }, 2000);
-    return () => clearInterval(t);
-  }, [pairing, refresh]);
+  useActiveInterval(() => {
+    setNow(Date.now());
+    refresh();
+  }, 2000, !!pairing);
   // The code is gone once it expires, or once it was used (a device appears, and the Core has no code any more).
   const [pairedBefore, setPairedBefore] = useState<string[]>([]);
   useEffect(() => {

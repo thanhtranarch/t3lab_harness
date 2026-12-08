@@ -55,6 +55,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "artifact.list", "artifact.get", "artifact.exportPdf",
     // Durable questions of scheduled checks ("Needs you"): read only.
     "questions.list", "questions.get",
+    // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): the status of team chats (and the `team` push), planner sessions.
+    "teamChat.status", "planner.get", "planner.list",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -88,6 +90,9 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "knowledge.search", "knowledge.chunks", "drawings.open",
     // The chat message queue.
     "chatQueue.list", "chatQueue.add", "chatQueue.remove", "chatQueue.move", "chatQueue.resume",
+    // Agent teams (NP.1.1, D9): list teams (members trimmed), start a team chat, change its lead; start a plan,
+    // accept an unchanged plan (checked per call: only the team the proposal names) and pause, resume or stop it.
+    "agentTeams.list", "teamChat.attach", "teamChat.setLead", "planner.start", "planner.accept", "planner.control",
   ],
 };
 
@@ -142,6 +147,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // artifacts with their tools; artifact.create ("Open as artifact" on a code block, A16) is the person at the PC's.
   // The sandbox probe's canary count (A13) is read by Settings → Diagnostics at the PC.
   "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  // Agent teams (NP.1.1, D9): team definitions and templates are made, changed and removed at the PC only, and only
+  // the PC takes a chat out of its team. A phone lists teams and runs them (send) and reads their status (read).
+  "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

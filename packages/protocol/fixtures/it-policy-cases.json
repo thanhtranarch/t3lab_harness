@@ -42,5 +42,13 @@
   {"name": "proxy bad mode", "text": "{\"proxy\":{\"mode\":\"auto\"}}", "locked": true, "updates": "off"},
   {"name": "proxy no-proxy entry with a space", "text": "{\"proxy\":{\"mode\":\"manual\",\"url\":\"http://p:1\",\"noProxy\":[\"a b\"]}}", "locked": true, "updates": "off"},
   {"name": "proxy systemCa not a boolean", "text": "{\"proxy\":{\"mode\":\"system\",\"systemCa\":\"yes\"}}", "locked": true, "updates": "off"},
-  {"name": "proxy as a string", "text": "{\"proxy\":\"http://proxy:8080\"}", "locked": true, "updates": "off"}
+  {"name": "proxy as a string", "text": "{\"proxy\":\"http://proxy:8080\"}", "locked": true, "updates": "off"},
+  {"name": "agent teams off with a parallel cap", "text": "{\"agentTeams\":\"off\",\"agentTeamMaxParallel\":1}", "locked": false, "updates": "on"},
+  {"name": "agent teams on, cap 6", "text": "{\"agentTeams\":\"on\",\"agentTeamMaxParallel\":6}", "locked": false, "updates": "on"},
+  {"name": "agentTeams not on/off", "text": "{\"agentTeams\":true}", "locked": true, "updates": "off"},
+  {"name": "agentTeamMaxParallel 0", "text": "{\"agentTeamMaxParallel\":0}", "locked": true, "updates": "off"},
+  {"name": "agentTeamMaxParallel 7", "text": "{\"agentTeamMaxParallel\":7}", "locked": true, "updates": "off"},
+  {"name": "agentTeamMaxParallel not a whole number", "text": "{\"agentTeamMaxParallel\":2.5}", "locked": true, "updates": "off"},
+  {"name": "agentTeamMaxParallel as a string", "text": "{\"agentTeamMaxParallel\":\"3\"}", "locked": true, "updates": "off"},
+  {"name": "agentTeamMaxParallel negative", "text": "{\"agentTeamMaxParallel\":-1}", "locked": true, "updates": "off"}
 ]

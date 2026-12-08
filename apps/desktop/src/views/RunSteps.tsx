@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import type { ThreadTool } from "../core/thread";
 import { GROUP_LABEL, STEP_LABEL, clock, failureSummary, groupSteps, prettyResult, stepOf, stepSummary, stepsShown, stepsView, type ToolRowsMode } from "../core/steps";
 import { formatDuration } from "../i18n";
@@ -49,11 +50,7 @@ export function RunSteps({ tools, running, startedAt, wallMs, mode = "all" }: { 
   const t = useT();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
+  useActiveInterval(() => setNow(Date.now()), 1000, !!running);
   const sum = stepSummary(tools);
   const elapsed = running && startedAt ? now - startedAt : wallMs;
   const view = stepsView(tools, running, mode);

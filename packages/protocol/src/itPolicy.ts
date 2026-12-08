@@ -62,6 +62,10 @@ export const ItPolicySchema = z
     teamFolder: z.string().trim().min(1).max(1000).optional(),
     /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
     teamsPosts: OnOffSchema.optional(),
+    /** "off": no agent team can be made, changed or run, and no plan with a team; reading, and taking a chat out of its team, still work (roadmap/n-agent-teams-plan.md NP.4.6). */
+    agentTeams: OnOffSchema.optional(),
+    /** 1–6: caps how many members of any team work at once (AGENT_TEAM_LIMITS.maxParallelMax). 1: one at a time. */
+    agentTeamMaxParallel: z.number().int().min(1).max(6).optional(),
   })
   .strict();
 
@@ -91,6 +95,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   schedules: "off",
   teamSync: "off",
   teamsPosts: "off",
+  agentTeams: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -167,6 +172,11 @@ export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== 
 
 /** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
 export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
+
+/** Agent teams and plans with a team (agentTeams.ts, planner.ts). Default on. */
+export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";
+/** How many members of a team may work at once: the team's own setting, capped by the policy. */
+export const policyTeamMaxParallel = (p: ItPolicy, teamMaxParallel: number): number => Math.max(1, Math.min(teamMaxParallel, p.agentTeamMaxParallel ?? teamMaxParallel));
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {

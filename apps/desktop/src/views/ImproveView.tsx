@@ -1,9 +1,11 @@
 import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, ModelInfo, PerfStats, ProfileVersion, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
 import { useLabs } from "../core/labs";
 import { Lead } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell, ViewSplit, ViewTabs } from "./ViewShell";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -23,11 +25,7 @@ function changes(base: AgentProfile, p: AgentProfile): string[] {
 
 /** Polls a job until it stops running. */
 function usePoll<T extends { status: string }>(load: () => Promise<T>, active: boolean, set: (v: T) => void) {
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => void load().then(set).catch(() => {}), 1000);
-    return () => clearInterval(t);
-  }, [active, load, set]);
+  useActiveInterval(() => void load().then(set).catch(() => {}), 1000, active);
 }
 
 function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts: ProviderAccount[]; version: ProfileVersion | null; history: ProfileVersion[]; onSave: (p: AgentProfile) => Promise<void>; onUndo: () => Promise<void> }) {
@@ -279,25 +277,30 @@ export function ImproveView() {
   const current = profile?.current ?? null;
 
   return (
-    <main className="main-span t3-tile scroll-view" aria-label={t("app.railImprove")}>
-      <h1 className="t3-display">{t("app.railImprove")}</h1>
-      <Lead text={t("imp.lead")} />
-      <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railImprove")}>
-        <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
-        <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
-        {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
-        <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
-      </div>
+    <ViewShell view="improve" label={t("app.railImprove")}>
+      <ViewHeader
+        title={t("app.railImprove")}
+        lead={t("imp.lead")}
+      />
+      <ViewTabs>
+          <div className="t3-tabs" role="tablist" aria-label={t("app.railImprove")}>
+            <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
+            <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
+            {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
+            <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
+          </div>
+      </ViewTabs>
+      <ViewBody>
       {error && <div className="run-error notice" role="alert">{error}</div>}
 
-      {tab === "tune" && <div className="improve-cols">
-      <div className="improve-col">
+      {tab === "tune" && <ViewSplit kind="aside" className="improve-cols">
+      <div>
       {profile && accounts.length > 0 && (
         <ProfileCard accounts={accounts} version={current} history={profile.history} onSave={async (p) => { await core.call("improve.setProfile", { profile: p }); await loadProfile(); }} onUndo={async () => { await core.call("improve.undo", {}); await loadProfile(); }} />
       )}
       </div>
 
-      <section className="t3-card improve-card improve-col" aria-label={t("imp.findBetter")}>
+      <section className="t3-card improve-card" aria-label={t("imp.findBetter")}>
       <span className="t3-label">{t("imp.findBetter")}</span>
       <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("imp.optimizer")}</span>
@@ -339,7 +342,7 @@ export function ImproveView() {
         />
       )}
       </section>
-      </div>}
+      </ViewSplit>}
 
       {tab === "evals" && <>
       <Lead text={t("imp.evalLead", { n: cases.length })} />
@@ -363,6 +366,7 @@ export function ImproveView() {
       </div>
       {stats && <PerfTables stats={stats} />}
       </>}
-    </main>
+      </ViewBody>
+    </ViewShell>
   );
 }

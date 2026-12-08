@@ -13,7 +13,8 @@ const age = (iso: string) => {
 
 /** The chat list on a phone, newest first, with the project of each chat. */
 /** onBatch opens the batch runs (the small "Batch" entry). */
-export function RemoteChats({ scopes, onOpen, onBatch }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void }) {
+/** current: the chat open beside the list (tablets), marked in it. */
+export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void; current?: string | undefined }) {
   const t = useT();
   const core = useCore();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -72,7 +73,7 @@ export function RemoteChats({ scopes, onOpen, onBatch }: { scopes: DeviceScope[]
       <ul className="remote-list">
         {shown.map((c) => (
           <li key={c.id}>
-            <button className="remote-row" onClick={() => onOpen(c.id)}>
+            <button className="remote-row" aria-current={c.id === current ? "true" : undefined} onClick={() => onOpen(c.id)}>
               <span className="remote-row-title">{c.title}</span>
               <span className="t3-faint remote-row-sub">
                 {projectName(c.projectId)}

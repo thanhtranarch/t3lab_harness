@@ -1,5 +1,5 @@
 import { CLASH_STATUSES, type Clash, type ClashElement, type ClashSet, type ClashSetWithClashes, type ClashStatus, type Project } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, useT, t } from "../i18n";
 import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts } from "../models/clashView";
@@ -18,7 +18,8 @@ const elLabel = (e: ClashElement) => e.name ?? e.type ?? (e.elementId !== undefi
 const elIds = (e: ClashElement) => [e.elementId !== undefined ? `id ${e.elementId}` : "", e.guid ?? "", e.layer ?? ""].filter(Boolean).join(" · ");
 
 /** The Clashes view: import a report, filter, group by test, show in the model or Revit, make issues. */
-export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Project; hasIfc: boolean; onShowInModel: (f: Omit<ModelFocus, "key">) => void }) {
+/** `frame` places the two parts in the view shell: the reports (side list) and the clash table (body). */
+export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { project: Project; hasIfc: boolean; onShowInModel: (f: Omit<ModelFocus, "key">) => void; frame: (side: ReactNode, main: ReactNode) => ReactNode }) {
   const t = useT();
   const core = useCore();
   const [sets, setSets] = useState<ClashSet[]>();
@@ -94,9 +95,8 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
       return `${t("clash.made", { n: r.created.length })}${r.skipped ? `; ${t("clash.skipped", { n: r.skipped })}` : ""}. ${t("clash.exportable")}`;
     });
 
-  return (
-    <div className="mdl-grid clash-grid">
-      <aside className="t3-tile mdl-side" aria-label={t("clash.reports")}>
+  return frame(
+      <>
         <div className="side-head"><span className="t3-label">{t("clash.importReport")}</span></div>
         <div className="proj-body clash-import">
           {!project.rootFolder ? (
@@ -123,9 +123,9 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
             </button>
           ))}
         </div>
-      </aside>
-
-      <section className="t3-tile scroll-view clash-main" aria-label={t("models.clashes")}>
+      </>,
+      <>
+      <section className="clash-main" aria-label={t("models.clashes")}>
         {!data ? (
           <p className="t3-muted">{setId ? t("clash.reading") : t("clash.importFirst")}</p>
         ) : (
@@ -226,6 +226,6 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
           </div>
         </section>
       )}
-    </div>
+      </>,
   );
 }

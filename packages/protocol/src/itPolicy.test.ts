@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   IT_POLICY_FIELDS,
+  ItPolicySchema,
   LOCKED_POLICY,
   allowListAllows,
   parseItPolicy,
   policyAllowsAgent,
+  policyAllowsAgentTeams,
   policyAllowsCatalogEntry,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
@@ -16,9 +18,11 @@ import {
   policyAllowsTeamSync,
   policyAllowsWebConnector,
   policyManages,
+  policyTeamMaxParallel,
   policyUpdateChannels,
 } from "./itPolicy.js";
 import { capMode } from "./permissions.js";
+import { AGENT_TEAM_LIMITS } from "./agentTeams.js";
 
 interface Case {
   name: string;
@@ -126,8 +130,30 @@ describe("IT policy schema", () => {
     expect(policyManages({ webConnector: "off" })).toBe(true);
   });
 
-  it("knows the twenty-two documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts"]);
+  it("knows the twenty-four documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel"]);
+  });
+
+  it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {
+    expect(policyAllowsAgentTeams({})).toBe(true);
+    expect(policyAllowsAgentTeams({ agentTeams: "on" })).toBe(true);
+    expect(policyAllowsAgentTeams(parseItPolicy(JSON.stringify({ agentTeams: "off" })).policy)).toBe(false);
+    expect(policyAllowsAgentTeams(parseItPolicy("{").policy)).toBe(false);
+    expect(LOCKED_POLICY.agentTeams).toBe("off");
+    expect(policyManages({ agentTeams: "off" })).toBe(true);
+    expect(policyManages({ agentTeams: "on" })).toBe(false);
+    expect(parseItPolicy(JSON.stringify({ agentTeams: "sometimes" })).error).toMatch(/agentTeams/);
+    expect(parseItPolicy(JSON.stringify({ agentTeamMaxParallel: 3 })).policy.agentTeamMaxParallel).toBe(3);
+    for (const bad of [0, 7, 2.5, "3"]) expect(parseItPolicy(JSON.stringify({ agentTeamMaxParallel: bad })).error, String(bad)).toMatch(/agentTeamMaxParallel/);
+    expect(policyManages({ agentTeamMaxParallel: 6 })).toBe(true);
+    // The cap: the team's own setting, never above the policy, never under 1.
+    expect(policyTeamMaxParallel({}, 4)).toBe(4);
+    expect(policyTeamMaxParallel({ agentTeamMaxParallel: 2 }, 4)).toBe(2);
+    expect(policyTeamMaxParallel({ agentTeamMaxParallel: 6 }, 3)).toBe(3);
+    expect(policyTeamMaxParallel({ agentTeamMaxParallel: 1 }, 6)).toBe(1);
+    // The policy's upper bound is the team limit.
+    expect(ItPolicySchema.shape.agentTeamMaxParallel.safeParse(AGENT_TEAM_LIMITS.maxParallelMax).success).toBe(true);
+    expect(ItPolicySchema.shape.agentTeamMaxParallel.safeParse(AGENT_TEAM_LIMITS.maxParallelMax + 1).success).toBe(false);
   });
 
   it("schedules: on unless the policy says off; a broken file turns them off", () => {

@@ -4,6 +4,7 @@
  */
 import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayload, type BusEvent, type DisciplineProfile, type Pipeline } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCoreData } from "../core/coreData";
 import { fmtTokens } from "../core/context";
 import { fmtDuration, groupEndText, moderatorName } from "../core/runView";
@@ -226,11 +227,7 @@ export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadO
   // Discipline profiles only when a subagent is a discipline agent (their codes and names).
   const disciplines = useCoreData("disciplines.list", o.kind === "subagents" && o.parts.some((p) => looksLikeDisciplineAgent(p.agentId)) ? {} : undefined).data;
   // Subagents: the "Working for" clock ticks while they run.
-  useEffect(() => {
-    if (o.kind !== "subagents" || o.status !== "running") return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [o.kind, o.status]);
+  useActiveInterval(() => setNow(Date.now()), 1000, o.kind === "subagents" && o.status === "running");
   const chats = [...o.parts.map((p) => p.childConversationId), ...o.parts.map((p) => p.pick?.moderatorConversationId), ...(o.moderators ?? []).map((m) => m.childConversationId), o.judge?.childConversationId].filter((x): x is string => !!x);
   const key = chats.join("|");
   useEffect(() => {

@@ -106,13 +106,13 @@ export function AutodeskDocs({ project, onOpenCloud, onDownloaded }: { project: 
 
   if (status && !signedIn) {
     return (
-      <section className="t3-tile empty-view mdl-docs">
+      <div className="vs-empty mdl-docs">
         <div>
-          <h1 className="t3-display">Autodesk Docs</h1>
+          <h2 className="t3-title">Autodesk Docs</h2>
           <p className="t3-muted">{t("aps.signInFirst")}</p>
           <p><button className="t3-btn t3-btn--sm" onClick={() => { location.hash = "autodesk"; setView("connections"); }}>{t("aps.openConn")}</button></p>
         </div>
-      </section>
+      </div>
     );
   }
 
@@ -145,7 +145,7 @@ export function AutodeskDocs({ project, onOpenCloud, onDownloaded }: { project: 
   };
 
   return (
-    <section className="t3-tile scroll-view mdl-docs" aria-label="Autodesk Docs">
+    <section className="mdl-docs" aria-label="Autodesk Docs">
       <div className="aps-crumbs">
         {path.map((l, i) => (
           <span key={i} className="aps-crumb">

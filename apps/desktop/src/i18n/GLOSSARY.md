@@ -94,6 +94,10 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Models and agents, Apps and tools, Access from outside (the groups of the Connections list) | Model và agent, Ứng dụng và công cụ, Truy cập từ bên ngoài |
 | Other apps (the short name of "Use T3Lab in other apps" in the Connections list) | Ứng dụng khác |
 | Windows only | Chỉ Windows |
+| Team, agent team (not team sync or Teams posts) | Nhóm agent |
+| Lead (the agent of a team that gives out the work) | Trưởng nhóm |
+| Member (an agent in a team, with a role) | Thành viên |
+| Template (a built-in starting point, such as the BIM coordination template) | Mẫu |
 
 ## Not translated in this step
 

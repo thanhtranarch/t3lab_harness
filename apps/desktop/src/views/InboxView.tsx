@@ -13,6 +13,7 @@ import { useInbox } from "../core/inboxState";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
 import { Segmented } from "./Segmented";
+import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
 type Filter = InboxKind | "all";
 const FILTERS: Filter[] = ["all", "approval", "question", "run"];
@@ -46,9 +47,17 @@ export function InboxList(p: InboxListProps) {
   const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs") };
 
   return (
-    <div className="inbox">
-      <div className="inbox-head">
-        <h1 className="t3-title">{t("inbox.title")}</h1>
+    <>
+      <ViewHeader
+        title={t("inbox.title")}
+        lead={t("inbox.lead")}
+        actions={(filter === "all" || filter === "run") && runIds.length > 1 && (
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
+            <i className="codicon codicon-check-all" aria-hidden="true" /> {t("inbox.markAllSeen")}
+          </button>
+        )}
+      />
+      <ViewTabs>
         <Segmented label={t("inbox.filter")}>
           {FILTERS.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -56,14 +65,8 @@ export function InboxList(p: InboxListProps) {
             </button>
           ))}
         </Segmented>
-        <span className="grow" />
-        {(filter === "all" || filter === "run") && runIds.length > 1 && (
-          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
-            <i className="codicon codicon-check-all" aria-hidden="true" /> {t("inbox.markAllSeen")}
-          </button>
-        )}
-      </div>
-      <p className="t3-muted lead">{t("inbox.lead")}</p>
+      </ViewTabs>
+      <ViewBody className="inbox">
       {p.error && <p className="hint err" role="alert">{t("inbox.loadError", { error: p.error })}</p>}
       {notice && (
         <p className="hint inbox-notice" role="status">
@@ -80,7 +83,8 @@ export function InboxList(p: InboxListProps) {
           </li>
         ))}
       </ul>
-    </div>
+      </ViewBody>
+    </>
   );
 }
 
@@ -209,12 +213,12 @@ export function InboxView() {
     app.openChatAt(conversationId, runId);
   };
   return (
-    <main className="main-span t3-tile scroll-view inbox-view" aria-label={t("inbox.title")}>
+    <ViewShell view="inbox" label={t("inbox.title")} className="inbox-view">
       <InboxList
         items={inbox.items} counts={inbox.counts} chats={inbox.chats} projects={app.projects} loaded={inbox.loaded} {...(inbox.error ? { error: inbox.error } : {})}
         approve={inbox.approve} answerAsk={inbox.answerAsk} answerQuestion={inbox.answerQuestion} markSeen={inbox.markSeen}
         open={open} openSchedules={() => app.setView("schedules")}
       />
-    </main>
+    </ViewShell>
   );
 }

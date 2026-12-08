@@ -1,22 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ViewActiveContext, useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
+import { ViewBody, ViewFrame, ViewHeader, ViewMain, splitLead } from "./ViewShell";
 
-/**
- * Splits an explanation into its first sentence and the rest, so a view shows one short line and
- * keeps the detail behind "Learn more". A very short first sentence ("Optional.") takes the next
- * one with it.
- */
-export function splitLead(text: string): [string, string] {
-  const re = /[.!?](?=\s+["“(\p{Lu}])/gu;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const cut = m.index + 1;
-    if (cut < 30) continue;
-    return [text.slice(0, cut), text.slice(cut).trim()];
-  }
-  return [text, ""];
-}
+export { splitLead };
 
 /**
  * One short line of explanation with the rest behind "Learn more". A plain string is split at its
@@ -65,6 +52,8 @@ export interface Section {
   /** A short status beside the label, so it is seen without opening the section. */
   meta?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
+  /** The status is the last known one (kept from before): shown at once, dimmed until the Core has answered again. */
+  stale?: boolean;
   /** The section's page; `go` opens another section (a link from inside a section). */
   render: (go: (id: string) => void) => ReactNode;
 }
@@ -87,10 +76,11 @@ export function groupSections<T extends { group?: string }>(sections: T[]): { gr
  * with its text. The state is always in words too, never the dot alone.
  */
 export function SectionNav({ title, sections, current, onPick, dots }: { title: string; sections: Section[]; current: string; onPick: (id: string) => void; dots?: boolean }) {
+  const t = useT();
   const row = (s: Section) => {
     const has = s.meta !== undefined && s.meta !== null;
     return (
-      <button key={s.id} type="button" className="item sect-item" aria-current={s.id === current} onClick={() => onPick(s.id)}>
+      <button key={s.id} type="button" className="item sect-item" aria-current={s.id === current} data-stale={s.stale ? "" : undefined} title={s.stale ? t("nav.lastKnown") : undefined} onClick={() => onPick(s.id)}>
         {dots && <span className={s.status ? `sect-dot t3-status t3-status--${s.status}` : "sect-dot"} aria-hidden="true" />}
         <span className="item-title">{s.label}</span>
         {has && (dots || !s.status ? <span className="sect-meta" title={typeof s.meta === "string" ? s.meta : undefined}>{s.meta}</span> : <span className={`sect-meta t3-status t3-status--${s.status}`}>{s.meta}</span>)}
@@ -160,21 +150,27 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
   }, [viewActive]);
   return (
-    <main className="main-span sect" aria-label={title}>
-      <aside className="t3-tile side sect-side">
+    <ViewFrame
+      view={id}
+      label={title}
+      side={<>
         <div className="side-head">
           <span className="t3-label">{title}</span>
         </div>
         <SectionNav title={title} sections={sections} current={section.id} onPick={pick} {...(dots ? { dots } : {})} />
-      </aside>
+      </>}
+    >
       {sections.filter((s) => opened.has(s.id)).map((s) => (
-        <section className="t3-tile scroll-view sect-body" key={s.id} aria-label={s.title ?? s.label} hidden={s.id !== section.id} style={s.id === section.id ? undefined : { display: "none" }}>
+        <ViewMain key={s.id} label={s.title ?? s.label} className="sect-body" hidden={s.id !== section.id}>
           <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
-            <h1 className="t3-display">{s.title ?? s.label}</h1>
-            {s.render(pick)}
+            <ViewHeader
+              title={s.title ?? s.label}
+              sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`} data-stale={s.stale ? "" : undefined}>{s.meta}</span> : s.meta) : undefined}
+            />
+            <ViewBody>{s.render(pick)}</ViewBody>
           </ViewActiveContext.Provider>
-        </section>
+        </ViewMain>
       ))}
-    </main>
+    </ViewFrame>
   );
 }

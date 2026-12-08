@@ -11,7 +11,6 @@ import { keychain } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { SCRIPT_STARTERS, defToForm, emptyForm, formToInput, parseObject, splitNames, toToolId, type ToolForm } from "../core/userTools";
 import { useT, type MessageKey } from "../i18n";
-import { Lead } from "./Sections";
 
 const GUARD_KEY: Record<UserToolSandboxGuard, MessageKey> = {
   heap: "utool.guardHeap", memory: "utool.guardMemory", cpu: "utool.guardCpu", processes: "utool.guardProcesses",
@@ -282,7 +281,6 @@ export function UserToolsPanel() {
 
   return (
     <section className="hub2-panel" aria-label={t("utool.heading")}>
-      <Lead text={t("utool.lead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {tools.length === 0 && !editing && <p className="t3-muted">{t("utool.none")}</p>}
       {tools.length > 0 && (

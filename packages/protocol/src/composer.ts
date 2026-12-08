@@ -139,10 +139,40 @@ export interface MessageAttachment {
 /** composer.resolve answers each attachment with the resolved one or why it was refused. */
 export type ResolvedAttachment = { attachment: MessageAttachment; error?: undefined } | { attachment?: undefined; error: string };
 
+/** The groups of the `@` picker, in menu order (composer.suggest `kinds`). Agents and Teams: agent teams (roadmap/n-agent-teams-plan.md NP.1.4). */
+export const MENTION_KINDS = ["file", "knowledge", "agent", "team"] as const;
+export type MentionKind = (typeof MENTION_KINDS)[number];
+
+/** An agent in the `@` picker. In a team chat `role` is its role in the team; `ready` is false when it cannot run now. */
+export interface AgentMentionSuggestion {
+  kind: "agent";
+  agentId: string;
+  name: string;
+  role?: string;
+  ready: boolean;
+}
+/** A saved agent team in the `@` picker; picking it attaches the open chat to the team (teamChat.attach). */
+export interface TeamMentionSuggestion {
+  kind: "team";
+  teamId: string;
+  name: string;
+  leadName: string;
+  /** Members, the lead included. */
+  members: number;
+  /** The lead is known, ready and allowed (AgentTeamInfo.usable). */
+  usable: boolean;
+}
+
 /** One row of the `@` picker. */
 export type MentionSuggestion =
   | { kind: "file"; path: string; name: string; size?: number; format: "text" | "pdf" | OfficeFormat }
-  | { kind: "knowledge"; documentId: string; kbId: string; kbName: string; path: string; name: string; title?: string; pages?: number | null; status: string };
+  | { kind: "knowledge"; documentId: string; kbId: string; kbName: string; path: string; name: string; title?: string; pages?: number | null; status: string }
+  | AgentMentionSuggestion
+  | TeamMentionSuggestion;
+
+/** A suggestion that becomes an attachment (a project file or a knowledge document). */
+export type AttachableMention = Extract<MentionSuggestion, { kind: "file" | "knowledge" }>;
+export const isAttachableMention = (s: MentionSuggestion): s is AttachableMention => s.kind === "file" || s.kind === "knowledge";
 
 /** The opening tag of an attachment block in the model text; the summary skips these. */
 export const ATTACHMENT_TAG = "<attachment";

@@ -262,7 +262,8 @@ export class NativeAgent implements AgentRuntime {
     let codeOn = lean && !input.grounded && scriptable.length > 0 && this.codeMode() && estimateToolSpecs(scriptable.map((t) => t.spec)) > estimateToolSpecs([...CODE_SPECS]) + Math.ceil(codeText.length / 4);
     const direct = specs.filter((s) => NOT_FROM_SCRIPTS.test(s.name));
     const instructionsFor = (code: boolean) => {
-      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", answerIn ?? ""].filter((x) => x.trim());
+      // instructionsExtra: this run's own text (agent teams: the lead's roster, a member's role), after the agent's.
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", input.instructionsExtra ?? "", answerIn ?? ""].filter((x) => x.trim());
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
     let instructions = instructionsFor(codeOn);

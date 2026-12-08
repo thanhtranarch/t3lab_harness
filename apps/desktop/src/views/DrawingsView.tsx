@@ -12,7 +12,7 @@ import { PageReaderPanel } from "./PageReaderPanel";
 import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
 import { useT, t } from "../i18n";
-import { Lead } from "./Sections";
+import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 
 const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
   "page-label": "dwg.srcPageLabel",
@@ -141,9 +141,12 @@ export function DrawingsView() {
   const pages = doc?.numPages ?? set?.pages ?? 0;
 
   return (
-    <>
-      <aside className="side t3-tile dwg-side" aria-label={t("dwg.setsAria")}>
-        <div className="proj">
+    <ViewShell
+      view="drawings"
+      label={t("dwg.drawing")}
+      sideLabel={t("dwg.setsAria")}
+      fill
+      side={<>
           <div className="side-head">
             <span className="t3-label">{t("dwg.sets")}</span>
             <button className="t3-icon-btn" title={t("dwg.lookAgain")} onClick={refresh} disabled={!project?.rootFolder}>
@@ -161,7 +164,6 @@ export function DrawingsView() {
               </button>
             ))}
           </div>
-        </div>
         <div className="side-head">
           <span className="t3-label">{t("dwg.sheets")}{set ? ` (${set.pages})` : ""}</span>
         </div>
@@ -210,19 +212,12 @@ export function DrawingsView() {
             </button>
           ))}
         </div>
-      </aside>
-
-      <main className="t3-tile dwg-main" aria-label={t("dwg.drawing")}>
-        {!path && (
-          <div className="empty-view">
-            <div>
-              <h1 className="t3-display">{t("app.railDrawings")}</h1>
-              <Lead text={t("dwg.emptyText")} />
-            </div>
-          </div>
-        )}
-        {path && docError && <div className="empty-view"><p className="hint err">{t("dwg.couldNotOpen", { path, error: docError })}</p></div>}
-        {path && !doc && !docError && <div className="empty-view"><p className="t3-muted">{t("dwg.opening", { name: fileName(path) })}</p></div>}
+      </>}
+    >
+      {path ? <ViewHeader title={t("app.railDrawings")} sub={<span className="t3-data">{path}</span>} /> : <ViewHeader title={t("app.railDrawings")} lead={t("dwg.emptyText")} />}
+      <ViewBody>
+        {path && docError && <ViewEmpty><p className="hint err">{t("dwg.couldNotOpen", { path, error: docError })}</p></ViewEmpty>}
+        {path && !doc && !docError && <ViewEmpty><p>{t("dwg.opening", { name: fileName(path) })}</p></ViewEmpty>}
         {path && doc && (
           <SheetViewer
             doc={doc}
@@ -306,7 +301,7 @@ export function DrawingsView() {
             />
           </div>
         )}
-      </main>
-    </>
+      </ViewBody>
+    </ViewShell>
   );
 }

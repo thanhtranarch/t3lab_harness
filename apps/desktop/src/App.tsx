@@ -42,6 +42,8 @@ const VIEWS = {
   settings: lazyPreload(() => import("./views/SettingsView").then((m) => m.SettingsView)),
 } satisfies Record<View, ComponentType>;
 const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
+/** The views of the side-list variant of the shell (views/ViewShell.tsx): their placeholder has the side tile too. */
+const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["drawings", "models", "knowledge", "batch", "schedules", "connections", "settings"]);
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
@@ -271,7 +273,7 @@ export function App() {
     setView("chat");
   }, []);
   // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
-  const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined);
+  const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined, view === "inbox");
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
@@ -339,7 +341,9 @@ export function App() {
             {/* Chat stays mounted while another view shows: its chat, picks, draft, tab, scroll and
                 running answer are there on return. display: contents keeps its tiles in the grid. */}
             <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
-              <ChatView />
+              <ViewActiveContext.Provider value={view === "chat"}>
+                <ChatView />
+              </ViewActiveContext.Provider>
             </div>
             {/* The welcome screen takes the chat's place (the rail and title bar stay) until Start. A rail
                 click still switches view; coming back to the chat shows it again. It stays mounted while
@@ -353,7 +357,7 @@ export function App() {
             )}
             {/* The other views likewise, once visited. Their code is loaded at idle, so the fallback
                 (a placeholder the size of a view) shows only when one opens in the first moments. */}
-            <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
+            <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton view={v} side={SIDE_VIEWS.has(v)} label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
             <ApprovalsDock />
             {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>

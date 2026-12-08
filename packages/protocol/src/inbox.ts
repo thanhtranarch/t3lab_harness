@@ -6,6 +6,7 @@
  * waiting items are in. UI token only: a phone answers approvals and questions in its own tabs.
  */
 import type { OrchestrationStatus } from "./hub2.js";
+import type { InboxPlan } from "./planner.js";
 
 export const INBOX_LIMITS = {
   /** Finished subagent runs older than this are not listed. */
@@ -42,6 +43,8 @@ export interface InboxChat {
 
 export interface InboxList {
   runs: InboxRun[];
+  /** Agent teams (N03): plans waiting for Accept, and plans that finished, failed or paused, not marked seen (InboxPlan.id). */
+  plans?: InboxPlan[];
   /** Every chat a run, a waiting approval or an open question is in. */
   chats: InboxChat[];
 }

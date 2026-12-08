@@ -13,6 +13,7 @@ import {
   policyAllowsLan,
   policyAllowsRemote,
   policyAllowsTeamsPosts,
+  policyAllowsAgentTeams,
   policyAllowsSchedules,
   policyManages,
   POLICY_OFF_MESSAGE,
@@ -167,6 +168,10 @@ export class OrgPolicy {
   /** Scheduled checks may run (roadmap/j-scheduled-checks.md J.3.4 #1). */
   schedules(): boolean {
     return policyAllowsSchedules(this.policy);
+  }
+  /** Agent teams may be made and used (agentTeams is not "off"). Reading them stays allowed. */
+  agentTeams(): boolean {
+    return policyAllowsAgentTeams(this.policy);
   }
   extensions(): boolean {
     return policyAllowsExtensions(this.policy);

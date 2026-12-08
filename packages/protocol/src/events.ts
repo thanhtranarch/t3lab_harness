@@ -4,6 +4,8 @@
  */
 import type { MessageAttachment } from "./composer.js";
 import type { ImageAttachment } from "./drawings.js";
+import type { RunStartedTeam } from "./agentTeams.js";
+import type { RunStartedPlanner } from "./planner.js";
 
 export type ActorKind = "user" | "agent" | "model" | "tool" | "knowledge" | "memory" | "system";
 
@@ -79,6 +81,15 @@ export const EVENT_TYPES = [
   "artifact.deleted",
   "schedule.changed",
   "schedule.run",
+  // Agent teams (agentTeams.ts): in the team chat.
+  "team.attached",
+  "team.detached",
+  "team.lead_changed",
+  // "Plan with a team" (planner.ts): in the planner chat.
+  "planner.proposed",
+  "planner.accepted",
+  "planner.step",
+  "planner.state",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -185,6 +196,10 @@ export interface RunStartedPayload {
   coordinator?: "pipeline" | "parallel" | "group";
   /** The discipline profile id of the agent preset that runs (disciplines.ts), when it has one. */
   discipline?: string;
+  /** Agent teams: every run in a team chat or a member's chat, with the roster it really had. */
+  team?: RunStartedTeam;
+  /** "Plan with a team": a run in a planner chat, or a plan step's run in the team chat. */
+  planner?: RunStartedPlanner;
 }
 export interface RunFinishedPayload {
   finishReason: string;

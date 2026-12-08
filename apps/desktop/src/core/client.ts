@@ -64,6 +64,12 @@ export async function resolveEndpoint(): Promise<Endpoint> {
 /** "revoked": a device whose token no longer works (revoked, expired or never paired). */
 export type ConnectionState = "connecting" | "open" | "closed" | "revoked";
 
+/** One watchChat listener: its own last seq, and a buffer for live events while its replay loads. */
+type ChatWatcher = { cb: (e: BusEvent) => void; last: number; buffer?: BusEvent[] };
+
+/** A stored event carries a seq; streaming deltas do not take part in resume-by-seq. */
+const isStored = (e: BusEvent) => e.type !== "message.delta" && e.type !== "reasoning.delta";
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
 /**
@@ -87,7 +93,12 @@ export class CoreClient {
   /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
   private readonly inboxListeners = new Set<(e: BusEvent) => void>();
   private readonly lastSeq = new Map<string, number>();
+  /** Chats the server pushes events for (the Chat view's subscribe and/or watchers). */
   private readonly subscribed = new Set<string>();
+  /** Chats the Chat view subscribed to with subscribe(). */
+  private readonly viewSubs = new Set<string>();
+  /** watchChat watchers per chat (N04a); each has its own last seq. */
+  private readonly watchers = new Map<string, Set<ChatWatcher>>();
   private retry = 0;
   private closedByUser = false;
   private openWaiters: (() => void)[] = [];
@@ -212,15 +223,70 @@ export class CoreClient {
   }
 
   async subscribe(conversationId: string): Promise<void> {
+    this.viewSubs.add(conversationId);
     this.subscribed.add(conversationId);
+    // With watchers the stream already ran: replay from the start; each watcher drops what it has seen.
+    if (this.watchers.get(conversationId)?.size) this.lastSeq.delete(conversationId);
     await this.call("events.subscribe", { conversationId, afterSeq: this.lastSeq.get(conversationId) ?? 0 });
   }
 
   async unsubscribe(conversationId: string): Promise<void> {
+    this.viewSubs.delete(conversationId);
+    // Watchers keep the server subscription (and the seq to resume from).
+    if (this.watchers.get(conversationId)?.size) return;
+    await this.release(conversationId);
+  }
+
+  private async release(conversationId: string): Promise<void> {
     this.subscribed.delete(conversationId);
     // The next subscriber starts from an empty view, so it needs the whole replay.
     this.lastSeq.delete(conversationId);
     if (this.state === "open") await this.call("events.unsubscribe", { conversationId });
+  }
+
+  /**
+   * Watches one chat: the full replay, then live events, each event once (a last seq per watcher;
+   * events without a seq always pass). Counted per chat: the server subscription stays while the
+   * Chat view or another watcher holds it. The replay is delivered before any later event.
+   */
+  async watchChat(conversationId: string, cb: (e: BusEvent) => void): Promise<() => void> {
+    const w: ChatWatcher = { cb, last: 0, buffer: [] };
+    const set = this.watchers.get(conversationId) ?? new Set<ChatWatcher>();
+    this.watchers.set(conversationId, set);
+    const existing = this.subscribed.has(conversationId);
+    set.add(w);
+    const off = () => {
+      if (!set.delete(w) || set.size > 0) return;
+      this.watchers.delete(conversationId);
+      if (!this.viewSubs.has(conversationId)) void this.release(conversationId).catch(() => {});
+    };
+    try {
+      if (existing) {
+        // Already subscribed: the replay is for this watcher only.
+        const events = await this.call("conversation.events", { conversationId, afterSeq: 0 });
+        for (const e of events) this.deliver(w, e);
+      } else {
+        // The pushes of this subscribe are the replay; they land in the buffer first.
+        this.subscribed.add(conversationId);
+        await this.call("events.subscribe", { conversationId, afterSeq: this.lastSeq.get(conversationId) ?? 0 });
+      }
+    } catch (err) {
+      off();
+      throw err;
+    }
+    const buffered = w.buffer ?? [];
+    w.buffer = undefined;
+    for (const e of buffered) this.deliver(w, e);
+    return off;
+  }
+
+  /** Gives a watcher an event once: a stored event only when newer than its last seq. */
+  private deliver(w: ChatWatcher, e: BusEvent): void {
+    if (isStored(e)) {
+      if (e.seq <= w.last) return;
+      w.last = e.seq;
+    }
+    w.cb(e);
   }
 
   /**
@@ -315,8 +381,10 @@ export class CoreClient {
       }
       if (m.type !== "event") return;
       const e = m.event;
+      const ws = this.watchers.get(e.conversationId);
+      if (ws) for (const w of [...ws]) w.buffer ? w.buffer.push(e) : this.deliver(w, e);
       const seen = this.lastSeq.get(e.conversationId) ?? 0;
-      const stored = e.type !== "message.delta" && e.type !== "reasoning.delta";
+      const stored = isStored(e);
       if (stored && e.seq <= seen) return; // already delivered (replay overlap)
       if (stored) this.lastSeq.set(e.conversationId, e.seq);
       for (const cb of this.eventListeners) cb(e);

@@ -1,5 +1,6 @@
 import { ROUTE_TAGS, formatCost, routeKey, routeLabel, type AutoModelSettings, type AutoModelStats, type LearnedRow, type AgentDescriptor, type ModelInfo, type ProviderAccount, type RouteScore, type RouteTag, type RouteTarget, type RoutingEval, type RoutingTable } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
@@ -46,11 +47,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
     if (!agentId && agents[0]) setAgentId(agents[0].id);
   }, [agents, agentId]);
   // Poll while a comparison runs.
-  useEffect(() => {
-    if (ev?.status !== "running") return;
-    const id = setInterval(() => void core.call("routing.eval", { id: ev.id }).then(setEv).catch(() => {}), 1000);
-    return () => clearInterval(id);
-  }, [core, ev?.id, ev?.status]);
+  useActiveInterval(() => ev && void core.call("routing.eval", { id: ev.id }).then(setEv).catch(() => {}), 1000, ev?.status === "running");
 
   const act = (fn: () => Promise<void>) => {
     setError(undefined);

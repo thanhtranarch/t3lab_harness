@@ -340,6 +340,8 @@ const MIGRATIONS: string[] = [
      id TEXT PRIMARY KEY,
      seen_at TEXT NOT NULL
    );`,
+  // Agent teams (N02a): the chat's role in a team (ConversationTeam as JSON); NULL for an ordinary chat.
+  `ALTER TABLE conversation ADD COLUMN team_json TEXT;`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

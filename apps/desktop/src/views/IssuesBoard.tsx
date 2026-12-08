@@ -312,7 +312,7 @@ export function IssuesBoard({ project }: { project: Project }) {
 
   return (
     <div className="ib-grid">
-      <section className="t3-tile scroll-view ib-main" aria-label={t("issues.board")}>
+      <section className="ib-main" aria-label={t("issues.board")}>
         <div className="ib-head">
           <ExportButtons source={{ kind: "issues", id: project.id }} label={t("issues.export")} />
           <input ref={pick} type="file" hidden accept=".bcfzip,.bcf,.zip" aria-label={t("issues.importBcf")} data-testid="bcf-file" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ""; }} />

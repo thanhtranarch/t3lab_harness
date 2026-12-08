@@ -13,7 +13,7 @@ import {
   type ScheduleInput,
   type ScheduleRun,
 } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { fmtDuration } from "../core/runView";
@@ -22,6 +22,7 @@ import { useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
 import { hostNames } from "./hostNames";
 import { Segmented } from "./Segmented";
+import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import {
   LIVE_DEBOUNCE_MS,
   MUTE_DAYS,
@@ -382,20 +383,26 @@ export interface NeedsYouProps {
   loading?: boolean;
   onShow: (s: "open" | "closed") => void;
   card?: (q: Question) => QuestionCardProps["on"];
+  /** Notes of the view (policy, errors), first in the body. */
+  notice?: ReactNode;
 }
 
 export function NeedsYouView(p: NeedsYouProps) {
   const t = useT();
   return (
-    <div className="sched-needs">
-      <div className="sched-head">
-        <h1 className="t3-title">{t("sched.needsYou")}</h1>
+    <>
+      <ViewHeader
+        title={t("sched.needsYou")}
+        lead={t("sched.needsLead")}
+      />
+      <ViewTabs>
         <Segmented label={t("sched.needsYou")}>
           <button type="button" aria-pressed={p.show === "open"} onClick={() => p.onShow("open")}>{t("sched.showOpen")} <span className="t3-data">{p.counts.open}</span></button>
           <button type="button" aria-pressed={p.show === "closed"} onClick={() => p.onShow("closed")}>{t("sched.showClosed")} <span className="t3-data">{p.counts.closed}</span></button>
         </Segmented>
-      </div>
-      <p className="t3-muted lead">{t("sched.needsLead")}</p>
+      </ViewTabs>
+      <ViewBody className="sched-needs">
+      {p.notice}
       {p.loading && <p className="t3-muted hint">{t("common.loading")}</p>}
       {!p.loading && p.groups.length === 0 && <p className="t3-muted">{p.show === "open" ? t("sched.noOpen") : t("sched.noClosed")}</p>}
       {p.groups.map((g) => (
@@ -407,7 +414,8 @@ export function NeedsYouView(p: NeedsYouProps) {
           {g.questions.map((q) => <QuestionCard key={q.id} q={q} ui={p.ui?.[q.id]} now={p.now} {...(p.tools ? { tools: p.tools } : {})} on={p.card?.(q)} />)}
         </section>
       ))}
-    </div>
+      </ViewBody>
+    </>
   );
 }
 
@@ -710,40 +718,37 @@ export function SchedulesView() {
   // A question answered just now stays where it is (with its result) until the list is reloaded.
   const shown = show === "open" ? (questions ?? []).filter((q) => q.state === "open" || (qui[q.id]?.busy === false && !qui[q.id]?.error)) : closedQs;
   const projectNames = Object.fromEntries(app.projects.map((p) => [p.id, p.name]));
+  const notices = (
+    <>
+      {policyOff && <p className="hint warn sched-policy" role="note">{t("sched.policyOff")}</p>}
+      {error && <p className="hint err" role="alert">{error}</p>}
+    </>
+  );
 
   return (
-    <>
-      <aside className="side t3-tile" aria-label={t("sched.side")}>
-        <ScheduleList schedules={mine} selected={selected} openCount={openQs.length} onSelect={select} />
-      </aside>
-      <main className="t3-tile scroll-view sched-main" aria-label={t("sched.side")}>
-        {/* Under 860 px the sidebar hides: the same choices as a list here. */}
-        <label className="sched-narrow-pick">
-          <span className="sr-only">{t("sched.side")}</span>
-          <select className="t3-input" value={selected} onChange={(e) => select(e.target.value)}>
-            <option value="needs">{t("sched.needsYou")} ({openQs.length})</option>
-            {mine.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-            <option value="new">{t("sched.newTitle")}</option>
-          </select>
-        </label>
-        {policyOff && <p className="hint warn sched-policy" role="note">{t("sched.policyOff")}</p>}
-        {error && <p className="hint err" role="alert">{error}</p>}
+    <ViewShell
+      view="schedules"
+      label={t("sched.side")}
+      className="sched-main"
+      side={<ScheduleList schedules={mine} selected={selected} openCount={openQs.length} onSelect={select} />}
+    >
         {selected === "needs" ? (
           <NeedsYouView
             groups={groupQuestions(shown, all ?? [])} show={show} counts={{ open: openQs.length, closed: closedQs.length }} ui={qui}
             projects={projectNames} currentProjectId={projectId} {...(toolIds ? { tools: toolIds } : {})} loading={questions === undefined} onShow={setShow} card={cardOn}
+            notice={notices}
           />
         ) : (
-          <div className="sched-detail">
-            <div className="sched-head">
-              <h1 className="t3-title">{current ? current.title : t("sched.newTitle")}</h1>
-              {current && (
+          <>
+            <ViewHeader
+              title={current ? current.title : t("sched.newTitle")}
+              sub={current ? whenLine(current.when) : undefined}
+              actions={current && (
                 <>
                   <span className="sched-switch-row">
                     <button type="button" className="t3-switch" role="switch" aria-checked={current.enabled} aria-label={t("sched.enabledFor", { name: current.title })} onClick={() => void toggle(current)} />
                     <span className={`t3-status ${current.enabled ? "t3-status--ok" : "t3-status--ring"}`}>{current.enabled ? t("common.on") : t("common.off")}</span>
                   </span>
-                  <span className="grow" />
                   <button type="button" className="t3-btn" disabled={policyOff || runningNow} title={policyOff ? t("sched.policyOff") : undefined} onClick={() => void runNow(current)}>
                     <i className="codicon codicon-play" aria-hidden="true" /> {t("sched.runNow")}
                   </button>
@@ -760,8 +765,9 @@ export function SchedulesView() {
                   )}
                 </>
               )}
-            </div>
-            {current && <p className="t3-muted hint">{whenLine(current.when)}</p>}
+            />
+            <ViewBody className="sched-detail">
+            {notices}
             {note && <p className={`hint${note.error ? " err" : ""}`} role={note.error ? "alert" : "status"}>{note.text}</p>}
             {current && (
               <section className="sched-runs-wrap" aria-labelledby="sched-runs-h">
@@ -780,9 +786,9 @@ export function SchedulesView() {
             ) : (
               <p className="t3-muted">{t("sched.noProject")}</p>
             )}
-          </div>
+            </ViewBody>
+          </>
         )}
-      </main>
-    </>
+    </ViewShell>
   );
 }
