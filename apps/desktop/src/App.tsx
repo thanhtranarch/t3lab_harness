@@ -228,9 +228,11 @@ export function App() {
           </div>
           {/* The current project as a breadcrumb: every view works on it. */}
           {client && (
-            <AppStateContext.Provider value={appState}>
-              <ProjectCrumb />
-            </AppStateContext.Provider>
+            <CoreContext.Provider value={client}>
+              <AppStateContext.Provider value={appState}>
+                <ProjectCrumb />
+              </AppStateContext.Provider>
+            </CoreContext.Provider>
           )}
         </div>
         <div className="titlebar-end" data-tauri-drag-region>

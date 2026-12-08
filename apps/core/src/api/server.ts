@@ -1,5 +1,5 @@
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -66,6 +66,7 @@ import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import type { UiSettingsStore } from "../ui/settings.js";
+import { ProjectFileError, type ProjectFileLoader } from "../projects/projectFile.js";
 import { ProjectMenuError, type ProjectMenu, type ProjectScriptStore } from "../projects/menu.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { discoverProjects } from "../projects/discover.js";
@@ -161,6 +162,8 @@ export interface ServerDeps {
   uiSettings?: UiSettingsStore;
   /** The project menu: open the folder in a program, project scripts. UI token only, never in CLI_METHODS. */
   projectMenu?: { menu: ProjectMenu; scripts: ProjectScriptStore };
+  /** The project file (F03). UI token only. */
+  projectFile?: ProjectFileLoader;
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
   /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
@@ -2088,6 +2091,18 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             return pm.menu.run(q.projectId, q.id!);
           } catch (err) {
             if (err instanceof ProjectMenuError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "projectFile.get":
+        case "projectFile.write": {
+          if (!d.projectFile) throw new RpcFailure("internal", "The project file is not available");
+          const q = RequestSchemas[method].parse(raw) as { projectId: string; file?: ProjectFile; replaceInvalid?: boolean };
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          try {
+            return method === "projectFile.get" ? d.projectFile.state(q.projectId) : d.projectFile.write(q.projectId, q.file!, q.replaceInvalid === true);
+          } catch (err) {
+            if (err instanceof ProjectFileError) throw new RpcFailure(err.code, err.message);
             throw err;
           }
         }

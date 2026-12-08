@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { ProjectSettingsPanel } from "./ProjectSettings";
 
 /** The title-bar folder menu (opened by the folder chip): where the project lives, open the folder in a program, project scripts. */
 
@@ -90,6 +91,7 @@ export interface FolderMenuViewProps {
     formChange?: (patch: Partial<ScriptForm>) => void;
     save?: () => void;
     cancel?: () => void;
+    settings?: () => void;
   };
 }
 
@@ -185,6 +187,15 @@ export function FolderMenuView(p: FolderMenuViewProps) {
           <span className="crumb-item-name">{t("projectMenu.addScript")}</span>
         </button>
       )}
+      {on.settings && (
+        <>
+          <div className="crumb-pop-sep" role="separator" />
+          <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!p.folder} onClick={on.settings}>
+            <i className="codicon codicon-settings-gear" aria-hidden="true" />
+            <span className="crumb-item-name">{t("projectFile.menuItem")}</span>
+          </button>
+        </>
+      )}
       {p.note && <p className={`fmenu-note${p.note.error ? " fmenu-note--error" : ""}`} role={p.note.error ? "alert" : "status"}>{p.note.text}</p>}
     </>
   );
@@ -216,6 +227,7 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
   const [policyOff, setPolicyOff] = useState(false);
   const [form, setForm] = useState<ScriptForm>();
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
+  const [settings, setSettings] = useState(false);
 
   const scriptsOff = policyOff || (policy ? !policyAllowsUserTools(policy.policy) : false);
   const fail = useCallback((e: unknown) => {
@@ -251,7 +263,8 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
     const inField = (e.target as HTMLElement).tagName === "INPUT";
     if (e.key === "Escape") {
       e.preventDefault();
-      if (form) setForm(undefined);
+      if (settings) setSettings(false);
+      else if (form) setForm(undefined);
       else onClose(true);
       return;
     }
@@ -263,7 +276,7 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
     else if (e.key === "ArrowUp") go(i - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(items.length - 1);
-    else if (e.key === "Tab" && !form) onClose(false);
+    else if (e.key === "Tab" && !form && !settings) onClose(false);
   };
 
   const openWith = async (id: ProjectOpenerId) => {
@@ -309,7 +322,7 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
 
   return (
     <div ref={menu} className="crumb-pop fmenu" role="menu" aria-label={t("projectMenu.title")} onKeyDown={onKey}>
-      <FolderMenuView
+      {settings ? <ProjectSettingsPanel projectId={projectId} onBack={() => setSettings(false)} /> : <FolderMenuView
         hostName={hostName} folder={folder} platform={platform} opener={shown} openers={openers} openersOpen={openersOpen}
         scripts={scripts} scriptsOff={scriptsOff} form={form} note={note}
         on={{
@@ -324,8 +337,9 @@ export function FolderMenu({ projectId, folder, anchor, onClose, onChangeFolder 
           formChange: (patch) => setForm((cur) => cur && { ...cur, ...patch }),
           save: () => void save(),
           cancel: () => setForm(undefined),
+          settings: () => (setNote(undefined), setSettings(true)),
         }}
-      />
+      />}
     </div>
   );
 }

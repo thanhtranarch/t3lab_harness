@@ -19,6 +19,9 @@ export class ChecksError extends Error {}
 export class ChecksStore {
   private readonly mem = new Map<string, CheckDef[]>();
 
+  /** The project file layer (F03): the user's checks with the project's on/off and naming rules applied, for what runs. */
+  overlay?: (projectId: string, base: CheckDef[]) => CheckDef[];
+
   constructor(private readonly dir: string | null) {}
 
   fileOf(projectId: string): string | undefined {
@@ -65,7 +68,8 @@ export class ChecksStore {
   /** The enabled checks of a project for one target. */
   enabled(projectId: string | null | undefined, target: "files" | "revit"): CheckDef[] {
     if (!projectId) return target === "files" ? [] : DEFAULT_CHECKS.filter((c) => checkTarget(c.kind) === "revit");
-    return this.get(projectId).checks.filter((c) => c.enabled && checkTarget(c.kind) === target);
+    const base = this.get(projectId).checks;
+    return (this.overlay ? this.overlay(projectId, base) : base).filter((c) => c.enabled && checkTarget(c.kind) === target);
   }
 }
 

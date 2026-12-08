@@ -32,6 +32,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Artifacts: reports, tables, charts and pages made in a chat](artifacts.md)
 - [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
 - [Scheduled checks and "Needs you"](scheduled-checks.md)
+- [Project file: settings the team shares](project-file.md)
 
 ## Phone and sharing
 

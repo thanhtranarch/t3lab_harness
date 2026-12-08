@@ -1,0 +1,67 @@
+# Project file: settings the team shares
+
+A project file keeps the settings a team agrees on for one project. It is one small file, `.t3lab/project.json`, inside the project folder. The project folder is already shared by the team (a network drive, a synced folder or a Git repository), so everyone who opens the folder in T3Lab Harness gets the same settings. There is nothing to install or sync.
+
+## What it holds
+
+| Setting | What it does |
+|---|---|
+| Default discipline | The discipline profile (ARC, CnS, MEP, Prefab or one your office added) the project starts with. |
+| Sheet number rule and view name rule | A pattern that sheet numbers and view names must match. It becomes a check that runs after each change set, next to your other checks. |
+| Checks that run | Switch single checks on or off for this project. |
+| Default agent preset | The agent preset the project starts with. |
+
+## Which value wins
+
+Each setting is resolved in a fixed order:
+
+1. **Project file**, if it sets the value.
+2. **Your setting**, the value you chose for yourself.
+3. **Default.**
+
+Your organization's IT policy still limits everything, whatever the file says. The project menu shows, for every value, where it comes from (**Project file**, **Your setting** or **Default**).
+
+## What the file can never do
+
+A project file only chooses between things that already exist: a discipline, a saved agent preset, a check. It cannot set permissions, tool rules, auto-approve, MCP servers or project scripts. If the file contains a key of that kind (for example `permissions`, `autoApprove`, `tools`, `mcpServers` or `scripts`), the key is ignored and the project menu says so. Opening a project never runs anything from the file. It never widens what an agent may do, and the IT policy and your own permission mode decide that, as always.
+
+## Open and change it
+
+1. Click the folder chip in the title bar to open the project menu.
+2. Choose **Project settings…**.
+3. Change the values. Each row shows its source.
+4. Click **Create project file** (or **Save to project file** when the file exists).
+
+Nothing is written until you click that button. T3Lab Harness never creates or changes the file by itself. The button writes only `.t3lab/project.json` in the project folder. The project needs a folder first (use **Change folder…** in the same menu).
+
+You can also edit the file by hand, for example in Visual Studio Code, and commit it with the project. The app reads the change within a moment.
+
+## The file
+
+```json
+{
+  "version": 1,
+  "discipline": "arc",
+  "naming": {
+    "sheets": { "pattern": "^A-\\d{3}$", "example": "A-101" },
+    "views": { "pattern": "^ARC_" }
+  },
+  "checks": { "enable": [], "disable": ["json"] },
+  "agentPreset": "preset-disc-arc"
+}
+```
+
+- `discipline`: the id of a discipline profile (lower-case letters, digits and `-`).
+- `naming.sheets`, `naming.views`: `pattern` is a regular expression; `example` is shown to the team.
+- `checks.enable`, `checks.disable`: ids of checks (see **Checks** in the project settings of a project).
+- `agentPreset`: the id of a saved agent preset.
+
+Every key is optional.
+
+## When the file has a problem
+
+If the file is not valid JSON or a value is wrong, T3Lab Harness does not stop and does not guess. It ignores the file, uses your own settings, and the project menu lists the errors. Fix the file, or open **Project settings…** and save a new one (the app asks you to confirm that it replaces the broken file). A file larger than 256 KB is not read.
+
+## Where your own settings are
+
+Your own checks are the ones in the project's check list; the project file only switches them on or off for this project. Your own default discipline and agent preset are stored in the app's settings (`defaultDiscipline`, `defaultAgentPreset`); there is no screen for them yet.
