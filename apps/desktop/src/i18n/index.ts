@@ -50,7 +50,10 @@ export async function loadStartupLanguage(language: Lang): Promise<void> {
 export function loadWholeLanguage(language: Lang = lang): Promise<void> {
   return (complete[language] ??= (async () => {
     const [startup, later] = await Promise.all([loadStartupLanguage(language).then(() => catalogues[language]!), loaders[language].later()]);
-    catalogues[language] = { ...later, ...startup };
+    // A namespace read only in part at start is in both: its keys are merged.
+    const whole: Messages = { ...later };
+    for (const [ns, block] of Object.entries(startup)) whole[ns] = { ...later[ns], ...block };
+    catalogues[language] = whole;
     catalogueVersion++;
     for (const l of listeners) l();
   })().catch((error: unknown) => {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { STARTUP_NAMESPACES, splitCatalogue } from "../../i18nSplit";
+import { STARTUP_KEYS, STARTUP_NAMESPACES, splitCatalogue } from "../../i18nSplit";
 import { en } from "./en";
 import { vi } from "./vi";
 
@@ -50,9 +50,17 @@ describe("the catalogue cut by namespace (i18nSplit.ts)", () => {
       const parts = splitCatalogue(readFileSync(join(SRC, "i18n", `${name}.ts`), "utf8"));
       const startup = evaluate(parts.startup);
       const later = evaluate(parts.later);
-      expect(Object.keys(startup).sort()).toEqual([...STARTUP_NAMESPACES].sort());
-      expect({ ...later, ...startup }).toEqual(whole);
-      expect(Object.keys(later).some((ns) => ns in startup)).toBe(false);
+      expect(Object.keys(startup).sort()).toEqual([...STARTUP_NAMESPACES, ...Object.keys(STARTUP_KEYS)].sort());
+      const merged: Record<string, unknown> = { ...later };
+      for (const [ns, block] of Object.entries(startup)) merged[ns] = { ...(later[ns] as object), ...(block as object) };
+      expect(merged).toEqual(whole);
+      // Only a namespace cut by key is in both parts, and its keys are in one of them.
+      expect(Object.keys(later).filter((ns) => ns in startup).sort()).toEqual(Object.keys(STARTUP_KEYS).sort());
+      for (const [ns, keys] of Object.entries(STARTUP_KEYS)) {
+        expect(Object.keys(startup[ns] as object).sort()).toEqual([...keys].sort());
+        expect(Object.keys(later[ns] as object).some((k) => keys.includes(k))).toBe(false);
+      }
+      expect(STARTUP_NAMESPACES.some((ns) => ns in STARTUP_KEYS)).toBe(false);
     }
   });
 
@@ -65,6 +73,7 @@ describe("the catalogue cut by namespace (i18nSplit.ts)", () => {
         const [, ns, key] = m as unknown as [string, string, string];
         if (!names.has(ns) || STARTUP_NAMESPACES.includes(ns) || LATER_ONLY.has(ns)) continue;
         if (key !== "${" && !(key in (en as Record<string, Record<string, unknown>>)[ns]!)) continue; // not a message key (a Core method, an event type)
+        if (key !== "${" && STARTUP_KEYS[ns]?.includes(key)) continue;
         missing.set(ns, [...(missing.get(ns) ?? []), file.slice(SRC.length + 1)]);
       }
     }
@@ -79,6 +88,11 @@ describe("the catalogue cut by namespace (i18nSplit.ts)", () => {
       for (const m of code.matchAll(/["'`]([A-Za-z0-9_]+)\.(?:[A-Za-z0-9_]+|\$\{)/g)) used.add(m[1]!);
     }
     expect(STARTUP_NAMESPACES.filter((ns) => !used.has(ns))).toEqual([]);
+    const usedKeys = new Set<string>();
+    for (const file of startupFiles()) {
+      for (const m of readFileSync(file, "utf8").matchAll(/["'`]([A-Za-z0-9_]+\.[A-Za-z0-9_]+)["'`]/g)) usedKeys.add(m[1]!);
+    }
+    expect(Object.entries(STARTUP_KEYS).flatMap(([ns, keys]) => keys.map((k) => `${ns}.${k}`).filter((k) => !usedKeys.has(k)))).toEqual([]);
     expect(STARTUP_NAMESPACES.filter((ns) => LATER_ONLY.has(ns))).toEqual([]);
   });
 });
