@@ -36,6 +36,7 @@ import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgen
 import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
 import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
 import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
+import { WebConnectorRequestSchemas, type WebConnectorResults, type WebPendingRequest } from "./webConnector.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
@@ -769,6 +770,8 @@ export const RequestSchemas = {
   "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
   /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
   ...A2aPublishRequestSchemas,
+  /** The web connector (Connections → Web chats): the switch, the address, sign-ins, connections and the audit (webConnector.ts). UI only. */
+  ...WebConnectorRequestSchemas,
   /** Who is doing what, limits and the chat queue (ops.ts). */
   ...OpsRequestSchemas,
   /** Display name of a provider account and the runtime settings of an agent (connSettings.ts). UI only. */
@@ -838,7 +841,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -1082,4 +1085,6 @@ export type ServerMessage =
   | { type: "policy"; state: ItPolicyState }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
+  /** Web connector sign-ins waiting for Allow changed (UI token only). */
+  | { type: "webConnector"; pending: WebPendingRequest[] }
   | { type: "hello"; version: string };

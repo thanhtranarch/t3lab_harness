@@ -38,6 +38,8 @@ import {
   argValues,
   protectedWritePath,
   remoteCallVerdict,
+  webCallVerdict,
+  type WebMode,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
@@ -143,7 +145,13 @@ export interface DirectCallInput {
    * does not pass it yet): another chat may be named, but the call is decided as in Ask there, so a
    * chat in Auto-approve lends the caller nothing.
    */
-  caller?: "ui" | "cli" | "device";
+  caller?: "ui" | "cli" | "device" | "web";
+  /**
+   * caller "web" only: the website connection (web connector, roadmap/f-web-chats.md F.4.2). The
+   * call is recorded in the project's "Web · <name>" chat, decided by `webCallVerdict` in the
+   * connection's mode, and the tool id must be exact. `projectId` is required; `conversationId` is refused.
+   */
+  web?: { grantId: string; name: string; mode: WebMode };
 }
 
 export interface RunnerOptions {
@@ -266,6 +274,9 @@ export function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> 
 /** Title of the per-project chat where CLI tool calls are recorded. */
 export const CLI_CHAT = "Agent CLI";
 
+/** Title of the chat where one website connection's calls are recorded (web connector, F.4.2). */
+export const webChatTitle = (connectionName: string): string => `Web · ${connectionName}`;
+
 const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" };
 
 /**
@@ -374,6 +385,8 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
+  /** A call from a website (web connector): decided by `webCallVerdict` in this mode; never Auto-approve. */
+  web?: { mode: WebMode };
 }
 
 /**
@@ -965,13 +978,14 @@ export class Runner {
     // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
     // tools change the open document and the files directly.
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
-    const autoMode = !remote && !tc.askCap && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    // A website's call (web connector) never gets a chat's Auto-approve either.
+    const autoMode = !remote && !tc.askCap && !tc.web && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
     const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
     const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
-    const agent: PermissionAgent = remote ? "remote" : !run ? "cli" : run.agentKind;
+    const agent: PermissionAgent = remote || tc.web ? "remote" : !run ? "cli" : run.agentKind;
     // The files it writes, resolved: "in the project" means every target is inside the project folder.
     const targets = tool.fileWrite ? writeTargets(tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []), rootFolder) : undefined;
     const pcall: PermissionCall = {
@@ -987,6 +1001,8 @@ export class Runner {
         ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
+      // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
+      if (tc.web) return webCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, tc.web.mode);
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     };
@@ -1270,6 +1286,7 @@ export class Runner {
    * Tool ids may be given as `files__read`, `files.read`, or `read` if unique.
    */
   async callTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+    if (input.caller === "web" || input.web) return this.callWebTool(input);
     const toolId = this.resolveToolId(input.toolId);
     let conv = input.conversationId ? this.store.getConversation(input.conversationId) : undefined;
     if (input.conversationId && !conv) throw new Error(`Unknown conversation: ${input.conversationId}`);
@@ -1290,6 +1307,31 @@ export class Runner {
     const actor: Actor = { kind: "agent", id: `cli:${client}`, label: `${client} (CLI)` };
     const base = { conversationId: conv.id, runId: `cli_${ulid()}` };
     const out = await this.runTool({ base, rootFolder: project?.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, ...(askCap ? { askCap } : {}) }, actor, { id: `cli_${ulid()}`, name: toolId, args: input.args });
+    return { ...out, conversationId: conv.id };
+  }
+
+  /**
+   * A tool call from a website (web connector, roadmap/f-web-chats.md F.4.2): recorded in the
+   * project's "Web · <connection name>" chat with the actor "<name> (web)", decided by
+   * `webCallVerdict`. The tool id must be exact (no `files.read` or bare-name forms), and only the
+   * connector's one project is used: naming a chat is refused.
+   */
+  private async callWebTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+    const web = input.web;
+    if (input.caller !== "web" || !web) throw new SendError("forbidden", "A web connector call needs its connection.");
+    if (input.conversationId) throw new SendError("forbidden", "A web connector call is recorded in its own chat; it cannot name another.");
+    if (!input.projectId) throw new SendError("bad_request", "The web connector has no project. Choose one in T3Lab Harness: Connections → Web chats.");
+    const project = this.store.getProject(input.projectId);
+    if (!project) throw new SendError("not_found", "The web connector's project no longer exists. Choose another in T3Lab Harness: Connections → Web chats.");
+    const title = webChatTitle(web.name);
+    const conv = this.store.listConversations(project.id).find((c) => c.title === title) ?? this.store.createConversation(title, project.id);
+    const actor: Actor = { kind: "agent", id: `web:${web.grantId}`, label: `${web.name} (web)` };
+    const base = { conversationId: conv.id, runId: `web_${ulid()}` };
+    const out = await this.runTool(
+      { base, rootFolder: project.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, web: { mode: web.mode } },
+      actor,
+      { id: `web_${ulid()}`, name: input.toolId, args: input.args },
+    );
     return { ...out, conversationId: conv.id };
   }
 

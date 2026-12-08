@@ -2789,6 +2789,7 @@ export const en = {
     lineLanOff: "Wi-Fi / LAN listener: off",
     linePublishOff: "Publishing agents (A2A): off",
     lineTeamsPostsOff: "Posts to Microsoft Teams: off",
+    lineWebOff: "Web chats (web connector): off",
     lineAgentsOff: "External agents: off",
     lineAgentsOnly: "External agents: only {list}",
     lineCliOff: "t3lab CLI access: off",

@@ -3,6 +3,7 @@ import { join, win32 } from "node:path";
 import {
   parseItPolicy,
   policyAllowsA2aPublish,
+  policyAllowsWebConnector,
   policyAllowsAgent,
   policyAllowsCatalogEntry,
   policyAllowsCli,
@@ -154,6 +155,10 @@ export class OrgPolicy {
   /** Publishing agents over A2A (9.8). */
   a2aPublish(): boolean {
     return policyAllowsA2aPublish(this.policy);
+  }
+  /** The web connector (Connections → Web chats; roadmap F.6.3). */
+  webConnector(): boolean {
+    return policyAllowsWebConnector(this.policy);
   }
   cli(): boolean {
     return policyAllowsCli(this.policy);

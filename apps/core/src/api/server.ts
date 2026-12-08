@@ -49,6 +49,8 @@ import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js
 import type { ArtifactService } from "../artifacts/service.js";
 import { serveArtifactFrame } from "../artifacts/framePage.js";
 import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
+import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
+import type { WebConnectorService } from "../web/service.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -217,6 +219,8 @@ export interface ServerDeps {
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
+  /** The web connector (Connections → Web chats; W07). Its RPCs are USER_ONLY_METHODS. */
+  webConnector?: WebConnectorService;
   a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
@@ -290,6 +294,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
   "artifact.delete",
+  // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -850,6 +856,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await notifyRpc({ ...(d.notify ? { notify: d.notify } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof NotifyRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isWebConnectorRpc(method)) {
+        try {
+          return await webConnectorRpc({ ...(d.webConnector ? { webConnector: d.webConnector } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof WebConnectorRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -2394,12 +2408,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   };
 
+  // Web connector: a sign-in that waits for Allow (or one that stopped waiting) is pushed to the desktop app.
+  const webPendingOff = d.webConnector?.onPendingChange((pending) => {
+    const m: ServerMessage = { type: "webConnector", pending };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   return {
     port: loopback.port,
     lan: lanControl.running,
     ...(remote ? { remote } : {}),
     applyPolicy,
     close: async () => {
+      webPendingOff?.();
       for (const c of wss.clients) c.terminate();
       wss.close();
       await lanControl.stop();

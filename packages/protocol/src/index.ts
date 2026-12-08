@@ -31,6 +31,7 @@ export * from "./processAgent.js";
 export * from "./agentPresets.js";
 export * from "./a2a.js";
 export * from "./a2aPublish.js";
+export * from "./webConnector.js";
 export * from "./permissions.js";
 export * from "./checks.js";
 export * from "./disciplines.js";
