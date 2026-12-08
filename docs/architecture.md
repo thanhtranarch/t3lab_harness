@@ -2320,6 +2320,19 @@ Same pattern with a .NET plug-in:
     Both are the desktop's only (never a paired device or the CLI token). The CSV export has
     Assignee, Discipline and Due as its last columns; BCF writes `DueDate` (the day at 00:00 UTC)
     and `AssignedTo` when set.
+  - **Issues tool for agents** (`apps/core/src/tools/issues.ts`, server id `issues`):
+    `issues.list` (read; its text counts as outside content, 9.5) and `issues.add` (write, up to
+    50 issues per call). `issues.add` goes through the Permission Engine like any write tool: one
+    approval card for the whole call (the card names the count and the first titles). Each issue
+    gets `createdBy` = the agent's label and `source: { kind: "agent", conversationId, runId }`;
+    a finding with the same title (case and spaces aside) and the same element ids as one already
+    in the project, or earlier in the call, is skipped.
+  - **Issues board** (`apps/desktop/src/views/IssuesBoard.tsx`, Models → Issues, `#issues`):
+    `issues.list` in four columns by status; filters for discipline, owner and source kind; a
+    status select per card and a side form that sends only the changed fields with
+    `issues.update`. "Select in Revit" uses `clash.showInRevit` for an issue made from a clash and
+    the add-in's `set_selection` (through `tools.call`) for the others. Export reuses the issue
+    report buttons (CSV / PDF / BCF). No drag and drop.
 
 #### PDF, CAD files and others
 

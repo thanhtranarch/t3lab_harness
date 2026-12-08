@@ -720,4 +720,26 @@ arguments:
 4. Answer with a one-line summary (marks, drawings, missing) and one table: assembly mark, drawing name, drawing mark, problem. Sort by mark.
 5. Do not change the model. Do not create drawings, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants the missing drawings, list them so they can make them in Tekla Structures.`,
   },
+  {
+    slug: "discipline-review",
+    text: `---
+name: "Discipline review"
+description: "Opens one read-only agent per discipline, merges their findings and files them as issues with the discipline set."
+arguments:
+  - name: disciplines
+    description: "Discipline profile ids, comma separated"
+    default: "arc,cns,mep,prefab"
+  - name: scope
+    description: "What to review"
+    default: "the active Revit document"
+---
+Run a discipline review of {{scope}} for these disciplines: {{disciplines}}.
+
+1. Call agents_list. For each wanted discipline id find the agent whose id is \`preset-disc-<id>\` (for example preset-disc-arc). If one is missing, say "make the agents in Builder > Disciplines" and name the missing discipline, then stop. Do not review it yourself and do not use another agent in its place.
+2. Tell the user in one short sentence which agents you open. Call subagents_run once, with one entry per discipline (agentId \`preset-disc-<id>\`) and no model, so every agent runs on its own model. Each task is: "Run your discipline's checks (your categories and your saved checks) on {{scope}}. Read only. Answer as a table: element id, category, problem, suggested fix. Put the Revit ElementId in the first column and add nothing else after the table."
+3. Read every answer. Keep the rows that have an element id and a real problem; drop duplicates and rows that only repeat a note. If an agent failed, say so in the final table and do not invent its findings.
+4. File the findings with issues.add: one call per discipline, at most 50 issues per call (split more over several calls). For each issue set the title (problem and category, short), the description (what is wrong, where, the suggested fix), the priority, \`elements\` (element_id from the table), \`discipline\` (the discipline id, lower-case, for example "arc") and \`labels\` with the same discipline id and "discipline-review". The user approves each call.
+5. End with one table: discipline, findings, worst 3 (the three most serious problems, with element ids). Say how many issues were filed and how many were skipped as already filed.
+6. Never call a write tool in the model: no revit.set_parameter, revit.rename_elements, revit.create_sheets or any other tool that changes the model or a file. The only thing this skill writes is issues.add. If the user wants fixes, list them and let them ask for each one.`,
+  },
 ];

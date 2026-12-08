@@ -978,6 +978,28 @@ body:has(.remote-pair) { overflow: auto; }
 .clash-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .clash-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 1100px) { .mdl-grid, .clash-grid { grid-template-columns: minmax(0, 1fr); } .mdl-side { max-height: 40vh; } }
+/* Issues board (Models → Issues): one column per status, cards on raised surface, a side form like the clash card. */
+.ib-grid { position: relative; display: grid; min-height: 0; }
+.ib-main { padding: var(--t3-sp-6); }
+.ib-head { display: flex; align-items: center; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-4); }
+.ib-head .export-row { margin: 0; }
+.ib-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); }
+.ib-filters .t3-select { width: auto; max-width: 220px; }
+.ib-board { display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: var(--t3-sp-5); align-items: start; }
+.ib-col { display: grid; gap: var(--t3-sp-3); align-content: start; min-width: 0; }
+.ib-col-head { margin: 0; padding-bottom: var(--t3-sp-3); border-bottom: 1px solid var(--t3-line-strong); font: inherit; display: flex; align-items: baseline; gap: 6px; }
+.ib-card { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); min-width: 0; transition: background 80ms; }
+.ib-card[aria-current="true"] { background: var(--t3-surface-3); }
+.ib-card-title { border: 0; padding: 0; background: none; color: var(--t3-text); font: 600 var(--t3-fs-body)/var(--t3-lh-body) var(--t3-font-ui); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ib-card:hover { background: var(--t3-surface-3); }
+.ib-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--t3-fs-sm); min-width: 0; }
+.ib-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ib-due { font-size: var(--t3-fs-sm); }
+.ib-late { color: var(--t3-error); }
+.ib-status { width: auto; height: 24px; font-size: var(--t3-fs-sm); }
+.ib-form { position: absolute; right: 12px; top: 12px; z-index: 3; max-height: calc(100% - 24px); overflow: auto; }
+.ib-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--t3-sp-4); }
+@media (max-width: 1100px) { .ib-board { grid-template-columns: repeat(2, minmax(180px, 1fr)); } }
 
 /* ── Run views (5.7): Live graph, Sequence, Replay; fallback consent (4.5) ── */
 .chat-top { display: grid; gap: 0; }
@@ -1072,6 +1094,7 @@ body:has(.remote-pair) { overflow: auto; }
 .checks-table td { vertical-align: top; font-size: var(--t3-fs-sm); }
 .check-fails { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--t3-fs-sm); }
 .perm-why, .tool-why { margin: 0 0 6px; }
+.perm-summary { margin: 0; }
 .perm-modes { display: grid; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-3); }
 .perm-mode { display: flex; gap: var(--t3-sp-3); align-items: flex-start; cursor: pointer; }
 .perm-mode[aria-disabled="true"] { cursor: default; opacity: 0.6; }

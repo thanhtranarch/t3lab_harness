@@ -27,7 +27,12 @@ export interface IssueElement {
 export type IssueSource =
   | { kind: "clash"; clashSetId: string; clashId: string; test: string; file?: string }
   | { kind: "manual" }
+  /** Filed by an agent with the issues.add tool, in this chat and run. */
+  | { kind: "agent"; conversationId: string; runId?: string }
   | { kind: string; [key: string]: unknown };
+
+/** Most issues one issues.add tool call may file. */
+export const ISSUES_ADD_MAX = 50;
 
 export interface Issue {
   id: string;
