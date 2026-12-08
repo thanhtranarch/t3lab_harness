@@ -1,29 +1,8 @@
 #!/usr/bin/env node
-import { startCore } from "./app.js";
-import { loadConfig } from "./config.js";
+// The entry point is small on purpose: it turns on the V8 compile cache, then loads the Core (start.ts).
+// Loaded before the cache is on, the Core's own code would be compiled again on every start (roadmap O04).
+// In the installed app the build puts the Core in core.mjs next to this file (scripts/package-resources.mjs).
+import { enableCompileCache, flushCompileCacheSoon } from "./compileCache.js";
 
-// A stray error in one request, socket or timer must not end every run in flight: log it and go on.
-process.on("uncaughtException", (err) => console.error("[core] uncaught exception:", err));
-process.on("unhandledRejection", (reason) => console.error("[core] unhandled rejection:", reason));
-
-const cfg = loadConfig();
-const core = await startCore(cfg);
-
-// The Shell reads this one line from stdout to learn where the Core listens.
-// It is the only stdout output; logs go to stderr.
-process.stdout.write(`T3_CORE_READY ${JSON.stringify({ port: core.port, token: core.token })}\n`);
-console.error(`[core] listening on 127.0.0.1:${core.port}, data in ${cfg.dataDir}`);
-console.error(`[core] providers: ${core.providers.list().map((p) => p.id).join(", ")}`);
-
-let closing = false;
-const shutdown = async () => {
-  if (closing) return;
-  closing = true;
-  await core.close();
-  process.exit(0);
-};
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
-// The Shell closes stdin when it exits, so the Core never outlives the app.
-process.stdin.on("end", shutdown);
-process.stdin.resume();
+if (enableCompileCache(process.env.T3_DATA_DIR)) flushCompileCacheSoon();
+await import("./start.js");
