@@ -1791,3 +1791,64 @@ body:has(.remote-pair) { overflow: auto; }
   .welcome-folder { grid-template-columns: minmax(0, 1fr); }
   .welcome-folder-meta { justify-content: flex-start; max-width: none; }
 }
+
+/* ListDetail: list + detail of Connections → Providers and → Agents (roadmap/h-providers.md H-8, H-9). */
+.ld { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--t3-sp-6); align-items: start; }
+.ld--narrow { grid-template-columns: minmax(0, 1fr); }
+.ld [hidden] { display: none; }
+.ld-list { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ld-group { display: grid; gap: var(--t3-sp-2); }
+.ld-group ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ld-row { display: flex; align-items: center; gap: var(--t3-sp-3); border-radius: var(--t3-r-sm); }
+.ld-row:hover { background: var(--t3-surface-2); }
+.ld-row:has(.ld-main[aria-current="true"]) { background: var(--t3-surface-3); }
+.ld-main { display: flex; align-items: center; gap: var(--t3-sp-4); flex: 1; min-width: 0; padding: 6px 8px; border: 0; background: none; color: var(--t3-text); text-align: left; cursor: pointer; border-radius: var(--t3-r-sm); }
+.ld-main:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.ld-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
+.ld-text { display: grid; min-width: 0; }
+.ld-title, .ld-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-end { flex: none; padding-right: 8px; }
+.ld-footer { display: flex; gap: var(--t3-sp-3); }
+.ld-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
+.ld-detail-title { margin: 0; font-size: var(--t3-fs-md); font-weight: 600; }
+.ld-detail-title:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; border-radius: var(--t3-r-xs); }
+.ld-back { justify-self: start; }
+
+/* P03 providers */
+.prov-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-3) 0 var(--t3-sp-5); }
+.prov-pc { margin: 0; min-width: 0; }
+.prov-checkall { display: inline-flex; align-items: center; gap: var(--t3-sp-4); }
+.prov-rows { display: grid; gap: var(--t3-sp-4); margin: 0; }
+.prov-row { display: grid; grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr); gap: var(--t3-sp-4); align-items: center; }
+.prov-row dt, .prov-row dd { margin: 0; }
+.prov-status { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; min-width: 0; }
+.prov-group { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
+.prov-group h3 { margin: 0; }
+.prov-head-actions { display: flex; justify-content: flex-end; }
+.prov-add { position: relative; }
+.prov-menu { position: absolute; z-index: 5; top: calc(100% + var(--t3-sp-2)); left: 0; display: grid; gap: 2px; padding: var(--t3-sp-2); min-width: 14rem; }
+.prov-menu .t3-btn { justify-content: flex-start; }
+.key-detail { display: grid; gap: var(--t3-sp-3); }
+.key-detail > p { margin: 0; }
+.ld-detail .server-form { margin-top: 0; max-width: none; }
+
+/* P04 agents */
+.ag-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-4) 0; }
+.ag-pc { margin: 0; }
+.ag-check { display: inline-flex; align-items: center; gap: var(--t3-sp-4); margin-left: auto; }
+.ag-check .hint { margin: 0; }
+.ag-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
+.ag-detail p { margin: 0; }
+.ag-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
+.ag-val { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; min-width: 0; }
+.ag-group { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.ag-group .agent-path { overflow-wrap: anywhere; }
+/* end P04 agents */
+
+/* P05 display name, runtime, use numbers */
+.dn-form { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.dn-form .t3-input { flex: 1; min-width: 10rem; }
+.rt-form .t3-field { display: grid; gap: var(--t3-sp-2); }
+.rt-env { display: grid; gap: var(--t3-sp-3); }
+.rt-var { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: var(--t3-sp-3); align-items: center; }
+.used-line { margin: 0; }

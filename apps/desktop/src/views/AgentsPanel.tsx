@@ -1,16 +1,21 @@
-import { isLocalWhere, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
+import { isLocalWhere, type PerfStats, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
 import { canInstall } from "../core/agentInstall";
-import { AgentInstallDialog, InstallState } from "./AgentInstallDialog";
+import { AgentInstallDialog } from "./AgentInstallDialog";
 import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
+import { RuntimeForm } from "./RuntimeForm";
+import { UsedBlock, usedFor, type Used } from "./UsedBlock";
 import { inShell, keychain } from "../core/secrets";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useViewActive, useViewShown } from "../core/viewActive";
 import type { CoreClient } from "../core/client";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Lead } from "./Sections";
+import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
+import { agentStatus } from "./connStatus";
 import { AGENT_FOCUS_EVENT, agentGroup, clearAgentFocus, groupAgents, peekAgentFocus, type AgentGroup } from "./agentGroups";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
@@ -60,123 +65,142 @@ export function TurnOn({ agent, onDone, onCancel }: { agent: AgentDescriptor; on
   );
 }
 
+/** The row's neutral kind icon (Appendix H-7): a program on this PC, or a remote agent. Never a vendor logo. */
+const agentIcon = (a: AgentDescriptor) => (a.kind === "remote" ? "globe" : a.kind === "native" ? "sparkle" : "terminal");
+
+/** The pane's id while a form to add an agent is open. */
+const ADD_ID = "add:new";
+
+/** The switch of an agent: on for the user, off, or locked off by IT policy. */
+export function AgentSwitch({ a, onToggle }: { a: AgentDescriptor; onToggle: () => void }) {
+  const t = useT();
+  return (
+    <button type="button" className="t3-switch" role="switch" aria-checked={isOn(a)} aria-label={t("pick.switchFor", { name: a.name })}
+      disabled={!!a.managed && !isOn(a)} title={a.managed ? t("policy.agentManaged") : undefined} onClick={onToggle} />
+  );
+}
+
 /**
- * One agent: name, state, its switch and Details (program, version check, delegation, edit or
- * remove). An agent that is not installed offers Install (when T3Lab can run its steps) and
- * "How to install" instead of the switch; while it installs, the row shows the step.
+ * The settings of the selected agent (Appendix H.3), in order: status (with the switch and "Check
+ * version"), the notice or key form when open, "Can be delegated to", the program (path, Install,
+ * "How to install", the last install log) or the remote agent's facts, then Edit, Set key, Remove.
  */
-export function AgentRow({ a, open, focus, check, job, onOpen, onToggle, onCheck, onDelegatable, onInstall, under, actions }: {
+export function AgentDetail({ a, job, check, under, actions, used, onRuntime, onOpenImprove, onToggle, onCheck, onDelegatable, onInstall }: {
   a: AgentDescriptor;
-  open: boolean;
-  focus?: boolean;
   check?: AgentCheck | "checking";
-  onOpen: () => void;
-  onToggle: () => void;
-  onCheck: () => void;
-  onDelegatable: () => void;
   /** The agent's install job (Install dialog), for the step and the last log. */
   job?: AgentInstallJob;
-  /** Opens the Install dialog for this agent. */
-  onInstall?: () => void;
-  /** The notice or key form, right under the row. */
+  /** The notice or key form that opens in the pane. */
   under?: ReactNode;
   /** Edit, set key, remove. */
   actions?: ReactNode;
+  /** Our own numbers for the last 30 days; nothing is shown without runs. */
+  used?: Used;
+  /** The Runtime group (program path and environment variables) shows for an external command agent when this is given. */
+  onRuntime?: (a: AgentDescriptor) => void;
+  onOpenImprove?: () => void;
+  onToggle: () => void;
+  onCheck: () => void;
+  onDelegatable: () => void;
+  /** Opens the Install dialog for this agent. */
+  onInstall?: () => void;
 }) {
   const t = useT();
   const external = a.kind !== "native";
   const group = agentGroup(a);
   const on = isOn(a);
-  const state = group === "missing" ? (job ? <InstallState a={a} job={job} phase="finished" /> : <span className="t3-status t3-status--ring">{t("settings.notInstalled")}</span>)
-    : <span className={`t3-status ${a.status === "ready" ? "t3-status--ok" : on ? "t3-status--warn" : "t3-status--ring"}`} title={a.detail}>
-        {a.status === "ready" ? t("conn.ready") : a.managed ? t("policy.agentManaged") : on ? a.detail ?? t("agents.unavailable") : t("mcp.off")}
-      </span>;
   return (
-    <li className={`conn-row agent-row${focus ? " conn-row--focus" : ""}`} data-agent={a.id}>
-      <span className="conn-name">
-        <span title={a.name}>{a.name}</span>
-        <span className="conn-name-sub">{[a.vendor, t(SOURCE[a.source ?? (external ? "config" : "builtin")])].filter(Boolean).join(" · ")}</span>
-      </span>
-      <span className="conn-state">
-        {state}
-        {a.warning && <span className="t3-tag tag-write">{t("agents.warning")}</span>}
-        {a.limited && <span className="t3-tag tag-limited" title={a.limited}>{t("agents.limited")}</span>}
-      </span>
-      <span className="conn-actions">
-        {group === "missing" && onInstall && canInstall(a) && (
-          <button type="button" className="t3-btn t3-btn--sm" disabled={job?.state === "running"} onClick={onInstall}>{t("common.install")}</button>
-        )}
-        {group === "missing" && !on ? null : external && (
-          <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("pick.switchFor", { name: a.name })}
-            disabled={!!a.managed && !on} title={a.managed ? t("policy.agentManaged") : undefined} onClick={onToggle} />
-        )}
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost conn-more-btn" aria-expanded={open} onClick={onOpen}>
-          {group === "missing" ? t("nav.howInstall") : t("summary.details")}<i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" />
-        </button>
-      </span>
-      <div className="conn-sub">
-        {a.description && <span className="conn-line" title={a.description}>{a.description}</span>}
+    <div className="ag-detail" data-testid={`agent-detail-${a.id}`}>
+      <div className="ag-row">
+        <span className="t3-label">{t("prov.agStatus")}</span>
+        <span className="ag-val">
+          <StatusLine status={agentStatus(a, job)} />
+          {a.warning && <span className="t3-tag tag-write">{t("agents.warning")}</span>}
+          {a.limited && <span className="t3-tag tag-limited" title={a.limited}>{t("agents.limited")}</span>}
+          {external && !(group === "missing" && !on) && <AgentSwitch a={a} onToggle={onToggle} />}
+          {external && a.program && <button type="button" className="t3-btn t3-btn--sm" onClick={onCheck} disabled={check === "checking"}>{t("agents.checkVersion")}</button>}
+        </span>
       </div>
-      {under && <div className="conn-more">{under}</div>}
-      {open && (
-        <div className="conn-more conn-detail" data-testid={`agent-detail-${a.id}`}>
-          {a.remote ? (
-            <p className="t3-faint hint">
-              <span className="t3-tag">{isLocalWhere(a.remote.where) ? t("common.local") : t("common.cloud")}</span>{" "}
-              <span className="t3-data" title={a.remote.url}>{a.remote.host}</span>
-              {" · "}{t("remote.kind")} · {a.remote.streaming ? t("remote.streaming") : t("remote.noStreaming")}
-              {a.remote.skills.length > 0 && <> · {a.remote.skills.map((s) => s.name).join(", ")}</>}
-              {a.remote.auth !== "none" && <> · {a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
-            </p>
-          ) : a.program ? (
-            <p className="t3-faint hint">{t("agents.program")}: <span className="t3-data agent-path" title={a.program}>{a.program}</span></p>
-          ) : external ? (
-            <>
-              {a.install && <p className="agent-install">{a.install}</p>}
-              {!canInstall(a) && <p className="t3-faint hint">{t("pick.installHint")}</p>}
-            </>
-          ) : null}
-          {job && job.state !== "running" && (job.error || job.log.length > 0) && (
-            <div className="inst-log-box">
-              <span className="t3-label">{t("ainst.lastLog")}</span>
-              {job.error && <p className="hint err">{job.error}</p>}
-              {job.log.length > 0 && <pre className="t3-data inst-log">{job.log.slice(-12).join("\n")}</pre>}
-            </div>
-          )}
-          {a.limited && <p className="t3-faint hint">{t("agents.processNote")}</p>}
-          {check && <p className="t3-data t3-faint">{check === "checking" ? t("upd.checking") : check.version ?? check.error}</p>}
-          {group !== "missing" && (
-            <div className="agent-deleg">
-              <button type="button" className="t3-switch" role="switch" aria-checked={!!a.delegatable} aria-label={t("agents.canDeleg", { name: a.name })}
-                disabled={!!a.delegationLocked} title={a.delegationLocked ?? t("agents.delegTitle")} onClick={onDelegatable} />
-              <span>{t("agents.delegatable")}</span>
-              <span className="t3-faint">{a.delegationLocked ? t("agents.neverGoogle") : a.delegatable ? t("agents.mayGive") : t("agents.neverGive")}</span>
-            </div>
-          )}
-          <div className="conn-detail-actions">
-            {external && a.program && <button className="t3-btn t3-btn--sm" onClick={onCheck} disabled={check === "checking"}>{t("agents.checkVersion")}</button>}
-            {actions}
-          </div>
+      <p className="t3-faint hint ag-sub">{[a.vendor, t(SOURCE[a.source ?? (external ? "config" : "builtin")])].filter(Boolean).join(" · ")}</p>
+      {a.description && <p className="ag-desc">{a.description}</p>}
+      {check && <p className="t3-data t3-faint">{check === "checking" ? t("upd.checking") : check.version ?? check.error}</p>}
+      {under}
+      {a.limited && <p className="t3-faint hint">{t("agents.processNote")}</p>}
+      {group !== "missing" && (
+        <div className="agent-deleg">
+          <button type="button" className="t3-switch" role="switch" aria-checked={!!a.delegatable} aria-label={t("agents.canDeleg", { name: a.name })}
+            disabled={!!a.delegationLocked} title={a.delegationLocked ?? t("agents.delegTitle")} onClick={onDelegatable} />
+          <span>{t("agents.delegatable")}</span>
+          <span className="t3-faint">{a.delegationLocked ? t("agents.neverGoogle") : a.delegatable ? t("agents.mayGive") : t("agents.neverGive")}</span>
         </div>
       )}
-    </li>
+      {a.remote ? (
+        <div className="ag-group">
+          <span className="t3-label">{t("prov.agRemote")}</span>
+          <p className="t3-faint hint">
+            <span className="t3-tag">{isLocalWhere(a.remote.where) ? t("common.local") : t("common.cloud")}</span>{" "}
+            <span className="t3-data" title={a.remote.url}>{a.remote.host}</span>
+            {" · "}{t("remote.kind")} · {a.remote.streaming ? t("remote.streaming") : t("remote.noStreaming")}
+            {a.remote.skills.length > 0 && <> · {a.remote.skills.map((s) => s.name).join(", ")}</>}
+            {a.remote.auth !== "none" && <> · {a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
+          </p>
+        </div>
+      ) : a.program ? (
+        <div className="ag-group">
+          <span className="t3-label">{t("agents.program")}</span>
+          <span className="t3-data agent-path" title={a.program}>{a.program}</span>
+        </div>
+      ) : external ? (
+        <div className="ag-group">
+          <span className="t3-label">{t("nav.howInstall")}</span>
+          {a.install && <p className="agent-install">{a.install}</p>}
+          {!canInstall(a) && <p className="t3-faint hint">{t("pick.installHint")}</p>}
+          {onInstall && canInstall(a) && (
+            <div><button type="button" className="t3-btn t3-btn--sm" disabled={job?.state === "running"} onClick={onInstall}>{t("common.install")}</button></div>
+          )}
+        </div>
+      ) : null}
+      {onRuntime && a.kind === "acp" && <RuntimeForm key={a.id} agent={a} onSaved={onRuntime} />}
+      {job && job.state !== "running" && (job.error || job.log.length > 0) && (
+        <div className="inst-log-box">
+          <span className="t3-label">{t("ainst.lastLog")}</span>
+          {job.error && <p className="hint err">{job.error}</p>}
+          {job.log.length > 0 && <pre className="t3-data inst-log">{job.log.slice(-12).join("\n")}</pre>}
+        </div>
+      )}
+      <UsedBlock used={used} {...(onOpenImprove ? { onOpenImprove } : {})} />
+      {actions && <div className="conn-detail-actions">{actions}</div>}
+    </div>
   );
 }
 
+/** At most this many `agents.check` calls at once in "Check all" (Appendix H-5). */
+const CHECK_AT_ONCE = 4;
+
+/** Runs `run` for every item, `limit` at a time; resolves when all are done. */
+export async function inBatches<T>(items: T[], limit: number, run: (item: T) => Promise<unknown>): Promise<void> {
+  const queue = [...items];
+  const worker = async () => {
+    for (let x = queue.shift(); x !== undefined; x = queue.shift()) await run(x).catch(() => {});
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 /**
- * External agents (docs/architecture.md 4.3 B, 5.5): every agent the Harness knows, grouped as in
- * the chat's picker (ready, installed but off, not installed), one row each with its switch and
- * details. Everything is off until the user turns it on.
+ * External agents (docs/architecture.md 4.3 B, 5.5) as a list and the settings of the selected one
+ * (Appendix H): every agent the Harness knows, grouped as in the chat's picker (ready, installed
+ * but off, not installed), each row with its switch. Everything is off until the user turns it on.
  */
-export function AgentsPanel({ configPath, configError }: { configPath?: string; configError?: string }) {
+export function AgentsPanel({ configPath, configError, hostName }: { configPath?: string; configError?: string; hostName?: string }) {
   const t = useT();
   const core = useCore();
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [checks, setChecks] = useState<Record<string, AgentCheck | "checking">>({});
+  const [checkedAt, setCheckedAt] = useState<Date>();
+  const [checkingAll, setCheckingAll] = useState(false);
   const [asking, setAsking] = useState<string>();
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string>();
-  /** The command agent form: "new", or the config being edited. */
+  /** The form open in the pane: a command agent ("new", or the config being edited) or a remote agent. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
   const [remoteForm, setRemoteForm] = useState(false);
   /** The remote agent whose key is being set, and the typed key. */
@@ -184,12 +208,25 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   const [keyText, setKeyText] = useState("");
   /** The agent the chat's picker asked for ("How to install", "Open in Connections"). */
   const [focus, setFocus] = useState<string | undefined>(peekAgentFocus);
-  const [focused, setFocused] = useState<string>();
   const active = useViewActive();
+  const app = useContext(AppStateContext);
+  /** Our own use numbers of the last 30 days (`perf.stats`), for the "Used in 30 days" block. */
+  const [stats, setStats] = useState<PerfStats>();
+  useEffect(() => {
+    if (active) void core.call("perf.stats", { days: 30 }).then(setStats, () => {});
+  }, [core, active]);
   /** The agents the Install dialog is open for, and every agent's last install job. */
   const [installing, setInstalling] = useState<AgentDescriptor[]>();
   const [jobs, setJobs] = useState<Record<string, AgentInstallJob>>({});
 
+  const groups = groupAgents(agents ?? []);
+  const ids = GROUPS.flatMap((g) => groups[g.id].map((a) => a.id));
+  const [rememberedId, pick] = useRememberedSelection("agents", ids);
+  const adding = procForm === "new" || remoteForm;
+  const selectedId = adding ? ADD_ID : rememberedId;
+  const current = agents?.find((a) => a.id === selectedId);
+
+  const replace = (a: AgentDescriptor) => setAgents((xs) => xs?.map((x) => (x.id === a.id ? a : x)));
   const removeRemote = async (a: AgentDescriptor) => {
     try {
       await core.call("agents.removeA2a", { id: a.id });
@@ -219,7 +256,7 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   // Agents turned on from the chat's picker meanwhile.
   useViewShown(() => void load());
 
-  // The chat's picker asks for one agent: open its details and bring it into view.
+  // The chat's picker asks for one agent: select it, so its settings show.
   useEffect(() => {
     const on = (e: Event) => setFocus((e as CustomEvent<string>).detail);
     window.addEventListener(AGENT_FOCUS_EVENT, on);
@@ -227,104 +264,137 @@ export function AgentsPanel({ configPath, configError }: { configPath?: string; 
   }, []);
   useEffect(() => {
     if (!focus || !active || !agents) return;
-    setOpen((o) => ({ ...o, [focus]: true }));
-    setFocused(focus);
+    if (agents.some((a) => a.id === focus)) {
+      setProcForm(undefined);
+      setRemoteForm(false);
+      pick(focus);
+    }
     setFocus(undefined);
     clearAgentFocus();
-    const id = focus;
-    const t = window.setTimeout(() => document.querySelector(`[data-agent="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "center" }), 60);
-    return () => window.clearTimeout(t);
-  }, [focus, active, agents]);
+  }, [focus, active, agents, pick]);
 
-  const replace = (a: AgentDescriptor) => setAgents((xs) => xs?.map((x) => (x.id === a.id ? a : x)));
   const check = (id: string) => {
     setChecks((c) => ({ ...c, [id]: "checking" }));
-    core.call("agents.check", { id }).then((r) => setChecks((c) => ({ ...c, [id]: r })), (e: Error) => setChecks((c) => ({ ...c, [id]: { error: e.message } })));
+    return core.call("agents.check", { id }).then((r) => setChecks((c) => ({ ...c, [id]: r })), (e: Error) => setChecks((c) => ({ ...c, [id]: { error: e.message } })));
+  };
+  const installed = (agents ?? []).filter((a) => a.kind !== "native" && a.program);
+  /** On a click only: the version check of every installed agent, four at a time. */
+  const checkAll = async () => {
+    setCheckingAll(true);
+    await inBatches(installed, CHECK_AT_ONCE, (a) => check(a.id));
+    setCheckingAll(false);
+    setCheckedAt(new Date());
   };
   const toggle = (a: AgentDescriptor) => {
     setError(undefined);
     if (isOn(a)) {
       core.call("agents.setEnabled", { id: a.id, enabled: false }).then(replace, (e: Error) => setError(e.message));
     } else if (a.notice && !a.noticeAccepted) {
+      // The notice opens in the agent's pane.
+      setProcForm(undefined);
+      setRemoteForm(false);
+      pick(a.id);
       setAsking(a.id);
     } else {
       core.call("agents.setEnabled", { id: a.id, enabled: true }).then(replace, (e: Error) => setError(e.message));
     }
   };
 
-  const groups = groupAgents(agents ?? []);
+  const item = (a: AgentDescriptor): ListDetailItem => ({
+    id: a.id,
+    title: a.name,
+    icon: agentIcon(a),
+    status: <StatusLine status={agentStatus(a, jobs[a.id])} />,
+    ...(a.kind !== "native" && !(agentGroup(a) === "missing" && !isOn(a)) ? { end: <AgentSwitch a={a} onToggle={() => toggle(a)} /> } : {}),
+  });
+  const listGroups: ListDetailGroup[] = GROUPS.filter((g) => groups[g.id].length > 0).map((g) => ({ id: g.id, label: t(g.label), items: groups[g.id].map(item) }));
+  // While a form to add an agent is open it has its own entry, so its pane has a heading.
+  if (adding) listGroups.push({ id: "add", label: t("prov.agAdd"), items: [{ id: ADD_ID, title: remoteForm ? t("remote.add") : t("agents.addCmd"), icon: remoteForm ? "globe" : "terminal", status: null }] });
+  const missingInstallable = groups.missing.filter(canInstall);
+  const closeForms = () => { setProcForm(undefined); setRemoteForm(false); };
+
+  const detail = remoteForm ? (
+    <RemoteAgentForm onClose={closeForms}
+      onSaved={(a, warning) => {
+        closeForms();
+        setError(warning);
+        setAgents((xs) => [...(xs ?? []).filter((x) => x.id !== a.id), a]);
+        pick(a.id);
+      }} />
+  ) : procForm === "new" ? (
+    <ProcessAgentForm key="new" onClose={closeForms}
+      onSaved={(a) => {
+        closeForms();
+        setAgents((xs) => (xs?.some((x) => x.id === a.id) ? xs.map((x) => (x.id === a.id ? a : x)) : [...(xs ?? []), a]));
+        pick(a.id);
+      }} />
+  ) : current && procForm ? (
+    <ProcessAgentForm key={procForm.id} initial={procForm} onClose={closeForms}
+      onSaved={(a) => {
+        closeForms();
+        setAgents((xs) => xs?.map((x) => (x.id === a.id ? a : x)));
+      }} />
+  ) : current ? (
+    <AgentDetail a={current} check={checks[current.id]} used={current.kind === "native" ? undefined : usedFor(stats?.models, [current.id])} onRuntime={replace}
+      {...(app ? { onOpenImprove: () => app.setView("improve") } : {})} {...(jobs[current.id] ? { job: jobs[current.id] } : {})}
+      onInstall={() => setInstalling([current])}
+      onToggle={() => toggle(current)}
+      onCheck={() => void check(current.id)}
+      onDelegatable={() => void core.call("agents.setDelegatable", { id: current.id, delegatable: !current.delegatable }).then(replace, (e: Error) => setError(e.message))}
+      under={asking === current.id ? (
+        <TurnOn agent={current} onDone={(x) => { replace(x); setAsking(undefined); }} onCancel={() => setAsking(undefined)} />
+      ) : keyFor?.id === current.id && keyFor.remote ? (
+        <div className="agent-notice agent-notice--row" role="dialog" aria-label={t("remote.keyFor", { name: keyFor.name })}>
+          <span className="t3-label">{t("remote.keyFor", { name: keyFor.name })}</span>
+          <input className="t3-input t3-data" type="password" autoComplete="off" autoFocus value={keyText} onChange={(e) => setKeyText(e.target.value)} placeholder={t("remote.keyPh")} />
+          <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
+          <div className="perm-actions">
+            <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void saveKey()}>{keyText.trim() ? t("common.save") : t("remote.clearKey")}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKeyFor(undefined)}>{t("common.cancel")}</button>
+          </div>
+        </div>
+      ) : undefined}
+      actions={
+        <>
+          {current.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: current.id }).then(setProcForm, (e: Error) => setError(e.message))}>{t("common.edit")}</button>}
+          {current.remote && current.remote.auth !== "none" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setAsking(undefined); setKeyFor(current); setKeyText(""); }}>{t("remote.setKey")}</button>}
+          {current.remote && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void removeRemote(current)}>{t("common.remove")}</button>}
+          {current.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: current.id }).then(() => setAgents((xs) => xs?.filter((x) => x.id !== current.id)), (e: Error) => setError(e.message))}>{t("common.remove")}</button>}
+        </>
+      } />
+  ) : null;
+
+  const when = checkedAt && (Date.now() - checkedAt.getTime() < 60_000 ? t("prov.agCheckedNow") : t("prov.agCheckedAt", { time: checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
   return (
     <>
       <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
       {configError && <div className="run-error notice" role="alert"><b>{t("agents.notLoaded")}</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
+      <div className="ag-top">
+        {hostName && <p className="t3-muted ag-pc">{t("prov.agForThisPc", { name: hostName })}</p>}
+        <span className="ag-check">
+          <button type="button" className="t3-btn t3-btn--sm" disabled={checkingAll || installed.length === 0} onClick={() => void checkAll()}>{t("prov.agCheckAll")}</button>
+          <span className="t3-faint hint" role="status">{checkingAll ? t("prov.checking") : when}</span>
+        </span>
+      </div>
       {!agents && <p className="t3-faint hint" role="status">{t("common.loading")}</p>}
-      {GROUPS.filter((g) => groups[g.id].length > 0).map((g) => (
-        <section key={g.id} className="agent-group" aria-label={t(g.label)}>
-          <div className="agent-group-head">
-            <h3 className="t3-label conn-group">{t(g.label)}<span className="seg-count">{groups[g.id].length}</span></h3>
-            {g.id === "missing" && groups.missing.filter(canInstall).length > 0 && (
-              <button type="button" className="t3-btn t3-btn--sm" title={t("ainst.installMissingTitle")} onClick={() => setInstalling(groups.missing.filter(canInstall))}>
-                {t("ainst.installMissing")}
-              </button>
-            )}
-          </div>
-          <ul className="conn-list t3-card">
-            {groups[g.id].map((a) => (
-              <AgentRow key={a.id} a={a} open={!!open[a.id]} focus={focused === a.id} check={checks[a.id]} {...(jobs[a.id] ? { job: jobs[a.id] } : {})}
-                onInstall={() => setInstalling([a])}
-                onOpen={() => setOpen((o) => ({ ...o, [a.id]: !o[a.id] }))}
-                onToggle={() => toggle(a)}
-                onCheck={() => check(a.id)}
-                onDelegatable={() => void core.call("agents.setDelegatable", { id: a.id, delegatable: !a.delegatable }).then(replace, (e: Error) => setError(e.message))}
-                under={asking === a.id ? (
-                  <TurnOn agent={a} onDone={(x) => { replace(x); setAsking(undefined); }} onCancel={() => setAsking(undefined)} />
-                ) : keyFor?.id === a.id && keyFor.remote ? (
-                  <div className="agent-notice agent-notice--row" role="dialog" aria-label={t("remote.keyFor", { name: keyFor.name })}>
-                    <span className="t3-label">{t("remote.keyFor", { name: keyFor.name })}</span>
-                    <input className="t3-input t3-data" type="password" autoComplete="off" autoFocus value={keyText} onChange={(e) => setKeyText(e.target.value)} placeholder={t("remote.keyPh")} />
-                    <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
-                    <div className="perm-actions">
-                      <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void saveKey()}>{keyText.trim() ? t("common.save") : t("remote.clearKey")}</button>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKeyFor(undefined)}>{t("common.cancel")}</button>
-                    </div>
-                  </div>
-                ) : undefined}
-                actions={
-                  <>
-                    {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: a.id }).then(setProcForm, (e: Error) => setError(e.message))}>{t("common.edit")}</button>}
-                    {a.remote && a.remote.auth !== "none" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setAsking(undefined); setKeyFor(a); setKeyText(""); }}>{t("remote.setKey")}</button>}
-                    {a.remote && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void removeRemote(a)}>{t("common.remove")}</button>}
-                    {a.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: a.id }).then(() => setAgents((xs) => xs?.filter((x) => x.id !== a.id)), (e: Error) => setError(e.message))}>{t("common.remove")}</button>}
-                  </>
-                } />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {agents && (
+        <ListDetail label={t("conn.agents")} groups={listGroups} {...(selectedId ? { selected: selectedId } : {})}
+          onSelect={(id) => { if (id !== ADD_ID) { closeForms(); pick(id); } }} detail={detail} showDetail={adding || !!procForm}
+          footer={
+            <>
+              <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setProcForm("new"); }}>{t("agents.addCmd")}</button>
+              <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setRemoteForm(true); }}>{t("remote.add")}</button>
+              {missingInstallable.length > 0 && (
+                <button type="button" className="t3-btn t3-btn--sm" title={t("ainst.installMissingTitle")} onClick={() => setInstalling(missingInstallable)}>{t("ainst.installMissing")}</button>
+              )}
+            </>
+          } />
+      )}
       {installing && (
         <AgentInstallDialog agents={installing} onClose={() => setInstalling(undefined)}
           onJob={(id, job) => setJobs((j) => ({ ...j, [id]: job }))}
           onInstalled={replace} />
-      )}
-      {procForm ? (
-        <ProcessAgentForm key={procForm === "new" ? "new" : procForm.id} {...(procForm !== "new" ? { initial: procForm } : {})} onClose={() => setProcForm(undefined)}
-          onSaved={(a) => {
-            setProcForm(undefined);
-            setAgents((xs) => (xs?.some((x) => x.id === a.id) ? xs.map((x) => (x.id === a.id ? a : x)) : [...(xs ?? []), a]));
-          }} />
-      ) : remoteForm ? (
-        <RemoteAgentForm onClose={() => setRemoteForm(false)}
-          onSaved={(a, warning) => {
-            setRemoteForm(false);
-            setError(warning);
-            setAgents((xs) => [...(xs ?? []).filter((x) => x.id !== a.id), a]);
-          }} />
-      ) : (
-        <div className="add-server">
-          <button className="t3-btn t3-btn--sm" onClick={() => setProcForm("new")}>{t("agents.addCmd")}</button>{" "}
-          <button className="t3-btn t3-btn--sm" onClick={() => setRemoteForm(true)}>{t("remote.add")}</button>
-        </div>
       )}
     </>
   );

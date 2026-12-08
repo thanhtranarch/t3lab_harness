@@ -242,6 +242,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));
+  // The display names the user gave accounts (provider.rename); memory only for an in-memory Core.
+  if (!opts.db && cfg.dataDir !== ":memory:") {
+    providers.labels.load(join(cfg.dataDir, "account-names.json"));
+    if (providers.labels.loadError) console.error(`[core] ${providers.labels.loadError}`);
+  }
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();

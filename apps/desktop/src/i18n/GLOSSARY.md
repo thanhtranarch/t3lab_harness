@@ -76,6 +76,8 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Conflict copy | Bản sao xung đột |
 | Root certificate, certificate store | Chứng chỉ gốc, kho chứng chỉ |
 | Network (Settings page) | Mạng |
+| Display name (the name the user gives an account or agent) | Tên hiển thị |
+| Environment variable, environment variables (Runtime of an agent) | Biến môi trường |
 
 ## Not translated in this step
 
