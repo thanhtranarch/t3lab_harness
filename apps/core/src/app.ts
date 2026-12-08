@@ -668,7 +668,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
-    ops });
+    ops, artifacts });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is

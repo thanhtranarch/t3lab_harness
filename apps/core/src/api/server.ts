@@ -45,6 +45,9 @@ import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import type { DisciplineStore } from "../disciplines/store.js";
+import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
+import type { ArtifactService } from "../artifacts/service.js";
+import { serveArtifactFrame } from "../artifacts/framePage.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -120,6 +123,8 @@ export interface ServerDeps {
   scanTables?: ScanTables;
   /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
   ops?: OpsService;
+  /** Artifacts of the chats: list and get (a device with read too), delete (USER_ONLY). Never in CLI_METHODS. */
+  artifacts?: ArtifactService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -278,6 +283,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
+  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
+  "artifact.delete",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -511,6 +518,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
+    // The artifact frame shell (roadmap/e-artifacts.md 5.3): static, no token, for local and remote
+    // callers. It never reads the query string and never returns artifact text. The origin in its
+    // script-src is the one the caller reached (the Host header was checked by classify above);
+    // through tailscale serve that is the https name of this PC, not the loopback Host.
+    if (serveArtifactFrame(req, res, { origin: caller.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${caller.host}` })) return;
     // The Autodesk Viewer frame (its own CSP with Autodesk's hosts); loopback only.
     if (!caller.remote && d.aps && serveViewerPage(req, res, d.aps.viewerBase)) return;
     if (serveStatic(req, res, d.uiDir, caller.host)) return;
@@ -817,6 +829,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await disciplinesRpc({ ...(disciplines ? { disciplines } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof DisciplinesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isArtifactRpc(method)) {
+        try {
+          return await artifactsRpc({ ...(d.artifacts ? { artifacts: d.artifacts } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof ArtifactRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }

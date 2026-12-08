@@ -50,6 +50,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "ops.status",
     // Discipline profiles (ARC, CnS, MEP, Prefab): read only.
     "disciplines.list",
+    // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
+    "artifact.list", "artifact.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -121,6 +123,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.
   "audit.list", "audit.export",
+  // Deleting an artifact (it empties the text of every version): at the PC only (5.8). Agents create
+  // artifacts with their tools; there is no artifact.create RPC, so a device has none to call.
+  "artifact.delete",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */
