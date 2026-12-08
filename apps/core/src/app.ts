@@ -498,6 +498,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     revit: hostClients.revit,
     checks,
     projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+    projectConversations: (conversationId) => {
+      const projectId = store.getConversation(conversationId)?.projectId;
+      return projectId ? store.listConversations(projectId).map((c) => c.id) : [conversationId];
+    },
+    conversationTitle: (conversationId) => store.getConversation(conversationId)?.title,
   });
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
   const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches") });

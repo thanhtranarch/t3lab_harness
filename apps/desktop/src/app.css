@@ -309,6 +309,19 @@ td > .t3-status { white-space: nowrap; }
 .rv-out td { color: var(--t3-text-3); }
 .rv-out .rv-after { background: none; }
 .rv-msg { display: block; margin-top: 2px; }
+/* Review guide (T28): a switch above the table, then the stops; a picked stop filters the table */
+.rv-guide-bar { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.rv-guide { list-style: none; margin: 0; padding: 0 var(--t3-sp-4) var(--t3-sp-4); max-height: 32vh; overflow: auto; flex: none; border-bottom: 1px solid var(--t3-line); }
+.rv-stop { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); }
+.rv-stop:hover, .rv-stop[aria-current="true"] { background: var(--t3-surface-3); }
+.rv-stop-pick { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-1); padding: var(--t3-sp-3) var(--t3-sp-2); border: 0; background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
+.rv-stop-head { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.rv-stop-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-stop-ex { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); }
+.rv-stop > .t3-btn { margin-top: var(--t3-sp-3); flex: none; }
+.rv-level--look { --c: var(--t3-warn); }
+.rv-level--normal { --c: var(--t3-data-neutral); }
+.rv-level--routine { --c: var(--t3-text-3); }
 .rv-id { border: 0; background: none; padding: 0; color: var(--t3-text); cursor: pointer; text-decoration: underline dotted var(--t3-text-3); }
 .rv-id:hover { color: var(--t3-proposal); }
 /* Knowledge view (screen 9) */

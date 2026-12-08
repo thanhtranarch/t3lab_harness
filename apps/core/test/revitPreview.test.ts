@@ -43,10 +43,15 @@ async function setup(o: { model?: FakeModel; capabilities?: string[]; checks?: C
   const conv = store.createConversation("C", project.id);
   const checks = new ChecksStore(null);
   if (o.checks) checks.set(project.id, o.checks);
-  const changes = new ChangeSets({ dir: null, bus, rootFor: () => dir, revit: client(), checks, projectFor: () => project.id });
-  const ctx: CallContext = { conversationId: conv.id, rootFolder: dir, actorLabel: "Claude", hostPreview: { stage: (doc, p, rows) => changes.stagePreview(conv.id, doc, p, rows, AGENT, "run_1") } };
+  const changes = new ChangeSets({
+    dir: null, bus, rootFor: () => dir, revit: client(), checks, projectFor: () => project.id,
+    projectConversations: () => store.listConversations(project.id).map((c) => c.id),
+    conversationTitle: (id) => store.getConversation(id)?.title,
+  });
+  const ctxFor = (conversationId: string): CallContext => ({ conversationId, rootFolder: dir, actorLabel: "Claude", hostPreview: { stage: (doc, p, rows) => changes.stagePreview(conversationId, doc, p, rows, AGENT, "run_1") } });
+  const ctx = ctxFor(conv.id);
   const toolCalls = () => addin.calls.filter((c) => c.method === "tools/call").map((c) => ({ name: c.params!.name as string, args: c.params!.arguments as Record<string, unknown> }));
-  return { addin, model, server, changes, conv, ctx, toolCalls, port: addin.port };
+  return { addin, model, server, changes, conv, ctx, ctxFor, store, project, toolCalls, port: addin.port };
 }
 
 const rowsOf = (items: unknown[]) => (items as RevitChangeItem[]).map((i) => [i.elementId, i.parameter, i.before, i.after, i.status]);
@@ -130,6 +135,27 @@ describe("Revit review before apply (dry_run capability)", () => {
     expect(byId.marks).toMatchObject({ status: "passed", checked: 2 });
     expect(s.toolCalls().map((c) => c.name)).toEqual(["set_parameter", "get_warnings", "set_parameter", "get_warnings", "query_elements"]);
     await expect(s.changes.apply(changeSet)).rejects.toThrow(/already applied/);
+  });
+
+  it("overlap (T26): two chats previewed changes to one shared element; Apply is refused, then allowed with acceptOverlap", async () => {
+    const s = await setup();
+    const other = s.store.createConversation("Structure", s.project.id);
+    const a = JSON.parse((await s.server.call("set_parameter", { element_ids: [1001, 1002], values: { Mark: "A" } }, s.ctx)).text) as { changeSet: string };
+    const b = JSON.parse((await s.server.call("set_parameter", { element_ids: [1002], values: { Comments: "B" } }, s.ctxFor(other.id))).text) as { changeSet: string };
+    const found = s.changes.overlaps(a.changeSet);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: "element", setIds: [a.changeSet, b.changeSet], conversations: [{ id: other.id, title: "Structure" }] });
+    expect(found[0]!.key).toMatch(/^element:revit:.*#1002$/);
+    expect(s.changes.overlaps(b.changeSet)[0]!.conversations).toEqual([{ id: s.conv.id, title: "C" }]);
+
+    await expect(s.changes.apply(a.changeSet)).rejects.toMatchObject({ code: "changeset_overlap", message: expect.stringMatching(/also changes 1 element .*"Structure"/) });
+    expect(s.toolCalls().filter((c) => c.args.preview_token !== undefined)).toEqual([]);
+    expect(s.model.elements.get(1002)!.params.Mark).toBe("W2");
+
+    const set = await s.changes.apply(a.changeSet, { acceptOverlap: true });
+    expect(set.state).toBe("applied");
+    expect(s.model.elements.get(1002)!.params.Mark).toBe("A");
+    expect(s.changes.overlaps(b.changeSet)).toEqual([]);
   });
 
   it("stale_preview: nothing changes, Preview again replaces the rows and token, then Apply works", async () => {

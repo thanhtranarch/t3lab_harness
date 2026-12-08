@@ -5,6 +5,7 @@ import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { RevitChangeSetPanel } from "./RevitChangeSetPanel";
 import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
+import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 
@@ -51,11 +52,12 @@ export function Diff({ content }: { content: ChangeItemContent }) {
 /**
  * Change set review (screen 19, docs/architecture.md 5.8): the files of the chat's change
  * set with a text diff. Staged files reach the project folder only on Apply. Files an
- * external agent already wrote can be undone.
+ * external agent already wrote can be undone. `ownCategories` (the chat's discipline categories)
+ * reach the Revit review guide; without them it has no "other disciplines" stop.
  */
-export function ChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+export function ChangeSetPanel({ changeSet, onClose, ownCategories }: { changeSet: ChangeSet; onClose: () => void; ownCategories?: string[] }) {
   if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
-  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
+  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} {...(ownCategories ? { ownCategories } : {})} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
 }
 
 function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
@@ -71,6 +73,8 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
   const open = changeSet.state === "open";
   const staged = changeSet.items.some((i) => i.mode === "staged");
   const agents = [...new Set(changeSet.items.filter((i) => i.mode === "written").map((i) => i.from.label ?? i.from.id))];
+  const overlaps = useChangeSetOverlaps(set);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     setContent(undefined);
@@ -89,7 +93,11 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
       setBusy(false);
     }
   };
-  const apply = () => act(() => core.call("changeset.apply", { changeSetId: changeSet.id }));
+  const apply = (acceptOverlap = false) => {
+    if (overlaps.length && !acceptOverlap) return setAsking(true);
+    setAsking(false);
+    return act(() => core.call("changeset.apply", { changeSetId: changeSet.id, ...(acceptOverlap ? { acceptOverlap } : {}) }));
+  };
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
   const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
   const exclude = (i: FileChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
@@ -156,6 +164,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
 
       {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
 
+      {open && <OverlapNote overlaps={overlaps} asking={asking} busy={busy} onApplyAnyway={() => void apply(true)} onCancel={() => setAsking(false)} />}
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       {open && (
         <div className="perm-actions review-actions">

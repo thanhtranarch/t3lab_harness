@@ -38,6 +38,8 @@ export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
+    // Which other open change sets of the project change the same element or file (T26): read only.
+    "changeset.overlaps",
     // Clash results and issues, and ACC folders: read-only listing and viewing (v1 APS / clash import).
     "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
     // A project's checks after Apply and issue report export (v1 risk classes, checks, reports): read only.
