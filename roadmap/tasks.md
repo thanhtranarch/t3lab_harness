@@ -79,7 +79,7 @@ feature work, opus/fable = design-heavy.
 | K02 | Review before apply for AutoCAD over the wire | 3 | sonnet | K01, AC01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
 | K03 | Review before apply over MCP for SketchUp, Archicad and Tekla | 3 | opus/fable | K01 | 🟢 | `claude/k03-mcp-host-previews`, [#110](https://github.com/thanhtranarch/t3lab_harness/pull/110) | [K](k-review-before-apply-hosts.md) |
 | K04 | Review panel for every host | 3 | sonnet | K02 or K03 | 🔵 | `claude/k04-review-panel`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
-| K05 | Audit rows for host change sets | 3 | sonnet | K01, T10 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| K05 | Audit rows for host change sets | 3 | sonnet | K01, T10 | 🔵 | `claude/k05-host-audit`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
 | K06 | Contract tests and pins per host | 3 | haiku | K02, K03, host releases | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | AC01 | `t3lab_mcp-cad`: wire token, then `dry_run` / `preview_token` on transaction tools | 3 | opus/fable | R01 | 🟢 | `claude/ac01-preview-token`, [t3lab_mcp-cad#15](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/15) | [K](k-review-before-apply-hosts.md) |
 | SU01 | `t3lab_mcp-sketchup`: wire token, previews by `abort_operation`, bridge guard | 3 | opus/fable | R01 | 🟢 | `claude/su01-previews`, [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | [K](k-review-before-apply-hosts.md) |
