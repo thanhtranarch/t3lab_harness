@@ -101,6 +101,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | F03 | .t3lab/project.json: schema, watched loader, Project settings panel, defaults used by new chats, Settings → Project defaults, live push | `claude/f03-project-file`, `claude/f03-defaults` → working branch | 2026-12-08 |
 | T50 | Sign in with ChatGPT: PKCE loopback sign-in, ID token check, Responses adapter, signed kill switch, no unattended runs; off without a client id ([VERIFY] items need a real account; open-source apps may use dynamic_agent_client) | `claude/t50-sign-in-chatgpt` → working branch | 2026-12-08 |
 | U04 | UI review: light-theme contrast, token radii/fonts/shadow, fade-only panel, vi terms per GLOSSARY, no middle-dot separators, CSS and i18n guard tests (open items in the PR) | `claude/u04-ui-review` → working branch | 2026-12-08 |
+| U06 | Connections list: three groups, one status rule, status logic fixes, cached last known status | `claude/conn-list` → #116, cache in `claude/view-shell` | 2026-12-08 |
+| U07 | View shell for all rail views (fixed 56 px header, 1200 px column, 248 px side list, stable gutter), keep-alive with timers paused while hidden | `claude/view-shell` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
