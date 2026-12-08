@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCoreData } from "../core/coreData";
 import { useAppState } from "../core/appState";
 import { AuditLogPanel } from "./AuditLogPanel";
+import { ArtifactSettings } from "./ArtifactSettings";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -109,6 +110,8 @@ export function SettingsView() {
       <PricesPanel />
       <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
       <ChangeSetSettings />
+      <h2 className="t3-title section" id="artifacts">{t("artifact.settingsTitle")}</h2>
+      <ArtifactSettings />
       <div className="welcome-reopen">
         <button type="button" className="t3-btn t3-btn--sm" onClick={showWelcome}>{t("welcome.showAgain")}</button>
         <p className="t3-faint hint">{t("welcome.showAgainHint")}</p>
@@ -338,7 +341,7 @@ export function SettingsView() {
       id="settings"
       title={t("settings.title")}
       sections={sections}
-      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", "network-calls": "network" }}
+      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
     />
   );
 }

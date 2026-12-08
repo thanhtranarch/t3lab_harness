@@ -13,6 +13,7 @@ import {
   ARTIFACT_FRAME_MAX_HEIGHT,
   ARTIFACT_FRAME_SCRIPT,
   ARTIFACT_FRAME_SCRIPT_ROUTE,
+  ARTIFACT_WEBRTC_GLOBALS,
   artifactContentCsp,
   artifactFrameCsp,
   serveArtifactFrame,
@@ -368,6 +369,23 @@ describe("shell script", () => {
     expect(off.frames[0]!.attrs.sandbox).toBe("");
     expect(off.frames[0]!.srcdoc).toContain(`content="${artifactContentCsp(false)}"`);
     expect(off.frames[0]!.srcdoc).not.toContain("<script");
+  });
+
+  it("puts the WebRTC guard first in a content frame with scripts, and only there (QA7)", () => {
+    const on = loadShell();
+    on.dispatch(on.parent, render({ type: "html", scripts: true, html: "<p>x</p><template ShadowRootMode=closed></template>" }));
+    const doc = on.frames[0]!.srcdoc;
+    const head = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${artifactContentCsp(true)}"><script>`;
+    expect(doc.startsWith(head)).toBe(true);
+    const guard = doc.slice(head.length, doc.indexOf("</script>"));
+    for (const name of ARTIFACT_WEBRTC_GLOBALS) expect(guard).toContain(`"${name}"`);
+    for (const name of ["mediaDevices", "getUserMedia", "webkitGetUserMedia", "attachShadow", "setHTMLUnsafe", "MutationObserver"]) expect(guard).toContain(name);
+    expect(doc.indexOf("<script>")).toBeLessThan(doc.indexOf("t3size")); // before the size reporter
+    expect(doc).not.toMatch(/<template shadowrootmode/i); // declarative shadow roots are turned off
+    expect(doc).toContain("<template data-t3-off=closed>");
+    const off = loadShell();
+    off.dispatch(off.parent, render({ type: "html", scripts: false, html: "<template shadowrootmode=open></template>" }));
+    expect(off.frames[0]!.srcdoc).not.toContain("RTCPeerConnection");
   });
 
   it("refuses mermaid until A11 with an error", () => {
