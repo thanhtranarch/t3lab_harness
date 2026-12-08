@@ -72,7 +72,7 @@ feature work, opus/fable = design-heavy.
 | J03 | Schedule service: timer, preconditions, catch-up, tray | 3 | opus/fable | J02 | 🔵 | `claude/sched-j03-service`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); Rust not compiled | [J](j-scheduled-checks.md) |
 | J04 | Scheduled run: read-only tool set, `ask_later`, lane `auto` | 3 | opus/fable | J02 | 🟢 | `claude/sched-j04-run`, [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) | [J](j-scheduled-checks.md) |
 | J05 | Checks step without a model | 3 | sonnet | J02, T29 | 🟢 | `claude/sched-j05-checks`, [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | [J](j-scheduled-checks.md) |
-| J06 | Answers and follow-up runs, RPC and scopes | 3 | sonnet | J04, T25 | 🟡 | agent running | [J](j-scheduled-checks.md) |
+| J06 | Answers and follow-up runs, RPC and scopes | 3 | sonnet | J04, T25 | 🔵 | `claude/sched-j06-answers`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [J](j-scheduled-checks.md) |
 | J07 | Schedules editor and "Needs you" list | 3 | sonnet | J06 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J08 | End-to-end night run test and user guide page | 3 | sonnet | J03, J05, J07 | ⬜ | — | [J](j-scheduled-checks.md) |
 | K01 | Host-neutral preview types and parsing (pure) | 3 | sonnet | — | 🟢 | `claude/k01-host-preview-types`, [#100](https://github.com/thanhtranarch/t3lab_harness/pull/100) | [K](k-review-before-apply-hosts.md) |
