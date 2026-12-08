@@ -61,14 +61,14 @@ const USER: Actor = { kind: "user", id: "user", label: "You" };
 const BUSY_MESSAGE = "Something is still running in this chat. Wait for it or press Stop first.";
 
 /** "<team> cannot run: its lead <name> is not available (<why>)" (the texts of the Runner's refusal). */
-function cannotRun(t: AgentTeamInfo): string {
+export function cannotRun(t: AgentTeamInfo): string {
   const lead = t.members.find((m) => m.isLead);
   if (!lead) return `${t.name} cannot run: its lead is not a member of the team.`;
   if (lead.problem === "missing") return `${t.name} cannot run: its lead ${lead.name} is missing.`;
   return `${t.name} cannot run: its lead ${lead.name} is not available (${problemText(lead.problem ?? "unavailable", lead.detail)}).`;
 }
 
-function attachedEvent(t: AgentTeamInfo, by: "user" | "planner", plannerSessionId?: string): TeamAttachedPayload {
+export function attachedEvent(t: AgentTeamInfo, by: "user" | "planner", plannerSessionId?: string): TeamAttachedPayload {
   return { teamId: t.id, teamName: t.name, leadAgentId: t.leadAgentId, members: t.members.map((m) => ({ agentId: m.agentId, name: m.name, role: m.role })), by, ...(plannerSessionId ? { plannerSessionId } : {}) };
 }
 

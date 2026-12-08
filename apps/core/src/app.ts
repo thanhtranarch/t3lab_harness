@@ -101,6 +101,8 @@ import { AgentTeamStore } from "./agentTeams/store.js";
 import { AgentTeamService } from "./agentTeams/service.js";
 import { AgentTeamRuns } from "./agentTeams/runs.js";
 import { TeamStatusService } from "./agentTeams/status.js";
+import { PlannerService } from "./planner/service.js";
+import { PlannerStore } from "./planner/store.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
@@ -176,6 +178,8 @@ export interface Core {
   learning: LearningReview;
   /** Artifacts of the chats (roadmap/e-artifacts.md). */
   artifacts: ArtifactService;
+  /** "Plan with a team" sessions and the plan driver (N03a). */
+  planner: PlannerService;
   close(): Promise<void>;
 }
 
@@ -719,6 +723,22 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     hasAccount: (id) => !!providers.account(id),
     chatsOf: (id) => store.teamChatCount(id),
   });
+  // "Plan with a team" (N03a): planner sessions in the database and the plan driver, which sends an
+  // accepted plan's steps to the team chat's lead and follows their runs. After a restart a plan
+  // that was running is paused (reason restart) and nothing starts by itself.
+  const planner = new PlannerService({
+    store: new PlannerStore(db),
+    chats: store,
+    bus,
+    runner,
+    teams: agentTeams,
+    agent: (id) => {
+      const a = agents.descriptor(id);
+      return a && (hub?.describe(a) ?? a);
+    },
+    allowed: () => policy.agentTeams(),
+  });
+  planner.recover();
   // Agent teams (N02a): a run in a team chat starts from the team, read live at each run start.
   const teamRuns = new AgentTeamRuns({
     team: (id) => agentTeamStore.get(id),
@@ -736,6 +756,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const ran = store.events(conversationId, changed.seq, ["run.started"]).some((e) => !(e.payload as { parent?: unknown }).parent);
       return ran ? undefined : (changed.payload as { summary?: string }).summary;
     },
+    planRunning: (sid) => planner.planRunning(sid),
+    plannerInstructions: (sid) => planner.instructionsFor(sid),
   });
   runner.setTeams(teamRuns);
   // Team chat status (N02c): what the team bar shows, and the `team` push.
@@ -868,7 +890,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
@@ -994,12 +1016,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     skillProposals,
     learning,
     artifacts,
+    planner,
     scheduleService: schedules,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
         ["schedules", () => schedules.stop()],
+        ["planner", () => planner.close()],
         ["team", () => team.stop()],
         ["learning", () => learning.close()],
         ["policy watcher", () => policyWatcher?.close()],

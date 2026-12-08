@@ -9,7 +9,10 @@
  *   refused. A member that cannot take work now is left out of `memberIds` and listed in
  *   `unavailable`. The lead gets the roster brief as extra harness instructions.
  * - A member's chat (role member): the member answers; its role and brief go in front.
- * - A planning chat (role planner): only the session id for now (task N03a adds the rest).
+ * - A planning chat (role planner): a native agent only (QN5), with the planner instructions of
+ *   its session's state (N03a; the planner's tool scope is N03b's).
+ * - A team chat whose plan runs (N03a): only the plan driver's step (`plannerStep`) may send; the
+ *   user is told to pause the plan first.
  * - The IT policy's `agentTeams: "off"` refuses every send into a team or member chat.
  */
 import {
@@ -86,7 +89,16 @@ export interface TeamRunsDeps {
   maxParallel?(teamMaxParallel: number): number;
   /** The handoff summary of a lead change this lead has not run since (N02c); it goes in front of an external lead's first message. */
   handoff?(conversationId: string, leadAgentId: string): string | undefined;
+  /** The plan of this planner session runs now (N03a): its team chat takes only the driver's steps. */
+  planRunning?(sessionId: string): boolean;
+  /** The planner instructions for a run in this session's planner chat (N03a, NP.3.5). */
+  plannerInstructions?(sessionId: string): string | undefined;
 }
+
+/** chat.send into a team chat whose plan runs (NP.1.1). */
+export const PLAN_RUNNING_MESSAGE = "The plan is running. Pause it to write to the lead.";
+/** A planning chat runs a native agent only (QN5). */
+export const PLANNER_NATIVE_MESSAGE = "A planning chat works with the Assistant or an agent preset only.";
 
 /** "The team was removed" (NP.2.5). */
 export const teamGoneMessage = (teamId: string): string => `Team ${teamId} no longer exists. Pick another team or take this chat out of the team.`;
@@ -138,9 +150,17 @@ export class AgentTeamRuns implements TeamRuns {
   forChat(conv: Conversation, input: { agentId?: string; memberId?: string; plannerStep?: boolean }): TeamRunStart | undefined {
     const ct = conv.team;
     if (!ct) return undefined;
-    // A planning chat: the agent the user picked; the planner's scope and instructions come with N03a/N03b.
-    if (ct.role === "planner") return { agentId: named(input.agentId) ?? NATIVE_AGENT_ID, planner: { sessionId: ct.plannerSessionId } };
+    // A planning chat: the native agent the user picked, with the planner instructions (the planner's tool scope is N03b's).
+    if (ct.role === "planner") {
+      const agentId = named(input.agentId) ?? NATIVE_AGENT_ID;
+      const a = this.d.agent(agentId);
+      if (a && a.kind !== "native") throw new SendError("bad_request", PLANNER_NATIVE_MESSAGE);
+      const extra = this.d.plannerInstructions?.(ct.plannerSessionId);
+      return { agentId, planner: { sessionId: ct.plannerSessionId }, ...(extra ? { instructionsExtra: extra } : {}) };
+    }
     if (this.d.allowed && !this.d.allowed()) throw new SendError("forbidden", POLICY_OFF_MESSAGE);
+    // The plan lock: while the chat's plan runs, only the driver writes to the lead.
+    if (ct.role === "lead" && ct.plannerSessionId && !input.plannerStep && this.d.planRunning?.(ct.plannerSessionId)) throw new SendError("bad_request", PLAN_RUNNING_MESSAGE);
     const team = this.d.team(ct.teamId);
     if (!team) throw new SendError("bad_request", teamGoneMessage(ct.teamId));
 
