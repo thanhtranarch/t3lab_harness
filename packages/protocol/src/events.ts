@@ -72,6 +72,9 @@ export const EVENT_TYPES = [
   "lease.wait",
   "board.item",
   "board.message",
+  "artifact.created",
+  "artifact.updated",
+  "artifact.deleted",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

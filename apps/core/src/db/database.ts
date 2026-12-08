@@ -202,6 +202,35 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX skill_proposal_status ON skill_proposal(status, created_at);`,
+  // Artifacts (roadmap/e-artifacts.md 4.1): per chat, with versions. A version row never changes;
+  // delete sets deleted_at and empties the text of every version. Deleting the chat removes the rows.
+  `CREATE TABLE artifact (
+     id TEXT PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+     project_id TEXT,
+     title TEXT NOT NULL,
+     type TEXT NOT NULL,
+     language TEXT,
+     latest_version INTEGER NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     deleted_at TEXT
+   );
+   CREATE INDEX artifact_conversation ON artifact(conversation_id, created_at);
+   CREATE TABLE artifact_version (
+     artifact_id TEXT NOT NULL REFERENCES artifact(id) ON DELETE CASCADE,
+     version INTEGER NOT NULL,
+     text TEXT NOT NULL,
+     bytes INTEGER NOT NULL,
+     sha256 TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     run_id TEXT,
+     event_id TEXT,
+     author_kind TEXT NOT NULL,
+     author_id TEXT NOT NULL,
+     author_label TEXT,
+     PRIMARY KEY (artifact_id, version)
+   );`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
@@ -212,7 +241,8 @@ export function openDatabase(dataDir: string | ":memory:"): Db {
     path = join(dataDir, "harness.db");
   }
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  // secure_delete: freed space is zeroed, so text a delete removed (an artifact, a chat) does not stay in the file.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   migrate(db);
   return db;
 }
