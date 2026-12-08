@@ -589,6 +589,8 @@ export const vi: Catalogue = {
     send: "Gửi",
     modelOneFile: "Model này chỉ nhận một file hoặc tài liệu mỗi tin nhắn.",
     modelMaxFiles: "Model này nhận tối đa {count} file và tài liệu mỗi tin nhắn.",
+    loadOlder: "Tải tin nhắn cũ hơn",
+    loadingOlder: "Đang tải tin nhắn cũ hơn…",
     exportMd: "Xuất ra Markdown",
     mdYou: "Bạn",
     mdAssistant: "Trợ lý",

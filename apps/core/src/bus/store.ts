@@ -288,10 +288,35 @@ export class Store {
 
   /** Events after `afterSeq`, oldest first. A reconnecting UI asks for "after the last seq I saw". */
   events(conversationId: string, afterSeq = 0, types?: readonly string[]): BusEvent[] {
+    const marks = types?.map(() => "?").join(",");
     const rows = this.db
-      .prepare("SELECT * FROM event WHERE conversation_id = ? AND seq > ? ORDER BY seq")
-      .all(conversationId, afterSeq) as unknown as EventRow[];
-    const out = rows.map(toEvent);
-    return types ? out.filter((e) => types.includes(e.type)) : out;
+      .prepare(`SELECT * FROM event WHERE conversation_id = ? AND seq > ?${types ? ` AND type IN (${marks})` : ""} ORDER BY seq`)
+      .all(conversationId, afterSeq, ...(types ?? [])) as unknown as EventRow[];
+    return rows.map(toEvent);
+  }
+
+  /**
+   * One page of a chat, oldest first: the newest `limit` events, or the newest `limit` with a seq below
+   * `beforeSeq`. `beforeSeq` of the result is the cursor of the next older page (set when `hasMore`).
+   * With `pinTypes` and no `beforeSeq`, events of those types older than the page are added in front
+   * (at most `limit`), so state that outlives the page is not lost. They do not move the cursor.
+   */
+  eventsPage(conversationId: string, o: { limit: number; beforeSeq?: number; pinTypes?: ReadonlySet<string> }): { events: BusEvent[]; hasMore: boolean; beforeSeq?: number } {
+    const rows = this.db
+      .prepare("SELECT * FROM event WHERE conversation_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?")
+      .all(conversationId, o.beforeSeq ?? Number.MAX_SAFE_INTEGER, o.limit + 1) as unknown as EventRow[];
+    const hasMore = rows.length > o.limit;
+    if (hasMore) rows.pop();
+    rows.reverse();
+    const first = rows[0]?.seq;
+    let events = rows.map(toEvent);
+    if (hasMore && first !== undefined && o.beforeSeq === undefined && o.pinTypes?.size) {
+      const types = [...o.pinTypes];
+      const pinned = this.db
+        .prepare(`SELECT * FROM event WHERE conversation_id = ? AND seq < ? AND type IN (${types.map(() => "?").join(",")}) ORDER BY seq DESC LIMIT ?`)
+        .all(conversationId, first, ...types, o.limit) as unknown as EventRow[];
+      events = [...pinned.reverse().map(toEvent), ...events];
+    }
+    return { events, hasMore, ...(hasMore && first !== undefined ? { beforeSeq: first } : {}) };
   }
 }

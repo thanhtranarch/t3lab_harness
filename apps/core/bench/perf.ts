@@ -12,6 +12,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EVENT_PAGE_SIZE, PAGE_STATE_EVENT_TYPES } from "@t3lab/protocol";
 import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
 import { parseNavisworksXml } from "../src/clash/parse.js";
@@ -77,6 +78,21 @@ function events(work: string, push: (r: PerfRow) => void) {
     for (let i = 0; i < 5; i++) { t0 = performance.now(); store.events(chat.id, after); runs.push(ms(t0)); }
     push({ name: `Events replay, ${label} (median of 5)`, value: median(runs), unit: "ms", budget: b(measured) });
   }
+  // Opening the chat (O02): what events.subscribe does with `limit`: the newest page, each event as one JSON message.
+  const open = () => {
+    const page = store.eventsPage(chat.id, { limit: EVENT_PAGE_SIZE, pinTypes: PAGE_STATE_EVENT_TYPES });
+    let bytes = 0;
+    for (const event of page.events) bytes += Buffer.byteLength(JSON.stringify({ type: "event", event }));
+    return bytes;
+  };
+  const rss0 = process.memoryUsage().rss;
+  let wire = 0;
+  const openRuns: number[] = [];
+  for (let i = 0; i < 10; i++) { t0 = performance.now(); wire = open(); openRuns.push(ms(t0)); }
+  const rssGrowth = Math.max(0, Math.round((process.memoryUsage().rss - rss0) / 1048576));
+  push({ name: "Events open, first page of a 20,000-event chat (median of 10)", value: median(openRuns), unit: "ms", budget: 150, note: "newest 2,000 + state events, query + JSON" });
+  push({ name: "Events open, first page on the wire", value: Math.round((wire / 1048576) * 10) / 10, unit: "MB", budget: 6, note: "was the whole chat: 48 MB" });
+  push({ name: "Core RSS growth over ten opens of a 20,000-event chat", value: rssGrowth, unit: "MB", budget: 100, note: "was 161 -> 990 MB over ten full replays" });
   db.close();
 }
 

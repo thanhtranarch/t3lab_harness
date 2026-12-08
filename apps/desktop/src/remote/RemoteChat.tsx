@@ -1,11 +1,12 @@
 import type {
   AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
-import { isAttachableMention } from "@t3lab/protocol";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EPHEMERAL_EVENT_TYPES, isAttachableMention } from "@t3lab/protocol";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { citationsOfRun } from "../core/citations";
 import { COMMANDS, addressedMember, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
 import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { useTeamChatStatus } from "../core/teamStatus";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
@@ -114,6 +115,14 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   /** Skills for `$` (the phone may use skills, never edit them). */
   const [skills, setSkills] = useState<Skill[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
+  const idRef = useRef(conversationId);
+  const stored = useRef<BusEvent[]>([]);
+  const tail = useRef<BusEvent[]>([]);
+  const olderBusy = useRef(false);
+  const keepScroll = useRef<{ height: number; top: number }>();
+  const skipBottom = useRef(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
   const canSend = scopes.includes("send");
   const canApprove = scopes.includes("approve");
   /** A team chat (its lead answers): `@` offers the members; a member's or planner chat offers files and knowledge only. */
@@ -130,10 +139,17 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     setFbEvents([]);
     let off: (() => void) | undefined;
     let live = true;
+    stored.current = [];
+    tail.current = [];
+    olderBusy.current = false;
+    keepScroll.current = undefined;
+    setHasOlder(false);
     core.watchChat(conversationId, (e) => {
       setThread((s) => reduceThread(s, e));
+      if (EPHEMERAL_EVENT_TYPES.has(e.type)) tail.current = [...tail.current, e];
+      else (stored.current.push(e), (tail.current = []));
       if (FALLBACK_EVENTS.has(e.type)) setFbEvents((l) => (l.some((x) => x.id === e.id) ? l : [...l, e]));
-    }).then((stop) => (live ? (off = stop) : stop()), (e: Error) => live && setError(e.message));
+    }).then((stop) => { if (live) (off = stop, setHasOlder(core.hasOlder(conversationId))); else stop(); }, (e: Error) => live && setError(e.message));
     core.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
     return () => {
       live = false;
@@ -164,7 +180,44 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     };
   }, [core, draftPick.accountId, sheet?.kind]);
 
+  // Older events (O02): the chat opens on its newest page; the top of the list or the button loads the page before.
+  const loadOlder = useCallback(async () => {
+    if (olderBusy.current || !core.hasOlder(conversationId)) return;
+    olderBusy.current = true;
+    setOlderLoading(true);
+    const box = scroller.current;
+    try {
+      const page = await loadOlderPage(core, conversationId, stored.current, tail.current);
+      if (conversationId !== idRef.current || !page) return;
+      stored.current = page.events;
+      keepScroll.current = box ? rememberScroll(box) : undefined;
+      setThread(page.thread);
+    } catch {
+      /* the button stays; the next scroll tries again */
+    } finally {
+      if (conversationId === idRef.current) {
+        olderBusy.current = false;
+        setOlderLoading(false);
+        setHasOlder(core.hasOlder(conversationId));
+      }
+    }
+  }, [core, conversationId]);
+  idRef.current = conversationId;
+
+  useLayoutEffect(() => {
+    const keep = keepScroll.current;
+    const box = scroller.current;
+    if (!keep || !box) return;
+    keepScroll.current = undefined;
+    skipBottom.current = true;
+    restoreScroll(box, keep);
+  }, [thread.messages]);
+
   useEffect(() => {
+    if (skipBottom.current) {
+      skipBottom.current = false;
+      return;
+    }
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools]);
 
@@ -362,7 +415,10 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
 
   return (
     <div className="remote-chat">
-      <div className="remote-msgs" ref={scroller}>
+      <div className="remote-msgs" ref={scroller} onScroll={(e) => { if (hasOlder && nearTop(e.currentTarget)) void loadOlder(); }}>
+        {hasOlder && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost older-btn" disabled={olderLoading} onClick={() => void loadOlder()}>{olderLoading ? t("chat.loadingOlder") : t("chat.loadOlder")}</button>
+        )}
         {!inTeam && conv?.team?.role === "member" && <MemberChatHeader team={conv.team} onOpenChat={openChat} />}
         {!hasMessages && <p className="t3-muted remote-empty">{canSend ? t("phone.writeFirst") : t("hub.noMessages")}</p>}
         {thread.messages.map((m) =>

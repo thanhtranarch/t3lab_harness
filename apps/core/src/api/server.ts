@@ -1,5 +1,5 @@
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -822,6 +822,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     /** An event as this socket may see it: a paired device never gets the PC's Windows user or name (T25). */
+    /**
+     * What a replay sends. No `limit` (an old client) or a reconnect (`afterSeq` > 0): every event after `afterSeq`.
+     * With `limit`: the newest page, or the page before `beforeSeq` (O02).
+     */
+    const replayEvents = (q: { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number }) => {
+      if (!q.limit || q.afterSeq > 0) return { events: d.store.events(q.conversationId, q.afterSeq), hasMore: false };
+      return d.store.eventsPage(q.conversationId, { limit: q.limit, ...(q.beforeSeq ? { beforeSeq: q.beforeSeq } : {}), pinTypes: PAGE_STATE_EVENT_TYPES });
+    };
     const outEvent = <E extends BusEvent>(e: E): E => (scope === "device" ? forDeviceEvent(e) : e);
     /** `via` for an event a person causes with this call: the device when the call came with a device token. */
     const viaNow = () => viaOf(scope === "device" ? (({ id, name }) => ({ id, name }))(deviceNow()!) : undefined);
@@ -1104,18 +1112,18 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: true as const };
         }
         case "conversation.events": {
-          const q = p as unknown as { conversationId: string; afterSeq: number };
-          return d.store.events(q.conversationId, q.afterSeq).map(outEvent);
+          const q = p as unknown as { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number };
+          return replayEvents(q).events.map(outEvent);
         }
         case "events.subscribe": {
-          const q = p as unknown as { conversationId: string; afterSeq: number };
+          const q = p as unknown as { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number };
           if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
           subs.get(q.conversationId)?.();
           // Replay stored events first, then stream live ones; the UI dedupes by seq.
-          const replay = d.store.events(q.conversationId, q.afterSeq);
-          for (const event of replay) send({ type: "event", event: outEvent(event) });
+          const replay = replayEvents(q);
+          for (const event of replay.events) send({ type: "event", event: outEvent(event) });
           subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event: outEvent(event) })));
-          return { ok: true, replayed: replay.length };
+          return { ok: true, replayed: replay.events.length, ...(q.limit ? { hasMore: replay.hasMore, ...(replay.beforeSeq ? { beforeSeq: replay.beforeSeq } : {}) } : {}) };
         }
         case "events.unsubscribe": {
           const q = p as unknown as { conversationId: string };

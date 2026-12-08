@@ -588,6 +588,8 @@ export const en = {
     send: "Send",
     modelOneFile: "This model takes one file or document per message.",
     modelMaxFiles: "This model takes at most {count} files and documents per message.",
+    loadOlder: "Load older messages",
+    loadingOlder: "Loading older messages…",
     exportMd: "Export as Markdown",
     mdYou: "You",
     mdAssistant: "Assistant",
