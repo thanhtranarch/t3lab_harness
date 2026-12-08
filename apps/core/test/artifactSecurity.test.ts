@@ -481,23 +481,26 @@ describe("delete: after Delete the text is gone", () => {
     expect(dbBytes(dir).includes(MARKER)).toBe(false);
   });
 
-  // Known gap, planned as task A20 (phase 2; [ASSUMPTION] in 4.x of e-artifacts.md): the tool.call
-  // event of artifacts.create / update keeps the text in its args, so after Delete the text is
-  // still in the chat's events and in the database file. When A20 lands this must become it().
-  it.fails("the database files hold no copy of the text after delete when an agent made it with the tool (A20)", async () => {
+  // A20: Delete scrubs the text from the args of the artifacts.create / update tool.call events, also
+  // for a call made through tools.call (CLI, an external agent). The artifact boot() made keeps
+  // MARKER, so this one has its own text.
+  it("the database files hold no copy of the text after delete when an agent made it with the tool (A20)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "t3-a12-"));
     dirs.push(dir);
     const { c, conv } = await boot(dir);
+    const TOOL_MARKER = "T3-A20-TOOL-MARKER-41d2e8";
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
-    const made = (await ui.call("tools.call", { toolId: "artifacts.create", conversationId: conv.id, args: { title: "Tool made", type: "markdown", text: `tool ${MARKER}` } })) as { text: string };
+    const made = (await ui.call("tools.call", { toolId: "artifacts.create", conversationId: conv.id, args: { title: "Tool made", type: "markdown", text: `tool ${TOOL_MARKER}` } })) as { text: string };
     const id = /art_[0-9A-Z]{26}/.exec(made.text)![0];
     await ui.call("artifact.delete", { id });
-    expect(JSON.stringify(c.store.events(conv.id, 0))).not.toContain(MARKER);
+    expect(JSON.stringify(c.store.events(conv.id, 0))).not.toContain(TOOL_MARKER);
     ui.ws.close();
     await c.close();
     core = undefined;
-    expect(dbBytes(dir).includes(MARKER)).toBe(false);
+    expect(dbBytes(dir).includes(TOOL_MARKER)).toBe(false);
+    // The other artifact was not deleted: its text is still there (control).
+    expect(dbBytes(dir).includes(MARKER)).toBe(true);
   });
 });
 

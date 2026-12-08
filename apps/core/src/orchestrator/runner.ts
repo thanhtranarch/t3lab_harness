@@ -1134,7 +1134,9 @@ export class Runner {
       // A parallel child stages into its own chat's change set instead (Hub 2).
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stageNow && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
-      const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
+      // The tool.call event's id goes to every call, also one from tools.call (CLI, an external agent),
+      // so what a tool records points at its call: Delete of an artifact finds and scrubs it (A20).
+      const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : { callEventId: callEv.id };
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
       const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id) } } : {};
