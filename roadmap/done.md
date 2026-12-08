@@ -126,6 +126,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N03a | Planner core: `planner_session` migration, nine-state machine, driver following run ends, step mode, restart rule, budget/policy/team checks, accept (new team origin `planner`), plan lock in the team chat, `planner.*` RPC, inbox and approvals | `claude/n03a-planner` → working branch | 2026-12-08 |
 | O05 | PDF text cache on disk by SHA-256 (`drawings/textCache.ts`, 1 GB LRU, format version); reopen of 300 sheets after a restart 455 ms (was ~4 s); sheet label matching memoised | `claude/o05-perf` → working branch | 2026-12-08 |
 | O04 | Faster Core start: launcher `main.mjs` turns on the V8 compile cache under `<data>/cache/v8`, then loads `core.mjs`; Bedrock SDK loads on first use; bundled start ~850–980 → 470–660 ms on a loaded VM (target 380 ms to re-check on a quiet machine) | `claude/o04-perf` → working branch | 2026-12-08 |
+| O03 | One XML scanner (`util/xmlScan.ts`) for Office and clash XML; `tableGroups` without rebuilding tables; clash results streamed: Excel read 2.3 s → ~0.65 s, chunk 4.4 → ~0.9 s, clash 1.8 → ~0.6 s (best runs on a loaded VM) | `claude/o03-perf` → working branch | 2026-12-08 |
+| O06 | One folder walker (`util/walk.ts`) for knowledge, drawings, clash, projects; `sha256File` streams over 16 MB: walk 433 → 20–57 ms, hash 377 → 817–1,108 MB/s | `claude/o06-perf` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
