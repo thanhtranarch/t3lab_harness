@@ -7,10 +7,11 @@
  * knowledge base read a file once. DWG is a closed format and is not read.
  */
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChunkSettings, KnowledgeProgress, KnowledgeTable, SheetBox } from "@t3lab/protocol";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
+import { sha256File } from "../util/walk.js";
 import { chunkUnits, tokensOf, type Chunk, type Unit } from "./chunk.js";
 
 /** ezdxf reads the whole drawing into memory (about 5 times the file). */
@@ -82,13 +83,6 @@ export function isDwg(path: string): boolean {
   return /\.dwg$/i.test(path);
 }
 
-async function sha256File(file: string): Promise<string> {
-  const h = createHash("sha256");
-  await new Promise<void>((resolve, reject) => {
-    createReadStream(file).on("data", (b) => h.update(b)).on("error", reject).on("end", () => resolve());
-  });
-  return h.digest("hex");
-}
 
 export interface FormatsOptions {
   worker: Pick<KnowledgeWorker, "request" | "hasExtra">;

@@ -6,9 +6,7 @@
  * Environment: T3_BENCH_SKIP_PERF=1 skips this whole group; T3_BENCH_SKIP_PDF=1 skips the 300-sheet PDF row.
  */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +19,7 @@ import { readPdfText } from "../src/drawings/pdf.js";
 import { chunkXlsx, readXlsx } from "../src/knowledge/office.js";
 import { SqliteVectorStore } from "../src/knowledge/vectors.js";
 import { writeXlsx } from "../src/reports/xlsx.js";
+import { sha256File, walkDir } from "../src/util/walk.js";
 import { SecretMasker } from "../src/security/masker.js";
 
 export interface PerfRow { name: string; value: number; unit: string; budget?: number; note?: string }
@@ -137,7 +136,7 @@ function vectors(work: string, push: (r: PerfRow) => void) {
   db.close();
 }
 
-/** 10,000 files of 100 KB (about 1 GB): walk as knowledge.files does, then read + SHA-256 of every file. */
+/** 10,000 files of 100 KB (about 1 GB): walk with walkDir (no stat), then SHA-256 (sha256File) of every file. */
 async function walkHash(work: string, push: (r: PerfRow) => void) {
   const root = join(work, "tree");
   const DIRS = 200, PER = 50, SIZE = 100 * 1024;
@@ -150,20 +149,14 @@ async function walkHash(work: string, push: (r: PerfRow) => void) {
     }
   }
   const files: string[] = [];
-  const walk = async (abs: string): Promise<void> => {
-    const s = await stat(abs).catch(() => undefined);
-    if (!s) return;
-    if (s.isFile()) { files.push(abs); return; }
-    for (const e of await readdir(abs, { withFileTypes: true })) await walk(join(abs, e.name));
-  };
   let t0 = performance.now();
-  await walk(root);
-  push({ name: "Folder walk, 10,000 files", value: ms(t0), unit: "ms", budget: b(433) });
+  await walkDir(root, (e) => { if (e.kind === "file") files.push(e.path); });
+  push({ name: "Folder walk, 10,000 files", value: ms(t0), unit: "ms", budget: b(57) });
   t0 = performance.now();
   let bytes = 0;
-  for (const f of files) { const buf = await readFile(f); bytes += buf.length; createHash("sha256").update(buf).digest("hex"); }
+  for (const f of files) { await sha256File(f); bytes += SIZE; }
   const hashMs = ms(t0);
-  push({ name: "Read + SHA-256, 10,000 files (977 MB, warm cache)", value: hashMs, unit: "ms", budget: b(2588), note: `${Math.round(bytes / 1048576 / (hashMs / 1000))} MB/s` });
+  push({ name: "Read + SHA-256, 10,000 files (977 MB, warm cache)", value: hashMs, unit: "ms", budget: b(1196), note: `${Math.round(bytes / 1048576 / (hashMs / 1000))} MB/s` });
 }
 
 /** Text layer of a 300-sheet A1 set through pdf.js; the set is made by makePdf, so no outside tool is needed. */

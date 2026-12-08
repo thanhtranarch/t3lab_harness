@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { walkDir } from "../util/walk.js";
 import type { DrawingFile, DrawingSet, VisionPageRead, WorkerScanTable } from "@t3lab/protocol";
 import { insideRootReal } from "../tools/files.js";
 import { readPdfText } from "./pdf.js";
@@ -111,26 +112,17 @@ export class DrawingIndex {
   async list(rootFolder: string, signal?: AbortSignal): Promise<DrawingFile[]> {
     const root = resolve(rootFolder);
     const out: DrawingFile[] = [];
-    const walk = async (dir: string, depth: number): Promise<void> => {
-      if (out.length >= MAX_FILES || depth > 12 || signal?.aborted) return;
-      let entries;
-      try {
-        entries = await readdir(dir, { withFileTypes: true });
-      } catch {
-        return; // unreadable folder
-      }
-      for (const e of entries) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        const full = join(dir, e.name);
-        if (e.isDirectory()) await walk(full, depth + 1);
-        else if (e.isFile() && isPdf(e.name)) {
-          const s = await stat(full).catch(() => undefined);
-          if (s) out.push({ path: slash(relative(root, full)), size: s.size, modified: s.mtime.toISOString() });
+    await walkDir(
+      root,
+      async (e) => {
+        if (e.kind === "file" && isPdf(e.name)) {
+          const s = await e.stat();
+          if (s) out.push({ path: slash(relative(root, e.path)), size: s.size, modified: s.mtime.toISOString() });
         }
-        if (out.length >= MAX_FILES) return;
-      }
-    };
-    await walk(root, 0);
+        return out.length >= MAX_FILES ? "stop" : undefined;
+      },
+      { maxDepth: 12, signal },
+    );
     return out.sort((a, b) => a.path.localeCompare(b.path));
   }
 

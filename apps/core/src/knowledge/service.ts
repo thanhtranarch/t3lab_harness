@@ -8,8 +8,9 @@
  */
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { HASH_STREAM_ABOVE, sha256File, walkDir } from "../util/walk.js";
 import {
   DEFAULT_CHUNKING,
   KNOWLEDGE_OFFICE_EXTENSIONS,
@@ -407,24 +408,20 @@ export class KnowledgeService {
   async files(projectId: string): Promise<KnowledgeFile[]> {
     const root = resolve(this.root(projectId));
     const out: KnowledgeFile[] = [];
-    const walk = async (dir: string, depth: number): Promise<void> => {
-      if (out.length >= MAX_LISTED || depth > 10) return;
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-      for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        const full = join(dir, e.name);
-        const path = slash(relative(root, full));
-        if (e.isDirectory()) {
-          out.push({ path, kind: "folder" });
-          await walk(full, depth + 1);
-        } else if (e.isFile() && kindOf(e.name)) {
-          const s = await stat(full).catch(() => undefined);
-          out.push({ path, kind: kindOf(e.name)!, ...(s ? { size: s.size } : {}) });
-        }
-        if (out.length >= MAX_LISTED) return;
-      }
-    };
-    await walk(root, 0);
+    if (MAX_LISTED > 0)
+      await walkDir(
+        root,
+        async (e) => {
+          const path = slash(relative(root, e.path));
+          if (e.kind === "dir") out.push({ path, kind: "folder" });
+          else if (kindOf(e.name)) {
+            const s = await e.stat();
+            out.push({ path, kind: kindOf(e.name)!, ...(s ? { size: s.size } : {}) });
+          }
+          return out.length >= MAX_LISTED ? "stop" : undefined;
+        },
+        { maxDepth: 10, sort: (a, b) => a.localeCompare(b) },
+      );
     return out;
   }
 
@@ -470,10 +467,21 @@ export class KnowledgeService {
         return;
       }
       if (!s.isDirectory()) return;
-      for (const e of await readdir(abs, { withFileTypes: true }).catch(() => [])) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        await walk(join(abs, e.name), depth + 1);
-      }
+      // Links are followed (one stat each, as before); a file under a folder of depth 12 is not read.
+      await walkDir(
+        abs,
+        (e) => {
+          if (found.size >= MAX_FILES_PER_KB) return "stop";
+          if (depth + e.depth > 12) return "skip";
+          const erel = slash(relative(root, e.path)) || ".";
+          if (excluded.has(erel)) return "skip";
+          if (e.kind === "file") {
+            const k = kindOf(erel);
+            if (k) found.set(erel, k);
+          }
+        },
+        { followSymlinks: true, maxDepth: 12 - depth },
+      );
     };
     for (const src of JSON.parse(kb.sources_json) as string[]) await walk(insideRoot(root, src), 0);
 
@@ -578,12 +586,15 @@ export class KnowledgeService {
       const limit = d.kind === "pdf" ? MAX_PDF_BYTES : d.kind === "docx" || d.kind === "xlsx" ? MAX_OFFICE_BYTES : d.kind === "dxf" ? MAX_DXF_BYTES : d.kind === "ifc" ? MAX_IFC_BYTES : MAX_TEXT_BYTES;
       if (s.size > limit) throw new Error(`The file is ${Math.round(s.size / 1048576)} MB; the limit is ${limit / 1048576} MB`);
       this.setStatus(id, "parsing");
-      const buf = await readFile(file);
-      const sha = createHash("sha256").update(buf).digest("hex");
+      // Over 16 MB the hash is made by stream first, so an unchanged big file is never held in memory.
+      const big = s.size > HASH_STREAM_ABOVE;
+      const whole = big ? undefined : await readFile(file);
+      const sha = whole ? createHash("sha256").update(whole).digest("hex") : await sha256File(file);
       if (!force && !needTables && wasIndexed && d.sha256 === sha) {
         this.db.prepare("UPDATE kb_document SET status = 'indexed', size = ?, mtime_ms = ? WHERE id = ?").run(s.size, s.mtimeMs, id);
         return this.afterIndex(id);
       }
+      const buf = whole ?? (await readFile(file));
       const chunking = JSON.parse(kb.chunking_json) as ChunkSettings;
       let chunks: Chunk[];
       let pages: number | null = null;
