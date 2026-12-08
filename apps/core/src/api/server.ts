@@ -48,6 +48,7 @@ import type { DisciplineStore } from "../disciplines/store.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
 import { serveArtifactFrame } from "../artifacts/framePage.js";
+import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -125,6 +126,8 @@ export interface ServerDeps {
   ops?: OpsService;
   /** Artifacts of the chats: list and get (a device with read too), delete (USER_ONLY). Never in CLI_METHODS. */
   artifacts?: ArtifactService;
+  /** Posting to a Microsoft Teams channel (notify.teams.*). */
+  notify?: NotifyService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -277,6 +280,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
+  // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
+  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: editing them and making their agents (a device with read may list them).
@@ -837,6 +842,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await artifactsRpc({ ...(d.artifacts ? { artifacts: d.artifacts } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ArtifactRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isNotifyRpc(method)) {
+        try {
+          return await notifyRpc({ ...(d.notify ? { notify: d.notify } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof NotifyRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }

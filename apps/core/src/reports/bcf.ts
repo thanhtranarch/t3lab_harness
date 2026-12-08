@@ -48,6 +48,10 @@ export function markupXml(r: IssueReport, i: IssueRow, topic: string, viewpoint:
     `  <Topic Guid="${topic}" TopicType="${xml(i.type)}" TopicStatus="${xml(i.status)}">\n` +
     `    <Title>${xml(i.title)}</Title>\n${labels}` +
     `    <CreationDate>${r.createdAt}</CreationDate>\n    <CreationAuthor>${xml(r.author)}</CreationAuthor>\n` +
+    // A task's due day and owner, in the 2.1 order (after ModifiedAuthor, before Stage). DueDate is
+    // an xs:dateTime: the day at 00:00 UTC.
+    (i.dueDate ? `    <DueDate>${xml(i.dueDate)}T00:00:00Z</DueDate>\n` : "") +
+    (i.assignee ? `    <AssignedTo>${xml(i.assignee)}</AssignedTo>\n` : "") +
     (desc ? `    <Description>${xml(desc)}</Description>\n` : "") +
     `  </Topic>\n  <Viewpoints Guid="${viewpoint}">\n    <Viewpoint>viewpoint.bcfv</Viewpoint>\n  </Viewpoints>\n</Markup>\n`
   );

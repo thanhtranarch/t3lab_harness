@@ -23,6 +23,7 @@ import { LabsSettings } from "./LabsSettings";
 import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
+import { TeamsNetworkRow } from "./TeamsPanel";
 import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
 import { saveToolRows, useToolRows } from "../core/chatPrefs";
 import { TOOL_ROWS_MODES, type ToolRowsMode } from "../core/steps";
@@ -186,6 +187,7 @@ export function SettingsView() {
               )}
             </td>
           </tr>
+          <TeamsNetworkRow />
           <tr>
             <td>{t("settings.userTools")}</td>
             <td className="t3-muted">{t("settings.userToolsTo")}</td>

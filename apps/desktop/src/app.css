@@ -1881,3 +1881,11 @@ body:has(.remote-pair) { overflow: auto; }
 .rt-env { display: grid; gap: var(--t3-sp-3); }
 .rt-var { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: var(--t3-sp-3); align-items: center; }
 .used-line { margin: 0; }
+
+/* Connections → Teams (T24): a write-only webhook URL per project, and the card text before a post. */
+.teams-form { display: grid; gap: var(--t3-sp-4); max-width: 760px; margin: var(--t3-sp-4) 0; padding: var(--t3-sp-5); }
+.teams-state { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.teams-actions, .teams-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.teams-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.teams-form .hint { margin: 0; }
+.teams-preview { margin: 0; max-height: 320px; overflow: auto; padding: var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-family: inherit; font-size: var(--t3-fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

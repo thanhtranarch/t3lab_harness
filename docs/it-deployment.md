@@ -148,6 +148,7 @@ Connections update without a restart. What happens per field:
 | `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
 | `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
 | `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
+| `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
 
 A request to a model that is already streaming finishes. Programs that are already running
 (extension servers, external agents, the knowledge worker) keep the proxy settings they started
@@ -178,6 +179,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
+| `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, every post is still the user's click after a preview, and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
 
 Example (a design office with local models only):
 

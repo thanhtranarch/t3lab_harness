@@ -1,9 +1,10 @@
 import type { CheckResult, ReportFile, ReportFormat, ReportSource } from "@t3lab/protocol";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { FolderField } from "./FolderField";
+import { PostToTeamsButton } from "./TeamsPanel";
 
 /** Saves a file the Core sent (base64) through the browser download. */
 export function downloadFile(f: Pick<ReportFile, "name" | "mime" | "base64">): void {
@@ -31,10 +32,12 @@ export interface ExportButtonsViewProps {
   note?: string;
   error?: string;
   onExport: (f: ReportFormat) => void;
+  /** More actions after the formats ("Post to Teams"). */
+  extra?: ReactNode;
 }
 
 /** "Export issues: CSV PDF BCF XLSX" — quiet buttons; the view's primary action stays Apply. */
-export function ExportButtonsView({ label: labelProp, busy, note, error, onExport }: ExportButtonsViewProps) {
+export function ExportButtonsView({ label: labelProp, busy, note, error, onExport, extra }: ExportButtonsViewProps) {
   const t = useT();
   const label = labelProp ?? t("summary.exportIssues");
   return (
@@ -46,14 +49,15 @@ export function ExportButtonsView({ label: labelProp, busy, note, error, onExpor
           {busy === f.id ? "…" : f.label}
         </button>
       ))}
+      {extra}
       {note && <span className="t3-faint hint t3-data" role="status">{note}</span>}
       {error && <span className="hint err" role="alert">{error}</span>}
     </div>
   );
 }
 
-/** Export buttons that ask the Core for the file and download it. */
-export function ExportButtons({ source, label }: { source: ReportSource; label?: string }) {
+/** Export buttons that ask the Core for the file and download it; with a project, also "Post to Teams". */
+export function ExportButtons({ source, label, projectId }: { source: ReportSource; label?: string; projectId?: string }) {
   const t = useT();
   const core = useCore();
   const [busy, setBusy] = useState<ReportFormat>();
@@ -73,7 +77,7 @@ export function ExportButtons({ source, label }: { source: ReportSource; label?:
       setBusy(undefined);
     }
   };
-  return <ExportButtonsView {...(label ? { label } : {})} {...(busy ? { busy } : {})} {...(note ? { note } : {})} {...(error ? { error } : {})} onExport={(f) => void run(f)} />;
+  return <ExportButtonsView {...(label ? { label } : {})} {...(busy ? { busy } : {})} {...(note ? { note } : {})} {...(error ? { error } : {})} onExport={(f) => void run(f)} {...(projectId ? { extra: <PostToTeamsButton projectId={projectId} source={source} /> } : {})} />;
 }
 
 /**

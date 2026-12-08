@@ -55,6 +55,8 @@ export const ItPolicySchema = z
     teamSync: z.enum(["on", "off", "follow"]).optional(),
     /** The only team folder allowed, e.g. "\\\\server\\bim\\T3Lab team". The user still opts in. */
     teamFolder: z.string().trim().min(1).max(1000).optional(),
+    /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
+    teamsPosts: OnOffSchema.optional(),
   })
   .strict();
 
@@ -81,6 +83,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   updates: "off",
   a2aPublish: "off",
   teamSync: "off",
+  teamsPosts: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -150,6 +153,9 @@ export const policyAllowsCloudAccount = (p: ItPolicy, account: { id: string; kin
 /** Team sync: allowed at all, and publishing allowed. */
 export const policyAllowsTeamSync = (p: ItPolicy): boolean => p.teamSync !== "off";
 export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== "off" && p.teamSync !== "follow";
+
+/** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
+export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {
