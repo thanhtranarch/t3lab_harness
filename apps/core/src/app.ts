@@ -24,6 +24,7 @@ import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { ScheduleStore } from "./schedules/store.js";
 import { ScheduleService, agentRefusal, modelStateFrom, probeHost } from "./schedules/service.js";
+import { scheduleExecutor } from "./schedules/executor.js";
 import { AgentInstallService } from "./agents/install.js";
 import { CliPathService } from "./clients/cliPath.js";
 import { loadMcpConfig } from "./tools/config.js";
@@ -682,7 +683,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   hubListener = await startHubListener(hub, VERSION);
   // Scheduled checks (J.3.3, J.3.4, J.3.8): one timer per Core. The preconditions read the policy,
   // the agents and the Hub's "Can be delegated to", the provider's live model list, the project
-  // folder and the running hosts. The run's work (checks step, agent step) comes with J04 and J05.
+  // folder and the running hosts. The run's work is the checks step (J05) and then the agent step
+  // (J04); the service records the run's outcome once.
   const hubRef = hub;
   const scheduleAgentRefusal = (id: string) => agentRefusal(id, { descriptor: (x) => agents.get(x)?.descriptor, blocked: (x) => agents.blocked(x), delegatable: (d) => hubRef.delegatable(d) });
   const schedules = new ScheduleService({
@@ -701,6 +703,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
           return bridge ? { listTools: () => bridge.listTools(), call: (name, args) => bridge.call(name, args, { conversationId: "", rootFolder: null }) } : undefined;
         },
       }, host, document),
+    executor: scheduleExecutor({
+      runner, store, bus, schedules: scheduleStore, checks,
+      projectRoot: (id) => store.getProject(id)?.rootFolder ?? undefined,
+      revit: (name, args) => hostClients.revit.callTool(name, args, { lane: "auto", agent: "Schedules" }),
+    }),
   }).start();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release

@@ -55,8 +55,12 @@ function targetLabel(deps: Pick<ScheduledRunDeps, "store">, schedule: Schedule):
 /**
  * Runs the schedule's agent step for a `schedule_run` row in state "running". A schedule without an
  * agent step ends the run as done at once (the checks step, J05, is the caller's).
+ *
+ * `record: false` (the schedule service's executor): the outcome is not written and no "ended" event
+ * is published; `done` resolves with the outcome (state, runId, usage) on a copy of the row, and the
+ * caller records the run once, with the checks step's counts.
  */
-export function startScheduledRun(deps: ScheduledRunDeps, schedule: Schedule, run: ScheduleRun): ScheduledRunHandle {
+export function startScheduledRun(deps: ScheduledRunDeps, schedule: Schedule, run: ScheduleRun, opts: { record?: boolean } = {}): ScheduledRunHandle {
   const now = deps.now ?? Date.now;
   const t0 = now();
   const conversationId = scheduleConversation(deps, schedule);
@@ -64,6 +68,7 @@ export function startScheduledRun(deps: ScheduledRunDeps, schedule: Schedule, ru
   const finish = (state: ScheduleRun["state"], extra: { runId?: string; tokens?: number; cost?: number } = {}): ScheduleRun => {
     const before = deps.schedules.getRun(run.id) ?? run;
     const usage = { tokens: Math.max(0, Math.round(extra.tokens ?? 0)), ms: Math.max(0, now() - t0), ...(extra.cost ? { cost: extra.cost } : {}) };
+    if (opts.record === false) return { ...before, state, usage, ...(extra.runId ? { runId: extra.runId } : {}) };
     const saved = deps.schedules.updateRun(run.id, { state, usage, ...(extra.runId ? { runId: extra.runId } : {}) });
     const target = targetLabel(deps, schedule);
     deps.bus.publish<ScheduleRunPayload>({
