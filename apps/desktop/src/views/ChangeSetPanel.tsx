@@ -1,5 +1,7 @@
 import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem } from "@t3lab/protocol";
 import { AutocadChangeSetPanel } from "./AutocadChangeSetPanel";
+import { HostChangeSetPanel } from "./HostChangeSetPanel";
+import { isHostSet } from "./hostNames";
 import { useEffect, useMemo, useState } from "react";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
@@ -56,6 +58,7 @@ export function Diff({ content }: { content: ChangeItemContent }) {
  * reach the Revit review guide; without them it has no "other disciplines" stop.
  */
 export function ChangeSetPanel({ changeSet, onClose, ownCategories }: { changeSet: ChangeSet; onClose: () => void; ownCategories?: string[] }) {
+  if (isHostSet(changeSet)) return <HostChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} {...(ownCategories ? { ownCategories } : {})} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
 }

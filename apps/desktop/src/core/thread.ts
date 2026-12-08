@@ -410,7 +410,7 @@ export function changeSetById(state: ThreadState, id: string | undefined): Chang
 }
 
 /**
- * Numbers for the change bar: files and lines (files), elements (Revit), and how many
+ * Numbers for the change bar: files and lines (files), elements (Revit) or objects (other hosts), and how many
  * rows are still waiting for Apply.
  */
 export function changeSummary(cs: ChangeSet): { files: number; added: number; removed: number; pending: number; written: number; elements: number } {
@@ -423,7 +423,7 @@ export function changeSummary(cs: ChangeSet): { files: number; added: number; re
     removed: files.reduce((n, i) => n + i.removed, 0),
     pending: pending.length,
     written: cs.items.filter((i) => i.mode === "written" && i.status === "applied").length,
-    elements: new Set(live.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size,
+    elements: new Set(live.flatMap((i): (number | string)[] => (i.kind === "revit" ? [i.elementId] : i.kind === "host" ? [i.objectId] : []))).size,
   };
 }
 

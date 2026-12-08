@@ -10,7 +10,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 
 | Term | Why |
 |---|---|
-| Revit, AutoCAD, Civil 3D, Navisworks, BIM 360, ACC, APS, Autodesk Docs, Autodesk Viewer | Product names |
+| Revit, AutoCAD, Civil 3D, Navisworks, SketchUp, Archicad, Tekla Structures, BIM 360, ACC, APS, Autodesk Docs, Autodesk Viewer | Product names |
 | IFC, BCF, DXF, DWG, PDF, CSV, JSON, YAML, Markdown, GlobalId, ElementId | Formats and ids, as in the files |
 | model (AI model and BIM model) | "model Revit", "model AI" is what people say; "mô hình" would be ambiguous between the two |
 | agent | Common in Vietnamese software talk; "tác nhân" only for the graph's actors |
@@ -69,6 +69,9 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Source, citation, passage | Nguồn, trích dẫn, đoạn |
 | Only from sources | Chỉ từ nguồn |
 | Element, parameter, category | Đối tượng, tham số, danh mục |
+| Object (AutoCAD, Tekla), entity (SketchUp) | Đối tượng, thực thể |
+| Computed, not run (a preview worked out without running the tool) | Tính toán, chưa chạy |
+| Read back (the check after Apply) | Đọc lại |
 | Staged (waiting for review) | Đang chờ |
 | Local / Cloud / This PC / Office network | Cục bộ / Đám mây / Máy này / Mạng văn phòng |
 | Provider | Nhà cung cấp |
