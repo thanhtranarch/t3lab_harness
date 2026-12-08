@@ -1,12 +1,12 @@
 import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AttachableMention, isAttachableMention, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
@@ -51,6 +51,9 @@ import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
 import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
 import { PromptLinkBanner } from "./PromptLinkBanner";
+import { useTeamChatStatus } from "../core/teamStatus";
+import { ComposerLead, MemberChatHeader, NewChatMenu, PendingTeamChip, TeamChatBar, TeamNoteRow, TeamPickDialog } from "./TeamChatParts";
+import { policyAllowsAgentTeams } from "@t3lab/protocol";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
@@ -420,7 +423,28 @@ export function ChatView() {
   const [menu, menuDo] = useReducer(menuReducer, closedMenu);
   /** The text at which the user pressed Esc: the list stays closed until the text changes. */
   const [dismissed, setDismissed] = useState<string>();
-  const [suggestions, setSuggestions] = useState<AttachableMention[]>([]);
+  const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
+  /* Agent teams (N02d): the open chat's team status, the team a new chat starts with, the `/team` picker. */
+  const teamStatus = useTeamChatStatus(current);
+  const teamsOn = !policyState || policyAllowsAgentTeams(policyState.policy);
+  const [pendingTeam, setPendingTeam] = useState<{ id: string; name: string }>();
+  const [teamPick, setTeamPick] = useState<AgentTeamInfo[] | "loading">();
+  const [linkTeams, setLinkTeams] = useState<AgentTeamInfo[]>();
+  const inTeamChat = !!teamStatus;
+  const convTeam = convs.find((c) => c.id === current)?.team;
+  // The composer follows the lead of a team chat (model picker, folder rules); the team starts only new chats.
+  const teamLeadId = teamStatus?.leadAgentId;
+  useEffect(() => {
+    if (teamLeadId) setAgentId((a) => (a === teamLeadId ? a : teamLeadId));
+  }, [teamLeadId, current]);
+  useEffect(() => {
+    if (current) setPendingTeam(undefined);
+  }, [current]);
+  // The link's team hint needs the saved teams to name one.
+  const hintTeam = !current && app.linkBanner?.kind === "opened" ? app.linkBanner.team : undefined;
+  useEffect(() => {
+    if (hintTeam && teamsOn) core.call("agentTeams.list", {}).then(setLinkTeams, () => setLinkTeams([]));
+  }, [core, hintTeam, teamsOn]);
   /** Skills for `$`: loaded when the picker opens. */
   const [skills, setSkills] = useState<Skill[]>([]);
   /** A picked skill with arguments: the small form above the composer. */
@@ -455,8 +479,9 @@ export function ChatView() {
   const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "ask";
   /** A new chat for a message or a Hub run, with the mode picked before it existed (createChat). */
   const startChat = () => createChat(core, {
-    projectId, mode: modePick,
+    projectId, mode: modePick, ...(pendingTeam ? { teamId: pendingTeam.id } : {}),
     onCreated: (c) => {
+      setPendingTeam(undefined);
       setConvs((x) => [c, ...x]);
       setCurrent(c.id);
     },
@@ -489,10 +514,10 @@ export function ChatView() {
     () =>
       // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
       trigger?.kind === "slash" ? [...filterCommands(trigger.query, commands).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
-      : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
+      : trigger?.kind === "mention" ? mentionRows(suggestions, teamStatus).flatMap((s): MenuItem[] => (s.kind === "agent" ? [{ kind: "member", s }] : s.kind === "team" ? (teamsOn ? [{ kind: "team", s }] : []) : [{ kind: "mention", s }]))
       : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
       : [],
-    [trigger?.kind, trigger?.query, suggestions, skills, commands],
+    [trigger?.kind, trigger?.query, suggestions, skills, commands, teamStatus, teamsOn],
   );
   useEffect(() => {
     menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
@@ -511,13 +536,13 @@ export function ChatView() {
     if (mentionQuery === undefined || !projectId) return setSuggestions([]);
     let live = true;
     const t = setTimeout(() => {
-      core.call("composer.suggest", { projectId, query: mentionQuery, limit: 12 }).then((s) => live && (setSuggestions(s.filter(isAttachableMention)), setSuggestLoaded(mentionQuery)), () => live && (setSuggestions([]), setSuggestLoaded(mentionQuery)));
+      core.call("composer.suggest", { projectId, query: mentionQuery, limit: 12, kinds: mentionKinds(inTeamChat) }).then((s) => live && (setSuggestions(s), setSuggestLoaded(mentionQuery)), () => live && (setSuggestions([]), setSuggestLoaded(mentionQuery)));
     }, 80);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [core, projectId, mentionQuery]);
+  }, [core, projectId, mentionQuery, inTeamChat]);
 
   /** The chat and model an attachment is resolved for: its limits come from that model (limits.ts). */
   const resolveFor = { ...(current ? { conversationId: current } : {}), ...(usesModel && accountId && model ? { accountId, model } : {}) };
@@ -673,6 +698,16 @@ export function ChatView() {
         clear();
         setReviewing(null);
         return setInspecting(true);
+      case "team": {
+        clear();
+        if (!teamsOn) return setComposerNote({ text: t("ateam.managed"), error: true });
+        const teams = await core.call("agentTeams.list", {}).catch((e: Error) => (setComposerNote({ text: e.message, error: true }), undefined));
+        if (!teams) return;
+        if (!arg) return setTeamPick(teams);
+        const r = resolveTeam(teams, arg);
+        if ("team" in r) return void joinTeam(r.team);
+        return setComposerNote({ text: "matches" in r ? t("tchat.cmdTeamAmbiguous", { name: arg, list: r.matches.map((x) => x.name).join(", ") }) : t("tchat.cmdTeamNone", { name: arg }), error: true });
+      }
       case "stop":
         clear();
         if (thread.activeRun) await core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
@@ -730,10 +765,27 @@ export function ChatView() {
       menuDo({ type: "hide" });
       return;
     }
-    const r = applyPick(text, trigger, `@${it.s.name} `);
-    setText(r.text);
-    focusAt(r.caret);
-    addAttachment(mentionRef(it.s));
+    const act = mentionAction(it.s);
+    if (act.type === "member") {
+      // A member is addressed by name; chat.send gets its id as memberId.
+      if (!act.ready) setComposerNote({ text: t("tchat.mentionMemberNotReady", { name: act.name }), error: true });
+      else {
+        const r = applyPick(text, trigger, `@${act.name.replace(/\s+/g, "-")} `);
+        setText(r.text);
+        focusAt(r.caret);
+      }
+    } else if (act.type === "team") {
+      // The `@query` is dropped; the team joins the open chat, or starts the new one.
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      focusAt(r.caret);
+      void joinTeam({ id: act.teamId, name: act.name });
+    } else {
+      const r = applyPick(text, trigger, `@${(it.s as AttachableMention).name} `);
+      setText(r.text);
+      focusAt(r.caret);
+      addAttachment(act.ref);
+    }
     menuDo({ type: "hide" });
   };
 
@@ -941,6 +993,23 @@ export function ChatView() {
     if (defaultAgent) setAgentId(defaultAgent);
   };
 
+  /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
+  const newTeamChat = (teamId: string) => createChat(core, { projectId, teamId, onCreated: (c) => (setConvs((x) => [c, ...x]), setCurrent(c.id)) }).then(() => {}, (err: unknown) => setComposerNote({ text: err instanceof Error ? err.message : String(err), error: true }));
+  /** A team picked (`@`, `/team`, "Use this team"): the open chat joins it, or the new chat starts with it. */
+  const joinTeam = async (team: { id: string; name: string }) => {
+    setComposerNote(undefined);
+    setTeamPick(undefined);
+    if (!current) return setPendingTeam(team);
+    try {
+      const c = await core.call("teamChat.attach", { conversationId: current, teamId: team.id });
+      setConvs((x) => x.map((y) => (y.id === c.id ? c : y)));
+    } catch (err) {
+      setComposerNote({ text: err instanceof Error ? err.message : String(err), error: true });
+    }
+  };
+  /** The team bar changed the chat (lead, team): keep the chat list's copy. */
+  const updateConv = (c: Conversation) => setConvs((x) => x.map((y) => (y.id === c.id ? c : y)));
+
   useEffect(() => {
     // Every agent: the ready ones are the chat's choices, the rest show in the picker with what they need.
     core.call("agents.list", {}).then((a) => (setAllAgents(a), setAgents(a.filter((x) => x.id === "native" || x.status === "ready")))).catch(() => {});
@@ -1026,7 +1095,9 @@ export function ChatView() {
       await core.call("chat.send", {
         conversationId: conv,
         text: body,
-        ...(P.agentId !== "native" ? { agentId: P.agentId } : {}),
+        // In a team chat the lead answers: no agentId (the Core refuses another one); an @member goes as memberId.
+        ...(P.agentId !== "native" && !teamStatus && !pendingTeam ? { agentId: P.agentId } : {}),
+        ...(teamStatus ? (() => { const m = addressedMember(body, teamStatus.members.filter((x) => x.agentId !== teamStatus.leadAgentId)); return m ? { memberId: m } : {}; })() : {}),
         ...(P.autoModel ? { autoModel: true } : pUsesModel && P.accountId && P.model ? { accountId: P.accountId, model: P.model, ...(P.reasoning ? { reasoning: P.reasoning as ReasoningLevel } : {}) } : {}),
         ...(images.length ? { images } : {}),
         ...(atts.length ? { attachments: atts.map((a) => a.ref) } : {}),
@@ -1318,9 +1389,7 @@ export function ChatView() {
         {/* Chat, Live graph and Sequence sit in the panel's head row: closing it leaves only the chat. */}
         <div className="side-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={false} icons />
-          <button className="t3-icon-btn" title={t("chat.newChat")} aria-label={t("chat.newChat")} onClick={() => void newChat()}>
-            <i className="codicon codicon-add" aria-hidden="true" />
-          </button>
+          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={() => void newChat()} onNewTeam={(id) => void newTeamChat(id)} />
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
@@ -1345,6 +1414,7 @@ export function ChatView() {
             )}
           </div>
           )}
+        {current && !replay && (teamStatus || convTeam?.role === "lead") && <TeamChatBar conversationId={current} onOpenChat={setCurrent} onConversation={updateConv} />}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
         {tab !== "chat" && !current && (
@@ -1358,7 +1428,8 @@ export function ChatView() {
           </div>
         )}
         <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"}>
-          {thread.parent && (
+          {convTeam?.role === "member" && <MemberChatHeader team={convTeam} onOpenChat={setCurrent} />}
+          {thread.parent && convTeam?.role !== "member" && (
             <div className="parent-link" role="note">
               <i className="codicon codicon-arrow-up" aria-hidden="true" />
               <span>{t.rich("chat.delegated", { agent: <b>{thread.parent.label}</b> })}</span>
@@ -1375,6 +1446,7 @@ export function ChatView() {
             </div>
           )}
           {thread.messages.map((m) => runSteps.hide.has(m.id) ? null : m.handoff ? <HandoffNote key={m.id} h={m.handoff} />
+            : m.teamNote ? <TeamNoteRow key={m.id} n={m.teamNote} />
             : m.orchestrationId && thread.orchestrations[m.orchestrationId] ? (
               <div key={m.id} className="turn"><OrchestrationCard o={thread.orchestrations[m.orchestrationId]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></div>
             ) : m.proposalId && thread.proposals[m.proposalId] ? (
@@ -1633,8 +1705,10 @@ export function ChatView() {
             )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {!current && app.linkBanner && (
-              <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner} />
+              <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner}
+                teamHint={{ teams: teamsOn ? linkTeams : [], picked: pendingTeam?.id, onUse: (x) => setPendingTeam(x), onUndo: () => setPendingTeam(undefined) }} />
             )}
+            {teamPick && teamPick !== "loading" && <TeamPickDialog teams={teamPick} title={t("tchat.cmdTeamPick")} onPick={(x) => void joinTeam(x)} onCancel={() => setTeamPick(undefined)} />}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
@@ -1670,7 +1744,9 @@ export function ChatView() {
                 }} />
             )}
             <div className="foot">
-              {(allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
+              {teamStatus && <ComposerLead status={teamStatus} />}
+              {pendingTeam && !current && <PendingTeamChip name={pendingTeam.name} onRemove={() => setPendingTeam(undefined)} />}
+              {!teamStatus && !pendingTeam && (allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
                 <AgentPicker ref={agentPicker} value={agentId} all={allAgents} apps={mcpApps} title={auto ? t("route.autoNote") : agent?.description}
                   {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})} {...(disciplines ? { disciplines } : {})}
                   label={(a) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`}

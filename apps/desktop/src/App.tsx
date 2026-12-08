@@ -252,7 +252,7 @@ export function App() {
     if (link.projectId && link.projectId !== projectId) switchProject(link.projectId);
     setConversationId(undefined);
     setView("chat");
-    setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), notes: link.notes });
+    setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), ...(link.team ? { team: link.team } : {}), notes: link.notes });
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();

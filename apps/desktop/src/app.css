@@ -2235,6 +2235,56 @@ span.side-section { display: block; }
 }
 
 /* ── N02d: team chat (team bar, member chips, change lead, team notes) ── */
+.tchat-bar { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); }
+.tchat-row { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; flex-wrap: wrap; }
+.tchat-icon { color: var(--t3-text-2); }
+.tchat-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchat-run--idle { --c: var(--t3-text-3); }
+.tchat-run--running { --c: var(--t3-running); }
+.tchat-run--waiting_user { --c: var(--t3-warn); }
+.tchat-run--failed, .tchat-run--broken { --c: var(--t3-error); }
+.tchat-run--stopped { --c: var(--t3-text-3); }
+.tchat-lead-btn { gap: var(--t3-sp-2); }
+.tchat-pop { min-width: 280px; z-index: 60; }
+.tchat-pop--right { left: auto; right: 0; }
+.tchat-pop-role, .tchat-pop-note { font-size: var(--t3-fs-sm); }
+.tchat-pop-note { padding: var(--t3-sp-2) var(--t3-sp-3); }
+.tchat-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.tchat-chip { height: auto; min-height: 24px; padding: 2px var(--t3-sp-4); flex-wrap: wrap; border: 0; font: inherit; font-size: var(--t3-fs-sm); max-width: 100%; }
+.tchat-chip-btn { cursor: pointer; }
+.tchat-chip-btn:hover, .tchat-chip-btn:focus-visible { background: color-mix(in srgb, var(--c) 26%, transparent); }
+.tchat-chip-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.tchat-chip-name { font-weight: 600; }
+.tchat-chip-state, .tchat-chip-role { color: var(--t3-text-2); }
+.tchat-chip-tool { overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
+/* Status colours: a dot is filled while it works, a ring while it only waits or is out. */
+.tchat-chip--idle { --c: var(--t3-text-3); }
+.tchat-chip--queued { --c: var(--t3-running); }
+.tchat-chip--running { --c: var(--t3-running); }
+.tchat-chip--waiting_approval { --c: var(--t3-warn); }
+.tchat-chip--waiting_question { --c: var(--t3-info); }
+.tchat-chip--offline { --c: var(--t3-warn); }
+.tchat-chip--missing { --c: var(--t3-error); }
+.tchat-chip--idle::before, .tchat-chip--queued::before, .tchat-chip--offline::before, .tchat-chip--missing::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.tchat-chip--lead { box-shadow: inset 0 0 0 1px var(--t3-line); }
+.tchat-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.tchat-banner > .codicon { margin-top: 2px; color: var(--t3-warn); }
+.tchat-banner-text { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.tchat-banner-text p { margin: 0; font-size: var(--t3-fs-sm); }
+.tchat-dialog { max-width: none; margin: 0; }
+.tchat-dialog-head { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.tchat-pick { list-style: none; margin: 0; padding: 0; display: grid; }
+.tchat-pick-item { width: 100%; }
+.tchat-pick-meta { flex: none; font-size: var(--t3-fs-sm); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchat-split { display: inline-flex; align-items: center; }
+.tchat-split .tchat-pop { top: calc(100% + 6px); }
+.tchat-member-head { gap: var(--t3-sp-3); }
+/* Never red for an avatar: the colour comes from subagentAvatar. */
+.tchat-avatar { --c: var(--t3-data-neutral); width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; font-family: var(--t3-font-display); font-size: var(--t3-fs-sm); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }
+.tchat-composer-lead, .tchat-pending { gap: var(--t3-sp-2); }
+.tchat-pending .att-chip-x { margin-left: var(--t3-sp-2); }
+.cmenu-group { padding: var(--t3-sp-2) 8px 2px; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.link-team { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
 
 /* ── N03c: Plan with a team (mode banner, proposal and progress cards) ── */
 

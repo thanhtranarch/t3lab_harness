@@ -195,6 +195,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
       setAtts((a) => (a.some((x) => refKey(x.ref) === refKey(ref)) ? a : [...a, { ref, name: it.skill.name }]));
       return;
     }
+    // Agents and Teams rows belong to the desktop (N04c adds the phone's team view).
+    if (it.kind !== "mention") return;
     const r = applyPick(text, trigger, `@${it.s.name} `);
     setText(r.text);
     setCaret(r.caret);

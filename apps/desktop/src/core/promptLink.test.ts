@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINK_MAX_CHARS, PROMPT_MAX_CHARS, cleanPrompt, draftWithLink, makePromptLink, parsePromptLink } from "./promptLink";
+import { LINK_MAX_CHARS, PROMPT_MAX_CHARS, cleanPrompt, draftWithLink, makePromptLink, parsePromptLink, resolveLinkTeam } from "./promptLink";
 
 const projects = [
   { id: "p1", name: "Tower A" },
@@ -119,5 +119,30 @@ describe("makePromptLink", () => {
     expect(wide.cut).toBe(true);
     expect(wide.url.length).toBeLessThanOrEqual(LINK_MAX_CHARS);
     expect(ok(wide.url).prompt.startsWith("😀")).toBe(true);
+  });
+});
+
+describe("the team hint (agent teams)", () => {
+  const teams = [{ id: "team-bim", name: "BIM coordination" }, { id: "t2", name: "Review" }, { id: "t3", name: "review" }];
+  it("reads team as a hint: cleaned, cut, never an action", () => {
+    expect(ok("t3lab://new?prompt=hi&team=BIM%20coordination").team).toBe("BIM coordination");
+    expect(ok("t3lab://new?prompt=hi").team).toBeUndefined();
+    expect(ok(`t3lab://new?prompt=hi&team=${"x".repeat(500)}`).team).toHaveLength(200);
+    expect(ok("t3lab://new?prompt=hi&team=a%00b%E2%80%AEc").team).toBe("abc");
+    // The first of a repeated parameter counts.
+    expect(ok("t3lab://new?prompt=hi&team=one&team=two").team).toBe("one");
+  });
+  it("resolves by id or exact name; unknown and ambiguous names are not guessed", () => {
+    expect(resolveLinkTeam("team-bim", teams)).toEqual({ team: teams[0] });
+    expect(resolveLinkTeam("bim COORDINATION", teams)).toEqual({ team: teams[0] });
+    expect(resolveLinkTeam("Nope", teams)).toEqual({ note: { code: "team-unknown", value: "Nope" } });
+    expect(resolveLinkTeam("review", teams)).toEqual({ note: { code: "team-ambiguous", value: "review" } });
+  });
+  it("a link with a team still holds only the draft: no other field is set by it", () => {
+    const link = ok("t3lab://new?prompt=hi&team=Review");
+    expect(Object.keys(link).sort()).toEqual(["notes", "prompt", "team"]);
+  });
+  it("makePromptLink adds the team name", () => {
+    expect(makePromptLink({ prompt: "x", team: "BIM coordination" })!.url).toBe("t3lab://new?prompt=x&team=BIM%20coordination");
   });
 });
