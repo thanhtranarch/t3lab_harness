@@ -1,0 +1,194 @@
+import { WebConnectorSettingsSchema, type ItPolicyState, type WebAuditEntry, type WebConnectorStatus, type WebGrant, type WebPendingRequest } from "@t3lab/protocol";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { en } from "../i18n/en";
+import { vi } from "../i18n/vi";
+import { setLanguagePref } from "../i18n";
+import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
+
+const noop = () => {};
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const never = () => new Promise<never>(noop);
+
+function status(over: Partial<WebConnectorStatus> = {}, settings: Partial<WebConnectorStatus["settings"]> = {}): WebConnectorStatus {
+  return {
+    settings: { ...WebConnectorSettingsSchema.parse({}), ...settings },
+    allowed: true,
+    state: "off",
+    listening: false,
+    funnel: { available: true, command: "tailscale funnel --bg http://127.0.0.1:47383" },
+    grants: [],
+    pending: [],
+    tools: [],
+    omitted: [],
+    ...over,
+  };
+}
+
+const grant = (over: Partial<WebGrant> = {}): WebGrant => ({ id: "g1", name: "Web chat 1", clientId: "c1", redirectHost: "claude.ai", mode: "read-only", createdAt: "2026-12-08T08:00:00.000Z", callsToday: 12, charsToday: 34_567, ...over });
+const request: WebPendingRequest = { id: "r1", code: "K7PX2M", clientName: "Some <b>client</b>", redirectHost: "claude.ai", createdAt: "2026-12-08T08:00:00.000Z", expiresAt: "2026-12-08T08:05:00.000Z" };
+const managed: ItPolicyState = { policy: { webConnector: "off", contact: "it@example.com" }, source: "machine", managed: true };
+const switchOf = (html: string) => html.match(/<button[^>]*role="switch"[^>]*>/)![0];
+
+afterEach(() => setLanguagePref("en", { remember: false }));
+
+describe("Web chats panel (Connections → Web chats)", () => {
+  it("the switch is disabled until the notice is ticked; once on it can always be turned off", () => {
+    const off = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
+    expect(switchOf(off)).toContain('disabled=""');
+    expect(switchOf(off)).toContain('aria-checked="false"');
+    expect(text(off)).toContain("The results are sent to that company's servers and kept in that chat.");
+    expect(text(off)).toContain("I understand that project data leaves this PC.");
+    expect(text(off)).toContain("Tick the box above to turn it on.");
+
+    const ticked = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked onTick={noop} onToggle={noop} />);
+    expect(switchOf(ticked)).not.toContain("disabled");
+
+    const on = renderToStaticMarkup(<SwitchBlock s={status({ state: "needs-address" }, { enabled: true })} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
+    expect(switchOf(on)).not.toContain("disabled");
+    expect(switchOf(on)).toContain('aria-checked="true"');
+    expect(text(on)).toContain("Needs an address");
+  });
+
+  it("shows the policy note when the organization turns it off, and the switch stays disabled even when ticked", () => {
+    const html = renderToStaticMarkup(<SwitchBlock s={status({ allowed: false, state: "policy-off" })} policy={managed} ticked onTick={noop} onToggle={noop} />);
+    expect(html).toContain('class="policy-note t3-card"');
+    expect(text(html)).toContain("Web chats are turned off by your organization's policy.");
+    expect(text(html)).toContain("Turned off by policy");
+    expect(switchOf(html)).toContain('disabled=""');
+    // Not managed: no note.
+    expect(renderToStaticMarkup(<SwitchBlock s={status()} policy={managed} ticked={false} onTick={noop} onToggle={noop} />)).not.toContain("policy-note");
+  });
+
+  it("Revoke and every other action call the webConnector RPCs", async () => {
+    const calls: [string, unknown][] = [];
+    const act = webActions(((m: string, p: unknown) => {
+      calls.push([m, p]);
+      return Promise.resolve({});
+    }) as Parameters<typeof webActions>[0]);
+    await act.revoke("g1");
+    await act.revokeAll();
+    await act.setEnabled(true, true);
+    await act.allow("r1", "Web chat 1", "read-only");
+    await act.deny("r2");
+    await act.acceptNew(true);
+    await act.setAddress("custom", "https://harness.example.com");
+    await act.setAddress("funnel");
+    expect(calls).toEqual([
+      ["webConnector.revoke", { grantId: "g1" }],
+      ["webConnector.revokeAll", {}],
+      ["webConnector.setEnabled", { enabled: true, noticeAccepted: true }],
+      ["webConnector.allow", { requestId: "r1", name: "Web chat 1", mode: "read-only" }],
+      ["webConnector.deny", { requestId: "r2" }],
+      ["webConnector.acceptNew", { on: true }],
+      ["webConnector.setAddress", { route: "custom", publicUrl: "https://harness.example.com" }],
+      ["webConnector.setAddress", { route: "funnel" }],
+    ]);
+  });
+
+  it("lists connections with today's numbers and a Revoke button for active ones only", () => {
+    const html = renderToStaticMarkup(<ConnectionsTable grants={[grant(), grant({ id: "g2", name: "Old", revokedAt: "2026-12-07T00:00:00.000Z" })]} onRevoke={noop} onRevokeAll={noop} />);
+    const plain = text(html);
+    expect(plain).toContain("Web chat 1");
+    expect(plain).toContain("34,567");
+    expect(html).toContain('title="34,567 characters sent today"');
+    expect(html.match(/>Revoke</g)).toHaveLength(1);
+    expect(plain).toContain("Revoked");
+    expect(plain).not.toContain("Revoke all"); // only one active connection
+    const two = renderToStaticMarkup(<ConnectionsTable grants={[grant(), grant({ id: "g2", name: "Web chat 2" })]} onRevoke={noop} onRevokeAll={noop} />);
+    expect(text(two)).toContain("Revoke all");
+    expect(text(renderToStaticMarkup(<ConnectionsTable grants={[]} onRevoke={noop} onRevokeAll={noop} />))).toContain("No website is connected yet.");
+  });
+
+  it("a waiting sign-in shows the code, the redirect host and the client name as text, with Allow and Deny", () => {
+    const html = renderToStaticMarkup(<RequestCard r={request} defaultName="Web chat 2" onAllow={noop} onDeny={noop} />);
+    expect(html).toContain(">K7PX2M<");
+    expect(text(html)).toContain("Press Allow only if your browser shows this code: K7PX2M");
+    expect(html).toContain("claude.ai");
+    expect(html).toContain("Some &lt;b&gt;client&lt;/b&gt;"); // untrusted text, escaped
+    expect(html).toContain('value="Web chat 2"');
+    expect(html).toContain(">Allow<");
+    expect(html).toContain(">Deny<");
+  });
+
+  it("names a new connection after the ones already there", () => {
+    const label = (n: number) => `Web chat ${n}`;
+    expect(nextConnectionName([], label)).toBe("Web chat 1");
+    expect(nextConnectionName([grant()], label)).toBe("Web chat 2");
+    expect(nextConnectionName([grant({ name: "Web chat 2" })], label)).toBe("Web chat 1");
+    expect(nextConnectionName([grant()], label, 1)).toBe("Web chat 3");
+  });
+
+  it("accept-new and the cards: the switch needs the connector on", () => {
+    const off = renderToStaticMarkup(<AllowBlock s={status()} onAcceptNew={noop} onAllow={noop} onDeny={noop} />);
+    expect(switchOf(off)).toContain('disabled=""');
+    const on = renderToStaticMarkup(<AllowBlock s={status({ state: "ready", acceptNewUntil: "2026-12-08T08:15:00.000Z", pending: [request] }, { enabled: true })} onAcceptNew={noop} onAllow={noop} onDeny={noop} />);
+    expect(switchOf(on)).toContain('aria-checked="true"');
+    expect(on).toContain(">K7PX2M<");
+    expect(text(on)).toContain("Accept new connections for 15 minutes");
+  });
+
+  it("the address block shows the Funnel command, or the field for an address the user has", () => {
+    const act = { setAddress: never, funnel: never, test: never };
+    const funnel = renderToStaticMarkup(<AddressBlock s={status({}, { enabled: true })} act={act} onStatus={noop} onError={noop} />);
+    expect(funnel).toContain("tailscale funnel --bg http://127.0.0.1:47383");
+    expect(text(funnel)).toContain("Start Funnel");
+    const missing = renderToStaticMarkup(<AddressBlock s={status({ funnel: { available: false, command: "x" } })} act={act} onStatus={noop} onError={noop} />);
+    expect(text(missing)).toContain("Public https address");
+    const tested = renderToStaticMarkup(<AddressBlock s={status({ selfTest: { result: "wrong-address", at: "2026-12-08T08:00:00.000Z" } }, { route: "custom", publicUrl: "https://h.example.com" })} act={act} onStatus={noop} onError={noop} />);
+    expect(text(tested)).toContain("Wrong address");
+    expect(tested).toContain('value="https://h.example.com"');
+  });
+
+  it("vendor names appear only in the two help lists, as plain text", () => {
+    const html = renderToStaticMarkup(<CopyBlock url="https://pc.tail1.ts.net/mcp" />);
+    expect(html).toContain("https://pc.tail1.ts.net/mcp");
+    const items = [...html.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toContain("claude.ai");
+    expect(items[1]).toContain("ChatGPT");
+    expect(html.replace(/<li>[^<]*<\/li>/g, "")).not.toMatch(/claude|chatgpt|openai|anthropic|gemini/i);
+    expect(html).not.toContain("<img");
+    for (const [k, v] of Object.entries(en.web)) {
+      if (k === "helpClaude" || k === "helpChatgpt") continue;
+      expect(JSON.stringify(v), k).not.toMatch(/claude|chatgpt|openai|anthropic|gemini/i);
+    }
+  });
+
+  it("the tools block: project, the read sets (writes come later), the mode and the 40-tool note", () => {
+    const html = renderToStaticMarkup(<ToolsBlock s={status({ tools: [{ id: "knowledge__search", risk: "read" }], omitted: ["files__find"] })} projects={[{ id: "p1", name: "Riverside", instructions: "", rootFolder: null, createdAt: "" }]} onSave={noop} />);
+    const plain = text(html);
+    for (const s of ["Knowledge", "Drawings and PDF", "Excel", "Issues and clashes", "Project files", "Revit (read)"]) expect(plain).toContain(s);
+    expect(plain).not.toContain("Changes ");
+    expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(4);
+    expect(plain).toContain("Read-only: the website can read, never change");
+    expect(plain).toContain("1 tool is offered now.");
+    expect(plain).toContain("Left out by the 40-tool limit: files__find");
+    expect(html).toContain(">Riverside<");
+  });
+
+  it("the recent calls never show arguments, only kind, tool, outcome and size", () => {
+    const rows: WebAuditEntry[] = [{ id: 1, ts: "2026-12-08T08:00:00.000Z", grantId: "g1", grantName: "Web chat 1", kind: "tools/call", tool: "knowledge__search", risk: "read", outcome: "ok", chars: 1200, address: "160.79.104.10" }];
+    const plain = text(renderToStaticMarkup(<AuditTable rows={rows} />));
+    expect(plain).toContain("tools/call knowledge__search ok 1,200 160.79.104.10");
+    expect(text(renderToStaticMarkup(<AuditTable rows={[]} />))).toContain("No calls yet.");
+  });
+
+  it("every web.* key exists in English and Vietnamese, with the same placeholders", () => {
+    const ph = (v: unknown) => [...new Set([...JSON.stringify(v).matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join();
+    const enKeys = Object.keys(en.web);
+    expect(Object.keys(vi.web).sort()).toEqual([...enKeys].sort());
+    for (const k of enKeys) expect(ph((vi.web as Record<string, unknown>)[k]), k).toBe(ph((en.web as Record<string, unknown>)[k]));
+    expect(vi.web.title).toBe("Chat trên web");
+    expect(en.web.title).toBe("Web chats");
+  });
+
+  it("renders in Vietnamese", async () => {
+    await setLanguagePref("vi", { remember: false });
+    const html = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
+    for (const s of ["Cho trang web dùng công cụ của máy này", "Tôi hiểu dữ liệu dự án sẽ rời khỏi máy này.", "Tắt"]) expect(html).toContain(s);
+    const conn = renderToStaticMarkup(<ConnectionsTable grants={[grant()]} onRevoke={noop} onRevokeAll={noop} />);
+    expect(conn).toContain(">Thu hồi<");
+    expect(conn).toContain("Chỉ đọc");
+  });
+});

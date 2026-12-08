@@ -1,12 +1,13 @@
 import { ProvidersPanel } from "./ProvidersPanel";
 import { OtherApps } from "./OtherApps";
-import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
+import { STATE as WEB_STATE, WebChatsPanel } from "./WebChatsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
@@ -47,6 +48,7 @@ export function ConnectionsView() {
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [apps_, setApps] = useState<McpClientInfo[]>();
   const [teamsSet, setTeamsSet] = useState<number>();
+  const [web, setWeb] = useState<WebConnectorState>();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** The IT policy (docs/it-deployment.md): notes in the sections it limits. */
   const policy = usePolicy();
@@ -76,6 +78,7 @@ export function ConnectionsView() {
     core.call("agents.list", {}).then(setAgents).catch(() => {});
     core.call("mcpClients.list", {}).then(setApps).catch(() => {});
     core.call("notify.teams.status", {}).then((s) => setTeamsSet(s.webhooks.length)).catch(() => {});
+    core.call("webConnector.status", {}).then((w) => setWeb(w.state)).catch(() => {});
   }, [core]);
   useEffect(loadSummary, [loadSummary, policy]);
   useViewShown(loadSummary);
@@ -184,6 +187,13 @@ export function ConnectionsView() {
     },
     { id: "mcp", label: t("nav.mcpServers"), meta: loaded.tools ? t("nav.nConnected", { count: mcpReady }) : wait, ...(loaded.tools ? { status: mcpReady ? "ok" as const : "ring" as const } : {}), render: mcpSection },
     { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
+    {
+      id: "web",
+      label: t("web.title"),
+      meta: web ? t(WEB_STATE[web][1]) : wait,
+      ...(web ? { status: web === "ready" ? "ok" as const : web === "unreachable" ? "err" as const : web === "needs-address" ? "warn" as const : "ring" as const } : {}),
+      render: () => <WebChatsPanel />,
+    },
     { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
     { id: "teams", label: t("teamsPost.nav"), meta: teamsSet === undefined ? wait : t("teamsPost.nSet", { count: teamsSet }), ...(teamsSet === undefined ? {} : { status: teamsSet ? "ok" as const : "ring" as const }), render: () => <TeamsPanel /> },
     { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
