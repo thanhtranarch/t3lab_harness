@@ -5,8 +5,10 @@ import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type ChatFocus, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
+import { draftWithLink, parsePromptLink } from "./core/promptLink";
+import { promptLinkShell } from "./core/shell";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { lazyPreload, preloadIdle } from "./core/lazyPreload";
@@ -85,6 +87,12 @@ export function App() {
   const [skillDraft, setSkillDraft] = useState<SkillDraft>();
   const [drawing, setDrawing] = useState<DrawingRef>();
   const [chatFocus, setChatFocus] = useState<ChatFocus>();
+  // Prompt links (F04): the banner on a draft that came from a t3lab:// link, and the link waiting for the project list.
+  const [linkBanner, setLinkBanner] = useState<LinkBanner>();
+  const [linkRaw, setLinkRaw] = useState<string>();
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  // The prompt of an opened link, until the new chat's saved draft is loaded (then it is put under it).
+  const linkPrompt = useRef<string>();
   // The welcome screen (first run) shows in the chat's place until Start: `undefined` while the Core has not said.
   const [welcomeDone, setWelcomeDone] = useState<boolean>();
   // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
@@ -136,6 +144,13 @@ export function App() {
   const draftKey = useRef<string>();
   const draftNow = useRef(draft);
   draftNow.current = draft;
+  // Puts a waiting link prompt into the new chat's draft, below whatever was already written there.
+  const flushLinkPrompt = useCallback(() => {
+    const prompt = linkPrompt.current;
+    if (prompt === undefined) return;
+    linkPrompt.current = undefined;
+    setDraftState((d) => ({ ...d, text: draftWithLink(d.text, prompt) }));
+  }, []);
   useEffect(() => {
     if (!client) return;
     const key = draftKeyFor(conversationId);
@@ -151,8 +166,9 @@ export function App() {
       draftLoaded.current = true;
       const saved = fromStored(r?.draft);
       if (saved) setDraftState((d) => (isEmptyDraft(d) ? saved : d));
-    }).catch(() => { if (draftKey.current === key) draftLoaded.current = true; });
-  }, [client, conversationId]);
+      flushLinkPrompt();
+    }).catch(() => { if (draftKey.current === key) { draftLoaded.current = true; flushLinkPrompt(); } });
+  }, [client, conversationId, flushLinkPrompt]);
   useEffect(() => {
     if (!client || !draftLoaded.current || !draftKey.current) return;
     const key = draftKey.current;
@@ -166,8 +182,23 @@ export function App() {
     setProjects(await client.call("project.list", {}));
   }, [client]);
   useEffect(() => {
-    void refreshProjects().catch(() => {});
+    void refreshProjects().catch(() => {}).finally(() => setProjectsLoaded(true));
   }, [refreshProjects]);
+
+  // Prompt links (F04). The Shell hands over a t3lab:// link when it was started by one or was
+  // started a second time; a demo build also takes ?link=. It is read here and applied below.
+  useEffect(() => {
+    const shell = promptLinkShell();
+    const take = () => void shell?.take().then((l) => l && setLinkRaw(l), () => {});
+    take();
+    const off = shell?.onLink(take);
+    if (import.meta.env.VITE_DEMO === "1") {
+      const demoLink = new URLSearchParams(location.search).get("link");
+      if (demoLink) setLinkRaw(demoLink);
+    }
+    return off;
+  }, []);
+
 
   const setDraft = useCallback((update: (d: Draft) => Draft) => setDraftState(update), []);
   const openDrawing = useCallback((ref: DrawingRef) => {
@@ -200,6 +231,32 @@ export function App() {
   }, [projects, projectId, switchProject]);
   const project = projects.find((p) => p.id === projectId);
   const openProjectDialog = useCallback((request: ProjectDialogRequest = { mode: "edit" }) => setProjectDialog(request), []);
+  // A link waiting for the Core and the project list: open a new chat with the prompt as a draft.
+  // Nothing is sent and no setting changes; the user reads the draft and presses Send.
+  useEffect(() => {
+    if (!linkRaw || !client || !projectsLoaded || welcomeDone === undefined) return;
+    setLinkRaw(undefined);
+    const result = parsePromptLink(linkRaw, projects);
+    if (!result.ok) {
+      setLinkBanner({ kind: "refused", reason: result.reason });
+      setView("chat");
+      return;
+    }
+    const { link } = result;
+    if (link.projectId && link.projectId !== projectId) switchProject(link.projectId);
+    setConversationId(undefined);
+    setView("chat");
+    setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), notes: link.notes });
+    // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
+    linkPrompt.current = link.prompt;
+    if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
+  }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt]);
+  // The banner belongs to the draft of the new chat: gone once a chat is open.
+  useEffect(() => {
+    if (conversationId) setLinkBanner(undefined);
+  }, [conversationId]);
+  const dismissLinkBanner = useCallback(() => setLinkBanner(undefined), []);
+
   const showWelcome = useCallback(() => {
     void client?.call("ui.setSettings", { settings: { welcomeDone: false } }).catch(() => {});
     setWelcomeDone(false);
@@ -213,8 +270,9 @@ export function App() {
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
       conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
+      linkBanner, dismissLinkBanner,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner],
   );
 
   return (

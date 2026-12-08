@@ -13,7 +13,7 @@ const appState = (project: Project, projects = [riverside, noFolder]): AppState 
   view: "chat", setView: () => {}, projectId: project.id, setProjectId: () => {}, projects, project,
   refreshProjects: async () => {}, openProjectDialog: () => {}, showWelcome: () => {},
   conversationId: undefined, setConversationId: () => {}, openChatAt: () => {}, chatFocus: undefined, clearChatFocus: () => {}, draft: { text: "", images: [], attachments: [] }, setDraft: () => {},
-  skillDraft: undefined, setSkillDraft: () => {}, drawing: undefined, openDrawing: () => {}, attachToChat: () => {},
+  skillDraft: undefined, setSkillDraft: () => {}, drawing: undefined, openDrawing: () => {}, attachToChat: () => {}, linkBanner: undefined, dismissLinkBanner: () => {},
 });
 
 describe("project dialog: one save for every field", () => {

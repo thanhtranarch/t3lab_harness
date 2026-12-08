@@ -61,3 +61,30 @@ export function shellOpenFolder(): ((path: string) => Promise<void>) | undefined
   if (!inShell()) return undefined;
   return (path) => invoke<void>("shell_open_folder", { path });
 }
+
+/**
+ * Prompt links (F04): the `t3lab://` link the Shell was started with or was handed by a second
+ * start. `take` gives it once; `onLink` tells when a new one is waiting. Undefined in a browser.
+ */
+export interface PromptLinkShell {
+  take(): Promise<string | null>;
+  onLink(cb: () => void): () => void;
+}
+
+export function promptLinkShell(): PromptLinkShell | undefined {
+  if (!inShell()) return undefined;
+  return {
+    take: () => invoke<string | null>("link_take_pending"),
+    onLink: (cb) => {
+      let off: (() => void) | undefined;
+      let closed = false;
+      void import("@tauri-apps/api/event")
+        .then(({ listen }) => listen("prompt-link", cb))
+        .then((u) => (closed ? u() : (off = u)), () => {});
+      return () => {
+        closed = true;
+        off?.();
+      };
+    },
+  };
+}

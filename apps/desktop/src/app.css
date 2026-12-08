@@ -189,6 +189,14 @@ body { overflow: hidden; }
 .att-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; background: var(--t3-overlay); }
 .composer-err { padding: 8px 12px 0; }
 
+/* Prompt link (F04): the draft came from a t3lab:// link. */
+.link-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); margin: var(--t3-sp-4) var(--t3-sp-4) 0; padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.link-banner > .codicon { margin-top: 2px; color: var(--t3-warn); }
+.link-banner-text, .link-banner > p { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.link-banner p { margin: 0; font-size: var(--t3-fs-sm); }
+.link-banner--refused { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-error) 55%, transparent); }
+.link-banner--refused > .codicon { color: var(--t3-error); }
+
 /* Sheet buttons under a tool row */
 .refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .ref-btn { gap: 6px; }

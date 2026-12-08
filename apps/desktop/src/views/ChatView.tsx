@@ -46,6 +46,8 @@ import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
+import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
+import { PromptLinkBanner } from "./PromptLinkBanner";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
@@ -417,6 +419,17 @@ export function ChatView() {
   const [showHelp, setShowHelp] = useState(false);
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
+  /** "Copy as link" (F04): this draft as a t3lab:// link that opens as a draft and never sends. */
+  const copyAsLink = async () => {
+    const made = makePromptLink({ prompt: text, ...(project?.name ? { project: project.name } : {}), ...(agentId !== "native" && agentId !== AUTO_AGENT_ID ? { agent: agentId } : {}) });
+    if (!made) return;
+    try {
+      await navigator.clipboard.writeText(made.url);
+      setComposerNote({ text: made.cut ? t("promptLink.copyCut", { count: PROMPT_MAX_CHARS }) : t("promptLink.copied") });
+    } catch {
+      setComposerNote({ text: t("promptLink.copyFailed"), error: true });
+    }
+  };
   /** Permission modes (9.3): the stored settings and the IT policy cap, for the composer's mode chip. */
   const [perm, setPerm] = useState<{ settings: PermissionSettings; policy: PermissionPolicy }>();
   /** The mode picked for a new chat, set on the chat when it is created. */
@@ -1605,6 +1618,9 @@ export function ChatView() {
                 onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
+            {!current && app.linkBanner && (
+              <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner} />
+            )}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
@@ -1725,6 +1741,11 @@ export function ChatView() {
                 <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
+                </button>
+              )}
+              {!groupRun && text.trim() && (
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("promptLink.copyTitle")} onClick={() => void copyAsLink()}>
+                  <i className="codicon codicon-link" aria-hidden="true" /> {t("promptLink.copy")}
                 </button>
               )}
               {thread.activeRun ? (
