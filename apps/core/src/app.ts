@@ -100,6 +100,7 @@ import { DisciplineStore } from "./disciplines/store.js";
 import { AgentTeamStore } from "./agentTeams/store.js";
 import { AgentTeamService } from "./agentTeams/service.js";
 import { AgentTeamRuns } from "./agentTeams/runs.js";
+import { TeamStatusService } from "./agentTeams/status.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
@@ -728,8 +729,34 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     conversation: (id) => store.getConversation(id),
     allowed: () => policy.agentTeams(),
     maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
+    // A lead change (N02c): its summary goes in front of the new lead's first message, until it has run.
+    handoff: (conversationId, leadId) => {
+      const changed = store.events(conversationId, 0, ["team.lead_changed"]).at(-1);
+      if (!changed || (changed.payload as { toAgentId?: string }).toAgentId !== leadId) return undefined;
+      const ran = store.events(conversationId, changed.seq, ["run.started"]).some((e) => !(e.payload as { parent?: unknown }).parent);
+      return ran ? undefined : (changed.payload as { summary?: string }).summary;
+    },
   });
   runner.setTeams(teamRuns);
+  // Team chat status (N02c): what the team bar shows, and the `team` push.
+  const describeAgent = (id: string) => {
+    const a = agents.descriptor(id);
+    return a && (hub?.describe(a) ?? a);
+  };
+  const teamStatus = new TeamStatusService({
+    store,
+    bus,
+    team: (id) => agentTeamStore.get(id),
+    agent: describeAgent,
+    runs: () => runner.opsRuns().map((r) => ({ runId: r.runId, conversationId: r.conversationId, agentId: r.agentId, ...(r.parentRunId ? { parentRunId: r.parentRunId } : {}), ...(r.coordinator ? { coordinator: r.coordinator } : {}), queued: r.state === "queued", since: r.since, ...(r.tool ? { tool: { name: r.tool.name } } : {}) })),
+    approvals: () => runner.pendingApprovals(),
+    questions: () => hub?.pendingQuestionEvents() ?? [],
+  });
+  // The `@` picker lists agents and teams besides files and knowledge.
+  composer.setMentionSource({
+    agents: () => agents.list().map((a) => describeAgent(a.id) ?? a).map((a) => ({ kind: "agent" as const, agentId: a.id, name: a.name, ready: a.status === "ready" && !a.managed })),
+    teams: () => (policy.agentTeams() ? agentTeams.list().map((t) => ({ kind: "team" as const, teamId: t.id, name: t.name, leadName: t.members.find((m) => m.isLead)?.name ?? t.leadAgentId, members: t.members.length, usable: t.usable })) : []),
+  });
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
@@ -841,7 +868,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },

@@ -16,8 +16,8 @@ import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 
 const NEW = [...Object.keys(AgentTeamsRequestSchemas), ...Object.keys(PlannerRequestSchemas)] as Method[];
-/** Still stubs: the agentTeams.* methods are built (N01b). */
-const STUBS = NEW.filter((m) => !m.startsWith("agentTeams."));
+/** Still stubs: agentTeams.* (N01b) and teamChat.* (N02c) are built; only planner.* is not. */
+const STUBS = NEW.filter((m) => m.startsWith("planner."));
 const UI_ONLY: Method[] = ["agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach"];
 
 /** Valid params for each new method, so a refusal is never about the params. */
@@ -120,7 +120,7 @@ describe("agent teams: scopes (NP.1.1)", () => {
   });
 });
 
-describe("agent teams: the stubs answer \"Not built yet\"", () => {
+describe("agent teams: the planner stubs answer \"Not built yet\"", () => {
   it("the desktop gets `internal` \"Not built yet\" for every method not built; a device is refused the UI-only ones and reaches the rest; the CLI is refused all", async () => {
     const c = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
@@ -140,15 +140,14 @@ describe("agent teams: the stubs answer \"Not built yet\"", () => {
     for (const s of [ui, dev, cli]) s.ws.close();
   });
 
-  it("a chat with a team and a message to a member are refused until built; the same calls without the new fields work as before", async () => {
+  it("a chat with an unknown team is refused and makes no chat; the same calls without the new fields work as before (N02c)", async () => {
     const c = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
-    await expect(ui.call("conversation.create", { teamId: "team-bim" })).rejects.toMatchObject({ code: "internal", message: "Not built yet" });
+    await expect(ui.call("conversation.create", { teamId: "team-bim" })).rejects.toMatchObject({ code: "not_found", message: "Team not found" });
     const conv = await ui.call<{ id: string; team?: unknown }>("conversation.create", {});
     expect(conv.team).toBeUndefined();
-    await expect(ui.call("chat.send", { conversationId: conv.id, text: "hi", accountId: "mock", model: "any", memberId: "other" })).rejects.toMatchObject({ code: "internal", message: "Not built yet" });
-    // No chat was made by the refused create.
+    // A memberId in a chat that has no team is ignored by the Runner (an ordinary chat).
     expect((await ui.call<{ id: string }[]>("conversation.list")).map((x) => x.id)).toEqual([conv.id]);
     ui.ws.close();
   });

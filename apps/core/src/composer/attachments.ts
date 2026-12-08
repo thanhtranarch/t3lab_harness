@@ -18,8 +18,11 @@ import {
   knowledgeCitation,
   nativePdfTokens,
   officeFormat,
+  type AgentMentionSuggestion,
   type AttachmentRef,
+  type MentionKind,
   type OfficeFormat,
+  type TeamMentionSuggestion,
   type ProviderKind,
   type DrawingRef,
   type MentionSuggestion,
@@ -167,7 +170,14 @@ export function rankPaths<T>(items: T[], query: string, pathOf: (t: T) => string
   return scored.sort((a, b) => a.s - b.s).slice(0, limit).map((x) => x.t);
 }
 
+/** Where the `@` picker gets agents and teams (agent teams, N02c); both lists are the registry's and the team file's now. */
+export interface MentionSource {
+  agents(): AgentMentionSuggestion[];
+  teams(): TeamMentionSuggestion[];
+}
+
 export class Composer {
+  private mentions: MentionSource | undefined;
   private readonly listings = new Map<string, { at: number; files: { path: string; size: number; format: FileFormat }[] }>();
 
   constructor(
@@ -209,19 +219,32 @@ export class Composer {
     return files;
   }
 
-  /** The `@` picker: knowledge documents and project files that match the query. */
-  async suggest(projectId: string, query: string, limit: number): Promise<MentionSuggestion[]> {
+  /** Connects the agents and teams of the `@` picker. */
+  setMentionSource(source: MentionSource): void {
+    this.mentions = source;
+  }
+
+  /** The `@` picker: project files, knowledge documents, agents and teams that match the query (`kinds`: only these groups; none: all). */
+  async suggest(projectId: string, query: string, limit: number, kinds?: readonly MentionKind[]): Promise<MentionSuggestion[]> {
     const project = this.store.getProject(projectId);
     if (!project) throw new ComposerError("not_found", "Project not found");
+    const want = (k: MentionKind) => !kinds || kinds.includes(k);
+    const named = <T extends { name: string }>(items: T[], extra: (t: T) => string): T[] => {
+      const words = fold(query).split(/\s+/).filter(Boolean);
+      return items.filter((t) => words.every((w) => fold(`${t.name} ${extra(t)}`).includes(w))).slice(0, limit);
+    };
+    const agents = want("agent") && this.mentions ? named(this.mentions.agents(), (a) => `${a.agentId} ${a.role ?? ""}`) : [];
+    const teams = want("team") && this.mentions ? named(this.mentions.teams(), (t) => t.leadName) : [];
+    if (!want("file") && !want("knowledge")) return [...agents, ...teams];
     const docs: Extract<MentionSuggestion, { kind: "knowledge" }>[] = (this.kb?.list(projectId) ?? []).flatMap((b) =>
       b.documents.map((d) => ({ kind: "knowledge" as const, documentId: d.id, kbId: b.id, kbName: b.name, path: d.path, name: baseName(d.path), ...(d.title ? { title: d.title } : {}), pages: d.pages, status: d.status })),
     );
     const files: Extract<MentionSuggestion, { kind: "file" }>[] = project.rootFolder
       ? (await this.listFiles(project.rootFolder)).map((f) => ({ kind: "file" as const, path: f.path, name: baseName(f.path), size: f.size, format: f.format }))
       : [];
-    const kbHits = rankPaths(docs, query, (d) => `${d.kind === "knowledge" ? `${d.kbName} ${d.title ?? ""} ` : ""}${d.path}`, Math.ceil(limit / 3));
-    const fileHits = rankPaths(files, query, (f) => f.path, limit - kbHits.length);
-    return [...fileHits, ...kbHits];
+    const kbHits = want("knowledge") ? rankPaths(docs, query, (d) => `${d.kind === "knowledge" ? `${d.kbName} ${d.title ?? ""} ` : ""}${d.path}`, want("file") ? Math.ceil(limit / 3) : limit) : [];
+    const fileHits = want("file") ? rankPaths(files, query, (f) => f.path, limit - kbHits.length) : [];
+    return [...fileHits, ...kbHits, ...agents, ...teams];
   }
 
   /**
