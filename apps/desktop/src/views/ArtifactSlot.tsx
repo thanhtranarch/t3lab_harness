@@ -1,5 +1,6 @@
 import type { ArtifactResults, ArtifactVersionInfo } from "@t3lab/protocol";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { base64File, saveArtifactFile } from "../core/artifactSave";
 import { frameTheme, type FrameThemeMode } from "../core/artifactTheme";
 import type { ThreadArtifact } from "../core/thread";
 import { useCore } from "../core/useCore";
@@ -74,6 +75,7 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
   const [fullscreen, setFullscreen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [loaded, setLoaded] = useState<Loaded>();
   const version = shownVersion(artifact, open);
@@ -112,6 +114,15 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
       (e: Error) => (setBusy(false), setError(t("artifact.deleteFailed", { error: e.message }))),
     );
   };
+  // Save as PDF (E.4.4, A17): the Core renders the shown markdown version; the bytes become a download.
+  const savePdf = () => {
+    setPdfBusy(true);
+    setError(undefined);
+    core.call("artifact.exportPdf", { id: artifact.id, version }).then(
+      (f) => (setPdfBusy(false), saveArtifactFile(base64File(f))),
+      (e: Error) => (setPdfBusy(false), setError(t("artifact.savePdfFailed", { error: e.message }))),
+    );
+  };
   const restore = (v: number) => {
     setError(undefined);
     core.call("artifact.restore", { id: artifact.id, version: v }).then(
@@ -135,6 +146,7 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
         onVersion={(v) => onOpen(openOnCard(artifact, v))}
         onRestore={restore}
         {...(deleted ? {} : { onDelete: () => (setError(undefined), setAsking(true)) })}
+        {...(!deleted && artifact.type === "markdown" ? { onSavePdf: savePdf, pdfBusy } : {})}
         onClose={onClose}
       />
       {(asking || error) && (

@@ -6,6 +6,7 @@ import {
   ARTIFACT_TYPES,
   ArtifactCreateArgsSchema,
   ArtifactEventPayloadSchema,
+  ArtifactExportArgsSchema,
   ArtifactRequestSchemas,
   ArtifactShellMessageSchema,
   ArtifactUpdateArgsSchema,
@@ -14,6 +15,7 @@ import {
   fenceArtifactType,
   artifactFileName,
   checkArtifactText,
+  htmlWithMetaCsp,
 } from "./artifacts.js";
 import { EVENT_TYPES } from "./events.js";
 
@@ -106,7 +108,7 @@ describe("schemas", () => {
     expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html"]);
     expect(ARTIFACT_FRAME_ROUTE).toBe("/artifact-frame");
     expect(EVENT_TYPES).toEqual(expect.arrayContaining(["artifact.created", "artifact.updated", "artifact.deleted"]));
-    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.create", "artifact.delete", "artifact.get", "artifact.list", "artifact.restore"]);
+    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.create", "artifact.delete", "artifact.exportPdf", "artifact.get", "artifact.list", "artifact.restore"]);
   });
 });
 
@@ -152,5 +154,24 @@ describe("Open as artifact on a fenced block (A16)", () => {
     expect(fenceArtifactTitle("html", "<title>  </title>")).toBeUndefined();
     expect(fenceArtifactTitle("csv", "# a,b")).toBeUndefined();
     expect(fenceArtifactTitle("markdown", `# ${"x".repeat(300)}`)!.length).toBe(120);
+  });
+});
+
+describe("export (A17)", () => {
+  it("checks the export arguments", () => {
+    const id = "art_00000000000000000000000001";
+    expect(ArtifactExportArgsSchema.parse({ id, path: " out/report.md " })).toEqual({ id, path: "out/report.md" });
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "" }).success).toBe(false);
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "a.md", version: 0 }).success).toBe(false);
+    expect(ArtifactExportArgsSchema.safeParse({ id, path: "a.md", extra: 1 }).success).toBe(true);
+  });
+
+  it("puts the meta CSP first in the head, or adds a head", () => {
+    const csp = "default-src 'none'";
+    const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
+    expect(htmlWithMetaCsp('<html lang="vi"><head><title>T</title></head><body>x</body></html>', csp)).toBe(`<html lang="vi"><head>${meta}<title>T</title></head><body>x</body></html>`);
+    expect(htmlWithMetaCsp("<html><body>x</body></html>", csp)).toBe(`<html><head>${meta}</head><body>x</body></html>`);
+    expect(htmlWithMetaCsp("<p>x</p>", csp)).toBe(`<!doctype html><html><head>${meta}</head><body><p>x</p></body></html>`);
+    expect(htmlWithMetaCsp("<p>x</p>", 'a"b')).toContain('content="a&quot;b"');
   });
 });

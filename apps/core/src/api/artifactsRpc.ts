@@ -1,16 +1,18 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10) and artifact.create (A16, "Open as artifact"), for the
- * desktop UI. A paired device with the read scope may list and read (DEVICE_SCOPE_METHODS); delete,
+ * artifact.delete and artifact.restore (A10), artifact.create (A16, "Open as artifact") and
+ * artifact.exportPdf (A17: a markdown version as PDF bytes for a download), for the desktop UI. A
+ * paired device with the read scope may list, read and export (DEVICE_SCOPE_METHODS); delete,
  * restore and create are the person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
  * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
  * through these RPCs; artifact.create is the user's own, from a code block of the chat.
  */
-import { ArtifactRequestSchemas, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
+import { ArtifactRequestSchemas, artifactFileName, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
 import type { z } from "zod";
 import { ArtifactError, type ArtifactService } from "../artifacts/service.js";
+import { documentPdf } from "../reports/docPdf.js";
 
 export const isArtifactRpc = (m: string) => m.startsWith("artifact.");
 
@@ -62,6 +64,17 @@ export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: s
         // "Open as artifact" on a code block (A16): written by the user, in that chat.
         const { conversationId, ...input } = p as P<"artifact.create">;
         return s.create(conversationId, input, { author: USER }) satisfies ArtifactResults["artifact.create"];
+      }
+      case "artifact.exportPdf": {
+        const q = p as P<"artifact.exportPdf">;
+        const r = s.get(q.id, q.version !== undefined ? { version: q.version } : {});
+        if (r.artifact.deletedAt) throw new ArtifactRpcError("bad_request", "This artifact was deleted; its text is gone.");
+        if (r.artifact.type !== "markdown") throw new ArtifactRpcError("bad_request", `Only a markdown artifact can be saved as PDF; this one is ${r.artifact.type}.`);
+        const { pdf, pages } = documentPdf({ title: r.artifact.title, content: r.text });
+        return {
+          name: artifactFileName(r.artifact.title, "markdown").replace(/\.md$/, ".pdf"),
+          mime: "application/pdf", size: pdf.length, pages, version: r.version, base64: pdf.toString("base64"),
+        } satisfies ArtifactResults["artifact.exportPdf"];
       }
       default:
         throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);

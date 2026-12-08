@@ -232,6 +232,37 @@ describe("Save as file", () => {
   });
 });
 
+describe("Save as PDF (A17)", () => {
+  it("shows only for markdown and only with the callback", () => {
+    const onSavePdf = () => {};
+    expect(panel("markdown", "# x", { onSavePdf })).toContain("Save as PDF");
+    expect(panel("markdown", "# x", { onSavePdf })).toContain("codicon-file-pdf");
+    expect(panel("markdown", "# x")).not.toContain("Save as PDF");
+    for (const type of ["csv", "html", "svg", "mermaid", "code"] as const) expect(panel(type, "x", { onSavePdf }), type).not.toContain("Save as PDF");
+  });
+
+  it("is disabled while loading or busy, and says it is busy", () => {
+    const busy = panel("markdown", "# x", { onSavePdf: () => {}, pdfBusy: true });
+    expect(busy).toContain("Making the PDF…");
+    expect(busy).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*><i class="codicon codicon-file-pdf"/);
+    expect(panel("markdown", undefined, { onSavePdf: () => {} })).toMatch(/<button[^>]*disabled=""[^>]*><i class="codicon codicon-file-pdf"/);
+  });
+
+  it("turns the Core's base64 into the file's bytes", async () => {
+    const { base64File } = await import("../core/artifactSave");
+    const f = base64File({ name: "R.pdf", mime: "application/pdf", base64: btoa("%PDF-\u00ff") });
+    expect(f.name).toBe("R.pdf");
+    expect(Array.from(f.content as Uint8Array)).toEqual([0x25, 0x50, 0x44, 0x46, 0x2d, 0xff]);
+  });
+
+  it("has en and vi strings", async () => {
+    const { vi: viStrings } = await import("../i18n/vi");
+    expect(translate("artifact.savePdf")).toBe("Save as PDF");
+    expect(viStrings.artifact.savePdf).toBe("Lưu thành PDF");
+    expect(translate("artifact.savePdfFailed", { error: "x" })).toBe("The PDF could not be made: x");
+  });
+});
+
 describe("the card", () => {
   const card = (extra: Partial<Parameters<typeof ArtifactCard>[0]> = {}) =>
     renderToStaticMarkup(<ArtifactCard title="Door schedule" type="csv" version={3} agent="Revit helper" onOpen={() => {}} {...extra} />);

@@ -154,6 +154,10 @@ export interface ArtifactPanelProps {
   onRestore: (version: number) => void;
   /** Delete the artifact (the caller confirms). Without it the Delete item is hidden. */
   onDelete?: () => void;
+  /** Save the shown `markdown` version as PDF (A17; the caller asks the Core). Without it the button is hidden. */
+  onSavePdf?: () => void;
+  /** The PDF is being made. */
+  pdfBusy?: boolean;
   onClose: () => void;
 }
 
@@ -184,7 +188,7 @@ export function SaveHtmlConfirm({ onConfirm, onCancel }: { onConfirm: () => void
 
 /**
  * The side panel of one artifact (roadmap/e-artifacts.md, E.6.1, task A09): head row (title, type
- * tag, version switcher, Preview / Source, Copy, Save, full screen, close, a menu with Delete),
+ * tag, version switcher, Preview / Source, Copy, Save, Save as PDF for markdown (A17), full screen, close, a menu with Delete),
  * the warning bar for `html` (not dismissable), and the body. It owns no data: the caller (A10)
  * loads the text and handles the callbacks. `Esc` closes it.
  */
@@ -261,6 +265,12 @@ export function ArtifactPanel(p: ArtifactPanelProps) {
               <i className="codicon codicon-desktop-download" aria-hidden="true" />
               {t("artifact.save")}
             </button>
+            {artifact.type === "markdown" && p.onSavePdf && (
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.text === undefined || p.pdfBusy} aria-busy={p.pdfBusy || undefined} onClick={p.onSavePdf}>
+                <i className="codicon codicon-file-pdf" aria-hidden="true" />
+                {p.pdfBusy ? t("artifact.savePdfBusy") : t("artifact.savePdf")}
+              </button>
+            )}
             {p.onDelete && (
               <details className="art-menu">
                 <summary className="t3-icon-btn" title={t("artifact.more")} aria-label={t("artifact.more")}>

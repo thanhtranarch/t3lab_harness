@@ -163,16 +163,19 @@ describe("ArtifactService", () => {
 });
 
 describe("artifacts tool server", () => {
-  it("offers the four tools with the risk flags of 3.2", () => {
+  it("offers the five tools with the risk flags of 3.2 and 4.4", () => {
     const { service } = setup();
     const host = new ToolHost();
     host.add(new ArtifactsServer(service));
     const tools = Object.fromEntries(host.list().map((t) => [t.id, t]));
-    expect(Object.keys(tools).sort()).toEqual(["artifacts__create", "artifacts__list", "artifacts__read", "artifacts__update"]);
+    expect(Object.keys(tools).sort()).toEqual(["artifacts__create", "artifacts__export", "artifacts__list", "artifacts__read", "artifacts__update"]);
     expect(tools.artifacts__create).toMatchObject({ risk: "write", selfApproval: true });
     expect(tools.artifacts__update).toMatchObject({ risk: "write", selfApproval: true });
     expect(tools.artifacts__read!.risk).toBe("read");
     expect(tools.artifacts__list!.risk).toBe("read");
+    // export (A17): the same path as files.write, so it lands in the change set.
+    expect(tools.artifacts__export).toMatchObject({ risk: "write", staged: true, fileWrite: { args: ["path"], undo: true } });
+    expect(tools.artifacts__export!.selfApproval).toBeUndefined();
     for (const t of Object.values(tools)) expect(t.externalContent).toBeUndefined();
   });
 
