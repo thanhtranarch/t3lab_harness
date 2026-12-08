@@ -175,7 +175,7 @@ feature work, opus/fable = design-heavy.
 | N02e | Live status on the team map | 4 | sonnet | N01c, N02d | 🔵 in working branch (PR #118) | `claude/n02e-map-status` | [NP](n-agent-teams-plan.md) |
 | N02f | Docs for N02 | 4 | haiku | N02b–N02d | 🔵 in working branch (PR #118) | `claude/n02f-docs` | [NP](n-agent-teams-plan.md) |
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🔵 in working branch (PR #118) | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
-| N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | 🟡 agent running | `claude/n03b` | [NP](n-agent-teams-plan.md) |
+| N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | 🔵 in working branch (PR #118) | `claude/n03b` | [NP](n-agent-teams-plan.md) |
 | N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | 🟡 agent running | `claude/n03c` | [NP](n-agent-teams-plan.md) |
 | N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
@@ -194,7 +194,7 @@ feature work, opus/fable = design-heavy.
 | O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | 🟡 agent running | `claude/o07-perf` | [O](o-rust-perf.md) |
 | O08 | Myers line diff without the size limit | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o08-perf` | [O](o-rust-perf.md) |
 | O09 | Large MCP results (`maxBufferSize`, error not disconnect) | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o09-perf` | [O](o-rust-perf.md) |
-| O10 | Desktop startup JS back under budget | 4 | sonnet | — | 🟡 agent running | `claude/o10-perf` | [O](o-rust-perf.md) |
+| O10 | Desktop startup JS back under budget | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o10-perf` | [O](o-rust-perf.md) |
 | O11 | Gate: owner runs the bench on Windows with real files; Go for O12 only if Excel/XML still > 2 s | 4 | owner | O02–O07 | ⬜ | — | [O](o-rust-perf.md) |
 | O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
 | O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
