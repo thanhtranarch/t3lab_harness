@@ -56,7 +56,7 @@ feature work, opus/fable = design-heavy.
 | T47 | Project menu: UI | Now | sonnet | T45 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
 | T48 | Artifacts: design and task list | Now | fable | — | ✅ Appendix E | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [E](e-artifacts.md) |
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | ✅ Appendix F | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [F](f-web-chats.md) |
-| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | 🟡 | agent running (QX4: built switched off until an OpenAI client id) | [F](f-web-chats.md) |
+| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | 🔵 merged in working branch, switched off (QX4) | `claude/t50-sign-in-chatgpt` | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
 | T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ✅ | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [D.3](d-welcome-project-menu.md) |
@@ -149,7 +149,7 @@ feature work, opus/fable = design-heavy.
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | ✅ | `claude/bim-s05-drawing-sets-docs`, [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | 🔵 merged in working branch | `claude/f01-inbox` | [M](m-app-features.md) |
 | F02 | BCF import into the issue board | 4 | sonnet | T16 | 🔵 merged in working branch | `claude/f02-bcf-import` | [M](m-app-features.md) |
-| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🟡 merged in working branch; follow-up: use resolved defaults in new chats | `claude/f03-project-file` | [M](m-app-features.md) |
+| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🔵 merged in working branch | `claude/f03-project-file`, `claude/f03-defaults` | [M](m-app-features.md) |
 | F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | 🔵 merged in working branch | `claude/f04-prompt-links` | [M](m-app-features.md) |
 | U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | 🔵 merged in working branch | `claude/u01-artifact-fixes` | [M](m-app-features.md) |
 | U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🔵 merged in working branch | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
