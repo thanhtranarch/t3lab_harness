@@ -5,13 +5,14 @@
  * agent-teams.json and validates every save (NP.3.2); this panel edits a draft (core/agentTeamMap.ts)
  * and shows what the Core answers, error texts included. A chat with the team is "Start chat".
  */
-import { policyAllowsAgentTeams, type AgentDescriptor, type AgentPreset, type AgentTeamInfo, type AgentTeamTemplate, type ModelInfo, type ProviderAccount } from "@t3lab/protocol";
+import { policyAllowsAgentTeams, type TeamChatStatus, type AgentDescriptor, type AgentPreset, type AgentTeamInfo, type AgentTeamTemplate, type ModelInfo, type ProviderAccount } from "@t3lab/protocol";
 import { useContext, useMemo, useState } from "react";
 import { emptyTeamDraft, draftOfTeam, memberErrors, newMember, reduceTeam, sameTeam, teamInputOf, teamProblem, type TeamAction, type TeamDraft, type TeamProblem } from "../core/agentTeamMap";
-import { AppStateContext } from "../core/appState";
+import { AppStateContext, type AppState } from "../core/appState";
 import type { CoreClient } from "../core/client";
 import { useCoreData } from "../core/coreData";
 import { usePolicy } from "../core/policy";
+import { useTeamStatus } from "../core/teamStatus";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { AccountModelFields, Wizard, emptyDraft, useProviderModels } from "./AgentPresetsPanel";
@@ -40,6 +41,18 @@ export async function saveTeam(core: Caller, d: TeamDraft): Promise<AgentTeamInf
 export async function startTeamChat(core: Caller, teamId: string, projectId?: string): Promise<string> {
   const c = await core.call("conversation.create", { teamId, ...(projectId ? { projectId } : {}) });
   return c.id;
+}
+
+/** The team's chats, newest first (the status list is already newest first). */
+export const chatsOfTeam = (all: TeamChatStatus[], teamId: string | undefined): TeamChatStatus[] => (teamId ? all.filter((s) => s.teamId === teamId) : []);
+
+/** The chat the map shows: the one picked if it is still there, else the newest. */
+export const shownChat = (chats: TeamChatStatus[], pickedId: string | undefined): TeamChatStatus | undefined => chats.find((c) => c.conversationId === pickedId) ?? chats[0];
+
+/** A click on a member's live line: the app opens that chat (the member's own chat, or the team chat for the lead). */
+export function openChat(app: Pick<AppState, "openChatAt" | "setView"> | null | undefined, conversationId: string): void {
+  app?.openChatAt(conversationId);
+  app?.setView("chat");
 }
 
 /** The agents the picker offers: the ones not yet in the team, ready first, Google sign-in ones last (disabled). */
@@ -213,6 +226,10 @@ export function TeamEditor({ info, agents, accounts, managed, flash, onSaved, on
   const [busy, setBusy] = useState<"save" | "chat" | "remove">();
   const [error, setError] = useState<string>();
   const [memberError, setMemberError] = useState<Record<string, string>>({});
+  const [chatPick, setChatPick] = useState<string>();
+  const chats = chatsOfTeam(useTeamStatus(), info?.id);
+  const shown = shownChat(chats, chatPick);
+  const live = shown ? Object.fromEntries(shown.members.map((m) => [m.agentId, m])) : undefined;
   const act = (a: TeamAction) => { setDraft((d) => reduceTeam(d, a)); setError(undefined); setMemberError({}); };
 
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
@@ -240,6 +257,7 @@ export function TeamEditor({ info, agents, accounts, managed, flash, onSaved, on
       (e: Error) => setError(e.message),
     ).finally(() => setBusy(undefined));
   };
+  const openMemberChat = (id: string) => openChat(app, id);
   const askRemove = () => {
     setRemoving(true);
     setRemoveChats(undefined);
@@ -291,8 +309,17 @@ export function TeamEditor({ info, agents, accounts, managed, flash, onSaved, on
         <AddedAgentWizard accounts={accounts} onAdded={(p) => { act({ type: "add", member: newMember(p.id!, p.name) }); setOpen(p.id!); onAgentsChanged(); }} onClose={() => setWizard(false)} />
       )}
 
+      {info && chats.length > 1 && (
+        <label className="t3-field ateam-chat-pick">
+          <span className="t3-label">{t("ateam.livePick")}</span>
+          <select className="t3-select" value={shown?.conversationId ?? ""} onChange={(e) => setChatPick(e.target.value)}>
+            {chats.map((c) => <option key={c.conversationId} value={c.conversationId}>{c.title}</option>)}
+          </select>
+        </label>
+      )}
+      {info && chats.length === 0 && <p className="t3-faint hint ateam-live-hint" role="status">{t("ateam.liveHint")}</p>}
       <div className={`ateam-board${member ? " ateam-board--form" : ""}`}>
-        <AgentTeamMap draft={draft} cards={cards} {...(open ? { selected: open } : {})} errors={memberError} readOnly={readOnly}
+        <AgentTeamMap draft={draft} cards={cards} {...(live ? { live } : {})} onOpenChat={openMemberChat} {...(open ? { selected: open } : {})} errors={memberError} readOnly={readOnly}
           onSelect={(id) => setOpen((cur) => (cur === id ? undefined : id))}
           onAction={(a) => { act(a); if (a.type === "remove" && a.agentId === open) setOpen(undefined); }} />
         {member && (

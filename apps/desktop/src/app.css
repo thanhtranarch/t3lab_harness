@@ -2225,6 +2225,20 @@ span.side-section { display: block; }
 .ateam-card-actions { display: flex; align-items: center; gap: var(--t3-sp-2); }
 .ateam-card-actions .grow { flex: 1 1 0; min-width: 0; }
 .ateam-lead-tag { flex: none; }
+/* N02e: live status line of a card (state word, tool) and the chat picker. The colour var follows the member state. */
+.ateam-chat-pick { max-width: 320px; }
+.ateam-live { --c: var(--t3-text-3); display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); min-width: 0; padding: 2px var(--t3-sp-4); border: 0; border-radius: var(--t3-r-pill); background: color-mix(in srgb, var(--c) 12%, transparent); font: inherit; font-size: var(--t3-fs-sm); color: var(--t3-text-1); text-align: left; }
+.ateam-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); }
+.ateam-live[data-state="idle"]::before, .ateam-live[data-state="queued"]::before, .ateam-live[data-state="offline"]::before, .ateam-live[data-state="missing"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.ateam-live[data-state="queued"], .ateam-live[data-state="running"] { --c: var(--t3-running); }
+.ateam-live[data-state="waiting_approval"], .ateam-live[data-state="offline"] { --c: var(--t3-warn); }
+.ateam-live[data-state="waiting_question"] { --c: var(--t3-info); }
+.ateam-live[data-state="missing"] { --c: var(--t3-error); }
+.ateam-live-state { font-weight: 600; }
+.ateam-live-tool { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ateam-live-btn { cursor: pointer; }
+.ateam-live-btn:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.ateam-live-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
 /* Never red for an avatar: the colour comes from subagentAvatar (the data colours without red). */
 .ateam-avatar { --c: var(--t3-data-neutral); width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
   font-family: var(--t3-font-display); font-size: var(--t3-fs-body); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }

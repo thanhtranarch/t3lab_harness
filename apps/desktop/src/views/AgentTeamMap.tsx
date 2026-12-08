@@ -4,11 +4,12 @@
  * has the focus: Alt + ← / → among the members, L to make it the lead. The moves are
  * `core/agentTeamMap.ts`; this component only turns events into actions.
  */
-import type { AgentDescriptor, AgentTeamMemberInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, AgentTeamMemberInfo, TeamMemberStatus } from "@t3lab/protocol";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { dropAction, leadOf, otherMembers, teamKeyAction, type TeamAction, type TeamDraft } from "../core/agentTeamMap";
 import { useT, type T } from "../i18n";
 import { subagentAvatar } from "./Hub2Parts";
+import { memberStateKey } from "./TeamChatParts";
 
 /** What a card shows about its agent. */
 export interface TeamCardInfo {
@@ -50,14 +51,38 @@ export interface AgentTeamMapProps {
   errors?: Record<string, string>;
   /** No moves and no buttons (the IT policy turned teams off). */
   readOnly?: boolean;
+  /** The live status of the members in the chosen team chat, by agent id (N02e). None: no live line. */
+  live?: Record<string, TeamMemberStatus>;
+  /** A click on a card's live line opens that member's chat. */
+  onOpenChat?: (conversationId: string) => void;
   onSelect: (agentId: string) => void;
   onAction: (a: TeamAction) => void;
 }
 
-function Card({ agentId, draft, info, selected, error, readOnly, dragging, over, onSelect, onAction, onKey, onDragStart, onDragOver, onDrop, onDragEnd }: {
+/** The live line of a card: the state word and the tool in use (or the last one); a button when the member has a chat. */
+function LiveLine({ m, onOpen }: { m: TeamMemberStatus; onOpen: ((conversationId: string) => void) | undefined }) {
+  const t = useT();
+  const meta = m.tool ? t("tchat.chipNow", { tool: m.tool.name }) : m.state === "idle" && m.lastTool ? t("tchat.chipLast", { tool: m.lastTool.name }) : "";
+  const body = (
+    <>
+      <span className="ateam-live-state">{t(memberStateKey(m.state))}</span>
+      {meta && <span className="t3-data t3-faint ateam-live-tool">{meta}</span>}
+    </>
+  );
+  const detail = m.detail ? ` ${m.detail}` : "";
+  if (!m.conversationId || !onOpen) return <span className="ateam-live" data-state={m.state} {...(detail ? { title: detail.trim() } : {})}>{body}</span>;
+  return (
+    <button type="button" className="ateam-live ateam-live-btn" data-state={m.state} title={t("ateam.liveOpen", { name: m.name }) + detail}
+      onClick={(e) => { e.stopPropagation(); onOpen(m.conversationId!); }} onKeyDown={(e) => e.stopPropagation()}>{body}</button>
+  );
+}
+
+function Card({ agentId, draft, info, live, onOpenChat, selected, error, readOnly, dragging, over, onSelect, onAction, onKey, onDragStart, onDragOver, onDrop, onDragEnd }: {
   agentId: string;
   draft: TeamDraft;
   info: TeamCardInfo | undefined;
+  live: TeamMemberStatus | undefined;
+  onOpenChat: ((conversationId: string) => void) | undefined;
   selected: boolean;
   error: string | undefined;
   readOnly: boolean;
@@ -107,6 +132,7 @@ function Card({ agentId, draft, info, selected, error, readOnly, dragging, over,
         {isLead && <span className="t3-tag ateam-lead-tag">{t("ateam.leadTag")}</span>}
       </div>
       <span className={`t3-status ${info?.tone === "ok" ? "t3-status--ok" : "t3-status--warn"} ateam-card-status`}>{info?.status ?? ""}</span>
+      {live && <LiveLine m={live} onOpen={onOpenChat} />}
       {error && <p className="hint err ateam-card-error" role="alert">{error}</p>}
       {!readOnly && (
         <div className="ateam-card-actions" onClick={(e) => e.stopPropagation()}>
@@ -125,7 +151,7 @@ function Card({ agentId, draft, info, selected, error, readOnly, dragging, over,
   );
 }
 
-export function AgentTeamMap({ draft, cards, selected, errors = {}, readOnly = false, onSelect, onAction }: AgentTeamMapProps) {
+export function AgentTeamMap({ draft, cards, live, onOpenChat, selected, errors = {}, readOnly = false, onSelect, onAction }: AgentTeamMapProps) {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   const [dragId, setDragId] = useState<string>();
@@ -145,6 +171,8 @@ export function AgentTeamMap({ draft, cards, selected, errors = {}, readOnly = f
     agentId,
     draft,
     info: cards[agentId],
+    live: live?.[agentId],
+    onOpenChat,
     selected: selected === agentId,
     error: errors[agentId],
     readOnly,
