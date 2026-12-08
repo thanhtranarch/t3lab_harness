@@ -160,7 +160,7 @@ feature work, opus/fable = design-heavy.
 | U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | ✅ main (#117) | `claude/view-shell`, `claude/view-arrange` | [M](m-app-features.md) |
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | ✅ main (#117) | `claude/responsive-remote` | [M](m-app-features.md) |
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | ✅ main (#117) | see N01a… | [N](n-agent-teams.md) |
-| N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | 🟡 building (N02a–N02f) | see N02a… | [N](n-agent-teams.md) |
+| N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | 🔵 N02a–N02f all built (PR #118) | see N02a… | [N](n-agent-teams.md) |
 | N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | 🟡 building (N03a–N03e) | see N03a… | [N](n-agent-teams.md) |
 | N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ✖ dropped (QN15: owner removed Grid); N04a and the phone team view N04c stay for teams | see N04a, N04c | [N](n-agent-teams.md) |
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | ✅ main (#117) | `claude/n-plan` | [N](n-agent-teams.md) |
