@@ -7,7 +7,7 @@ import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
 import { IssuesBoard } from "./IssuesBoard";
 import { useT } from "../i18n";
-import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
+import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import type { ReactNode } from "react";
 
 // three.js and web-ifc (with its WebAssembly) load only when an IFC model opens.
@@ -94,15 +94,16 @@ export function ModelsView() {
       <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
     </div>
   );
-  // Every tab is the same shell: the side list, the header with the tabs, then the tab's body. A
+  // Every tab is the same shell: the side list, the header, the tab row, then the tab's body. A
   // model fills the tile; the other tabs scroll.
   const shell = (sideList: ReactNode, body: ReactNode, fill = false) => (
     <ViewShell view="models" label={t("models.models")} sideLabel={t("models.filesTree")} side={sideList} fill={fill} className="mdl">
       {tab === "model" && open
-        ? <ViewHeader title={t("models.models")} sub={<span className="t3-data">{open.kind === "ifc" ? open.path : open.name}</span>} actions={tabs} />
+        ? <ViewHeader title={t("models.models")} sub={<span className="t3-data">{open.kind === "ifc" ? open.path : open.name}</span>} />
         : tab === "model"
-          ? <ViewHeader title={t("models.models")} lead={t("models.emptyText")} actions={tabs} />
-          : <ViewHeader title={t("models.models")} actions={tabs} />}
+          ? <ViewHeader title={t("models.models")} lead={t("models.emptyText")} />
+          : <ViewHeader title={t("models.models")} />}
+      <ViewTabs>{tabs}</ViewTabs>
       <ViewBody>{body}</ViewBody>
     </ViewShell>
   );

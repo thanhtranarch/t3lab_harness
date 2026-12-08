@@ -13,7 +13,7 @@ import { useInbox } from "../core/inboxState";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
 import { Segmented } from "./Segmented";
-import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
+import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
 type Filter = InboxKind | "all";
 const FILTERS: Filter[] = ["all", "approval", "question", "run"];
@@ -51,7 +51,13 @@ export function InboxList(p: InboxListProps) {
       <ViewHeader
         title={t("inbox.title")}
         lead={t("inbox.lead")}
-        actions={<>
+        actions={(filter === "all" || filter === "run") && runIds.length > 1 && (
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
+            <i className="codicon codicon-check-all" aria-hidden="true" /> {t("inbox.markAllSeen")}
+          </button>
+        )}
+      />
+      <ViewTabs>
         <Segmented label={t("inbox.filter")}>
           {FILTERS.map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -59,13 +65,7 @@ export function InboxList(p: InboxListProps) {
             </button>
           ))}
         </Segmented>
-        {(filter === "all" || filter === "run") && runIds.length > 1 && (
-          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
-            <i className="codicon codicon-check-all" aria-hidden="true" /> {t("inbox.markAllSeen")}
-          </button>
-        )}
-        </>}
-      />
+      </ViewTabs>
       <ViewBody className="inbox">
       {p.error && <p className="hint err" role="alert">{t("inbox.loadError", { error: p.error })}</p>}
       {notice && (

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppStateContext, type AppState } from "../core/appState";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
-import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
+import { ViewBody, ViewHeader, ViewShell, ViewSplit, ViewTabs } from "./ViewShell";
 import { ViewSkeleton } from "./ViewSkeleton";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -24,6 +24,9 @@ const project = { id: "p1", name: "Riverside", rootFolder: "D:/Projects/Riversid
 const app = new Proxy({ view: "inbox", projectId: "p1", projects: [project], project, draft: { text: "", images: [], attachments: [] } } as Record<string, unknown>, {
   get: (t, key: string) => (key in t ? t[key] : () => {}),
 }) as unknown as AppState;
+
+/** The views whose first page has tabs or a filter: these show the tab row (Schedules opens on "Needs you"). */
+const TAB_VIEWS = new Set(["inbox", "models", "schedules", "agents", "improve"]);
 
 const render = (View: ComponentType) =>
   renderToStaticMarkup(
@@ -59,7 +62,12 @@ describe("The view shell: one layout for every rail view", () => {
     expect(html).toMatch(/<main class="t3-tile scroll-view vs-main[^"]*"[^>]*><div class="vs-col"><header class="vs-head"><h1 class="vs-title t3-display"/);
     expect(count(html, /<header class="vs-head">/g)).toBe(1);
     expect(count(html, /<h1/g)).toBe(1);
-    expect(html).toMatch(/<\/header>(<div class="vs-more[^"]*">.*?<\/div>)?<div class="vs-body/);
+    expect(html).toMatch(/<\/header>(<div class="vs-more[^"]*">.*?<\/div>)?(<div class="vs-tabs">.*?<\/div>)?<div class="vs-body/);
+    // Tabs and filters that switch the page are in the tab row under the header, never in its actions.
+    const actions = html.slice(html.indexOf('<div class="vs-actions">'), html.indexOf("</header>"));
+    expect(actions).not.toMatch(/role="tablist"|t3-seg|t3-tabs/);
+    expect(count(html, /<div class="vs-tabs">/g)).toBe(TAB_VIEWS.has(id) ? 1 : 0);
+    if (TAB_VIEWS.has(id)) expect(html).toMatch(/<div class="vs-tabs"><div [^>]*(role="tablist"|role="group")/);
     // No view brings its own tile, page padding or title beside the shell's.
     expect(html).not.toMatch(/<(?!main class="t3-tile scroll-view vs-main|div class="vs main-span"|aside [^>]*class="t3-tile vs-side")[a-z]+ [^>]*class="[^"]*\b(main-span|scroll-view|t3-tile)\b/);
   });
@@ -89,6 +97,43 @@ describe("The view shell: one layout for every rail view", () => {
     // With a side list, the header carries the button that opens it on a narrow window.
     expect(full).toMatch(/<div class="vs-actions"><button type="button" class="t3-icon-btn vs-side-toggle" aria-expanded="false" aria-controls="[^"]+" title="Show the list">/);
     expect(bare).not.toContain("vs-side-toggle");
+  });
+
+  it("the tab row is a slot of the shell, between the header and the body", () => {
+    const html = renderToStaticMarkup(
+      <ViewShell view="x" label="X">
+        <ViewHeader title="Title" actions={<button>New</button>} />
+        <ViewTabs><div className="t3-tabs" role="tablist"><button role="tab" aria-selected>One</button></div></ViewTabs>
+        <ViewBody>body</ViewBody>
+      </ViewShell>,
+    );
+    expect(html).toContain('<div class="vs-actions"><button>New</button></div></header><div class="vs-tabs"><div class="t3-tabs" role="tablist">');
+    expect(html).toContain('</div></div><div class="vs-body">body</div>');
+    // A row of fixed height at the left of the column; the header no longer styles tabs of its own.
+    expect(css).toMatch(/\.vs-tabs \{[^}]*min-height: 32px;[^}]*margin: 0 0 var\(--t3-sp-6\);/);
+    expect(css).not.toContain(".vs-actions .t3-tabs");
+  });
+
+  it("a two-column body is the shell's split: one column first, two when the column has the room, no fixed width that can overflow", () => {
+    const html = renderToStaticMarkup(<ViewSplit kind="list" className="mine"><nav /><section /></ViewSplit>);
+    expect(html).toBe('<div class="vs-split vs-split--list mine"><nav></nav><section></section></div>');
+    expect(renderToStaticMarkup(<ViewSplit><div /></ViewSplit>)).toContain('class="vs-split vs-split--aside"');
+    // By default one column that can shrink; every track of every split can shrink too, but the 260 px list.
+    expect(css).toMatch(/\.vs-split \{ display: grid; grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.vs-split > \* \{ min-width: 0; \}/);
+    const tracks = [...css.matchAll(/\.vs-split--(\w+) \{ grid-template-columns: ([^;]+); \}/g)];
+    expect(tracks.length).toBe(6);
+    for (const [, kind, cols] of tracks) expect(cols).toBe(kind === "list" ? "260px minmax(0, 1fr)" : kind === "even" ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 3fr) minmax(0, 2fr)");
+    // Two columns only inside a media query, so a narrow window always gets one.
+    for (const line of css.split("\n").filter((l) => /\.vs-split--\w+ \{/.test(l))) expect(line.startsWith("@media (min-width:") || line.startsWith("  .vs[")).toBe(true);
+    // The views' own two-column rules are gone.
+    for (const old of [".skills-split", ".mem-cols", ".mem-main", ".improve-cols {", ".improve-col {"]) expect(css).not.toContain(old);
+  });
+
+  it("the column starts at the tile's padding in both variants: no rule moves a single column", () => {
+    expect(css).not.toMatch(/\.vs\[data-variant="single"\] > \.vs-main/);
+    expect(css).not.toMatch(/\.vs-main[^{]*\{[^}]*padding-left/);
+    expect(css).toMatch(/\.vs-main \{[^}]*padding: var\(--vs-pad\) var\(--vs-pad\) var\(--t3-sp-10\);/);
   });
 
   it("the layout numbers are the shell's alone: fixed header height, one column, a stable scrollbar gutter", () => {
