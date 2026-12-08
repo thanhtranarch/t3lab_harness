@@ -404,3 +404,37 @@ describe("host and model probes", () => {
     expect(await modelStateFrom(providers, { agentId: "native", model: "m1", prompt: "x" })).toBe("listed");
   });
 });
+
+describe("schedule service: events for a live view (U03)", () => {
+  it("a question whose time ran out is announced once as question.answered, closed: expired (no audit row)", async () => {
+    const r = rig();
+    const s = r.save({ enabled: false });
+    const conversationId = r.svc.conversationFor(s);
+    const run = r.store.createRun({ scheduleId: s.id, dueAt: new Date().toISOString(), state: "done" });
+    const filed = r.store.fileQuestion({
+      scheduleId: s.id, scheduleRunId: run.id, conversationId, key: "k".repeat(64), text: "Sheets fail", ttlDays: 0.0001,
+      choices: [{ id: "ok", label: "Not a problem" }, { id: "later", label: "Later" }],
+    });
+    if (filed.status !== "created") throw new Error(filed.status);
+    r.svc.start();
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    const answered = r.events.filter((e) => e.type === "question.answered");
+    expect(answered).toHaveLength(1);
+    expect(answered[0]).toMatchObject({ conversationId, payload: { questionId: filed.question.id, status: "timeout", closed: "expired" } });
+    // Already expired: the next tick says nothing more.
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    expect(r.events.filter((e) => e.type === "question.answered")).toHaveLength(1);
+  });
+
+  it("a run emits schedule.run started and ended, a skipped one emits skipped (the view's run list follows these)", async () => {
+    const r = rig();
+    const s = r.save();
+    const run = await r.svc.runNow(s.id);
+    expect(run.state).toBe("running");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.runEvents().map((p) => [p.phase, p.scheduleId])).toEqual([["started", s.id], ["ended", s.id]]);
+    r.set.policy = false;
+    await r.svc.runNow(s.id);
+    expect(r.runEvents().map((p) => p.phase)).toEqual(["started", "ended", "skipped"]);
+  });
+});

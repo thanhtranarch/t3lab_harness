@@ -17,6 +17,7 @@ import {
   type ScheduleWho,
 } from "@t3lab/protocol";
 import { t, type MessageKey } from "../i18n";
+import { hostNames } from "./hostNames";
 
 /** Defaults of J.3.9 for a new schedule. All editable; the Core caps them. */
 export const SCHEDULE_DEFAULTS = { maxTokens: 200_000, maxMinutes: 30, maxQuestionsPerRun: SCHEDULE_LIMITS.questionsPerRun, time: "02:00", days: [1, 2, 3, 4, 5], hours: 4 } as const;
@@ -272,3 +273,97 @@ export function revitIds(q: Question): number[] {
   if (q.objects?.host !== "revit") return [];
   return q.objects.ids.map((i) => (typeof i === "number" ? i : Number(i))).filter((n) => Number.isInteger(n));
 }
+
+// ---------------------------------------------------------------- Select in <host>
+
+/**
+ * The tool each host's add-in has for "put these objects in the user's selection", with the
+ * arguments it takes. Names come from the pinned snapshots (apps/core/test/fixtures/addins/ and
+ * test/hostContract.test.ts): Revit `set_selection`, AutoCAD `selection` (action "set"), SketchUp
+ * `select_entities`, Archicad `select_elements` (adds GUIDs), Tekla `select_objects`. A host with
+ * no entry here has no button. Revit and AutoCAD are built-in servers (`revit__`, `autocad__`); the
+ * others are catalogue bridges named `t3lab-<host>`.
+ */
+export interface SelectTool {
+  host: "revit" | "autocad" | "sketchup" | "archicad" | "tekla";
+  toolId: string;
+  /** What the object ids are: whole numbers (Revit element ids, SketchUp and Tekla ids) or text (AutoCAD handles, Archicad GUIDs). */
+  ids: "int" | "text";
+  args: (ids: (number | string)[]) => Record<string, unknown>;
+}
+
+export const SELECT_TOOLS: Record<SelectTool["host"], SelectTool> = {
+  revit: { host: "revit", toolId: "revit__set_selection", ids: "int", args: (ids) => ({ element_ids: ids, zoom: true }) },
+  autocad: { host: "autocad", toolId: "autocad__selection", ids: "text", args: (ids) => ({ action: "set", handles: ids }) },
+  sketchup: { host: "sketchup", toolId: "t3lab-sketchup__select_entities", ids: "int", args: (ids) => ({ ids, zoom: true }) },
+  archicad: { host: "archicad", toolId: "t3lab-archicad__select_elements", ids: "text", args: (ids) => ({ add: ids }) },
+  tekla: { host: "tekla", toolId: "t3lab-tekla__select_objects", ids: "int", args: (ids) => ({ ids }) },
+};
+
+export interface SelectionCall {
+  /** The program's name for the button ("Select in Revit"). */
+  app: string;
+  toolId: string;
+  args: Record<string, unknown>;
+  count: number;
+}
+
+/**
+ * The tool call a question's "Select in <host>" button makes, or undefined when the button is
+ * hidden: the question names no host objects, the host has no select tool, none of its ids fit what
+ * that tool takes, or `available` (the ids from tools.list) is given and does not list the tool
+ * (a bridge that is not connected). Without `available` the tool is assumed to be there.
+ */
+export function selectionFor(q: Question, available?: ReadonlySet<string>): SelectionCall | undefined {
+  const host = q.objects?.host as SelectTool["host"] | undefined;
+  const tool = host && Object.prototype.hasOwnProperty.call(SELECT_TOOLS, host) ? SELECT_TOOLS[host] : undefined;
+  if (!tool || !q.objects) return undefined;
+  if (available && !available.has(tool.toolId)) return undefined;
+  const ids =
+    tool.ids === "int"
+      ? q.objects.ids.map((i) => (typeof i === "number" ? i : Number(i))).filter((n) => Number.isInteger(n))
+      : q.objects.ids.map((i) => String(i).trim()).filter((s) => s.length > 0);
+  if (!ids.length) return undefined;
+  return { app: hostNames(tool.host).app, toolId: tool.toolId, args: tool.args(ids), count: ids.length };
+}
+
+// ---------------------------------------------------------------- Live updates
+
+/** What a Core event asks the Schedules view to reload. */
+export interface LiveEffect {
+  /** The schedule list and the questions (one reload, both). */
+  lists: boolean;
+  /** The run history of this schedule. */
+  runs?: string;
+}
+
+const NO_EFFECT: LiveEffect = { lists: false };
+
+/**
+ * Which Core events change what the view shows (J07 follow-up U03):
+ * - `schedule.run` (started, skipped, ended): the schedule's runs and the lists (open question counts).
+ * - `schedule.changed`: the list.
+ * - `question.asked` with `durable`: a new question in "Needs you". Chat questions (ask_user) are not listed here.
+ * - `question.answered` for a question the view lists (answered, muted, dismissed, expired).
+ * Anything else changes nothing.
+ */
+export function liveEffect(e: { type: string; payload: unknown }, knownQuestions: ReadonlySet<string>): LiveEffect {
+  const p = (e.payload ?? {}) as Record<string, unknown>;
+  switch (e.type) {
+    case "schedule.run":
+      return { lists: true, ...(typeof p.scheduleId === "string" ? { runs: p.scheduleId } : {}) };
+    case "schedule.changed":
+      return { lists: true };
+    case "question.asked":
+      return p.durable === true ? { lists: true } : NO_EFFECT;
+    case "question.answered":
+      return typeof p.questionId === "string" && knownQuestions.has(p.questionId) ? { lists: true } : NO_EFFECT;
+    default:
+      return NO_EFFECT;
+  }
+}
+
+/** Events can be missed (the connection dropped, the view was in the background), so the view also looks again this often. */
+export const SAFETY_REFRESH_MS = 5 * 60_000;
+/** Events that arrive together (a run's end and its questions) cause one reload. */
+export const LIVE_DEBOUNCE_MS = 250;

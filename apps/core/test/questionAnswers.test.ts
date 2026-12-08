@@ -147,6 +147,7 @@ describe("answers (J.3.7)", () => {
     const ev = t.store.events(t.conv.id, 0, ["question.answered"]);
     expect(ev).toHaveLength(1);
     expect(ev[0]!.payload as QuestionAnsweredPayload).toMatchObject({ questionId: q.id, status: "answered", choiceId: "ok", choiceLabel: "Not a problem", note: "checked on site", document: "Tower.rvt", who: { id: "device:dev1", label: "Site phone", device: "Site phone" } });
+    expect((ev[0]!.payload as QuestionAnsweredPayload).closed).toBe("answered");
     expect(ev[0]!.meta?.via?.device).toEqual({ id: "dev1", name: "Site phone" });
     const rows = buildAuditLog(ev);
     expect(rows[0]).toMatchObject({ action: "question_answered", target: "Tower.rvt", detail: "Not a problem: checked on site", who: { kind: "user", device: "Site phone" } });
@@ -268,6 +269,10 @@ describe("questions.* RPC", () => {
     answerDurable(t.service, desk, c.id, "ok");
     await expect(call("questions.mute", { id: c.id, days: 1 })).rejects.toThrow(/Already answered/);
     await expect(call("questions.get", { id: "q_NOPE" })).resolves.toBeNull();
+
+    // The events say how each was closed, so a view tells a mute from a dismissal without asking.
+    const closed = t.store.events(t.conv.id, 0, ["question.answered"]).map((e) => [(e.payload as QuestionAnsweredPayload).questionId, (e.payload as QuestionAnsweredPayload).closed]);
+    expect(closed).toEqual([[a.id, "muted"], [b.id, "dismissed"], [c.id, "answered"]]);
 
     // A muted key is not filed again; a dismissed one may be.
     const run = t.schedules.createRun({ scheduleId: t.schedule.id, dueAt: new Date().toISOString(), state: "running" });

@@ -23,6 +23,8 @@ import {
   questionKey,
   type AgentDescriptor,
   type NewEvent,
+  type Question,
+  type QuestionAnsweredPayload,
   type QuestionAskedPayload,
   type Schedule,
   type ScheduleAgent,
@@ -47,6 +49,24 @@ const CLEANUP_EVERY_MS = 24 * 3_600_000;
 
 /** Who the service's events come from. */
 const SYSTEM = { kind: "system" as const, id: "schedules", label: "Schedules" };
+
+/**
+ * Questions whose time ran out (ScheduleStore.expireDue) are announced once, in their schedule's
+ * chat, as `question.answered` with `status: "timeout"` and `closed: "expired"`, so a view that
+ * lists them updates without asking. Not an audit row (nobody answered).
+ */
+export function publishExpired(bus: { publish<P>(e: NewEvent<P>): unknown } | undefined, hasConversation: (id: string) => unknown, expired: Question[]): void {
+  if (!bus) return;
+  for (const q of expired) {
+    if (!hasConversation(q.source.conversationId)) continue;
+    bus.publish<QuestionAnsweredPayload>({
+      conversationId: q.source.conversationId,
+      from: SYSTEM,
+      type: "question.answered",
+      payload: { questionId: q.id, status: "timeout", closed: "expired", ...(q.objects?.document ? { document: q.objects.document } : {}) },
+    });
+  }
+}
 
 export class ScheduleServiceError extends Error {
   constructor(
@@ -322,7 +342,7 @@ export class ScheduleService {
     try {
       this.cleanup();
       try {
-        this.d.store.expireDue();
+        publishExpired(this.d.bus, (id) => this.d.chats.getConversation(id), this.d.store.expireDue());
       } catch (err) {
         this.log(`Schedules: expiring questions failed: ${err instanceof Error ? err.message : String(err)}`);
       }
