@@ -99,6 +99,7 @@ import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
 import { DisciplineStore } from "./disciplines/store.js";
 import { AgentTeamStore } from "./agentTeams/store.js";
 import { AgentTeamService } from "./agentTeams/service.js";
+import { AgentTeamRuns } from "./agentTeams/runs.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
@@ -114,7 +115,7 @@ import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
-import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
 
@@ -715,7 +716,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     preset: (id) => presetStore.get(id),
     hasAccount: (id) => !!providers.account(id),
+    chatsOf: (id) => store.teamChatCount(id),
   });
+  // Agent teams (N02a): a run in a team chat starts from the team, read live at each run start.
+  runner.setTeams(
+    new AgentTeamRuns({
+      team: (id) => agentTeamStore.get(id),
+      agent: (id) => {
+        const a = agents.descriptor(id);
+        return a && (hub?.describe(a) ?? a);
+      },
+      conversation: (id) => store.getConversation(id),
+      allowed: () => policy.agentTeams(),
+      maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
+    }),
+  );
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;

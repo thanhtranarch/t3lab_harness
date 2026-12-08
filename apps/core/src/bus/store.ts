@@ -1,4 +1,4 @@
-import type { BusEvent, Conversation, ConversationSearchHit, HistoryHit, NewEvent, Project } from "@t3lab/protocol";
+import { ConversationTeamSchema, type BusEvent, type Conversation, type ConversationSearchHit, type ConversationTeam, type HistoryHit, type NewEvent, type Project } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
 
@@ -8,10 +8,25 @@ interface EventRow {
 }
 
 interface ProjectRow { id: string; name: string; instructions: string; root_folder: string | null; created_at: string }
-interface ConversationRow { id: string; project_id: string | null; title: string; created_at: string; updated_at: string }
+interface ConversationRow { id: string; project_id: string | null; title: string; created_at: string; updated_at: string; team_json?: string | null }
 
 const toProject = (r: ProjectRow): Project => ({ id: r.id, name: r.name, instructions: r.instructions, rootFolder: r.root_folder, createdAt: r.created_at });
-const toConversation = (r: ConversationRow): Conversation => ({ id: r.id, projectId: r.project_id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at });
+
+/** The `team_json` column (agent teams); a value that does not parse is treated as no team. */
+function teamOf(json: string | null | undefined): ConversationTeam | undefined {
+  if (!json) return undefined;
+  try {
+    const p = ConversationTeamSchema.safeParse(JSON.parse(json));
+    return p.success ? p.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const toConversation = (r: ConversationRow): Conversation => {
+  const team = teamOf(r.team_json);
+  return { id: r.id, projectId: r.project_id, title: r.title, createdAt: r.created_at, updatedAt: r.updated_at, ...(team ? { team } : {}) };
+};
 
 const toEvent = (r: EventRow): BusEvent => ({
   id: r.id,
@@ -67,11 +82,55 @@ export class Store {
 
   /* ── Conversations ── */
 
-  createConversation(title = "New chat", projectId: string | null = null): Conversation {
+  /** A new chat; `team`: its role in an agent team (a team chat, a member's chat, a planning chat). */
+  createConversation(title = "New chat", projectId: string | null = null, team?: ConversationTeam): Conversation {
     const ts = this.now().toISOString();
     const c: Conversation = { id: `conv_${ulid()}`, projectId, title, createdAt: ts, updatedAt: ts };
+    if (team) {
+      const t = ConversationTeamSchema.parse(team);
+      this.db.prepare("INSERT INTO conversation (id, project_id, title, created_at, updated_at, team_json) VALUES (?, ?, ?, ?, ?, ?)").run(c.id, projectId, c.title, ts, ts, JSON.stringify(t));
+      return { ...c, team: t };
+    }
     this.db.prepare("INSERT INTO conversation (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(c.id, projectId, c.title, ts, ts);
     return c;
+  }
+
+  /* ── Agent teams (roadmap/n-agent-teams-plan.md NP.3.2, NP.3.3) ── */
+
+  /** Sets (or with null, clears) the chat's role in a team. False when there is no such chat. */
+  setConversationTeam(id: string, team: ConversationTeam | null): boolean {
+    const json = team ? JSON.stringify(ConversationTeamSchema.parse(team)) : null;
+    return Number(this.db.prepare("UPDATE conversation SET team_json = ? WHERE id = ?").run(json, id).changes) > 0;
+  }
+
+  /** The durable chat of one member in one team chat (role member), also after a restart. The oldest when there are several. */
+  teamMemberChat(parentConversationId: string, agentId: string): Conversation | undefined {
+    const r = this.db
+      .prepare(
+        `SELECT * FROM conversation WHERE team_json IS NOT NULL AND json_extract(team_json, '$.role') = 'member'
+         AND json_extract(team_json, '$.parentConversationId') = ? AND json_extract(team_json, '$.memberAgentId') = ?
+         ORDER BY created_at LIMIT 1`,
+      )
+      .get(parentConversationId, agentId) as ConversationRow | undefined;
+    return r && toConversation(r);
+  }
+
+  /** Team chats (role lead), newest first: of one project when `projectId` is given, of every project otherwise. */
+  teamChats(projectId?: string, limit = 100): Conversation[] {
+    const lim = Math.max(1, Math.min(limit, 1000));
+    const lead = "team_json IS NOT NULL AND json_extract(team_json, '$.role') = 'lead'";
+    const rows = (projectId
+      ? this.db.prepare(`SELECT * FROM conversation WHERE ${lead} AND project_id = ? ORDER BY updated_at DESC LIMIT ?`).all(projectId, lim)
+      : this.db.prepare(`SELECT * FROM conversation WHERE ${lead} ORDER BY updated_at DESC LIMIT ?`).all(lim)) as unknown as ConversationRow[];
+    return rows.map(toConversation).filter((c) => c.team?.role === "lead");
+  }
+
+  /** How many team chats (role lead) still name this team (agentTeams.remove). */
+  teamChatCount(teamId: string): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM conversation WHERE team_json IS NOT NULL AND json_extract(team_json, '$.role') = 'lead' AND json_extract(team_json, '$.teamId') = ?")
+      .get(teamId) as { n: number };
+    return Number(r.n);
   }
 
   getConversation(id: string): Conversation | undefined {
