@@ -19,6 +19,8 @@ import { LanguageSettings } from "./LanguageSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
+import { LabsSettings } from "./LabsSettings";
+import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
@@ -73,6 +75,7 @@ export function SettingsView() {
   const userTools = useCoreData("userTools.list", {}).data?.tools ?? NONE;
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
+  const labs = useLabs();
   useEffect(() => updates().subscribe(setUpd), []);
 
 
@@ -323,6 +326,7 @@ export function SettingsView() {
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
     { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
+    { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "downloaded" ? { status: "warn" as const } : {}), render: about },
   ];
 

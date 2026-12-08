@@ -3426,4 +3426,17 @@ export const vi: Catalogue = {
     actQuestionAnswered: "Đã trả lời câu hỏi",
     actDeviceAction: "Thao tác thiết bị",
   },
+  labs: {
+    section: "Labs",
+    lead: "Các tính năng agent nâng cao, không phục vụ công việc BIM hằng ngày. Chúng bị ẩn cho đến khi bạn bật mục này. Ẩn không xóa gì: agent, tuyến và chat đã lưu vẫn còn, và những gì đang chạy vẫn chạy tiếp.",
+    switchLabel: "Hiện các tính năng agent nâng cao",
+    on: "Bật: hiện các tính năng agent nâng cao",
+    off: "Tắt: chỉ hiện các màn hình BIM",
+    shows: "Công tắc này hiện hoặc ẩn",
+    a2a: "Agent từ xa (A2A) và Chia sẻ agent, trong Kết nối → Agent",
+    group: "Trò chuyện nhóm (lệnh /group trong chat)",
+    router: "Bộ định tuyến agent, trong Cải thiện",
+    vectorMap: "Bản đồ vector và thăm dò truy vấn, trong Tri thức",
+    hint: "Lưu trên máy này. Tắt khi mới cài; bật nếu bản cài này đã dùng một trong các tính năng trên.",
+  },
 };

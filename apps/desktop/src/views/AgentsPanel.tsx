@@ -16,6 +16,7 @@ import { useT } from "../i18n";
 import { Lead } from "./Sections";
 import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { agentStatus } from "./connStatus";
+import { useLabs } from "../core/labs";
 import { AGENT_FOCUS_EVENT, agentGroup, clearAgentFocus, groupAgents, peekAgentFocus, type AgentGroup } from "./agentGroups";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
@@ -203,6 +204,8 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   /** The form open in the pane: a command agent ("new", or the config being edited) or a remote agent. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
   const [remoteForm, setRemoteForm] = useState(false);
+  /** Settings → Labs: remote (A2A) agents show, and can be added, only when it is on. They stay saved and keep working. */
+  const labs = useLabs();
   /** The remote agent whose key is being set, and the typed key. */
   const [keyFor, setKeyFor] = useState<AgentDescriptor>();
   const [keyText, setKeyText] = useState("");
@@ -219,7 +222,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const [installing, setInstalling] = useState<AgentDescriptor[]>();
   const [jobs, setJobs] = useState<Record<string, AgentInstallJob>>({});
 
-  const groups = groupAgents(agents ?? []);
+  const groups = groupAgents((agents ?? []).filter((a) => labs || a.kind !== "remote"));
   const ids = GROUPS.flatMap((g) => groups[g.id].map((a) => a.id));
   const [rememberedId, pick] = useRememberedSelection("agents", ids);
   const adding = procForm === "new" || remoteForm;
@@ -313,7 +316,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const missingInstallable = groups.missing.filter(canInstall);
   const closeForms = () => { setProcForm(undefined); setRemoteForm(false); };
 
-  const detail = remoteForm ? (
+  const detail = remoteForm && labs ? (
     <RemoteAgentForm onClose={closeForms}
       onSaved={(a, warning) => {
         closeForms();
@@ -384,7 +387,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
           footer={
             <>
               <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setProcForm("new"); }}>{t("agents.addCmd")}</button>
-              <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setRemoteForm(true); }}>{t("remote.add")}</button>
+              {labs && <button type="button" className="t3-btn t3-btn--sm" disabled={adding} onClick={() => { setKeyFor(undefined); setAsking(undefined); setRemoteForm(true); }}>{t("remote.add")}</button>}
               {missingInstallable.length > 0 && (
                 <button type="button" className="t3-btn t3-btn--sm" title={t("ainst.installMissingTitle")} onClick={() => setInstalling(missingInstallable)}>{t("ainst.installMissing")}</button>
               )}

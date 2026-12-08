@@ -148,7 +148,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
 }
 
 /** /help: the commands and the composer keys. */
-export function ComposerHelp({ onClose }: { onClose: () => void }) {
+export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => void; commands?: readonly SlashCommand[] }) {
   const t = useT();
   return (
     <section className="t3-card chelp" aria-label={t("composer.help")}>
@@ -160,7 +160,7 @@ export function ComposerHelp({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <dl className="chelp-list">
-        {COMMANDS.map((c) => (
+        {commands.map((c) => (
           <div key={c.name}>
             <dt className="t3-data">/{c.name}{c.arg ? ` ${c.arg}` : ""}</dt>
             <dd className="t3-muted">{t(c.summary)}</dd>

@@ -5,7 +5,7 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
@@ -15,6 +15,7 @@ import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } f
 import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
 import { AgentPicker, AgentPickCard } from "./AgentPicker";
 import { parsePick, type PickAsk } from "./agentGroups";
+import { useLabs } from "../core/labs";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
@@ -452,14 +453,17 @@ export function ChatView() {
   }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
+  /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
+  const labs = useLabs();
+  const commands = commandsFor(labs);
   const menuItems: MenuItem[] = useMemo(
     () =>
       // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
-      trigger?.kind === "slash" ? [...filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
+      trigger?.kind === "slash" ? [...filterCommands(trigger.query, commands).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
       : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
       : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
       : [],
-    [trigger?.kind, trigger?.query, suggestions, skills],
+    [trigger?.kind, trigger?.query, suggestions, skills, commands],
   );
   useEffect(() => {
     menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
@@ -961,7 +965,7 @@ export function ChatView() {
       return true;
     }
     // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
-    const slashed = slashSkill(text, skills);
+    const slashed = slashSkill(text, skills, commands);
     if (slashed && slashed.skill.arguments.some((a) => a.required && !a.default)) {
       if (from) setDraft(() => from);
       setText(slashed.rest);
@@ -1157,7 +1161,7 @@ export function ChatView() {
     if (e.key === "Escape" && showHelp) return setShowHelp(false);
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      const cmd = parseCommand(text);
+      const cmd = parseCommand(text, commands);
       if (cmd) void runCommand(cmd.command, cmd.arg);
       else void send();
     }
@@ -1480,7 +1484,7 @@ export function ChatView() {
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
-          {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
+          {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
@@ -1663,7 +1667,7 @@ export function ChatView() {
                   )}
                 </>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
             </div>
           </div>

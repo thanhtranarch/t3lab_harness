@@ -6,6 +6,7 @@ import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
+import { useLabs } from "../core/labs";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
@@ -32,6 +33,8 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
 export function ConnectionsView() {
   const t = useT();
   const core = useCore();
+  /** Settings → Labs: A2A (remote agents, Publish agents) shows only when it is on. */
+  const labs = useLabs();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
@@ -90,8 +93,12 @@ export function ConnectionsView() {
         {pol?.externalAgents === "off" ? t("policy.agentsOff") : Array.isArray(pol?.externalAgents) ? t("policy.agentsOnly", { list: listText(pol.externalAgents) }) : null}
       </PolicyNote>
       <AgentsPanel {...(info?.hostName ? { hostName: info.hostName } : {})} {...(info?.agentsConfigPath ? { configPath: info.agentsConfigPath } : {})} {...(info?.agentsConfigError ? { configError: info.agentsConfigError } : {})} />
-      <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
-      <PublishAgentsPanel />
+      {labs && (
+        <>
+          <h2 className="t3-title section" id="publish">{t("publish.title")}</h2>
+          <PublishAgentsPanel />
+        </>
+      )}
     </>
   );
 
@@ -157,7 +164,7 @@ export function ConnectionsView() {
   );
 
   const installed = (hosts ?? []).filter((h) => h.installed);
-  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready").length;
+  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready" && (labs || a.kind !== "remote")).length;
   const connectedApps = apps_?.filter((a) => a.connected).length;
   const mcpServers = servers.filter((s) => s.kind !== "builtin");
   const mcpReady = mcpServers.filter((s) => s.status === "ready").length;

@@ -3426,4 +3426,17 @@ export const en = {
     actQuestionAnswered: "Question answered",
     actDeviceAction: "Device action",
   },
+  labs: {
+    section: "Labs",
+    lead: "Advanced agent features that do not serve BIM work every day. They are hidden until you turn this on. Hiding removes nothing: saved agents, routes and chats stay, and what already runs goes on working.",
+    switchLabel: "Show advanced agent features",
+    on: "On: the advanced agent features show",
+    off: "Off: only the BIM screens show",
+    shows: "This switch shows or hides",
+    a2a: "Remote agents (A2A) and Publish agents, in Connections → Agents",
+    group: "Group chat (the /group command in the chat)",
+    router: "Agent router, in Improve",
+    vectorMap: "Vector map and query probe, in Knowledge",
+    hint: "Kept on this PC. Off for a new install; on when this install already used one of them.",
+  },
 };
