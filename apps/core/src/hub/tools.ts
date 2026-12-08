@@ -25,7 +25,7 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
   {
     name: "agents_list",
     title: "List agents",
-    description: "List the other agents you can give a task to with agent_delegate: id, name, kind, what they can do, and the user's saved pipelines. Agents that are off, not installed, or signed in with a Google account are never listed.",
+    description: "List the other agents you can give a task to with agent_delegate: id, name, kind, what they can do, and the user's saved pipelines. Agents that are off, not installed, or signed in with a Google account are never listed. In a team chat the lead sees only its team's members (with role and brief), and a member sees nobody.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     risk: "read",
   },
@@ -34,7 +34,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     title: "Ask another agent",
     description:
       "Give a task to another agent (id from agents_list) and wait for its answer. It works in its own chat linked to this one; its file and Revit changes go to this chat's change set for the user to review, and its approvals are asked here. " +
-      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary.",
+      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary. " +
+      "In a team chat only the team's members can take work, each in its own member chat; a member cannot give work to anyone.",
     inputSchema: {
       type: "object",
       properties: {
@@ -152,7 +153,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     description:
       `Open ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} subagents at once, each with its own task, and wait until all of them answer. Use it to split independent work (one discipline, sheet set or check per subagent) or to get several agents' views. ` +
       "Each subagent is an agent from agents_list; a native agent (choosesModel) can run on a model you name from agents_list's model lists, and may be opened more than once. Before you call it, tell the user in one short sentence which subagents you open. " +
-      "Each works in its own chat; its file and Revit changes are staged there for the user's review and its approvals are asked here. The run's token budget is split between the subagents and you. Returns every subagent's answer.",
+      "Each works in its own chat; its file and Revit changes are staged there for the user's review and its approvals are asked here. The run's token budget is split between the subagents and you. Returns every subagent's answer. " +
+      "In a team chat: members only, each member once, at most the team's limit at once, and each member runs on its own model in its member chat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -211,7 +213,7 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     title: "Hand the chat to another agent",
     description:
       "Hand this chat to another agent (id from agents_list): it continues in the same chat after your turn, with a summary of the chat, its open change sets and the memories. " +
-      "The user is asked every time and may say no. Use it when the other agent should do the rest of the work, not for one task (use agent_delegate for that).",
+      "The user is asked every time and may say no. Use it when the other agent should do the rest of the work, not for one task (use agent_delegate for that). Not in a team chat: there only the user changes the lead.",
     inputSchema: {
       type: "object",
       properties: {

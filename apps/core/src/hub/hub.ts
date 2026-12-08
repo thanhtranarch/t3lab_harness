@@ -27,6 +27,13 @@
  *   isolated writes, like parallel children but without a judge: every answer goes back to the
  *   caller and every change set stays open for review.
  * - Agents with a Google consumer sign-in are never offered or accepted (4.3 rule 9).
+ * - Agent teams (roadmap/n-agent-teams-plan.md NP.1.3, NP.4.2): in a team run (RunInfo.team) the
+ *   targets are only the team's members that can take work now, checked in `target` for every tool
+ *   that starts an agent; a member never starts another agent; agents_list shows the roster; a
+ *   member gets the member prompt and its own model; agent_delegate, subagents_run and pipeline steps
+ *   run in the member's durable chat (one per team chat and member, found again after a restart);
+ *   subagents_run takes each member once and at most `team.maxParallel` of them; handoff is refused
+ *   (only the user changes a team chat's lead).
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -109,6 +116,8 @@ import type { ContextEngine } from "../context/engine.js";
 import type { MemoryStore } from "../context/memories.js";
 import { SendError, type HubLink, type Runner, type RunInfo } from "../orchestrator/runner.js";
 import type { ToolOutput } from "../tools/types.js";
+import { BRIEF_ROSTER_CHARS, memberPreface, problemText } from "../agentTeams/brief.js";
+import type { TeamRunContext, TeamRuns } from "../agentTeams/runs.js";
 import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 import type { HubSettingsStore, PipelineStore } from "./store.js";
 
@@ -170,6 +179,11 @@ export interface HubOptions {
   modelChoices?: () => Promise<HubModelChoice[]>;
   /** Schedules and their durable questions (ask_later). Without it, ask_later refuses. */
   schedules?: ScheduleStore;
+  /**
+   * Agent teams: the team a chat runs in, for the user's pipeline, parallel and group runs and
+   * handoffs in a team chat. Missing: the Runner's (Runner.setTeams).
+   */
+  teams?: TeamRuns;
 }
 
 interface Grant {
@@ -323,9 +337,75 @@ export class Hub implements HubLink {
     return this.describe(a.descriptor);
   }
 
-  /** Agents a run may delegate to: ready, switched on, not the caller, never a Google sign-in. */
+  /**
+   * Agents a run may delegate to: ready, switched on, not the caller, never a Google sign-in. In a
+   * team run only the members that can take work now (never the lead); a member's run: nobody.
+   */
   targets(run: RunInfo): AgentDescriptor[] {
-    return this.o.runner.agents.list().filter((d) => d.id !== run.agentId && d.status === "ready" && this.delegatable(d));
+    const team = run.team;
+    if (team?.role === "member") return [];
+    return this.o.runner.agents.list().filter((d) => d.id !== run.agentId && d.status === "ready" && this.delegatable(d) && (!team || team.memberIds.includes(d.id)));
+  }
+
+  /* ── Agent teams (NP.1.3, NP.4.2) ── */
+
+  /** The role a team run works as ("a member" for a pipeline or parallel run in a member's chat). */
+  private roleOf(team: TeamRunContext, agentId: string): string {
+    return team.members[agentId]?.role ?? (agentId === team.leadAgentId ? "lead" : "a member");
+  }
+
+  /** What a member is told when it tries to start another agent (D4). */
+  private memberRefusal(run: RunInfo, team: TeamRunContext): string {
+    return `you work in team ${team.teamName} as ${this.roleOf(team, run.agentId)}. Give your result back to the lead.`;
+  }
+
+  /** Why an agent cannot take work in this team (lead side), or undefined when it is a member that can. */
+  private teamRefusal(team: TeamRunContext, agentId: string, name: string): string | undefined {
+    const ids = team.memberIds.length ? team.memberIds.join(", ") : "nobody now";
+    if (agentId === team.leadAgentId) return `${name} leads team ${team.teamName} and does not take its own work. You may give work only to: ${ids}.`;
+    if (!team.members[agentId]) return `${name} is not in team ${team.teamName}. You may give work only to: ${ids}.`;
+    const u = team.unavailable.find((x) => x.agentId === agentId);
+    if (u) return `${name} cannot take a task now (${problemText(u.problem, u.detail)}).`;
+    return undefined;
+  }
+
+  /** The member prompt's two lines (NP.3.4), for a child of a team run; undefined outside a team. */
+  private memberLines(parent: RunInfo, agentId: string): string | undefined {
+    const team = parent.team;
+    const m = team?.members[agentId];
+    if (!team || !m) return undefined;
+    const leadName = team.members[team.leadAgentId]?.name ?? this.o.runner.agents.descriptor(team.leadAgentId)?.name ?? team.leadAgentId;
+    return memberPreface({ role: m.role, teamName: team.teamName, leadName, brief: m.brief });
+  }
+
+  /**
+   * The member's durable chat in a team chat (D5): one per (team chat, member), found again in the
+   * store (also by a new Hub after a restart), made the first time the lead gives it work.
+   */
+  private memberChat(team: TeamRunContext, d: AgentDescriptor, projectId: string | null): string {
+    const found = this.o.store.teamMemberChat(team.conversationId, d.id);
+    if (found) return found.id;
+    const role = team.members[d.id]?.role ?? d.name;
+    return this.o.store.createConversation(`↳ ${role} · ${d.name}`, projectId, { role: "member", teamId: team.teamId, parentConversationId: team.conversationId, memberAgentId: d.id }).id;
+  }
+
+  /** The team a chat runs in (a team chat or a member's chat), as its next run would see it. Throws the Runner's refusals. */
+  private teamOfChat(conversationId: string): TeamRunContext | undefined {
+    const conv = this.o.store.getConversation(conversationId);
+    if (!conv?.team || conv.team.role === "planner") return undefined;
+    const teams = this.o.teams ?? (this.o.runner as unknown as { teams?: TeamRuns }).teams;
+    return teams?.forChat(conv, {})?.team;
+  }
+
+  /** The user's pipeline, parallel or group run in a team chat: every agent picked must be a member that can take work. */
+  private checkTeamPicks(conversationId: string, agentIds: string[]): void {
+    const team = this.teamOfChat(conversationId);
+    if (!team) return;
+    if (team.role === "member") throw new SendError("bad_request", `Not started: this is a member's chat in team ${team.teamName}. Members cannot give work to other agents; start it in the team chat.`);
+    for (const id of agentIds) {
+      const why = this.teamRefusal(team, id, this.o.runner.agents.descriptor(id)?.name ?? id);
+      if (why) throw new SendError("bad_request", `Not started: ${why}`);
+    }
   }
 
   /* ── Tools ── */
@@ -362,6 +442,7 @@ export class Hub implements HubLink {
   }
 
   private async agentsList(run: RunInfo): Promise<ToolOutput> {
+    if (run.team) return this.teamAgentsList(run, run.team);
     const list: HubAgentInfo[] = this.targets(run).map((d) => ({
       id: d.id,
       name: d.name,
@@ -383,6 +464,22 @@ export class Hub implements HubLink {
     const selfNote = self?.caps.choosesModel ? ` You (agentId "${self.id}") may open yourself on one of them.` : "";
     const models = choices.length ? `\nModels a native agent (choosesModel) can run on, for subagents_run's model {accountId, model}.${selfNote}\n${JSON.stringify(choices, null, 1)}` : "";
     return ok(`${list.length ? `${list.length} agent${list.length === 1 ? "" : "s"} can take a task with agent_delegate or subagents_run.` : "No other agent can take a task now."}${note}\n${JSON.stringify(list, null, 1)}${saved}${models}`);
+  }
+
+  /** agents_list in a team run: the lead sees only its members (with role and brief); a member sees nobody. */
+  private teamAgentsList(run: RunInfo, team: TeamRunContext): ToolOutput {
+    if (team.role === "member") return ok(`You work in team "${team.teamName}" as ${this.roleOf(team, run.agentId)}. You cannot give work to other agents; answer the lead.\n[]`);
+    const live = new Set(this.targets(run).map((d) => d.id));
+    const list = Object.values(team.members).filter((m) => m.agentId !== team.leadAgentId).map((m) => {
+      const d = this.o.runner.agents.descriptor(m.agentId);
+      const brief = m.brief.replace(/\s+/g, " ").trim().slice(0, BRIEF_ROSTER_CHARS);
+      const head = { id: m.agentId, name: m.name, role: m.role, ...(brief ? { brief } : {}) };
+      if (d && live.has(m.agentId)) return { ...head, kind: d.kind, ...(d.vendor ? { vendor: d.vendor } : {}), caps: { tools: d.caps.tools, images: d.caps.images, reasoning: d.caps.reasoning, choosesModel: d.caps.choosesModel }, status: "ready" };
+      const u = team.unavailable.find((x) => x.agentId === m.agentId);
+      const reason = u ? problemText(u.problem, u.detail) : !d ? "the agent is missing" : (d.detail ?? (d.status !== "ready" ? "not ready" : "\"Can be delegated to\" is off"));
+      return { ...head, status: "unavailable", reason };
+    });
+    return ok(`You lead team "${team.teamName}". Only these members can take work (agent_delegate, or subagents_run with at most ${team.maxParallel} at once).\n${JSON.stringify(list, null, 1)}`);
   }
 
   /**
@@ -408,16 +505,26 @@ export class Hub implements HubLink {
     const all = this.o.runner.agents.descriptor(agentId);
     if (!all) return `Unknown agent "${agentId}". Call agents_list to see who can take a task.`;
     if (all.googleLogin) return `${all.name} signs in with a Google account and is never given work by other agents.`;
+    // A team run: only its members that can take work now (NP.4.2), before every other check.
+    const team = run.team;
+    if (team?.role === "member") return this.memberRefusal(run, team);
+    if (team) {
+      const why = this.teamRefusal(team, agentId, all.name);
+      if (why) return why;
+    }
     if (run.chain.includes(agentId)) return `${[...run.chain, agentId].join(" → ")} would be a cycle. Agents cannot hand a task back up their own chain.`;
     const d = this.targets(run).find((x) => x.id === agentId);
     if (!d) return `${all.name} cannot take a task now${all.status !== "ready" ? ` (${all.detail ?? "unavailable"})` : " (the user turned off \"Can be delegated to\")"}.`;
-    const model = d.caps.choosesModel ? this.modelFor(run, override) : undefined;
+    // A member's own model counts for an agent that chooses its model (the team's setting wins).
+    const model = d.caps.choosesModel ? (team?.members[agentId]?.model ?? this.modelFor(run, override)) : undefined;
     if (d.caps.choosesModel && !model) return `${d.name} needs a provider and model, and none is known for this chat. Ask the user to pick one for the Assistant first.`;
     return { d, ...(model ? { model } : {}) };
   }
 
   /** The common refusals before a run starts children. */
   private canStartChildren(run: RunInfo, what: string): string | undefined {
+    // A team member never starts another agent (D4): the lead gives the work.
+    if (run.team?.role === "member") return `Not ${what}: ${this.memberRefusal(run, run.team)}`;
     if (run.depth >= this.maxDepth) return `Not ${what}: the delegation depth limit (${this.maxDepth}) is reached. Do the task yourself, or tell the user.`;
     if (run.delegating) return `Not ${what}: this run already waits for a delegate. One delegate at a time; wait for its answer first.`;
     const empty = run.guard.exhausted();
@@ -426,6 +533,8 @@ export class Hub implements HubLink {
   }
 
   private childChat(run: RunInfo, target: AgentDescriptor, task: string, fresh?: string): string {
+    // In a team chat a member keeps one chat for every task the lead gives it (D5).
+    if (!fresh && run.team?.role === "lead") return this.memberChat(run.team, target, run.projectId);
     const key = `${run.conversationId}|${target.id}`;
     const known = this.childChats.get(key);
     if (!fresh && known && this.o.store.getConversation(known)) return known;
@@ -442,13 +551,17 @@ export class Hub implements HubLink {
     o: { chat: string; signal: AbortSignal; isolate?: boolean; share?: { parts: number; note: string }; orchestration?: NonNullable<RunStartedPayload["orchestration"]>; onStart?: (runId: string) => void },
   ): Promise<ChildOutcome> {
     let child: ReturnType<Runner["send"]>;
+    // A team member's task starts with its role in the team and its brief (NP.3.4).
+    const lines = this.memberLines(parent, t.d.id);
     try {
       child = this.o.runner.send({
-        conversationId: o.chat, agentId: t.d.id, text: prompt, priority: "agent", parentRunId: parent.runId, ...(t.model ?? {}),
+        conversationId: o.chat, agentId: t.d.id, text: lines ? `${lines}\n\n${prompt}` : prompt, priority: "agent", parentRunId: parent.runId, ...(t.model ?? {}),
         ...(o.isolate ? { isolateWrites: true } : {}), ...(o.share ? { budgetShare: o.share } : {}), ...(o.orchestration ? { startedExtra: { orchestration: o.orchestration } } : {}),
       });
     } catch (err) {
-      return { ok: false, conversationId: o.chat, text: "", summary: delegateSummary(undefined), error: err instanceof Error ? err.message : String(err) };
+      // The member's chat is busy: the user is talking to that member directly (NP.2.3 F).
+      const busy = err instanceof SendError && err.reason === "busy" && parent.team ? `${t.d.name} is still answering in its chat.` : undefined;
+      return { ok: false, conversationId: o.chat, text: "", summary: delegateSummary(undefined), error: busy ?? (err instanceof Error ? err.message : String(err)) };
     }
     o.onStart?.(child.runId);
     // Kept to read the child's cost when it ends (the run info is gone by then).
@@ -774,6 +887,8 @@ export class Hub implements HubLink {
    * the depth limit still bounds how deep it goes.
    */
   private subagentTarget(run: RunInfo, spec: SubagentSpec): Target | string {
+    // In a team the lead never opens itself: only members (NP.1.3).
+    if (run.team) return this.target(run, spec.agentId);
     const d = this.o.runner.agents.descriptor(spec.agentId);
     if (d && d.caps.choosesModel && run.chain.includes(d.id) && !d.googleLogin) {
       if (d.status !== "ready" || !this.delegatable(d)) return `${d.name} cannot take a task now.`;
@@ -805,10 +920,18 @@ export class Hub implements HubLink {
     if (n < HUB2_DEFAULTS.subagentsMin || n > HUB2_DEFAULTS.subagentsMax) return { status: "failed", text: `Not started: subagents_run takes ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} subagents, not ${n}.` };
     const refused = this.canStartChildren(run, "started");
     if (refused) return { status: "failed", text: refused };
+    const team = run.team;
+    if (team) {
+      // A member takes one task at a time, and a team opens at most maxParallel members at once.
+      if (new Set(q.subagents.map((s) => s.agentId)).size !== n) return { status: "failed", text: "Not started: Each member takes one task at a time." };
+      if (n > team.maxParallel) return { status: "failed", text: `Not started: At most ${team.maxParallel} members at once in this team.` };
+    }
     // Live model lists: to check a subagent's model, and the provider of a native subagent (its avatar).
     const choices = await this.modelChoices();
     const targets: (Target & { info: SubagentInfo })[] = [];
-    for (const [i, s] of q.subagents.entries()) {
+    for (const [i, raw] of q.subagents.entries()) {
+      // In a team an entry's model is ignored: the member's own setting counts.
+      const s: SubagentSpec = team ? { agentId: raw.agentId, task: raw.task } : raw;
       if (s.model) {
         const acc = choices.find((c) => c.accountId === s.model!.accountId);
         if (!acc) return { status: "failed", text: `Not started: subagent ${i + 1}: unknown provider account "${s.model.accountId}". agents_list shows the accounts and their models.` };
@@ -836,7 +959,8 @@ export class Hub implements HubLink {
         payload: { orchestrationId, agents, ...(share !== undefined ? { budgetShare: share } : {}), by: by.by, ...(by.callId ? { callId: by.callId } : {}) },
       });
       const results = await Promise.all(targets.map(async (t, i) => {
-        const chat = this.childChat(run, t.d, t.info.task, `⑂ ${i + 1}`);
+        // In a team chat the member's durable chat (isolated writes stay there); else a fresh chat.
+        const chat = team?.role === "lead" ? this.memberChat(team, t.d, run.projectId) : this.childChat(run, t.d, t.info.task, `⑂ ${i + 1}`);
         const prompt = subagentPrompt({ from: run.label, index: i, agents: agents.map((x) => ({ label: x.label, task: x.task })), ...(q.context ? { context: q.context } : {}) });
         const child = (childRunId: string, st: OrchestrationStatus, extra: Partial<SubagentsChildPayload> = {}) =>
           this.o.bus.publish<SubagentsChildPayload>({ ...base, type: "subagents.child", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.info.label }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.info.label, childConversationId: chat, childRunId, status: st, ...extra } });
@@ -1087,6 +1211,7 @@ export class Hub implements HubLink {
     const def = this.resolveSteps(q);
     if (typeof def === "string") throw new SendError(q.pipelineId ? "not_found" : "bad_request", def);
     for (const s of def.steps) this.checkPicked(s.agentId, "pipeline step");
+    this.checkTeamPicks(q.conversationId, def.steps.map((s) => s.agentId));
     const r = this.o.runner.coordinate({
       conversationId: q.conversationId, kind: "pipeline", label: `Pipeline: ${def.name}`, text: `Run pipeline "${def.name}": ${q.task}`,
       ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
@@ -1103,6 +1228,7 @@ export class Hub implements HubLink {
     for (const id of q.agentIds) this.checkPicked(id, "parallel run");
     this.checkPicked(q.judgeId, "judge");
     if (new Set(q.agentIds).size !== q.agentIds.length) throw new SendError("bad_request", "Each agent can answer once: pick different agents.");
+    this.checkTeamPicks(q.conversationId, [...q.agentIds, q.judgeId]);
     const r = this.o.runner.coordinate({
       conversationId: q.conversationId, kind: "parallel", label: "Parallel + judge", text: `Ask ${q.agentIds.length} agents in parallel, judged by ${this.o.runner.agents.get(q.judgeId)!.descriptor.name}: ${q.task}`,
       ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
@@ -1119,6 +1245,7 @@ export class Hub implements HubLink {
     for (const id of q.agentIds) this.checkPicked(id, "group chat");
     const mod = q.moderator === ROUND_ROBIN ? undefined : this.checkPicked(q.moderator, "moderator");
     if (new Set(q.agentIds).size !== q.agentIds.length) throw new SendError("bad_request", "Each agent takes part once: pick different agents.");
+    this.checkTeamPicks(q.conversationId, mod ? [...q.agentIds, mod.id] : q.agentIds);
     const r = this.o.runner.coordinate({
       conversationId: q.conversationId, kind: "group", label: "Group chat", text: `Group chat of ${q.agentIds.length} agents, moderated by ${mod?.name ?? "round-robin"}: ${q.task}`,
       ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
@@ -1173,6 +1300,17 @@ export class Hub implements HubLink {
   /** "Hand off to…" in the chat (the user's action). Same rules as for agents: switched on, never a Google sign-in. */
   handoffByUser(q: { conversationId: string; agentId: string; accountId?: string; model?: string; note?: string }): { runId: string; handoffId: string } {
     this.chatIdle(q.conversationId);
+    // A team chat's lead changes only with teamChat.setLead; a member's chat keeps its member.
+    const ct = this.o.store.getConversation(q.conversationId)?.team;
+    if (ct && ct.role !== "planner") {
+      let name = ct.teamId;
+      try {
+        name = this.teamOfChat(q.conversationId)?.teamName ?? name;
+      } catch {
+        // the team is gone or cannot run: its id names it
+      }
+      throw new SendError("bad_request", ct.role === "lead" ? `Not handed off: this chat belongs to team ${name}. Only the user changes the lead, in the team bar.` : `Not handed off: this is a member's chat in team ${name}; only that member answers here.`);
+    }
     const to = this.checkPicked(q.agentId, "handoff");
     const from = this.lastAgent(q.conversationId);
     if (from.agentId === to.id) throw new SendError("bad_request", `${to.name} already answers in this chat.`);
@@ -1184,6 +1322,8 @@ export class Hub implements HubLink {
 
   /** The handoff tool: checks the target, then asks the user (an approval card, every time). */
   private async handoffTool(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }): Promise<ToolOutput> {
+    // In a team only the user changes the lead (NP.1.3, NP.4.2).
+    if (run.team) return fail(`Not handed off: this chat belongs to team ${run.team.teamName}. Only the user changes the lead.`);
     const a = (raw ?? {}) as { agentId?: unknown; note?: unknown };
     if (typeof a.agentId !== "string" || !a.agentId) return fail("agentId is required. Call agents_list to see who can take the chat.");
     if (run.coordinator || run.depth > 0 || run.home.runId !== run.runId) return fail("Not handed off: only the agent the user talks to can hand the chat on. A delegate or pipeline step answers its task instead.");
