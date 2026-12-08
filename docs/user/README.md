@@ -8,7 +8,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - [Welcome page](welcome-page.md)
 - Install and update (not written yet)
-- [Add a model: API keys, local servers and cloud accounts](models-and-providers.md)
+- [Add a model: API keys, local servers and cloud accounts](models-and-providers.md) (also: [Sign in with ChatGPT, off until T3Lab registers with OpenAI](models-and-providers.md#sign-in-with-chatgpt-off-for-now))
 
 ## Everyday work
 

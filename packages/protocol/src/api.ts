@@ -39,6 +39,7 @@ import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.j
 import { WebConnectorRequestSchemas, type WebConnectorResults, type WebPendingRequest } from "./webConnector.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ChatgptRequestSchemas, type ChatgptResults } from "./chatgptPlan.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
@@ -732,6 +733,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** "Sign in with ChatGPT" (T50, chatgptPlan.ts): off until a client id is configured. UI only. */
+  ...ChatgptRequestSchemas,
   /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
   ...UserToolRequestSchemas,
   /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
@@ -850,7 +853,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

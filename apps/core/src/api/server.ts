@@ -38,6 +38,7 @@ import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import { ChatgptError, type ChatgptAuth } from "../providers/chatgptAuth.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
@@ -226,6 +227,8 @@ export interface ServerDeps {
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
   /** The web connector (Connections → Web chats; W07). Its RPCs are USER_ONLY_METHODS. */
   webConnector?: WebConnectorService;
+  /** "Sign in with ChatGPT" (T50). Its RPCs are USER_ONLY_METHODS. */
+  chatgpt?: ChatgptAuth;
   a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
@@ -303,6 +306,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  // "Sign in with ChatGPT" (T50): the sign-in opens a browser and a loopback listener on this PC, and uses a person's plan.
+  "chatgpt.status", "chatgpt.signIn", "chatgpt.cancelSignIn", "chatgpt.signOut",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
   // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
   // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
@@ -806,6 +811,28 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
+      if (method.startsWith("chatgpt.")) {
+        // "Sign in with ChatGPT" (T50). Off until a client id is configured: status answers, the rest is refused by ChatgptAuth.
+        const auth = d.chatgpt;
+        if (!auth) throw new RpcFailure("internal", "Sign in with ChatGPT is not available");
+        try {
+          switch (method) {
+            case "chatgpt.status":
+              return auth.status() satisfies Results["chatgpt.status"];
+            case "chatgpt.signIn": {
+              const q = RequestSchemas["chatgpt.signIn"].parse(raw);
+              return (await auth.signIn(q)) satisfies Results["chatgpt.signIn"];
+            }
+            case "chatgpt.cancelSignIn":
+              return auth.cancelSignIn() satisfies Results["chatgpt.cancelSignIn"];
+            case "chatgpt.signOut":
+              return (await auth.signOut()) satisfies Results["chatgpt.signOut"];
+          }
+        } catch (err) {
+          if (err instanceof ChatgptError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isApsRpc(method)) {
         try {
           return await apsRpc({ store: d.store, tools: d.tools, ...(d.aps ? { aps: d.aps } : {}), ...(d.clashes ? { clashes: d.clashes } : {}), ...(d.issues ? { issues: d.issues } : {}) }, method, raw, life.signal);

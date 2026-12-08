@@ -452,6 +452,10 @@ mod tests {
             parse_secret_line("T3_SECRET_SET {\"name\":\"APS_REFRESH_TOKEN\",\"value\":null}"),
             Some(SecretLine { name: "APS_REFRESH_TOKEN".into(), value: None })
         );
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"T3_CHATGPT_REFRESH_TOKEN\",\"value\":\"r\"}"),
+            Some(SecretLine { name: "T3_CHATGPT_REFRESH_TOKEN".into(), value: Some("r".into()) })
+        );
         assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"), None);
         assert_eq!(parse_secret_line("T3_SECRET_SET nope"), None);
         assert_eq!(parse_secret_line("T3_CORE_READY {\"port\":1,\"token\":\"a\"}"), None);

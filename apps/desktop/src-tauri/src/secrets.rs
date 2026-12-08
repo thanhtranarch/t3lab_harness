@@ -27,6 +27,7 @@ const SERVICE: &str = "vn.t3lab.harness";
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
 const ALLOWED: &[&str] = &[
     "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD",
+    "T3_CHATGPT_REFRESH_TOKEN",
 ];
 const CLOUD_KEY_PREFIX: &str = "T3_CLOUD_KEY_";
 const CLOUD_KEYS: &[&str] = &[
@@ -37,7 +38,9 @@ const CLOUD_KEYS: &[&str] = &[
 ];
 
 /// Names only the Core writes (tokens it gets from a sign-in). The UI may delete them, never set them.
-const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD"];
+/// `T3_CHATGPT_REFRESH_TOKEN` is the rotating refresh token of "Sign in with ChatGPT" (T50,
+/// apps/core/src/providers/chatgptAuth.ts); the Core sends it only once a client id is configured.
+const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD", "T3_CHATGPT_REFRESH_TOKEN"];
 
 /// Prefix of a custom server's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
 pub const SERVER_KEY_PREFIX: &str = "T3_SERVER_KEY_";
@@ -304,6 +307,14 @@ mod tests {
         assert!(core_writable("APS_REFRESH_TOKEN"));
         assert!(!core_writable("ANTHROPIC_API_KEY"));
         assert!(set_from_ui("APS_REFRESH_TOKEN", "x").unwrap_err().contains("saved by the Core"));
+    }
+
+    #[test]
+    fn the_chatgpt_refresh_token_is_core_writable_and_handed_back_at_start() {
+        assert!(is_allowed("T3_CHATGPT_REFRESH_TOKEN"));
+        assert!(core_writable("T3_CHATGPT_REFRESH_TOKEN"));
+        assert!(set_from_ui("T3_CHATGPT_REFRESH_TOKEN", "x").unwrap_err().contains("saved by the Core"));
+        assert!(startup_names().any(|n| n == "T3_CHATGPT_REFRESH_TOKEN"));
     }
 
     #[test]

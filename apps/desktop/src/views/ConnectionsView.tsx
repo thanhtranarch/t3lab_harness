@@ -9,6 +9,7 @@ import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
 import { STATE as WEB_STATE, WebChatsPanel } from "./WebChatsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
+import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
@@ -83,7 +84,14 @@ export function ConnectionsView() {
   useEffect(loadSummary, [loadSummary, policy]);
   useViewShown(loadSummary);
 
-  const providers = () => <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />;
+  const reloadAccounts = useCallback(() => void core.call("providers.list", {}).then(setAccounts).catch(() => {}), [core]);
+  const providers = () => (
+    <>
+      <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />
+      <h2 className="t3-title section" id="chatgpt">{t("cgpt.title")}</h2>
+      <ChatGptPlanPanel onChange={reloadAccounts} />
+    </>
+  );
 
   const addins = (go: (id: string) => void) => (
     <>

@@ -22,6 +22,7 @@ export * from "./hub.js";
 export * from "./hostAddins.js";
 export * from "./hub2.js";
 export * from "./aps.js";
+export * from "./chatgptPlan.js";
 export * from "./clash.js";
 export * from "./issues.js";
 export * from "./fallback.js";
