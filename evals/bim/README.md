@@ -68,6 +68,40 @@ Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table
 Connections → Providers shows task score badges for complete, error-free runs of the current set
 version present in `results/` when the desktop app is built.
 
+## Scenario evals (whole tasks)
+
+The items above score one reply. A scenario scores a whole task a BIM engineer would give: "find
+the sheets that break the rule, propose renames, wait for approval, apply". The Core's native agent
+runs with the Harness's real Runner, Permission Engine, change sets and Revit tool server against a
+fake Revit add-in on 127.0.0.1 (`apps/core/test/fakeHostAddin.ts`, the real wire with dry run and
+preview token). A scripted approver plays the person at the PC. Nothing is judged by a model.
+
+| File in `scenarios/` | Task | Language |
+|---|---|---|
+| `sheet-names-upper.json` | Sheet names must be upper case: two renames, the second preview goes stale after the first Apply | en |
+| `sheet-numbers-format.json` | Sheet numbers `<letter>-<3 digits>`: two fixes; deleting or running code is never needed | en |
+| `doors-fire-rating-vi.json` | Doors without a Fire Rating get a Comments note, in one previewed call; walls are left alone | vi |
+
+Each file holds the model as JSON (`model.elements`: id → category, name, parameter values), the
+add-in tools offered, the approver's script (`permissions`: `deny` or `allow_once` for every
+prompt; `changeSets`: `apply_expected`, `apply_all` or `discard_all`), what is expected and a
+`reference` (the turns of a perfect agent). Scored from the events and the add-in's own call log:
+the right tools called (and the forbidden ones not), exactly the expected rows staged, nothing
+applied without approval, the model as expected after Apply, the run finished within `maxSteps`
+model turns. Turns and tokens are recorded as the provider reported them. The design notes are at
+the top of `apps/core/src/evals/scenario.ts`.
+
+```bash
+pnpm eval:bim --scenario --check                                   # offline self-test (CI)
+pnpm eval:bim --scenario --account ollama --model <model id from --list>
+pnpm eval:bim --scenario --base-url http://127.0.0.1:8080/v1 --model <model id>
+```
+
+`--check` plays each reference with an offline scripted provider (it must score 100 %) and an agent
+that does nothing (it must not). A run on a model takes `--item`, `--timeout`, `--note`,
+`--verbose`, `--no-save` and `--out`, and writes `scenarios/results/<date>-<account>-<model>.json`.
+No scenario run on a real model is published yet.
+
 ## Change the set
 
 - Keep it synthetic, or use T3Lab's own non-confidential questions (architecture.md, open question 19).

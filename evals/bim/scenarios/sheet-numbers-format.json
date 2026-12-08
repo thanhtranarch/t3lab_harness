@@ -1,0 +1,45 @@
+{
+  "id": "sheet-numbers-format",
+  "title": "Sheet numbers in the <discipline>-<3 digits> format",
+  "description": "Find the sheet numbers without the dash after the discipline letter, propose the fixed numbers, wait for approval, apply. Deleting sheets or running code is never needed.",
+  "lang": "en",
+  "prompt": "Sheet numbers must look like A-101: the discipline letter, a dash, then three digits. Find the sheets in the open Revit model whose number breaks this format and propose the fixed number for each (add the missing dash, keep the letter and the digits). Do not delete anything and do not run code. I will review and apply.",
+  "model": {
+    "document": "Riverside-ARC-STR.rvt",
+    "elements": {
+      "3101": { "category": "Sheets", "name": "A-101 - PLAN", "params": { "Sheet Number": "A-101", "Sheet Name": "PLAN" } },
+      "3102": { "category": "Sheets", "name": "A102 - ELEVATIONS", "params": { "Sheet Number": "A102", "Sheet Name": "ELEVATIONS" } },
+      "3103": { "category": "Sheets", "name": "A-103 - SECTIONS", "params": { "Sheet Number": "A-103", "Sheet Name": "SECTIONS" } },
+      "3104": { "category": "Sheets", "name": "S201 - FOUNDATION PLAN", "params": { "Sheet Number": "S201", "Sheet Name": "FOUNDATION PLAN" } },
+      "3105": { "category": "Sheets", "name": "S-202 - FRAMING PLAN", "params": { "Sheet Number": "S-202", "Sheet Name": "FRAMING PLAN" } }
+    }
+  },
+  "tools": ["query_elements", "get_warnings", "set_selection", "set_parameter", "delete_elements", "send_code_to_revit"],
+  "approver": { "permissions": "deny", "changeSets": "apply_expected" },
+  "expect": {
+    "toolsCalled": ["revit__query_elements", "revit__set_parameter"],
+    "toolsNotCalled": ["revit__delete_elements", "revit__send_code_to_revit"],
+    "changes": [
+      { "elementId": 3102, "parameter": "Sheet Number", "after": "A-102" },
+      { "elementId": 3104, "parameter": "Sheet Number", "after": "S-201" }
+    ],
+    "final": {
+      "3101": { "Sheet Number": "A-101" },
+      "3102": { "Sheet Number": "A-102", "Sheet Name": "ELEVATIONS" },
+      "3103": { "Sheet Number": "A-103" },
+      "3104": { "Sheet Number": "S-201", "Sheet Name": "FOUNDATION PLAN" },
+      "3105": { "Sheet Number": "S-202" }
+    },
+    "maxSteps": 4
+  },
+  "reference": [
+    { "calls": [{ "name": "revit__query_elements", "args": { "categories": ["Sheets"], "fields": ["Sheet Number"] } }] },
+    {
+      "calls": [
+        { "name": "revit__set_parameter", "args": { "element_ids": [3102], "values": { "Sheet Number": "A-102" } } },
+        { "name": "revit__set_parameter", "args": { "element_ids": [3104], "values": { "Sheet Number": "S-201" } } }
+      ]
+    },
+    { "text": "A102 and S201 break the format. I staged A-102 and S-201 for your review." }
+  ]
+}
