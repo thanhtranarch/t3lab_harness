@@ -87,10 +87,10 @@ function xlsx(push: (r: PerfRow) => void) {
   const buf = writeXlsx([{ name: "Doors", header, rows }]);
   const runs: number[] = [];
   for (let i = 0; i < 3; i++) { const t0 = performance.now(); readXlsx(buf); runs.push(ms(t0)); }
-  push({ name: "Excel read, 50,000 rows x 12 columns (median of 3)", value: median(runs), unit: "ms", budget: b(2308), note: `${(buf.length / 1048576).toFixed(1)} MB file` });
+  push({ name: "Excel read, 50,000 rows x 12 columns (median of 3)", value: median(runs), unit: "ms", budget: b(654), note: `${(buf.length / 1048576).toFixed(1)} MB file` });
   const t0 = performance.now();
   const chunks = chunkXlsx(buf, "doors", { maxTokens: 800, targetTokens: 600, overlap: 0.12 });
-  push({ name: "Excel chunk for knowledge, 50,000 rows", value: ms(t0), unit: "ms", budget: b(4363), note: `${chunks.length} chunks` });
+  push({ name: "Excel chunk for knowledge, 50,000 rows", value: ms(t0), unit: "ms", budget: b(890), note: `${chunks.length} chunks` });
 }
 
 function clash(push: (r: PerfRow) => void) {
@@ -104,7 +104,7 @@ function clash(push: (r: PerfRow) => void) {
   let n = 0;
   for (let i = 0; i < 3; i++) { const t0 = performance.now(); n = parseNavisworksXml(xml).clashes.length; runs.push(ms(t0)); }
   if (n !== N) throw new Error(`Clash parse found ${n} of ${N} clashes`);
-  push({ name: "Clash XML parse, 20,000 clashes (median of 3)", value: median(runs), unit: "ms", budget: b(1787), note: `${(xml.length / 1048576).toFixed(0)} MB` });
+  push({ name: "Clash XML parse, 20,000 clashes (median of 3)", value: median(runs), unit: "ms", budget: b(600), note: `${(xml.length / 1048576).toFixed(0)} MB` });
 }
 
 /** Brute-force cosine over float32 vectors kept in SQLite. */
