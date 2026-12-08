@@ -94,7 +94,7 @@ feature work, opus/fable = design-heavy.
 | A07 | Artifacts: RPC, route wiring and device scopes | Now | sonnet | A04, A06 | 🟢 | `claude/artifacts-a07-rpc`, [#98](https://github.com/thanhtranarch/t3lab_harness/pull/98) | [E.8.2](e-artifacts.md) |
 | A08 | Artifacts: `ArtifactFrame` component | Now | sonnet | A01, A04, A05 | 🟢 | `claude/artifacts-a08-frame`, [#104](https://github.com/thanhtranarch/t3lab_harness/pull/104) | [E.8.2](e-artifacts.md) |
 | A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | 🟢 | `claude/artifacts-a09-panel`, [#109](https://github.com/thanhtranarch/t3lab_harness/pull/109) | [E.8.2](e-artifacts.md) |
-| A10 | Artifacts: thread state and `ChatView` wiring | Now | sonnet | A07, A09 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
+| A10 | Artifacts: thread state and `ChatView` wiring | Now | sonnet | A07, A09 | 🔵 | `claude/artifacts-a10-thread`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); adds `artifact.restore` | [E.8.2](e-artifacts.md) |
 | A11 | Artifacts: Mermaid in the frame | Now | sonnet | A04, A08, QA3 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
 | A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
 | A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | ⬜ | — | [E.8.2](e-artifacts.md) |
