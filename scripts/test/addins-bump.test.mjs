@@ -27,10 +27,11 @@ describe("addins.lock.json bump", () => {
     const old = lock.hosts.revit;
     assert.equal(bumpEntry(old, { tag: old.tag, sha256: old.sha256, size: old.size, version: old.version, host: "revit" }), undefined);
     // The same tag re-published with another zip (gh release upload --clobber): a new fallback entry.
-    assert.deepEqual(bumpEntry(old, { tag: old.tag, sha256: SHA, size: 7, version: old.version, host: "revit" }), { ...old, sha256: SHA, size: 7 });
+    // Its snapshot copy gets a name of its own (tag plus the first 7 digits of the SHA-256).
+    assert.deepEqual(bumpEntry(old, { tag: old.tag, sha256: SHA, size: 7, version: old.version, host: "revit" }), { ...old, sha256: SHA, size: 7, snapshotFixture: "revit-v1.0.0-aaaaaaa.tools_snapshot.json" });
     assert.equal(bumpEntry(old, { tag: "v0.9.0", sha256: SHA, size: 1, version: "0.9.0", host: "revit" }), undefined);
     const next = bumpEntry(old, { tag: "v1.10.0", sha256: SHA, size: 42, version: "1.10.0", host: "revit" });
-    assert.deepEqual(next, { ...old, tag: "v1.10.0", sha256: SHA, size: 42, version: "1.10.0", snapshotFixture: "revit-v1.10.0.tools_snapshot.json" });
+    assert.deepEqual(next, { ...old, tag: "v1.10.0", sha256: SHA, size: 42, version: "1.10.0", snapshotFixture: "revit-v1.10.0-aaaaaaa.tools_snapshot.json" });
     // A new major version: no version range in the lock (the wire protocol decides), an old one is dropped.
     const major = bumpEntry({ ...old, maxVersionExclusive: "2.0.0" }, { tag: "v2.0.0", sha256: SHA, size: 1, version: "2.0.0", host: "revit" });
     assert.equal(major.version, "2.0.0");

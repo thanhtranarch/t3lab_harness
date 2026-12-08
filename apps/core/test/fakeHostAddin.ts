@@ -58,7 +58,7 @@ const PREVIEW_PROPS = {
   preview_token: { type: "string", description: "Apply what a dry run previewed" },
 };
 
-/** The tools of an add-in with review before apply (a part of the list in fixtures/addins/revit-r01-5057a38.tools_snapshot.json). */
+/** The tools of an add-in with review before apply (a part of the list in fixtures/addins/revit-v1.0.0-504ff75.tools_snapshot.json). */
 export const DRY_RUN_TOOLS: WireTool[] = [
   { name: "query_elements", description: "Find elements", inputSchema: { type: "object", properties: { categories: { type: "array" }, fields: { type: "array" }, limit: { type: "integer" }, offset: { type: "integer" } } }, annotations: { readOnlyHint: true } },
   { name: "get_warnings", description: "Revit warnings", inputSchema: { type: "object", properties: { limit: { type: "integer" } } }, annotations: { readOnlyHint: true } },
