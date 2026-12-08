@@ -1,10 +1,11 @@
 import type { AgentDescriptor, CheckDef, ProviderAccount, Question, Schedule, ScheduleRun } from "@t3lab/protocol";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { fmtDuration } from "../core/runView";
 import { setLanguagePref } from "../i18n";
 import { NeedsYouView, QuestionCard, ScheduleEditorView, ScheduleList, ScheduleRunsView } from "./SchedulesView";
-import { closedLine, draftOf, emptyDraft, groupQuestions, inputOf, revitIds, runResult, scheduleAgents, whenLine } from "./schedulesModel";
+import { closedLine, draftOf, emptyDraft, groupQuestions, inputOf, liveEffect, revitIds, runResult, scheduleAgents, selectionFor, SELECT_TOOLS, whenLine } from "./schedulesModel";
 
 const NOW = new Date(2026, 11, 8, 9, 30);
 const iso = (h: number, m = 0, day = 8) => new Date(2026, 11, day, h, m).toISOString();
@@ -218,5 +219,70 @@ describe("in Vietnamese", () => {
     } finally {
       await setLanguagePref("en", { remember: false });
     }
+  });
+});
+
+describe("Select in <host>", () => {
+  const on = (host: string, ids: (string | number)[]) => q("q_s", { objects: { host, document: "Doc", ids } });
+
+  it("sends each host's own select tool with the arguments it takes", () => {
+    expect(selectionFor(on("revit", [101, "102", "x"]))).toMatchObject({ app: "Revit", toolId: "revit__set_selection", args: { element_ids: [101, 102], zoom: true }, count: 2 });
+    expect(selectionFor(on("autocad", ["2F1", "3A0"]))).toMatchObject({ app: "AutoCAD", toolId: "autocad__selection", args: { action: "set", handles: ["2F1", "3A0"] } });
+    expect(selectionFor(on("sketchup", [11, "12"]))).toMatchObject({ app: "SketchUp", toolId: "t3lab-sketchup__select_entities", args: { ids: [11, 12], zoom: true } });
+    expect(selectionFor(on("archicad", ["A1B2-C3"]))).toMatchObject({ app: "Archicad", toolId: "t3lab-archicad__select_elements", args: { add: ["A1B2-C3"] } });
+    expect(selectionFor(on("tekla", [7]))).toMatchObject({ app: "Tekla Structures", toolId: "t3lab-tekla__select_objects", args: { ids: [7] } });
+  });
+
+  it("hides the button for a host with no select tool, no usable ids, or a tool the Core does not list", () => {
+    expect(selectionFor(on("navisworks", [1]))).toBeUndefined();
+    expect(selectionFor(on("files", [1]))).toBeUndefined();
+    expect(selectionFor(on("toString", [1]))).toBeUndefined();
+    expect(selectionFor(on("revit", ["a", "b"]))).toBeUndefined();
+    expect(selectionFor(q("q_n", { objects: undefined }))).toBeUndefined();
+    expect(selectionFor(on("sketchup", [1]), new Set(["revit__set_selection"]))).toBeUndefined();
+    expect(selectionFor(on("sketchup", [1]), new Set(["t3lab-sketchup__select_entities"]))).toBeDefined();
+  });
+
+  it("the card names the host and is absent where there is no tool", () => {
+    expect(renderToStaticMarkup(<QuestionCard q={on("autocad", ["2F1"])} now={NOW} />)).toContain("Select in AutoCAD");
+    expect(renderToStaticMarkup(<QuestionCard q={on("tekla", [7])} now={NOW} />)).toContain("Select in Tekla Structures");
+    expect(renderToStaticMarkup(<QuestionCard q={on("navisworks", [7])} now={NOW} />)).not.toContain("Select in");
+    expect(renderToStaticMarkup(<QuestionCard q={on("sketchup", [7])} tools={new Set(["revit__set_selection"])} now={NOW} />)).not.toContain("Select in");
+  });
+
+  it("every tool named here exists in the add-in's pinned snapshot, with the argument it is given", () => {
+    const dir = new URL("../../../core/test/fixtures/addins/", import.meta.url);
+    const snap: Record<string, string> = {
+      revit: "revit-v1.0.0-504ff75", autocad: "autocad-v1.0.0-aa05142", sketchup: "sketchup-v1.0.0-4518799", archicad: "archicad-v1.0.0-b52553c", tekla: "tekla-v1.0.0-b43d885",
+    };
+    for (const tool of Object.values(SELECT_TOOLS)) {
+      const { tools } = JSON.parse(readFileSync(new URL(`${snap[tool.host]}.tools_snapshot.json`, dir), "utf8")) as { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] };
+      const name = tool.toolId.split("__")[1]!;
+      const found = tools.find((x) => x.name === name);
+      expect(found, tool.toolId).toBeDefined();
+      for (const arg of Object.keys(tool.args(tool.ids === "int" ? [1] : ["a"]))) expect(Object.keys(found!.inputSchema.properties), `${tool.toolId}.${arg}`).toContain(arg);
+    }
+  });
+});
+
+describe("live updates from Core events", () => {
+  const known = new Set(["q_1"]);
+  const ev = (type: string, payload: Record<string, unknown>) => ({ type, payload });
+
+  it("a schedule run reloads the lists and that schedule's runs", () => {
+    for (const phase of ["started", "skipped", "ended"]) expect(liveEffect(ev("schedule.run", { scheduleId: "sch_01", phase }), known)).toEqual({ lists: true, runs: "sch_01" });
+  });
+
+  it("a schedule change, a new durable question and a closed question reload the lists", () => {
+    expect(liveEffect(ev("schedule.changed", { scheduleId: "sch_01", change: "edited" }), known)).toEqual({ lists: true });
+    expect(liveEffect(ev("question.asked", { questionId: "q_9", durable: true }), known)).toEqual({ lists: true });
+    for (const closed of ["answered", "muted", "dismissed", "expired"]) expect(liveEffect(ev("question.answered", { questionId: "q_1", closed }), known)).toEqual({ lists: true });
+  });
+
+  it("ignores chat questions, questions the view does not list, and other events", () => {
+    expect(liveEffect(ev("question.asked", { questionId: "q_9" }), known)).toEqual({ lists: false });
+    expect(liveEffect(ev("question.answered", { questionId: "q_other", status: "answered" }), known)).toEqual({ lists: false });
+    expect(liveEffect(ev("permission.requested", {}), known)).toEqual({ lists: false });
+    expect(liveEffect(ev("message.delta", undefined as never), known)).toEqual({ lists: false });
   });
 });

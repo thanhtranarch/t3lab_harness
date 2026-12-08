@@ -317,9 +317,11 @@ const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart"
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
- * questions, and memory proposals (a phone with approve accepts, edits or rejects them).
+ * questions, and memory proposals (a phone with approve accepts, edits or rejects them). The
+ * schedule events (schedule.run: started, skipped, ended; schedule.changed) go the same way, so the
+ * Schedules view updates without polling; they carry titles and counts only.
  */
-const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved"]);
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {

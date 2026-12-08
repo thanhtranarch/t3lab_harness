@@ -13,7 +13,7 @@ import {
   type ScheduleInput,
   type ScheduleRun,
 } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { fmtDuration } from "../core/runView";
@@ -23,21 +23,25 @@ import { useT } from "../i18n";
 import { hostNames } from "./hostNames";
 import { Segmented } from "./Segmented";
 import {
+  LIVE_DEBOUNCE_MS,
   MUTE_DAYS,
   RUN_STATE,
+  SAFETY_REFRESH_MS,
   closedLine,
   dayName,
   draftOf,
   emptyDraft,
   groupQuestions,
   inputOf,
-  revitIds,
+  liveEffect,
   runResult,
   scheduleAgents,
+  selectionFor,
   shortTime,
   whenLine,
   type QuestionGroup,
   type ScheduleDraft,
+  type SelectionCall,
 } from "./schedulesModel";
 
 /**
@@ -289,6 +293,8 @@ export interface QuestionCardProps {
   now?: Date;
   /** Answering, mute and dismiss are off (a device without the approve scope, or a closed question). */
   readOnly?: boolean;
+  /** Ids of the tools the Core lists (tools.list): "Select in <host>" shows only for a host whose select tool is there. Unknown: shown. */
+  tools?: ReadonlySet<string>;
   on?: {
     note?: (text: string) => void;
     answer?: (choiceId: string) => void;
@@ -296,14 +302,14 @@ export interface QuestionCardProps {
     muteDays?: (days: number) => void;
     dismiss?: () => void;
     openChat?: (conversationId: string, runId?: string) => void;
-    select?: (ids: number[]) => void;
+    select?: (sel: SelectionCall) => void;
   };
 }
 
-export function QuestionCard({ q, ui = {}, now, readOnly, on = {} }: QuestionCardProps) {
+export function QuestionCard({ q, ui = {}, now, readOnly, tools, on = {} }: QuestionCardProps) {
   const t = useT();
   const open = q.state === "open";
-  const ids = revitIds(q);
+  const sel = selectionFor(q, tools);
   const days = ui.muteDays ?? 7;
   return (
     <article className={`t3-card sched-q${open ? "" : " sched-q--closed"}`} aria-label={q.text.split("\n")[0]}>
@@ -331,9 +337,9 @@ export function QuestionCard({ q, ui = {}, now, readOnly, on = {} }: QuestionCar
             <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => on.openChat?.(q.source.conversationId, q.source.runId)}>
               <i className="codicon codicon-comment" aria-hidden="true" /> {t("sched.openChat")}
             </button>
-            {ids.length > 0 && (
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={ui.busy} onClick={() => on.select?.(ids)}>
-                <i className="codicon codicon-target" aria-hidden="true" /> {t("sched.selectIn", { app: "Revit" })}
+            {sel && (
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={ui.busy} onClick={() => on.select?.(sel)}>
+                <i className="codicon codicon-target" aria-hidden="true" /> {t("sched.selectIn", { app: sel.app })}
               </button>
             )}
             <span className="grow" />
@@ -371,6 +377,8 @@ export interface NeedsYouProps {
   projects?: Record<string, string>;
   currentProjectId?: string;
   now?: Date;
+  /** Tool ids from tools.list (see QuestionCardProps.tools). */
+  tools?: ReadonlySet<string>;
   loading?: boolean;
   onShow: (s: "open" | "closed") => void;
   card?: (q: Question) => QuestionCardProps["on"];
@@ -396,7 +404,7 @@ export function NeedsYouView(p: NeedsYouProps) {
             {g.title}
             {g.projectId && g.projectId !== p.currentProjectId && p.projects?.[g.projectId] ? <span className="t3-faint sched-q-project"> {t("sched.inProject", { name: p.projects[g.projectId]! })}</span> : null}
           </h2>
-          {g.questions.map((q) => <QuestionCard key={q.id} q={q} ui={p.ui?.[q.id]} now={p.now} on={p.card?.(q)} />)}
+          {g.questions.map((q) => <QuestionCard key={q.id} q={q} ui={p.ui?.[q.id]} now={p.now} {...(p.tools ? { tools: p.tools } : {})} on={p.card?.(q)} />)}
         </section>
       ))}
     </div>
@@ -453,9 +461,6 @@ const inputFromSchedule = (s: Schedule, patch: Partial<ScheduleInput> = {}): Sch
   return { ...rest, ...patch };
 };
 
-const POLL_MS = 30_000;
-const RUNNING_POLL_MS = 4_000;
-
 export function SchedulesView() {
   const t = useT();
   const core = useCore();
@@ -480,6 +485,7 @@ export function SchedulesView() {
   const [runs, setRuns] = useState<ScheduleRun[]>();
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [toolIds, setToolIds] = useState<ReadonlySet<string>>();
 
   const loadLists = useCallback(async () => {
     try {
@@ -494,12 +500,63 @@ export function SchedulesView() {
     }
   }, [core]);
 
+  // Core events keep the view current (schedule runs, questions asked, answered, muted, dismissed,
+  // expired). The refs let the one subscription read the latest state. A slow refresh stays as a
+  // safety net for events that could be missed (a dropped connection, the view in the background).
+  const known = useRef<ReadonlySet<string>>(new Set());
+  const currentId = useRef<string>();
+  const loadRunsRef = useRef<(id: string) => Promise<void>>(async () => {});
+
   useEffect(() => {
     if (!active) return;
     void loadLists();
-    const timer = setInterval(() => void loadLists(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [active, loadLists]);
+    const timer = setInterval(() => void loadLists(), SAFETY_REFRESH_MS);
+    let wantLists = false;
+    const wantRuns = new Set<string>();
+    let flush: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      flush ??= setTimeout(() => {
+        flush = undefined;
+        if (wantLists) void loadLists();
+        wantLists = false;
+        for (const id of wantRuns) if (id === currentId.current) void loadRunsRef.current(id);
+        wantRuns.clear();
+      }, LIVE_DEBOUNCE_MS);
+    };
+    let off: (() => void) | undefined;
+    let gone = false;
+    void core
+      .watchApprovals((e) => {
+        const fx = liveEffect(e, known.current);
+        if (!fx.lists && !fx.runs) return;
+        wantLists ||= fx.lists;
+        if (fx.runs) wantRuns.add(fx.runs);
+        schedule();
+      })
+      .then((o) => (gone ? o() : (off = o)))
+      .catch(() => {});
+    // After a dropped connection events may have been lost: look again once it is back.
+    const offState = core.onState((st) => {
+      if (st === "open") {
+        void loadLists();
+        if (currentId.current) void loadRunsRef.current(currentId.current);
+      }
+    });
+    return () => {
+      gone = true;
+      off?.();
+      offState();
+      clearInterval(timer);
+      if (flush) clearTimeout(flush);
+    };
+  }, [active, core, loadLists]);
+
+  // The tools the Core lists decide which hosts get "Select in <host>".
+  useEffect(() => {
+    let live = true;
+    void core.call("tools.list", {}).then((ts) => live && setToolIds(new Set(ts.map((x) => x.id))), () => {});
+    return () => { live = false; };
+  }, [core]);
 
   useEffect(() => {
     let live = true;
@@ -553,13 +610,10 @@ export function SchedulesView() {
   useEffect(() => {
     if (current) void loadRuns(current.id);
   }, [current?.id, loadRuns]); // eslint-disable-line react-hooks/exhaustive-deps
-  // While a run of this schedule is going, look again every few seconds.
+  // The run history of the open schedule follows its schedule.run events (see above).
   const runningNow = runs?.some((r) => r.state === "running");
-  useEffect(() => {
-    if (!current || !runningNow || !active) return;
-    const timer = setInterval(() => void loadRuns(current.id), RUNNING_POLL_MS);
-    return () => clearInterval(timer);
-  }, [current, runningNow, active, loadRuns]);
+  loadRunsRef.current = loadRuns;
+  currentId.current = current?.id;
 
   const agent = agents.find((a) => a.id === draft.agentId);
   const save = async () => {
@@ -642,14 +696,15 @@ export function SchedulesView() {
       mute: (days) => void act(q, () => core.call("questions.mute", { id: q.id, days })),
       dismiss: () => void act(q, () => core.call("questions.dismiss", { id: q.id })),
       openChat: (conversationId, runId) => openChat(s, conversationId, runId),
-      select: (ids) => void act(q, async () => {
-        const r = await core.call("tools.call", { toolId: "revit__set_selection", args: { element_ids: ids, zoom: true }, projectId: s?.projectId ?? projectId, client: "schedules" });
+      select: (sel) => void act(q, async () => {
+        const r = await core.call("tools.call", { toolId: sel.toolId, args: sel.args, projectId: s?.projectId ?? projectId, client: "schedules" });
         if (r.isError) throw new Error(r.text);
         return undefined;
       }),
     };
   };
 
+  known.current = new Set((questions ?? []).map((x) => x.id));
   const openQs = (questions ?? []).filter((q) => q.state === "open");
   const closedQs = (questions ?? []).filter((q) => q.state !== "open");
   // A question answered just now stays where it is (with its result) until the list is reloaded.
@@ -676,7 +731,7 @@ export function SchedulesView() {
         {selected === "needs" ? (
           <NeedsYouView
             groups={groupQuestions(shown, all ?? [])} show={show} counts={{ open: openQs.length, closed: closedQs.length }} ui={qui}
-            projects={projectNames} currentProjectId={projectId} loading={questions === undefined} onShow={setShow} card={cardOn}
+            projects={projectNames} currentProjectId={projectId} {...(toolIds ? { tools: toolIds } : {})} loading={questions === undefined} onShow={setShow} card={cardOn}
           />
         ) : (
           <div className="sched-detail">
