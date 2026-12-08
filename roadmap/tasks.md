@@ -56,7 +56,7 @@ feature work, opus/fable = design-heavy.
 | T47 | Project menu: UI | Now | sonnet | T45 | ✅ | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [D.2](d-welcome-project-menu.md) |
 | T48 | Artifacts: design and task list | Now | fable | — | ✅ Appendix E | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [E](e-artifacts.md) |
 | T49 | Design: Harness as a connector for web chats (claude.ai, ChatGPT, Gemini) | Now | fable | — | ✅ Appendix F | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [F](f-web-chats.md) |
-| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | ⏸ open-source release | — | [F](f-web-chats.md) |
+| T50 | "Sign in with ChatGPT" in Connections (OpenAI's official route) | 2 | sonnet | open-source release, OpenAI registration | 🟡 | agent running (QX4: built switched off until an OpenAI client id) | [F](f-web-chats.md) |
 | T51 | Plan: install without admin rights and without download warnings (study T3 Code) | Now | fable | — | ✅ Appendix G | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [G](g-deploy.md) |
 | T52 | Design: provider management as list and detail (Providers and Agents) | Now | fable | — | ✅ Appendix H | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [H](h-providers.md) |
 | T54 | Welcome page: **Open sign-in page** button per agent (opens the vendor page only) | Now | sonnet | — | ✅ | `claude/welcome-t54-t56`, [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [D.3](d-welcome-project-menu.md) |
