@@ -113,7 +113,7 @@ feature work, opus/fable = design-heavy.
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | 🟢 | `claude/web-w06-listener`, [#103](https://github.com/thanhtranarch/t3lab_harness/pull/103) | [F.10.2](f-web-chats.md) |
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | 🟢 | `claude/web-w07-service`, [#108](https://github.com/thanhtranarch/t3lab_harness/pull/108) | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | 🔵 | `claude/web-w08-panel`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [F.10.2](f-web-chats.md) |
-| W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | 🟡 | agent running | [F.10.2](f-web-chats.md) |
+| W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | 🔵 | `claude/web-w09-security`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); fixed 3 bugs | [F.10.2](f-web-chats.md) |
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | 🟢 | `claude/web-w12-research`, [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) | [F.10.2](f-web-chats.md) |
