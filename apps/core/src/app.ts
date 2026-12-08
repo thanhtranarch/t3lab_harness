@@ -72,6 +72,7 @@ import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
 import { ContextEngine, ContextSettingsStore } from "./context/engine.js";
 import { UiSettingsStore } from "./ui/settings.js";
+import { ProjectFileLoader } from "./projects/projectFile.js";
 import { ProjectMenu, ProjectScriptStore, type ProgramCheck, type Spawner } from "./projects/menu.js";
 import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
@@ -565,6 +566,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       ...(opts.projectMenu?.folderExists ? { folderExists: opts.projectMenu.folderExists } : {}), ...(opts.projectMenu?.log ? { log: opts.projectMenu.log } : {}),
     }),
   };
+  // The project file (F03): <project folder>/.t3lab/project.json, watched; it overlays the user's checks and is shown in the project menu.
+  const projectFile = new ProjectFileLoader({
+    folderOf: (id) => store.getProject(id)?.rootFolder ?? null,
+    userChecks: (id) => { const g = checks.get(id); return { checks: g.checks, defaults: g.defaults }; },
+    user: () => { const u = uiSettings.get(); return { discipline: u.defaultDiscipline, agentPreset: u.defaultAgentPreset }; },
+    log: (l) => console.error(l),
+  });
+  checks.overlay = (id, base) => projectFile.checks(id, base);
   // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
@@ -758,7 +767,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, composer, hub, hostAddins, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),

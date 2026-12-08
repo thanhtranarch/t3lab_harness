@@ -2082,3 +2082,19 @@ span.side-section { display: block; }
 .sched-mute { display: inline-flex; align-items: center; gap: 2px; }
 .sched-mute-days { height: 24px; padding: 0 6px; font-size: var(--t3-fs-sm); }
 .sched-q-closed { margin: 0; }
+
+/* Project settings in the project menu (F03) */
+.pfile-head { display: flex; align-items: center; gap: var(--t3-sp-2); padding: var(--t3-sp-1) var(--t3-sp-2); }
+.pfile-title { font-weight: 600; }
+.pfile-body { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-2) var(--t3-sp-3); max-height: 48vh; overflow: auto; }
+.pfile-body .t3-select, .pfile-body .t3-input { width: 100%; box-sizing: border-box; }
+.pfile-label { display: flex; align-items: center; gap: var(--t3-sp-2); flex-wrap: wrap; }
+.pfile-src { white-space: nowrap; }
+.pfile-src--project { color: var(--t3-text); }
+.pfile-checks { display: grid; gap: var(--t3-sp-1); }
+.pfile-check { display: flex; align-items: center; gap: var(--t3-sp-2); min-width: 0; font-size: var(--t3-fs-sm); color: var(--t3-text); }
+.pfile-check-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pfile-foot { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-2) var(--t3-sp-3) var(--t3-sp-3); }
+.pfile-foot .fmenu-hint, .pfile-foot .fmenu-note { padding: 0; margin: 0; overflow-wrap: anywhere; }
+.pfile-foot .pfile-check { padding: 0; }
+.pfile-list { margin: var(--t3-sp-1) 0 0; padding-left: var(--t3-sp-5); }
