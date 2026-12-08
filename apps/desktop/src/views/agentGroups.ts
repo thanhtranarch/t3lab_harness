@@ -21,6 +21,20 @@ export function groupAgents<T extends AgentLike>(list: T[]): Record<AgentGroup, 
   return out;
 }
 
+/**
+ * The picker's groups: first "Disciplines", the ready agents made from a discipline profile
+ * (Builder → Disciplines), in profile order when `order` is given; then the groups above without
+ * them. A discipline agent that is not ready stays in its own group (choosing it explains why).
+ */
+export function groupPickerAgents<T extends AgentLike & { discipline?: string | undefined }>(list: T[], order: readonly string[] = []): Record<AgentGroup | "disciplines", T[]> {
+  const rank = (a: T) => {
+    const i = order.indexOf(a.discipline!);
+    return i < 0 ? order.length : i;
+  };
+  const disciplines = list.filter((a) => a.discipline && agentGroup(a) === "ready").sort((x, y) => rank(x) - rank(y));
+  return { disciplines, ...groupAgents(list.filter((a) => !disciplines.includes(a))) };
+}
+
 /** Apps the Harness can also start as agents: in the picker they are agents, not "use T3Lab from" apps. */
 const DRIVEN: Partial<Record<McpClientId, true>> = { "claude-code": true, codex: true, "gemini-cli": true, "copilot-cli": true, opencode: true };
 

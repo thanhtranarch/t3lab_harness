@@ -1,4 +1,4 @@
-import type { AgentDescriptor, BusEvent, MemoryProposedPayload, PermissionRequestedPayload, QuestionAskedPayload } from "@t3lab/protocol";
+import { BUILTIN_DISCIPLINES, type AgentDescriptor, type BusEvent, type MemoryProposedPayload, type PermissionRequestedPayload, type QuestionAskedPayload } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ThreadOrchestration } from "../core/thread";
@@ -54,6 +54,29 @@ describe("Hub 2 cards", () => {
     expect(subagentAvatar({ label: "Your Gemini CLI", vendor: "Google" }).colour).toBe(subagentAvatar({ label: "Assistant · m1", vendor: "gemini" }).colour);
     expect(new Set(["Anthropic", "OpenAI", "gemini", "meta"].map((v) => subagentAvatar({ label: v, vendor: v }).colour)).size).toBe(4);
     for (const v of ["Anthropic", "OpenAI", "gemini", "meta", "mistral", "ollama"]) expect(subagentAvatar({ label: v, vendor: v }).colour).not.toContain("data-8");
+  });
+
+  it("subagents: discipline agents get their code badge in the row and in the list", () => {
+    const subs: ThreadOrchestration = {
+      id: "od", kind: "subagents", name: "Subagents", task: "", by: "agent", status: "finished", startedAt: 1_000, endedAt: 5_000,
+      parts: [
+        { index: 0, agentId: "preset-disc-arc", label: "Architecture", vendor: "mock", status: "finished", task: "check doors" },
+        { index: 1, agentId: "preset-disc-mep", label: "MEP", vendor: "mock", status: "finished", task: "check ducts" },
+        { index: 2, agentId: "preset-disc-mep", label: "MEP", vendor: "mock", status: "finished", task: "check pipes" },
+        { index: 3, agentId: "codex", label: "Your Codex", vendor: "OpenAI", status: "finished", task: "check sheets" },
+      ],
+    };
+    const html = renderToStaticMarkup(<SubagentsRowView o={subs} onOpenChat={noop} now={9_000} />);
+    // The row: each code once, in the order of the subagents.
+    expect(html).toContain('<span class="subs-disciplines"><span class="t3-tag" title="Architecture">ARC</span><span class="t3-tag" title="MEP">MEP</span></span>');
+    // The list: a badge before each discipline agent's name; none for the other agent.
+    const open = renderToStaticMarkup(<SubagentsRowView o={subs} onOpenChat={noop} now={9_000} initialOpen disciplines={[{ ...BUILTIN_DISCIPLINES[2]!, code: "MECH", name: "Mechanical" }, BUILTIN_DISCIPLINES[0]!]} />);
+    expect(open).toContain('<span class="t3-tag" title="Mechanical">MECH</span><b>MEP</b>');
+    expect(open).toContain('<span class="t3-tag" title="Architecture">ARC</span><b>Architecture</b>');
+    expect(open.match(/class="t3-tag"/g)).toHaveLength(2 + 3);
+    expect(open).not.toMatch(/t3-tag[^>]*>[A-Z]+<\/span><b>Your Codex/);
+    // No discipline agent: no badges.
+    expect(renderToStaticMarkup(<SubagentsRowView o={{ ...subs, parts: [subs.parts[3]!] }} onOpenChat={noop} now={9_000} initialOpen />)).not.toContain("t3-tag");
   });
 
   it("parallel + judge: lanes, the chosen answer, kept and discarded change sets", () => {

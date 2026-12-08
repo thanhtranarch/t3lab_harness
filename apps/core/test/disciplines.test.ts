@@ -190,7 +190,9 @@ describe("disciplines.* RPCs", () => {
     }
     // They are agents of the chat now.
     const agents = await s.call<AgentDescriptor[]>("agents.list");
-    for (const id of BUILTIN_IDS) expect(agents.find((a) => a.id === disciplinePresetId(id))).toMatchObject({ source: "preset", status: "ready" });
+    for (const id of BUILTIN_IDS) expect(agents.find((a) => a.id === disciplinePresetId(id))).toMatchObject({ source: "preset", status: "ready", discipline: id });
+    // Other agents carry no discipline (the agent lists group and badge by it).
+    expect(agents.filter((a) => a.discipline).map((a) => a.id).sort()).toEqual(BUILTIN_IDS.map(disciplinePresetId).sort());
 
     // The user tunes one agent in Builder → Agents, then edits the profile and makes the agents again.
     const mepPreset = made.find((p) => p.discipline === "mep")!;
