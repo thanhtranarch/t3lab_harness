@@ -174,9 +174,9 @@ feature work, opus/fable = design-heavy.
 | N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🔵 in working branch | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
 | N02e | Live status on the team map | 4 | sonnet | N01c, N02d | 🔵 in working branch (PR #118) | `claude/n02e-map-status` | [NP](n-agent-teams-plan.md) |
 | N02f | Docs for N02 | 4 | haiku | N02b–N02d | 🔵 in working branch (PR #118) | `claude/n02f-docs` | [NP](n-agent-teams-plan.md) |
-| N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🟡 agent running | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
-| N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🔵 in working branch (PR #118) | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
+| N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | 🟡 agent running | `claude/n03b` | [NP](n-agent-teams-plan.md) |
+| N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | 🟡 agent running | `claude/n03c` | [NP](n-agent-teams-plan.md) |
 | N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | ✅ main (#117) | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
@@ -186,10 +186,10 @@ feature work, opus/fable = design-heavy.
 | N04e | Docs for the phone team view (no grid) | 4 | haiku | N04c | 🔵 in working branch (PR #118) | `claude/n04e-docs` | [NP](n-agent-teams-plan.md) |
 | OP | Rust for speed: measure where time goes, judge Rust vs TypeScript fixes, plan (Appendix O) | 4 | fable | — | 🔵 in working branch (PR #118) | `claude/rust-perf-plan` | [O](o-rust-perf.md) |
 | O01 | Benchmarks in the repo (events, Excel, clash, vectors, walk+hash, PDF, cold start) | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o01-perf` | [O](o-rust-perf.md) |
-| O02 | Event replay in pages (`limit`, `beforeSeq`), `synchronous=NORMAL`, last-seq cache | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O02 | Event replay in pages (`limit`, `beforeSeq`), `synchronous=NORMAL`, last-seq cache | 4 | sonnet | O01 | 🟡 agent running | `claude/o02` | [O](o-rust-perf.md) |
 | O03 | One fast XML scanner for Excel and clash XML | 4 | sonnet | O01 | 🟡 agent running | `claude/o03-perf` | [O](o-rust-perf.md) |
 | O04 | Faster Core start (V8 compile cache, lazy SDKs) | 4 | sonnet | O01 | 🟡 agent running | `claude/o04-perf` | [O](o-rust-perf.md) |
-| O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | 🟡 agent running | `claude/o05-perf` | [O](o-rust-perf.md) |
+| O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o05-perf` | [O](o-rust-perf.md) |
 | O06 | One folder walker; stream SHA-256 over 16 MB | 4 | sonnet | O01 | 🟡 agent running | `claude/o06-perf` | [O](o-rust-perf.md) |
 | O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | ⬜ | — | [O](o-rust-perf.md) |
 | O08 | Myers line diff without the size limit | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o08-perf` | [O](o-rust-perf.md) |
