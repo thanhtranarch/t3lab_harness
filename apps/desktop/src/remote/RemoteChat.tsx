@@ -116,16 +116,16 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
     setPick(undefined);
     setAtts([]);
     setFbEvents([]);
-    const off = core.onEvent((e) => {
-      if (e.conversationId !== conversationId) return;
+    let off: (() => void) | undefined;
+    let live = true;
+    core.watchChat(conversationId, (e) => {
       setThread((s) => reduceThread(s, e));
       if (FALLBACK_EVENTS.has(e.type)) setFbEvents((l) => (l.some((x) => x.id === e.id) ? l : [...l, e]));
-    });
-    void core.subscribe(conversationId).catch((e: Error) => setError(e.message));
+    }).then((stop) => (live ? (off = stop) : stop()), (e: Error) => live && setError(e.message));
     core.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
     return () => {
-      off();
-      void core.unsubscribe(conversationId).catch(() => {});
+      live = false;
+      off?.();
     };
   }, [core, conversationId]);
 
