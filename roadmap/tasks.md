@@ -124,7 +124,7 @@ feature work, opus/fable = design-heavy.
 | D01 | Signature audit of every shipped PE file | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
 | D02 | General `signCommand` signing mode | 1 | sonnet | — | ✖ dropped (QX1) | `claude/deploy-d01-d02-signing`, [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | [G.6](g-deploy.md) |
 | D03 | Choose the publisher and buy the OV certificate (owner) | 1 | owner | QD1, QD2, QD3 | ✖ dropped (QX1) | — | [G.6](g-deploy.md) |
-| D04 | First unsigned release, tested end to end on a clean PC (owner, release PC) | 2 | sonnet | — | ⬜ | — | [G.6](g-deploy.md) |
+| D04 | First unsigned release, tested end to end on a clean PC (owner, release PC) | 2 | sonnet | — | ⏸ owner clean Windows PC | — | [G.6](g-deploy.md) |
 | D05 | Download page: unsigned build, what you will see (SmartScreen "More info → Run anyway"), channels | 2 | sonnet | — | ✅ | `claude/deploy-d05-download-page`, [#97](https://github.com/thanhtranarch/t3lab_harness/pull/97) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [G.6](g-deploy.md) |
 | D06 | Microsoft Store build (EXE listing) | 2 | sonnet | D04, QD4 | ✖ dropped (QX1: EXE listing needs our signature) | — | [G.6](g-deploy.md) |
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ✖ merged into D14 | — | [G.6](g-deploy.md) |
