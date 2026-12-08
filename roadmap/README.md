@@ -74,7 +74,7 @@ Read this page first. Open another file only when you need it.
 - **Còn chờ owner:** release add-in (K06), test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test`,
   tài khoản claude.ai / ChatGPT thật (W01), chạy thử artifact trên iPhone và Android (A18), Microsoft Store (D14).
   T50 chờ mở mã nguồn.
-- **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel tạm dừng tới khi xong (T59).
+- **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel bật lại trong #114 (T59, owner nói "proceed" 2026-12-08).
 
 ## Goal
 
@@ -109,7 +109,7 @@ contract (B.4.4).
 | Scheduled checks | ✅ J01–J06 · 🟢 J07, J08 in #114 | J01–J08, T34 | Owner review of #114 |
 | Install without admin, no download warning | ✅ per-user installer, winget, free channels · ✖ paid signing (QX1) | D01–D14 | ⏸ D04, D11 on a clean Windows PC; D14 Store |
 | Provider management: list and detail | ✅ | P01–P06 | — |
-| Product site | ✅ check points · ❄ otherwise · ⏸ Vercel builds paused | T42, T59 | T59 when the owner items are done |
+| Product site | ✅ check points · ❄ otherwise · 🟢 Vercel builds back on in #114 | T42, T59 | Builds resume when #114 merges |
 
 ## Next steps, in order
 
@@ -121,7 +121,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | 1–7 | P, S, T, A01–A12, A15, A19, A20, W02–W09, W12, W13, W15, J01–J06, K01–K05, D05, D08–D10 | ✅ merged in #63 |
 | 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11 | 🟢 in #114 |
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
-| Last | T57 🟢 in #114; T59 (Vercel builds back on) waits for the owner items | ⏸ |
+| Last | T57, T59 | 🟢 in #114 |
 
 **Still needs the owner (cannot be done by Claude):** new releases of the five add-ins (then K06); real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one

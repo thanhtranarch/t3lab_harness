@@ -87,6 +87,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A14 | Artifacts docs: architecture 5.9, events, risk classes, user page |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A18 | Artifacts on a paired phone: cards, full-screen view, html scripts off |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | T57 | User guide: nine more pages (providers, agents, approvals, change sets, issues, audit log, phone, CLI, diagnostics) |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | T59 | Vercel git deployments back on (owner: proceed, 2026-12-08) |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
